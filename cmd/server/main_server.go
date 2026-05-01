@@ -10,6 +10,8 @@ import (
 	"syscall"
 
 	"go.uber.org/zap"
+
+	"depsilo/internal/server"
 )
 
 func main() {
@@ -25,7 +27,7 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
-	srv, err := StartServer(ctx)
+	srv, err := server.StartServer(ctx)
 	if err != nil {
 		zap.L().Fatal("failed to start server", zap.Error(err))
 	}
