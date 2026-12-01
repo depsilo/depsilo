@@ -47,6 +47,12 @@ type Provenance struct {
 // ProvenanceKindFirstObserved marks first-observation provenance.
 const ProvenanceKindFirstObserved = "first_observed"
 
+// ProvenanceKindDependencySet marks an artifact served from an operator
+// activated dependency set. The operator who prepared and activated the set
+// vouched for its contents, so the minimum release age does not apply; the
+// known-malicious blocklist and snapshot-only mode still do.
+const ProvenanceKindDependencySet = "dependency_set"
+
 type Decision struct {
 	Allowed bool
 
@@ -346,6 +352,11 @@ func (c *Checker) check(
 		zap.L().Debug("quarantine: skipping check with empty version",
 			zap.String("ecosystem", ecosystem), zap.String("package", pkg))
 		return Decision{Allowed: true, Threshold: threshold}
+	}
+
+	// Step 1.5: activated dependency sets are vouched for by the operator.
+	if provenance != nil && provenance.Kind == ProvenanceKindDependencySet {
+		return Decision{Allowed: true, Reason: "served from an activated dependency set", Threshold: threshold}
 	}
 
 	// Step 2: allow-list (glob / exact / range).

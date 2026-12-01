@@ -815,6 +815,9 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 			return nil, fmt.Errorf("derive pypi provenance signing key: %w", err)
 		}
 	}
+	if distributionStore != nil {
+		wiring.pypiLocal = distributionStore
+	}
 	if err := registerActiveAdapters(r, projectGroup, activeDefs, pools, cacheMgr, cfg.Cache, database, wiring); err != nil {
 		return nil, err
 	}

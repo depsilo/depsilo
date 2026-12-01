@@ -126,6 +126,23 @@ func TestChecker_CheckWithProvenanceUsesAuthenticatedTimestamp(t *testing.T) {
 	})
 }
 
+func TestChecker_DependencySetSkipsReleaseAgeButNotBlocklist(t *testing.T) {
+	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
+	enabled := true
+	c := newChecker(t, Config{
+		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAge:        map[string]string{"pypi": "168h"},
+	}, nil, now)
+	set := Provenance{SourceID: "distribution:python@v1", Kind: ProvenanceKindDependencySet}
+	if d := c.CheckWithProvenance(context.Background(), "pypi", "fixture", "1.0.0", "", set); !d.Allowed {
+		t.Fatalf("activated dependency set without a publish time was refused: %#v", d)
+	}
+	c.SetBlocklist(fakeBlocklist{match: &BlocklistMatch{SourceID: "MAL-2026-9999", Summary: "credential stealer"}})
+	if d := c.CheckWithProvenance(context.Background(), "pypi", "fixture", "1.0.0", "", set); d.Allowed || d.Code != CodeMaliciousBlocked {
+		t.Fatalf("known-malicious version in a dependency set = %#v, want blocked", d)
+	}
+}
+
 func TestChecker_EcosystemDisabled(t *testing.T) {
 	// Empty config defaults the entire age gate off → no resolver call ever.
 	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)

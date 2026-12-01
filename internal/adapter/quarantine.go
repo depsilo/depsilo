@@ -44,6 +44,10 @@ type QuarantineDecision struct {
 	Warned bool
 }
 
+// ProvenanceKindDependencySet mirrors quarantine.ProvenanceKindDependencySet
+// without importing that package.
+const ProvenanceKindDependencySet = "dependency_set"
+
 // QuarantineProvenance is source-bound release evidence an adapter can present
 // when it has already authenticated the artifact coordinate. SourceID names
 // the exact upstream that will serve the bytes; PublishAt is the version's
@@ -53,8 +57,10 @@ type QuarantineDecision struct {
 type QuarantineProvenance struct {
 	SourceID  string
 	PublishAt time.Time
-	// Kind is empty for a registry publish time and
-	// quarantine.ProvenanceKindFirstObserved for first-observation age.
+	// Kind is empty for a registry publish time,
+	// quarantine.ProvenanceKindFirstObserved for first-observation age and
+	// quarantine.ProvenanceKindDependencySet for an activated dependency set,
+	// which the release-age gate exempts.
 	Kind string
 }
 
