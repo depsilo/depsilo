@@ -9,6 +9,7 @@ import (
 
 	"depsilo/internal/db"
 	"depsilo/internal/distribution"
+	"gorm.io/gorm"
 )
 
 func activateSet(t *testing.T, f *catalogFixture, set *distribution.Set) {
@@ -185,5 +186,43 @@ func TestActivateSwitchesRevisionAndDeactivateStopsServing(t *testing.T) {
 	}
 	if countRows(t, f, &db.DistributionSetFile{}) != 1 {
 		t.Fatal("deleting a set kept its serving rows")
+	}
+}
+
+// The conflict check reads before activation writes, so a commit by another
+// connection in between fails the deferred transaction with SQLITE_BUSY,
+// which busy_timeout cannot wait out. Activation reruns it.
+func TestActivateRerunsAfterAStaleSnapshot(t *testing.T) {
+	f := newCatalogFixture(t, distribution.Limits{})
+	data, wheel := wheelObject(t, "app", "1.0", "")
+	set := stageSet(t, f, "python", "v1", wheel)
+	putContent(t, f, set, wheel, data)
+	writer, err := db.Open("sqlite", f.dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := writer.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if err := f.db.Exec("CREATE TABLE competing_writes (value INTEGER)").Error; err != nil {
+		t.Fatal(err)
+	}
+	competing := 0
+	if err := f.db.Callback().Create().Before("gorm:create").Register("test:competing_create", func(tx *gorm.DB) {
+		if competing > 0 {
+			return
+		}
+		competing++
+		if err := writer.Exec("INSERT INTO competing_writes VALUES (1)").Error; err != nil {
+			tx.AddError(err)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	activateSet(t, f, set)
+	if competing != 1 || countRows(t, f, &db.DistributionSetFile{}) != 1 {
+		t.Fatalf("competing commits = %d, serving rows = %d", competing, countRows(t, f, &db.DistributionSetFile{}))
 	}
 }
