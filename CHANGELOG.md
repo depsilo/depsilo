@@ -77,6 +77,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   with no data yet, and capability facts report each ecosystem's own freshness.
 
 ### Fixed
+- A blocklist sync that finished while another write was committing no
+  longer loses its record. The status kept reporting no successful sync until
+  the next run, by default six hours later; the record is now written again on
+  a fresh database snapshot.
 - A cache refresh that receives its body slowly from the Upstream no longer
   blocks other readers of the same key. A request past the stale-serving
   budget gets the stale copy at once, and a hit on a key being rewritten gets

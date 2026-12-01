@@ -372,7 +372,15 @@ func ecosystemSyncStates(tx *gorm.DB, run db.BlocklistSyncState) (map[string]Eco
 // ecosystem), and LastSuccessAt/EntryCount move only when every covered
 // ecosystem refreshed in the same run, so they never claim a fresher
 // dataset than the stalest ecosystem holds.
+//
+// The transaction reads the earlier state before writing, so a commit by
+// another writer in between (the access log, cache or audit) fails it with
+// SQLITE_BUSY; it is rerun on a fresh snapshot instead of losing the record.
 func (s *Store) RecordSync(ctx context.Context, result SyncResult, took time.Duration) error {
+	return db.RerunOnBusy(ctx, func() error { return s.recordSyncOnce(ctx, result, took) })
+}
+
+func (s *Store) recordSyncOnce(ctx context.Context, result SyncResult, took time.Duration) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var st db.BlocklistSyncState
 		if err := tx.Limit(1).Find(&st, 1).Error; err != nil {
