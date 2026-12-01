@@ -172,7 +172,9 @@ func (s *Store) Activate(ctx context.Context, id string) (*Set, error) {
 			return nil, err
 		}
 	}
-	if err := s.commitActivation(ctx, set, rows, derived); err != nil {
+	// The conflict check reads before the transaction writes, so a commit by
+	// another writer in between fails it with SQLITE_BUSY; rerun it.
+	if err := db.RerunOnBusy(ctx, func() error { return s.commitActivation(ctx, set, rows, derived) }); err != nil {
 		return nil, err
 	}
 	// The durable transaction pins a connection until it is released, so the
