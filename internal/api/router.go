@@ -236,17 +236,20 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	adminWrite := adminGroup.Group("")
 	adminWrite.Use(middleware.WriteRequired())
 
-	// Preparation catalog only: no package-serving route or transfer trust is
-	// implied by a content-verified draft. Keep disabled responses authenticated.
+	// A content-verified set is served on the PyPI route only after an explicit
+	// activation. Keep disabled responses authenticated.
 	distributionHandler := admin.NewDistributionHandler(deps.DistributionStore, deps.DB)
 	distributionHandler.SetExportQuota(deps.DistributionQuota)
 	adminRead.GET("/distribution/sets", distributionHandler.List)
 	adminRead.GET("/distribution/usage", distributionHandler.Usage)
 	adminRead.GET("/distribution/sets/:id", distributionHandler.Get)
+	adminRead.GET("/distribution/active", distributionHandler.Active)
 	distributionWrites := adminWrite.Group("/distribution", admin.AdminRoleRequired())
 	distributionWrites.POST("/sets", distributionHandler.Stage)
 	distributionWrites.PUT("/sets/:id/objects/:digest", distributionHandler.Put)
 	distributionWrites.POST("/sets/:id/verify", distributionHandler.Verify)
+	distributionWrites.POST("/sets/:id/activate", distributionHandler.Activate)
+	distributionWrites.DELETE("/active/:name", distributionHandler.Deactivate)
 	distributionWrites.DELETE("/sets/:id", distributionHandler.Delete)
 	distributionWrites.POST("/prune", distributionHandler.Prune)
 	// Export signs with the instance transfer key, so it is admin-only even

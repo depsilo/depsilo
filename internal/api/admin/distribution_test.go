@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/ed25519"
@@ -10,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -58,6 +60,9 @@ func distributionAPIFixture(t *testing.T) (*gin.Engine, *distribution.Store, *go
 	router.POST("/prune", h.Prune)
 	router.GET("/sets/:id/bundle", h.Export)
 	router.POST("/import", h.Import)
+	router.POST("/sets/:id/activate", h.Activate)
+	router.DELETE("/active/:name", h.Deactivate)
+	router.GET("/active", h.Active)
 	sum := sha256.Sum256([]byte("wheel"))
 	digest := hex.EncodeToString(sum[:])
 	raw, err := json.Marshal(distribution.Manifest{Format: distribution.ManifestFormat, Name: "fixture", Revision: "v1", Ecosystem: "pypi",
@@ -120,12 +125,16 @@ func TestDistributionAPICatalogLifecycle(t *testing.T) {
 		t.Fatalf("verify %d %s", verified.Code, verified.Body)
 	}
 	listed := distributionAPIRequest(router, http.MethodGet, "/sets?per_page=10000", nil)
-	if listed.Code != 200 || strings.Contains(listed.Body.String(), `"manifest"`) || !strings.Contains(listed.Body.String(), `"per_page":20`) || !strings.Contains(listed.Body.String(), `"scope":"catalog_only"`) {
+	if listed.Code != 200 || strings.Contains(listed.Body.String(), `"manifest"`) || !strings.Contains(listed.Body.String(), `"per_page":20`) {
 		t.Fatalf("list %d %s", listed.Code, listed.Body)
 	}
 	detail := distributionAPIRequest(router, http.MethodGet, base, nil)
 	if detail.Code != 200 || !strings.Contains(detail.Body.String(), digest) || detail.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("detail %d %s", detail.Code, detail.Body)
+	}
+	// Content-verified bytes that are no wheel archive cannot be served.
+	if r := distributionAPIRequest(router, http.MethodPost, base+"/activate", nil); r.Code != 422 || !strings.Contains(r.Body.String(), "SET_NOT_SERVABLE") || !strings.Contains(r.Body.String(), "example-1.0-py3-none-any.whl") {
+		t.Fatalf("activation of a non-wheel: %d %s", r.Code, r.Body)
 	}
 	if err := database.Create(&db.DistributionActiveSet{Name: set.Name, SetID: set.ID, ActivatedAt: time.Now().UTC()}).Error; err != nil {
 		t.Fatal(err)
@@ -133,10 +142,6 @@ func TestDistributionAPICatalogLifecycle(t *testing.T) {
 	blocked := distributionAPIRequest(router, http.MethodDelete, base, nil)
 	if blocked.Code != 409 || !strings.Contains(blocked.Body.String(), "SET_ACTIVE") {
 		t.Fatalf("delete active %d %s", blocked.Code, blocked.Body)
-	}
-	// Internal activation is deliberately absent from the HTTP operator surface.
-	if r := distributionAPIRequest(router, http.MethodPost, base+"/activate", nil); r.Code != 404 {
-		t.Fatalf("unexpected activation route: %d", r.Code)
 	}
 	if err := database.Where("set_id = ?", set.ID).Delete(&db.DistributionActiveSet{}).Error; err != nil {
 		t.Fatal(err)
@@ -241,6 +246,78 @@ func TestDistributionAPITransfersSignedBundles(t *testing.T) {
 	var failed db.AuditLog
 	if err := targetDB.Where("action = ?", "dist_import_failed").First(&failed).Error; err != nil || failed.Version != set.ID || failed.StatusCode == 200 {
 		t.Fatalf("failed import audit: %+v %v", failed, err)
+	}
+	if r := distributionAPIRequest(target, http.MethodPost, "/import?activate=yes", bundle); r.Code != 400 {
+		t.Fatalf("import with a malformed activate flag: %d %s", r.Code, r.Body)
+	}
+	// The bundle imports again, but its content-only object is no wheel: the
+	// refusal keeps the import result so the set can be inspected.
+	refused := distributionAPIRequest(target, http.MethodPost, "/import?activate=true", bundle)
+	if refused.Code != 422 || !strings.Contains(refused.Body.String(), "SET_NOT_SERVABLE") || !strings.Contains(refused.Body.String(), `"import"`) || !strings.Contains(refused.Body.String(), `"activated":false`) {
+		t.Fatalf("import with a refused activation: %d %s", refused.Code, refused.Body)
+	}
+}
+
+// apiWheel is a minimal real wheel within the fixture's 1 KiB object limit.
+func apiWheel(t *testing.T, project, version string) ([]byte, distribution.Object) {
+	t.Helper()
+	var buf bytes.Buffer
+	archive := zip.NewWriter(&buf)
+	entry, err := archive.Create(project + "-" + version + ".dist-info/METADATA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.WriteString(entry, "Metadata-Version: 2.1\nName: "+project+"\nVersion: "+version+"\nRequires-Python: >=3.9\n")
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(buf.Bytes())
+	return buf.Bytes(), distribution.Object{SHA256: hex.EncodeToString(sum[:]), Size: int64(buf.Len()), Kind: "wheel",
+		Filename: project + "-" + version + "-py3-none-any.whl", Package: project, Version: version}
+}
+
+func TestDistributionAPIActivatesAndDeactivatesSets(t *testing.T) {
+	router, _, database, _, _ := distributionAPIFixture(t)
+	data, wheel := apiWheel(t, "example", "1.0")
+	raw, err := json.Marshal(distribution.Manifest{Format: distribution.ManifestFormat, Name: "fixture", Revision: "v1", Ecosystem: "pypi",
+		Target:  distribution.Target{OS: "linux", Architecture: "amd64", PythonVersion: "3.12.7", PythonABI: "cp312", PipVersion: "24.2", ClientImage: "python@sha256:" + strings.Repeat("a", 64)},
+		Objects: []distribution.Object{wheel}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := distributionAPIRequest(router, http.MethodPost, "/sets", raw)
+	var set contract.DistributionSet
+	if err := json.Unmarshal(created.Body.Bytes(), &set); err != nil {
+		t.Fatal(err)
+	}
+	if r := distributionAPIRequest(router, http.MethodPut, "/sets/"+set.ID+"/objects/"+wheel.SHA256, data); r.Code != 200 {
+		t.Fatalf("upload %d %s", r.Code, r.Body)
+	}
+	activated := distributionAPIRequest(router, http.MethodPost, "/sets/"+set.ID+"/activate", nil)
+	if activated.Code != 200 || !strings.Contains(activated.Body.String(), `"serving":true`) {
+		t.Fatalf("activate %d %s", activated.Code, activated.Body)
+	}
+	var active contract.DistributionActiveResponse
+	listed := distributionAPIRequest(router, http.MethodGet, "/active", nil)
+	if err := json.Unmarshal(listed.Body.Bytes(), &active); err != nil || len(active.Sets) != 1 || active.Sets[0].SetID != set.ID ||
+		active.Sets[0].Files != 1 || len(active.Sets[0].Projects) != 1 || active.Sets[0].Projects[0] != "example" {
+		t.Fatalf("active sets %s %v", listed.Body, err)
+	}
+	if r := distributionAPIRequest(router, http.MethodDelete, "/active/fixture", nil); r.Code != 204 {
+		t.Fatalf("deactivate %d %s", r.Code, r.Body)
+	}
+	if r := distributionAPIRequest(router, http.MethodDelete, "/active/fixture", nil); r.Code != 404 {
+		t.Fatalf("second deactivate %d %s", r.Code, r.Body)
+	}
+	if r := distributionAPIRequest(router, http.MethodGet, "/active", nil); r.Code != 200 || r.Body.String() != `{"sets":[]}` {
+		t.Fatalf("active after deactivation %d %s", r.Code, r.Body)
+	}
+	var actions []string
+	if err := database.Model(&db.AuditLog{}).Order("id").Pluck("action", &actions).Error; err != nil {
+		t.Fatal(err)
+	}
+	if joined := strings.Join(actions, ","); !strings.Contains(joined, "dist_activate") || !strings.Contains(joined, "dist_deactivate") {
+		t.Fatalf("activation audit missing: %v", actions)
 	}
 }
 

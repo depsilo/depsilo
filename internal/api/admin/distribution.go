@@ -31,10 +31,13 @@ type distributionStore interface {
 	Prune(context.Context) (int64, error)
 	PrepareExport(context.Context, string) (*distribution.Export, error)
 	Import(context.Context, io.Reader, string) (*distribution.ImportResult, error)
+	Activate(context.Context, string) (*distribution.Set, error)
+	Deactivate(context.Context, string) error
+	ActiveSets() []distribution.ActiveSet
 }
 
-// DistributionHandler exposes an operator-owned preparation catalog. It does
-// not publish package routes or accept a remotely trusted transfer bundle.
+// DistributionHandler exposes the operator-owned dependency-set catalog. Only
+// an explicit activation makes a set's wheels available on the PyPI route.
 type DistributionHandler struct {
 	store distributionStore
 	db    *gorm.DB
@@ -93,7 +96,6 @@ func (h *DistributionHandler) List(c *gin.Context) {
 		Usage: contract.DistributionStorageUsage{
 			Bytes: usage.Bytes, QuotaBytes: usage.QuotaBytes, Objects: usage.Objects, Sets: usage.Sets,
 		},
-		Scope: "catalog_only", Serving: false,
 	})
 }
 
@@ -178,9 +180,51 @@ func (h *DistributionHandler) Prune(c *gin.Context) {
 		return
 	}
 	h.audit(c, "dist_prune", fmt.Sprintf("removed_bytes:%d", removed))
-	c.JSON(http.StatusOK, contract.DistributionPruneResponse{
-		RemovedBytes: removed, Scope: "catalog_only", Serving: false,
-	})
+	c.JSON(http.StatusOK, contract.DistributionPruneResponse{RemovedBytes: removed})
+}
+
+// Activate serves a content-verified set revision on the PyPI route, replacing
+// the active revision of the same name.
+func (h *DistributionHandler) Activate(c *gin.Context) {
+	if !h.enabled(c) || !distributionID(c, "id") {
+		return
+	}
+	set, err := h.store.Activate(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		writeDistributionError(c, err)
+		return
+	}
+	h.audit(c, "dist_activate", set.ID)
+	c.JSON(http.StatusOK, toDistributionSet(set))
+}
+
+// Deactivate stops serving a set name. Its revisions stay in the catalog.
+func (h *DistributionHandler) Deactivate(c *gin.Context) {
+	if !h.enabled(c) {
+		return
+	}
+	if err := h.store.Deactivate(c.Request.Context(), c.Param("name")); err != nil {
+		writeDistributionError(c, err)
+		return
+	}
+	h.audit(c, "dist_deactivate", c.Param("name"))
+	c.Status(http.StatusNoContent)
+}
+
+// Active lists the set revisions the PyPI route serves.
+func (h *DistributionHandler) Active(c *gin.Context) {
+	if !h.enabled(c) {
+		return
+	}
+	sets := h.store.ActiveSets()
+	response := contract.DistributionActiveResponse{Sets: make([]contract.DistributionActiveSet, 0, len(sets))}
+	for _, set := range sets {
+		response.Sets = append(response.Sets, contract.DistributionActiveSet{
+			Name: set.Name, SetID: set.SetID, Revision: set.Revision, ActivatedAt: set.ActivatedAt,
+			Files: set.Files, Projects: set.Projects,
+		})
+	}
+	c.JSON(http.StatusOK, response)
 }
 
 // Export streams a signed full bundle with an exact Content-Length. If content
@@ -283,8 +327,18 @@ func formatExportBytes(bytes int64) string {
 
 // Import accepts a streamed bundle body. Its size is bounded by the signed
 // declarations and the configured storage limit, not by a request body cap.
+// With ?activate=true a successfully imported set is also activated.
 func (h *DistributionHandler) Import(c *gin.Context) {
 	if !h.enabled(c) {
+		return
+	}
+	activate := false
+	switch c.Query("activate") {
+	case "", "false":
+	case "true":
+		activate = true
+	default:
+		c.JSON(http.StatusBadRequest, gin.H{"code": "BAD_REQUEST", "message": "activate must be true or false"})
 		return
 	}
 	result, err := h.store.Import(c.Request.Context(), c.Request.Body, requestUsername(c))
@@ -301,7 +355,19 @@ func (h *DistributionHandler) Import(c *gin.Context) {
 		return
 	}
 	h.audit(c, "dist_import", result.SetID)
-	c.JSON(http.StatusOK, toDistributionImportResult(result))
+	response := toDistributionImportResult(result)
+	if activate {
+		set, err := h.store.Activate(c.Request.Context(), result.SetID)
+		if err != nil {
+			status, code, message := distributionErrorResponse(err)
+			h.auditStatus(c, "dist_activate_failed", result.SetID, status)
+			c.JSON(status, gin.H{"code": code, "message": "imported, but " + message, "import": response})
+			return
+		}
+		h.audit(c, "dist_activate", result.SetID)
+		response.Set, response.Activated = toDistributionSet(set), true
+	}
+	c.JSON(http.StatusOK, response)
 }
 
 // Storage and archive errors can contain paths; log only the error class.
@@ -350,6 +416,16 @@ func distributionErrorResponse(err error) (int, string, string) {
 		status, code, message = http.StatusRequestEntityTooLarge, "QUOTA_EXCEEDED", "distribution storage or object limit exceeded"
 	case errors.Is(err, distribution.ErrIntegrity):
 		status, code, message = http.StatusUnprocessableEntity, "INTEGRITY_FAILED", "object length or SHA-256 verification failed"
+	case errors.Is(err, distribution.ErrUnservable):
+		// The message holds only validated filenames and fixed text.
+		status, code, message = http.StatusUnprocessableEntity, "SET_NOT_SERVABLE", err.Error()
+	case errors.Is(err, distribution.ErrServingConflict):
+		status, code, message = http.StatusConflict, "DISTRIBUTION_CONFLICT", "another active dependency set serves different content under the same filename"
+		var conflict *distribution.ServingConflictError
+		if errors.As(err, &conflict) {
+			// Both values passed the manifest's filename and identifier rules.
+			message = fmt.Sprintf("%s is already served by active set %q with different content; deactivate it or use the same file", conflict.Filename, conflict.SetName)
+		}
 	case errors.Is(err, distribution.ErrIncomplete):
 		status, code, message = http.StatusConflict, "SET_INCOMPLETE", "dependency set contains missing or invalid objects; inspect and upload the declared content"
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):

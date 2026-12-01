@@ -80,9 +80,10 @@ type DistributionProvenance struct {
 	ImportedAt  time.Time `json:"imported_at"`
 }
 
-// DistributionSet answers GET /admin/distribution/sets/:id and set staging.
-// Provenance is present only for an imported set. No install qualification
-// runs yet, so InstallValidation is always "not_run" and Serving is false.
+// DistributionSet answers GET /admin/distribution/sets/:id, set staging and
+// activation. Provenance is present only for an imported set. Serving is true
+// while this revision is the active one of its name. No install qualification
+// runs yet, so InstallValidation is always "not_run".
 type DistributionSet struct {
 	ID                string                       `json:"id"`
 	Name              string                       `json:"name"`
@@ -124,17 +125,13 @@ type DistributionStorageUsage struct {
 	Sets       int64 `json:"sets"`
 }
 
-// DistributionSetListResponse answers GET /admin/distribution/sets. The
-// catalog prepares sets but serves no package routes: Scope is always
-// "catalog_only" and Serving is false.
+// DistributionSetListResponse answers GET /admin/distribution/sets.
 type DistributionSetListResponse struct {
 	Items   []DistributionSetSummary `json:"items"`
 	Total   int64                    `json:"total"`
 	Page    int                      `json:"page"`
 	PerPage int                      `json:"per_page"`
 	Usage   DistributionStorageUsage `json:"usage"`
-	Scope   string                   `json:"scope" tstype:"'catalog_only'"`
-	Serving bool                     `json:"serving"`
 }
 
 // DistributionUploadResult answers PUT
@@ -166,9 +163,24 @@ type DistributionVerification struct {
 
 // DistributionPruneResponse answers POST /admin/distribution/prune.
 type DistributionPruneResponse struct {
-	RemovedBytes int64  `json:"removed_bytes"`
-	Scope        string `json:"scope" tstype:"'catalog_only'"`
-	Serving      bool   `json:"serving"`
+	RemovedBytes int64 `json:"removed_bytes"`
+}
+
+// DistributionActiveSet is one set revision the PyPI route serves.
+type DistributionActiveSet struct {
+	Name        string    `json:"name"`
+	SetID       string    `json:"set_id"`
+	Revision    string    `json:"revision"`
+	ActivatedAt time.Time `json:"activated_at"`
+	Files       int       `json:"files"`
+	Projects    []string  `json:"projects"`
+}
+
+// DistributionActiveResponse answers GET /admin/distribution/active. Every
+// project listed under an active set is answered only from the active sets,
+// never from an Upstream.
+type DistributionActiveResponse struct {
+	Sets []DistributionActiveSet `json:"sets"`
 }
 
 // DistributionExportUsage answers GET /admin/distribution/usage: the current
@@ -195,4 +207,8 @@ type DistributionImportResult struct {
 	ReusedObjects  int                       `json:"reused_objects"`
 	Verification   *DistributionVerification `json:"verification,omitempty"`
 	Set            *DistributionSet          `json:"set,omitempty"`
+	// Activated is true when the import was asked to activate the set and
+	// did. A refused activation is an error response carrying this result;
+	// the imported set stays in the catalog.
+	Activated bool `json:"activated"`
 }

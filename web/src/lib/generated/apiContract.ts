@@ -588,9 +588,10 @@ export interface DistributionProvenance {
   imported_at: string;
 }
 /**
- * DistributionSet answers GET /admin/distribution/sets/:id and set staging.
- * Provenance is present only for an imported set. No install qualification
- * runs yet, so InstallValidation is always "not_run" and Serving is false.
+ * DistributionSet answers GET /admin/distribution/sets/:id, set staging and
+ * activation. Provenance is present only for an imported set. Serving is true
+ * while this revision is the active one of its name. No install qualification
+ * runs yet, so InstallValidation is always "not_run".
  */
 export interface DistributionSet {
   id: string;
@@ -635,9 +636,7 @@ export interface DistributionStorageUsage {
   sets: number /* int64 */;
 }
 /**
- * DistributionSetListResponse answers GET /admin/distribution/sets. The
- * catalog prepares sets but serves no package routes: Scope is always
- * "catalog_only" and Serving is false.
+ * DistributionSetListResponse answers GET /admin/distribution/sets.
  */
 export interface DistributionSetListResponse {
   items: DistributionSetSummary[];
@@ -645,8 +644,6 @@ export interface DistributionSetListResponse {
   page: number /* int */;
   per_page: number /* int */;
   usage: DistributionStorageUsage;
-  scope: 'catalog_only';
-  serving: boolean;
 }
 /**
  * DistributionUploadResult answers PUT
@@ -683,8 +680,25 @@ export interface DistributionVerification {
  */
 export interface DistributionPruneResponse {
   removed_bytes: number /* int64 */;
-  scope: 'catalog_only';
-  serving: boolean;
+}
+/**
+ * DistributionActiveSet is one set revision the PyPI route serves.
+ */
+export interface DistributionActiveSet {
+  name: string;
+  set_id: string;
+  revision: string;
+  activated_at: string;
+  files: number /* int */;
+  projects: string[];
+}
+/**
+ * DistributionActiveResponse answers GET /admin/distribution/active. Every
+ * project listed under an active set is answered only from the active sets,
+ * never from an Upstream.
+ */
+export interface DistributionActiveResponse {
+  sets: DistributionActiveSet[];
 }
 /**
  * DistributionExportUsage answers GET /admin/distribution/usage: the current
@@ -713,6 +727,12 @@ export interface DistributionImportResult {
   reused_objects: number /* int */;
   verification?: DistributionVerification;
   set?: DistributionSet;
+  /**
+   * Activated is true when the import was asked to activate the set and
+   * did. A refused activation is an error response carrying this result;
+   * the imported set stays in the catalog.
+   */
+  activated: boolean;
 }
 
 //////////
