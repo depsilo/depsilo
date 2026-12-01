@@ -89,7 +89,7 @@ func TestDistributionCLIStagesStreamsAndResumesExactManifest(t *testing.T) {
 		output, code := captureCLIStdout(t, func() int {
 			return Run("distribution", []string{"stage", "--objects", objectDir, "--url", server.URL, "--manifest", manifestPath, "--json"})
 		})
-		if code != 0 || !strings.Contains(output, `"scope": "catalog_only"`) || !strings.Contains(output, `"install_validation": "not_run"`) || !strings.Contains(output, id) {
+		if code != 0 || !strings.Contains(output, `"serving": false`) || !strings.Contains(output, `"install_validation": "not_run"`) || !strings.Contains(output, id) {
 			t.Fatalf("stage code=%d output=%s", code, output)
 		}
 	}
@@ -173,7 +173,7 @@ func TestDistributionCLIOperatorCommandsAndIncompleteExit(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/v1/admin/distribution/sets":
-			_, _ = io.WriteString(w, `{"items":[],"scope":"catalog_only"}`)
+			_, _ = io.WriteString(w, `{"items":[]}`)
 		case "GET /api/v1/admin/distribution/sets/" + id:
 			_, _ = io.WriteString(w, `{"content_status":"staged"}`)
 		case "POST /api/v1/admin/distribution/sets/" + id + "/verify":
@@ -182,6 +182,12 @@ func TestDistributionCLIOperatorCommandsAndIncompleteExit(t *testing.T) {
 			w.WriteHeader(204)
 		case "POST /api/v1/admin/distribution/prune":
 			_, _ = io.WriteString(w, `{"removed_bytes":5,"serving":false}`)
+		case "POST /api/v1/admin/distribution/sets/" + id + "/activate":
+			_, _ = io.WriteString(w, `{"id":"`+id+`","serving":true}`)
+		case "DELETE /api/v1/admin/distribution/active/python":
+			w.WriteHeader(204)
+		case "GET /api/v1/admin/distribution/active":
+			_, _ = io.WriteString(w, `{"sets":[{"name":"python","projects":["requests"]}]}`)
 		case "GET /api/v1/admin/distribution/usage":
 			_, _ = io.WriteString(w, `{"unlimited":false,"bundle_limit_bytes":524288000,"monthly_limit_bytes":5368709120,"used_bytes":0,"resets_at":"2026-12-01T00:00:00Z"}`)
 		default:
@@ -194,14 +200,32 @@ func TestDistributionCLIOperatorCommandsAndIncompleteExit(t *testing.T) {
 		command  string
 		want     int
 		contains string
-	}{{"list", 0, "items"}, {"inspect", 0, "staged"}, {"verify", 1, "incomplete"}, {"delete", 0, "deleted"}, {"prune", 0, "removed_bytes"}, {"usage", 0, "monthly_limit_bytes"}} {
+	}{{"list", 0, "items"}, {"inspect", 0, "staged"}, {"verify", 1, "incomplete"}, {"delete", 0, "deleted"}, {"prune", 0, "removed_bytes"}, {"usage", 0, "monthly_limit_bytes"},
+		{"activate", 0, `"serving": true`}, {"deactivate", 0, "deactivated"}, {"active", 0, "requests"}} {
 		args := []string{tc.command, "--url", server.URL, "--json"}
-		if tc.command != "list" && tc.command != "prune" && tc.command != "usage" {
+		switch tc.command {
+		case "list", "prune", "usage", "active":
+		case "deactivate":
+			args = append(args, "python")
+		default:
 			args = append(args, id)
 		}
 		out, code := captureCLIStdout(t, func() int { return Run("distribution", args) })
 		if code != tc.want || !strings.Contains(out, tc.contains) {
 			t.Fatalf("%s code=%d output=%s", tc.command, code, out)
+		}
+	}
+}
+
+func TestDistributionCLIRejectsMisplacedActivationArguments(t *testing.T) {
+	for _, args := range [][]string{
+		{"deactivate", "../python"},
+		{"deactivate", "Python"},
+		{"activate", "python"},
+		{"verify", "--activate", strings.Repeat("a", 64)},
+	} {
+		if _, code := captureCLIStdout(t, func() int { return Run("distribution", append(args, "--url", "http://127.0.0.1:1", "--json")) }); code != 1 {
+			t.Fatalf("%v was accepted", args)
 		}
 	}
 }

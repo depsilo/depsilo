@@ -132,6 +132,14 @@ func TestDistributionCLITransfersBundleBetweenInstances(t *testing.T) {
 	if set, err := target.Get(context.Background(), id); err != nil || set.ContentStatus != "content_verified" {
 		t.Fatalf("imported set: %+v %v", set, err)
 	}
+	// The fixture's content-only object is no wheel, so activation is refused
+	// after the import and the command fails with the import state.
+	out, code = captureCLIStdout(t, func() int {
+		return Run("distribution", []string{"import", "--bundle", bundlePath, "--activate", "--url", targetServer.URL, "--json"})
+	})
+	if code == 0 || !strings.Contains(out, "imported, but") || !strings.Contains(out, id) {
+		t.Fatalf("import --activate of an unservable set code=%d output=%s", code, out)
+	}
 }
 
 func TestDistributionCLIExportDiscardsShortDownloads(t *testing.T) {

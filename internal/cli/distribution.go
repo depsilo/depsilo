@@ -30,17 +30,21 @@ func printDistributionHelp() {
 		"       depsilo distribution list [--page N] [--per-page N] [--url URL] [--json]\n" +
 		"       depsilo distribution prune [--url URL] [--json]\n" +
 		"       depsilo distribution usage [--url URL] [--json]\n" +
-		"       depsilo distribution inspect|verify|delete ID [--url URL] [--json]\n" +
+		"       depsilo distribution inspect|verify|delete|activate ID [--url URL] [--json]\n" +
+		"       depsilo distribution deactivate NAME [--url URL] [--json]\n" +
+		"       depsilo distribution active [--url URL] [--json]\n" +
 		"       depsilo distribution export ID --out FILE [--url URL] [--json]\n" +
-		"       depsilo distribution import --bundle FILE [--url URL] [--json]\n" +
+		"       depsilo distribution import --bundle FILE [--activate] [--url URL] [--json]\n" +
 		"       depsilo distribution keygen --out FILE [--json]\n\n" +
 		"Objects are regular files named by their SHA-256 in DIR. Stage is repeatable.\n" +
 		"Delete removes the catalog entry; prune reclaims unreferenced object bytes.\n" +
+		"Activate serves a content-verified set on /pypi/simple/, replacing the active\n" +
+		"revision of the same name; every project in an active set is answered only\n" +
+		"from the active sets. Deactivate stops serving a name; active lists them.\n" +
 		"Export writes a signed full transfer bundle; import accepts it only from a\n" +
-		"configured trusted transfer key and never activates or serves the set.\n" +
+		"configured trusted transfer key and activates it only with --activate.\n" +
 		"Usage reports this UTC month's export allowance; the free edition exports\n" +
-		"bundles up to 500 MiB and 5 GiB per month, and Pro removes both limits.\n" +
-		"This prepares a content-verified catalog only; it does not provide offline package serving.")
+		"bundles up to 500 MiB and 5 GiB per month, and Pro removes both limits.")
 }
 
 func runDistribution(args []string) int {
@@ -55,9 +59,11 @@ func runDistribution(args []string) int {
 	command := args[0]
 	serverURL, manifestPath, objectsPath, id, outPath, bundlePath := getServerURL(), "", "", "", "", ""
 	page, perPage := 1, 20
-	paginationSet := false
+	paginationSet, activateImport := false, false
 	for i := 1; i < len(args); i++ {
 		switch args[i] {
+		case "--activate":
+			activateImport = true
 		case "--url", "--manifest", "--objects", "--page", "--per-page", "--out", "--bundle":
 			option := args[i]
 			i++
@@ -97,8 +103,8 @@ func runDistribution(args []string) int {
 	if command != "list" && paginationSet {
 		return distributionCLIError(jsonMode, errors.New("pagination options are only available for list"))
 	}
-	if (outPath != "" && command != "export" && command != "keygen") || (bundlePath != "" && command != "import") {
-		return distributionCLIError(jsonMode, errors.New("--out is only for export and keygen; --bundle is only for import"))
+	if (outPath != "" && command != "export" && command != "keygen") || ((bundlePath != "" || activateImport) && command != "import") {
+		return distributionCLIError(jsonMode, errors.New("--out is only for export and keygen; --bundle and --activate are only for import"))
 	}
 	if command == "keygen" {
 		if id != "" || manifestPath != "" || objectsPath != "" || outPath == "" {
@@ -110,9 +116,13 @@ func runDistribution(args []string) int {
 		if id != "" || manifestPath == "" || objectsPath == "" {
 			return distributionCLIError(jsonMode, errors.New("stage requires --manifest and --objects"))
 		}
-	} else if command == "list" || command == "prune" || command == "usage" {
+	} else if command == "list" || command == "prune" || command == "usage" || command == "active" {
 		if id != "" || manifestPath != "" || objectsPath != "" {
-			return distributionCLIError(jsonMode, errors.New("list, prune, and usage do not accept a manifest, objects, or identifier"))
+			return distributionCLIError(jsonMode, errors.New("list, prune, usage, and active do not accept a manifest, objects, or identifier"))
+		}
+	} else if command == "deactivate" {
+		if !distributionSetName(id) || manifestPath != "" || objectsPath != "" {
+			return distributionCLIError(jsonMode, errors.New("deactivate requires one set name"))
 		}
 	} else if command == "export" {
 		if !distributionSHA256(id) || manifestPath != "" || objectsPath != "" || outPath == "" {
@@ -122,7 +132,7 @@ func runDistribution(args []string) int {
 		if id != "" || manifestPath != "" || objectsPath != "" || bundlePath == "" {
 			return distributionCLIError(jsonMode, errors.New("import requires --bundle"))
 		}
-	} else if command == "inspect" || command == "verify" || command == "delete" {
+	} else if command == "inspect" || command == "verify" || command == "delete" || command == "activate" {
 		if !distributionSHA256(id) || manifestPath != "" || objectsPath != "" {
 			return distributionCLIError(jsonMode, errors.New("expected one lowercase SHA-256 dependency-set identifier"))
 		}
@@ -156,6 +166,15 @@ func runDistribution(args []string) int {
 		result, err = request(http.MethodPost, "/"+id+"/verify", nil)
 	case "delete":
 		result, err = request(http.MethodDelete, "/"+id, nil)
+	case "activate":
+		result, err = request(http.MethodPost, "/"+id+"/activate", nil)
+	case "deactivate":
+		result, err = distributionRequest(ctx, client, http.MethodDelete, strings.TrimSuffix(base, "/sets")+"/active/"+id, nil)
+		if err == nil {
+			result = []byte(`{"deactivated":true}`)
+		}
+	case "active":
+		result, err = distributionRequest(ctx, client, http.MethodGet, strings.TrimSuffix(base, "/sets")+"/active", nil)
 	case "prune":
 		result, err = distributionRequest(ctx, client, http.MethodPost, strings.TrimSuffix(base, "/sets")+"/prune", nil)
 	case "usage":
@@ -163,7 +182,11 @@ func runDistribution(args []string) int {
 	case "export":
 		result, err = exportDistribution(ctx, client, base+"/"+id+"/bundle", outPath)
 	case "import":
-		result, err = importDistribution(ctx, client, strings.TrimSuffix(base, "/sets")+"/import", bundlePath)
+		endpoint := strings.TrimSuffix(base, "/sets") + "/import"
+		if activateImport {
+			endpoint += "?activate=true"
+		}
+		result, err = importDistribution(ctx, client, endpoint, bundlePath)
 	}
 	if err != nil {
 		return distributionCLIError(jsonMode, err)
@@ -172,7 +195,7 @@ func runDistribution(args []string) int {
 		result = []byte(`{"deleted":true}`)
 	}
 	if !jsonMode {
-		fmt.Println("Dependency-set preparation catalog (package serving and installation validation are not provided):")
+		fmt.Println("Dependency-set catalog (installation validation is not provided):")
 	}
 	var formatted bytes.Buffer
 	if json.Indent(&formatted, result, "", "  ") != nil {
@@ -188,6 +211,14 @@ func runDistribution(args []string) int {
 		}
 		_ = json.Unmarshal(result, &report)
 		if report.ContentStatus != "content_verified" && report.Verification.ContentStatus != "content_verified" {
+			return 1
+		}
+	}
+	if command == "import" && activateImport {
+		var report struct {
+			Activated bool `json:"activated"`
+		}
+		if json.Unmarshal(result, &report) != nil || !report.Activated {
 			return 1
 		}
 	}
@@ -345,7 +376,7 @@ func stageDistribution(request func(string, string, io.Reader) ([]byte, error), 
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(map[string]any{"id": staged.ID, "scope": "catalog_only", "serving": false,
+	return json.Marshal(map[string]any{"id": staged.ID, "serving": false,
 		"provenance_status": "operator_declared", "install_validation": "not_run", "verification": json.RawMessage(verified)})
 }
 
@@ -367,6 +398,20 @@ func distributionObject(root *os.Root, digest string, size int64) (*os.File, err
 		return nil, errors.New("declared object changed during upload preparation")
 	}
 	return file, nil
+}
+
+// distributionSetName matches the manifest's name rule, so a name never
+// carries path separators into the request URL.
+func distributionSetName(value string) bool {
+	if len(value) == 0 || len(value) > 128 || value[0] == '.' || value[0] == '_' || value[0] == '-' {
+		return false
+	}
+	for _, r := range value {
+		if !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9') && r != '.' && r != '_' && r != '-' {
+			return false
+		}
+	}
+	return true
 }
 
 func distributionSHA256(value string) bool {
