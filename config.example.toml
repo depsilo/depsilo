@@ -166,6 +166,13 @@ path = "./data/distribution"
 # access_key = ""
 # secret_key = ""
 
+# 隔离网络模式（重启生效，详见 docs/distribution.md#isolated-mode）。
+# 开启后 /pypi/simple/ 只提供已激活的依赖集，其他包路由返回 503，
+# 不再启动上游健康检查、blocklist/漏洞数据同步和元数据更新。
+# 需要同时开启 [distribution]，且不能与 [cascade] 同时开启。
+[offline]
+enabled = false
+
 # 对已缓存且具备 HTTP 验证器的 PyPI 兼容元数据主动执行条件检查。
 # 不支持可靠变更判定的生态继续依赖正常 TTL 刷新；此任务绝不预拉取制品。
 [upstream_updates]

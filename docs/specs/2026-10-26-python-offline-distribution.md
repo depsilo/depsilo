@@ -2,10 +2,13 @@
 
 **Date:** 2026-10-26
 
-**Status:** implementation plan and acceptance fixture. The catalog and the
-full signed bundle export/import are implemented on `master` and documented in
-[distribution.md](../distribution.md); offline serving, disconnected install,
-and incremental transfer are not shipped. The implemented v1 format binds the
+**Status:** implementation plan and acceptance fixture. The catalog, the full
+signed bundle export/import, activation and local Python serving with an
+isolated mode are implemented and documented in
+[distribution.md](../distribution.md); see
+[the serving spec](2026-11-30-python-offline-serving.md), which also records
+the owner's decision to exempt activated sets from the release-age gate.
+Disconnected install evidence and incremental transfer are not done. The implemented v1 format binds the
 exact set manifest instead of the separate target, input, and source-evidence
 field groups proposed below; those remain open for a later format version.
 

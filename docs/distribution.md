@@ -1,12 +1,15 @@
-# Dependency-set preparation
+# Dependency sets
 
-Depsilo can retain a dependency-set draft and verify its declared content,
-independently of the ordinary package and compiler caches. This is an opt-in
-foundation for [offline delivery](specs/2026-10-26-python-offline-distribution.md),
-not an offline repository. It can export and import signed full
-[transfer bundles](#transfer-bundles), but there is no dependency resolver,
-offline package-serving or installation endpoint, incremental transfer, or
-Admin UI for it yet.
+Depsilo can retain a dependency set and verify its declared content,
+independently of the ordinary package and compiler caches, carry it to another
+instance as a signed full [transfer bundle](#transfer-bundles), and
+[serve](#activate-and-serve) it to native pip on `/pypi/simple/`, including on
+an [isolated network](#isolated-mode). This is the first part of
+[offline delivery](specs/2026-10-26-python-offline-distribution.md). There is
+no dependency resolver, incremental transfer, or Admin UI for it yet. One
+manual disconnected pip install of the
+[fixture](../testground/offline-pypi/README.md) passed; no disconnected
+native-client run is part of the automated checks.
 
 The current draft format accepts PyPI wheels and wheel metadata for an explicit
 Linux/amd64 Python target. The target and source URL are operator declarations;
@@ -115,7 +118,7 @@ Interpret the returned states separately:
 | `content_verified` | All declared objects matched length and SHA-256 at `checked_at` / `verified_at` |
 | `provenance_status: operator_declared` | Source identity has not been independently authenticated |
 | `install_validation: not_run` | No native installation or dependency-closure check has run |
-| `serving: false` | This catalog is not exposed as a package repository |
+| `serving` | Whether this revision is the active one of its name and served on `/pypi/simple/` |
 
 `inspect` and `list` show the last completed check, not continuous storage health.
 Run `verify` again after restoration or suspected corruption. Verification
@@ -146,16 +149,92 @@ matching pre-upgrade database and configuration backup.
 
 Process interruption is covered by atomic object publication and transactional
 catalog updates. This does not promise filesystem durability across power loss.
-The internal active-version pointer is reverified before switching and reading,
-but is deliberately unavailable through CLI/HTTP until offline serving and
-policy checks exist. It does not change existing Snapshot behavior.
+
+## Activate and serve
+
+```bash
+depsilo distribution activate <set-id>
+depsilo distribution active --json
+depsilo distribution deactivate <name>
+```
+
+`activate` verifies every object again, then checks that the set can be served:
+each `.whl.metadata` sidecar has its wheel in the set, each wheel filename
+matches the declared package and version, and each wheel's core metadata is
+readable. It reads `Requires-Python` from the sidecar, or from the wheel's
+`.dist-info/METADATA` when there is none. A set that fails returns
+`422 SET_NOT_SERVABLE` naming the file. One revision per name is active;
+activating another revision of the same name replaces it in one transaction,
+and activating the older one again rolls back. Deactivating keeps the revision
+in the catalog. An active revision cannot be deleted.
+
+Several names can be active at once. Two active sets may contain the same file
+only with the same bytes; a different SHA-256 under one filename returns
+`409 DISTRIBUTION_CONFLICT` naming the file and the set that already serves it.
+
+### What clients see
+
+Active sets are served on the ordinary PyPI route, so clients keep the index
+URL the Portal shows. The precedence is per project:
+
+- A project in any active set is answered **only** from the active sets. Its
+  index lists their wheels; a version that is not in a set is missing to the
+  client and never fetched from an Upstream. This applies to every client of
+  the instance.
+- A project in no active set is proxied as usual on a connected instance and
+  answered `404` in [isolated mode](#isolated-mode).
+
+Project pages are PEP 503 HTML or PEP 691 JSON. Each wheel advertises its
+SHA-256, `data-requires-python` and, with a sidecar, `data-core-metadata`
+(PEP 658). They carry no `upload-time` or `yanked` state. File URLs have the
+form `/pypi/files/_dist/<set-id>/<sha256>/<filename>`; after the set stops
+being active an old URL answers `404 DISTRIBUTION_SET_INACTIVE`, and fetching
+the project page again gives the current one.
+
+Served bytes are checked against their length and SHA-256 while streaming. On
+a mismatch the response ends before its last byte, so a client never receives
+a complete corrupt file, and the server logs it; run `verify` to find the
+damaged object. Missing content answers `500 DISTRIBUTION_CONTENT_INVALID`.
+Access log rows record these deliveries as hits from
+`distribution:<name>@<revision>`.
+
+### Policy
+
+An operator who activates a set vouches for its contents, so the minimum
+release age does not apply to it. The known-malicious blocklist, snapshot-only
+mode and package rules still apply, using this instance's own data, and a
+refusal answers `451` as on other routes.
+
+### Isolated mode
+
+```toml
+[offline]
+enabled = true
+```
+
+Set this on an instance without internet access and restart. It requires
+`[distribution] enabled = true` and cannot be combined with
+`[cascade] enabled = true`. In isolated mode:
+
+- `/pypi/simple/` lists only the projects of the active sets; any other PyPI
+  project or file answers `404`.
+- Every other package route, extra index and the Docker registry answer
+  `503 OFFLINE_NO_UPSTREAM`.
+- Upstream health checks, the blocklist and advisory sync, and proactive
+  metadata updates do not start. Policy checks use the data last synced before
+  the instance was isolated.
+- `/health` reports `"offline": true`, and `depsilo status` shows the mode.
+
+Nothing in this mode contacts an Upstream; an automated test asserts that no
+request leaves the instance.
 
 ## Transfer bundles
 
 A transfer bundle moves one content-verified set between instances. Export and
 import are full transfers: every object is carried, and no baseline or
-increment is negotiated. Import never activates or serves the set; it ends in
-the same `content_verified` / `serving: false` state as a local `stage`.
+increment is negotiated. Import ends in the same `content_verified` /
+`serving: false` state as a local `stage`, unless it is asked to activate the
+set.
 
 ### Keys and trust
 
@@ -243,6 +322,14 @@ does the set report `provenance_status: preparer_attested` and a `provenance`
 record with the signer key ID. This attests what a trusted preparer declared; it is
 not an upstream signature, a release timestamp, or install evidence.
 
+`--activate` also [activates](#activate-and-serve) the set once the import
+succeeded. If activation is refused, the command fails with the import result
+and the reason; the imported set stays in the catalog, inactive.
+
+```bash
+depsilo distribution import --bundle python-v1.depsilo-bundle.tar --activate --json
+```
+
 ### Format v1
 
 A bundle is an uncompressed tar archive. Its members appear in this exact
@@ -267,7 +354,7 @@ than 8 GiB, the USTAR member limit.
 
 All routes are under `/api/v1/admin/distribution`. Reads use existing Admin read
 permissions; mutations additionally require the `admin` role. Anonymous access
-is denied. There are no public package-download routes for this catalog.
+is denied. Active sets are downloaded through the [PyPI route](#what-clients-see).
 
 | Method and path | Action |
 | --- | --- |
@@ -280,7 +367,10 @@ is denied. There are no public package-download routes for this catalog.
 | `POST /prune` | Reclaim unreferenced owned bytes |
 | `GET /sets/:id/bundle` | Stream a signed full transfer bundle (`admin` role; metered without Pro) |
 | `GET /usage` | This UTC month's export allowance |
-| `POST /import` | Stream a transfer bundle as the request body (`application/x-tar`) |
+| `POST /import?activate=true` | Stream a transfer bundle as the request body (`application/x-tar`); `activate=true` also activates it |
+| `POST /sets/:id/activate` | Verify and activate a set revision |
+| `GET /active` | Active set revisions with their projects and file counts |
+| `DELETE /active/:name` | Stop serving a set name |
 
 The server records successful mutations in the existing audit stream. Request
 bodies, credentials, and local storage paths are not included in these entries.
