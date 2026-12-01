@@ -3,9 +3,12 @@
 package distribution_test
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -108,8 +111,7 @@ func TestDistributionS3StoreContract(t *testing.T) {
 	f.store = f.newStore(t, retained)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	stableBytes := []byte("published content must survive failed multipart uploads")
-	stable := contentObject(stableBytes, "stable")
+	stableBytes, stable := wheelObject(t, "stable", "1.0", "")
 	old, err := f.store.Stage(ctx, manifestBytes(t, "python", "v1", stable), "s3-contract")
 	if err != nil {
 		t.Fatal(err)
@@ -122,8 +124,7 @@ func TestDistributionS3StoreContract(t *testing.T) {
 	}
 	// More than the existing S3 transport's 8 MiB part size: every failing
 	// stream below observes an actual in-progress upload before failing.
-	payload := bytes.Repeat([]byte("m"), (8<<20)+257)
-	large := contentObject(payload, "large")
+	payload, large := paddedWheelObject(t, "large", "1.0", (8<<20)+257)
 	candidate, err := f.store.Stage(ctx, manifestBytes(t, "python", "v2", stable, large), "s3-contract")
 	if err != nil {
 		t.Fatal(err)
@@ -172,8 +173,8 @@ func TestDistributionS3StoreContract(t *testing.T) {
 			if usage, err := f.store.Usage(ctx); err != nil || usage.Bytes != stable.Size || usage.Objects != 1 {
 				t.Fatalf("failed upload changed accounted content: %+v, %v", usage, err)
 			}
-			if active, err := f.store.Active(ctx, "python"); err != nil || active.ID != old.ID {
-				t.Fatalf("failed upload changed previously active content: %+v, %v", active, err)
+			if report, err := f.store.Verify(ctx, old.ID); err != nil || report.ContentStatus != "content_verified" || activePointer(t, f, "python") != old.ID {
+				t.Fatalf("failed upload changed previously active content: %+v, %v", report, err)
 			}
 		})
 	}
@@ -205,8 +206,8 @@ func TestDistributionS3StoreContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.store = f.newStore(t, reopened)
-	if active, err := f.store.Active(ctx, "python"); err != nil || active.ID != candidate.ID || active.Serving {
-		t.Fatalf("reopened active content: %+v, %v", active, err)
+	if active := f.store.ActiveSets(); len(active) != 1 || active[0].SetID != candidate.ID {
+		t.Fatalf("reopened active content: %+v", active)
 	}
 	if err := f.store.Delete(ctx, candidate.ID); !errors.Is(err, distribution.ErrActive) {
 		t.Fatalf("active catalog deletion = %v, want ErrActive", err)
@@ -233,8 +234,8 @@ func TestDistributionS3StoreContract(t *testing.T) {
 	if usage, err := f.store.Usage(ctx); err != nil || usage.Bytes != stable.Size || usage.Objects != 1 || usage.Sets != 1 {
 		t.Fatalf("post-prune retained usage: %+v, %v", usage, err)
 	}
-	if active, err := f.store.Active(ctx, "python"); err != nil || active.ID != next.ID {
-		t.Fatalf("prune damaged shared active content: %+v, %v", active, err)
+	if report, err := f.store.Verify(ctx, next.ID); err != nil || report.ContentStatus != "content_verified" || activePointer(t, f, "python") != next.ID {
+		t.Fatalf("prune damaged shared active content: %+v, %v", report, err)
 	}
 	if pending := pendingDistributionMultipart(t, ctx, client, cfg.Storage.Bucket, ""); pending != 0 {
 		t.Fatalf("lifecycle left %d pending multipart uploads", pending)
@@ -356,5 +357,33 @@ func TestDistributionS3TransferRoundTrip(t *testing.T) {
 	}
 	if summary, err := distribution.InspectBundle(ctx, bytes.NewReader(again.Bytes())); err != nil || summary.SetID != set.ID {
 		t.Fatalf("S3 re-export inspect: %+v %v", summary, err)
+	}
+}
+
+// paddedWheelObject is a valid wheel larger than one multipart part: an
+// uncompressed padding entry beside its METADATA.
+func paddedWheelObject(t *testing.T, project, version string, padding int) ([]byte, distribution.Object) {
+	t.Helper()
+	var buf bytes.Buffer
+	archive := zip.NewWriter(&buf)
+	dist := project + "-" + version
+	entry, err := archive.Create(dist + ".dist-info/METADATA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.WriteString(entry, metadataText(project, version, ""))
+	pad, err := archive.CreateHeader(&zip.FileHeader{Name: project + "/padding.bin", Method: zip.Store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = pad.Write(bytes.Repeat([]byte("m"), padding))
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data := buf.Bytes()
+	digest := sha256.Sum256(data)
+	return data, distribution.Object{
+		SHA256: hex.EncodeToString(digest[:]), Size: int64(len(data)), Kind: "wheel",
+		Filename: dist + "-py3-none-any.whl", Package: project, Version: version,
 	}
 }

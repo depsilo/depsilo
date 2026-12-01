@@ -129,9 +129,9 @@ func TestTransferRoundTripPreservesIdentityAndRecordsSigner(t *testing.T) {
 
 func TestImportNeverChangesTheActiveRevision(t *testing.T) {
 	f := newTransferFixture(t)
-	old := contentObject([]byte("previous revision"), "previous")
+	data, old := wheelObject(t, "previous", "1.0", "")
 	previous := stageSet(t, f.target, "python", "v1", old)
-	putContent(t, f.target, previous, old, []byte("previous revision"))
+	putContent(t, f.target, previous, old, data)
 	if _, err := f.target.store.Activate(context.Background(), previous.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -142,9 +142,8 @@ func TestImportNeverChangesTheActiveRevision(t *testing.T) {
 	if _, err := f.target.store.Import(context.Background(), bytes.NewReader(raw), "importer"); err != nil {
 		t.Fatal(err)
 	}
-	active, err := f.target.store.Active(context.Background(), "python")
-	if err != nil || active.ID != previous.ID {
-		t.Fatalf("import changed the active revision: %+v %v", active, err)
+	if active := f.target.store.ActiveSets(); len(active) != 1 || active[0].SetID != previous.ID || activePointer(t, f.target, "python") != previous.ID {
+		t.Fatalf("import changed the active revision: %+v", active)
 	}
 }
 
