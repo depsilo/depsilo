@@ -167,6 +167,9 @@ type adapterProvenanceWiring struct {
 	mavenRequired        bool
 	alpineRequired       bool
 	helmRequired         bool
+
+	// pypiLocal serves activated dependency sets ahead of the PyPI Upstreams.
+	pypiLocal pypi.LocalSets
 }
 
 func registerActiveAdapters(root *gin.Engine, project *gin.RouterGroup, definitions []ecosystemDef, pools map[string]*upstream.Pool, cacheMgr *cache.Manager, cacheConfig config.CacheConfig, database *gorm.DB, wiring adapterProvenanceWiring) error {
@@ -195,6 +198,15 @@ func registerActiveAdapters(root *gin.Engine, project *gin.RouterGroup, definiti
 				return fmt.Errorf("pypi adapter does not support blocklist identity coverage")
 			}
 			setter.SetBlocklistCovered(true)
+		}
+		if definition.name == "pypi" && wiring.pypiLocal != nil {
+			setter, ok := handler.(interface {
+				SetLocalSets(pypi.LocalSets, bool)
+			})
+			if !ok {
+				return fmt.Errorf("pypi adapter does not support dependency-set serving")
+			}
+			setter.SetLocalSets(wiring.pypiLocal, false)
 		}
 		if definition.name == "nuget" && wiring.nugetRequired {
 			setter, ok := handler.(interface {

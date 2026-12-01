@@ -64,6 +64,10 @@ type Handler struct {
 	// Large wheels may need more than the generic cache transfer deadline.
 	// Bound stalled reads instead of the total duration of a healthy transfer.
 	artifactIdleTimeout time.Duration
+	// local answers projects of activated dependency sets ahead of the
+	// Upstreams; offline also stops every other request from reaching them.
+	local   LocalSets
+	offline bool
 }
 
 // Options configures one PyPI-compatible route while keeping the public route
@@ -169,6 +173,10 @@ func (h *Handler) Register(rg *gin.RouterGroup) {
 
 // handleSimpleIndex proxies the top-level simple index.
 func (h *Handler) handleSimpleIndex(c *gin.Context) {
+	if h.offline {
+		h.serveLocalProjectList(c)
+		return
+	}
 	ups, err := h.selector.Select(c.Request.Context())
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"code": "ALL_UPSTREAMS_UNHEALTHY", "message": err.Error()})
@@ -202,6 +210,13 @@ func (h *Handler) handlePackageRedirect(c *gin.Context) {
 // handlePackageIndex proxies and caches a package's simple index, rewriting URLs.
 func (h *Handler) handlePackageIndex(c *gin.Context) {
 	pkg := c.Param("package")
+	if (h.local != nil || h.offline) && h.serveLocalProject(c, pkg) {
+		return
+	}
+	if h.offline {
+		h.offlineNotFound(c)
+		return
+	}
 	start := time.Now()
 
 	baseURL := getBaseURL(c)
@@ -368,6 +383,14 @@ func (h *Handler) withClientRepresentation(
 // handleFileDownload proxies and caches package file downloads.
 func (h *Handler) handleFileDownload(c *gin.Context) {
 	filepath := c.Param("filepath")
+	if h.local != nil && strings.HasPrefix(filepath, localFilePrefix) {
+		h.serveLocalFile(c, filepath)
+		return
+	}
+	if h.offline {
+		h.offlineNotFound(c)
+		return
+	}
 	externalTarget, external, err := h.resolveExternalArtifact(filepath)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"code": "NOT_FOUND", "message": "invalid external artifact reference"})
