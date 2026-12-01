@@ -11,6 +11,7 @@ import (
 	"hash"
 	"io"
 	"math"
+	"sync/atomic"
 	"time"
 
 	"depsilo/internal/cache"
@@ -28,13 +29,18 @@ type Store struct {
 	limits   Limits
 	gate     chan struct{}
 	keys     TransferKeys
+	serving  atomic.Pointer[ServingView]
 }
 
 func NewStore(database *gorm.DB, storage cache.Storage, limits Limits) (*Store, error) {
 	if database == nil || storage == nil || limits.MaxObjectBytes <= 0 || limits.MaxObjectBytes == math.MaxInt64 || limits.MaxStorageBytes < limits.MaxObjectBytes {
 		return nil, fmt.Errorf("%w: store dependencies or limits", ErrInvalid)
 	}
-	return &Store{database: database, storage: storage, limits: limits, gate: make(chan struct{}, 1)}, nil
+	s := &Store{database: database, storage: storage, limits: limits, gate: make(chan struct{}, 1)}
+	if err := s.reloadServing(context.Background()); err != nil {
+		return nil, fmt.Errorf("load active dependency sets: %w", err)
+	}
+	return s, nil
 }
 
 // ConfigureTransfer installs startup-loaded transfer keys. Call it before the
@@ -125,10 +131,22 @@ func (s *Store) view(ctx context.Context, record db.DistributionSet) (*Set, erro
 	if err := s.database.WithContext(ctx).Where("set_id = ?", record.ID).Limit(1).Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	if len(rows) == 0 {
-		return setView(record, nil)
+	var provenance *db.DistributionSetProvenance
+	if len(rows) > 0 {
+		provenance = &rows[0]
 	}
-	return setView(record, &rows[0])
+	view, err := setView(record, provenance)
+	if err != nil {
+		return nil, err
+	}
+	view.Serving, err = s.isActive(ctx, record.ID)
+	return view, err
+}
+
+func (s *Store) isActive(ctx context.Context, id string) (bool, error) {
+	var count int64
+	err := s.database.WithContext(ctx).Model(&db.DistributionActiveSet{}).Where("set_id = ?", id).Count(&count).Error
+	return count > 0, err
 }
 
 func setView(record db.DistributionSet, provenance *db.DistributionSetProvenance) (*Set, error) {
@@ -202,12 +220,23 @@ func (s *Store) List(ctx context.Context, limit, offset int) ([]Set, int64, erro
 	for i := range provenance {
 		byID[provenance[i].SetID] = &provenance[i]
 	}
+	var active []db.DistributionActiveSet
+	if len(ids) > 0 {
+		if err := s.database.WithContext(ctx).Where("set_id IN ?", ids).Find(&active).Error; err != nil {
+			return nil, 0, err
+		}
+	}
+	serving := make(map[string]bool, len(active))
+	for _, a := range active {
+		serving[a.SetID] = true
+	}
 	sets := make([]Set, 0, len(rows))
 	for _, row := range rows {
 		view, err := setView(row, byID[row.ID])
 		if err != nil {
 			return nil, 0, err
 		}
+		view.Serving = serving[row.ID]
 		sets = append(sets, *view)
 	}
 	return sets, total, nil
@@ -387,7 +416,7 @@ func (s *Store) verify(ctx context.Context, id string) (*Verification, error) {
 	if err != nil {
 		return nil, err
 	}
-	result := &Verification{SetID: id, ContentStatus: "content_verified", Issues: []Issue{}, ProvenanceStatus: set.ProvenanceStatus, InstallValidation: "not_run", Serving: false}
+	result := &Verification{SetID: id, ContentStatus: "content_verified", Issues: []Issue{}, ProvenanceStatus: set.ProvenanceStatus, InstallValidation: "not_run", Serving: set.Serving}
 	for _, o := range set.Manifest.Objects {
 		issue, err := s.checkObject(ctx, o)
 		if err != nil {
@@ -411,69 +440,6 @@ func (s *Store) verify(ctx context.Context, id string) (*Verification, error) {
 	return result, nil
 }
 
-// Activate selects a retained catalog revision after a fresh integrity check.
-// It is deliberately not exposed by HTTP/CLI until offline serving and target
-// policy enforcement exist. It does not change the ordinary proxy or Snapshot.
-func (s *Store) Activate(ctx context.Context, id string) (*Set, error) {
-	if err := s.lock(ctx); err != nil {
-		return nil, err
-	}
-	defer s.unlock()
-	report, err := s.verify(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if len(report.Issues) > 0 {
-		return nil, ErrIncomplete
-	}
-	set, err := s.Get(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	tx, release, err := db.BeginDurableTransaction(ctx, s.database)
-	if err != nil {
-		return nil, err
-	}
-	defer release()
-	defer tx.Rollback()
-	active := db.DistributionActiveSet{Name: set.Name, SetID: id, ActivatedAt: time.Now().UTC()}
-	if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "name"}}, DoUpdates: clause.AssignmentColumns([]string{"set_id", "activated_at"})}).Create(&active).Error; err != nil {
-		return nil, err
-	}
-	if err := tx.Commit().Error; err != nil {
-		return nil, err
-	}
-	return set, nil
-}
-
-// Active rechecks durable content; a restored catalog with missing objects
-// remains unavailable rather than silently disabling the selected version.
-func (s *Store) Active(ctx context.Context, name string) (*Set, error) {
-	if err := s.lock(ctx); err != nil {
-		return nil, err
-	}
-	defer s.unlock()
-	var active db.DistributionActiveSet
-	if err := s.database.WithContext(ctx).First(&active, "name = ?", name).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrNotFound
-		}
-		return nil, err
-	}
-	report, err := s.verify(ctx, active.SetID)
-	if err != nil {
-		return nil, err
-	}
-	if len(report.Issues) > 0 {
-		return nil, ErrIncomplete
-	}
-	set, err := s.Get(ctx, active.SetID)
-	if err == nil && set.Name != name {
-		return nil, ErrIntegrity
-	}
-	return set, err
-}
-
 func (s *Store) Delete(ctx context.Context, id string) error {
 	if err := s.lock(ctx); err != nil {
 		return err
@@ -494,6 +460,9 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 			return err
 		}
 		if err := tx.Where("set_id = ?", id).Delete(&db.DistributionSetProvenance{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("set_id = ?", id).Delete(&db.DistributionSetFile{}).Error; err != nil {
 			return err
 		}
 		return tx.Where("id = ?", id).Delete(&db.DistributionSet{}).Error

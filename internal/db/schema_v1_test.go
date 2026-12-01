@@ -272,6 +272,7 @@ func currentSchemaModelsForTest() []any {
 		&DistributionActiveSet{},
 		&DistributionSetProvenance{},
 		&DistributionExport{},
+		&DistributionSetFile{},
 		&AuditExporter{},
 		&DockerImageObservation{},
 	}

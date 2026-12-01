@@ -82,3 +82,20 @@ type DistributionExport struct {
 }
 
 func (DistributionExport) TableName() string { return "distribution_exports" }
+
+// DistributionSetFile is the serving view of one wheel in a set, derived once
+// from the set's immutable content when the set is first activated. Project is
+// the PEP 503 normalized name; MetadataDigest is empty without a sidecar.
+type DistributionSetFile struct {
+	SetID          string `gorm:"primaryKey;size:64;not null" json:"set_id"`
+	Digest         string `gorm:"primaryKey;size:64;not null" json:"digest"`
+	Project        string `gorm:"size:128;not null;index:idx_distribution_set_file_project" json:"project"`
+	Version        string `gorm:"size:128;not null" json:"version"`
+	Filename       string `gorm:"size:255;not null" json:"filename"`
+	Size           int64  `gorm:"not null" json:"size"`
+	RequiresPython string `gorm:"size:256;not null;default:''" json:"requires_python"`
+	MetadataDigest string `gorm:"size:64;not null;default:''" json:"metadata_digest"`
+	MetadataSize   int64  `gorm:"not null;default:0" json:"metadata_size"`
+}
+
+func (DistributionSetFile) TableName() string { return "distribution_set_files" }

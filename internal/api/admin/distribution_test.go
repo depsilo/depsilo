@@ -82,7 +82,7 @@ func distributionAPIRequest(router *gin.Engine, method, path string, body []byte
 }
 
 func TestDistributionAPICatalogLifecycle(t *testing.T) {
-	router, store, database, raw, digest := distributionAPIFixture(t)
+	router, _, database, raw, digest := distributionAPIFixture(t)
 	created := distributionAPIRequest(router, http.MethodPost, "/sets", raw)
 	if created.Code != 201 {
 		t.Fatalf("stage %d: %s", created.Code, created.Body)
@@ -127,7 +127,7 @@ func TestDistributionAPICatalogLifecycle(t *testing.T) {
 	if detail.Code != 200 || !strings.Contains(detail.Body.String(), digest) || detail.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("detail %d %s", detail.Code, detail.Body)
 	}
-	if _, err := store.Activate(context.Background(), set.ID); err != nil {
+	if err := database.Create(&db.DistributionActiveSet{Name: set.Name, SetID: set.ID, ActivatedAt: time.Now().UTC()}).Error; err != nil {
 		t.Fatal(err)
 	}
 	blocked := distributionAPIRequest(router, http.MethodDelete, base, nil)

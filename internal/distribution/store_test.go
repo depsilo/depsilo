@@ -1,6 +1,7 @@
 package distribution_test
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -80,6 +81,47 @@ func contentObject(data []byte, name string) distribution.Object {
 	return distribution.Object{
 		SHA256: hex.EncodeToString(digest[:]), Size: int64(len(data)), Kind: "wheel",
 		Filename: name + "-1.0-py3-none-any.whl", Package: name, Version: "1.0",
+	}
+}
+
+// wheelObject builds a minimal but real wheel: a zip archive whose
+// .dist-info/METADATA declares requiresPython, omitted when empty.
+func wheelObject(t *testing.T, project, version, requiresPython string) ([]byte, distribution.Object) {
+	t.Helper()
+	var buf bytes.Buffer
+	archive := zip.NewWriter(&buf)
+	dist := strings.ReplaceAll(project, "-", "_") + "-" + version
+	entry, err := archive.Create(dist + ".dist-info/METADATA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.WriteString(entry, metadataText(project, version, requiresPython))
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data := buf.Bytes()
+	digest := sha256.Sum256(data)
+	return data, distribution.Object{
+		SHA256: hex.EncodeToString(digest[:]), Size: int64(len(data)), Kind: "wheel",
+		Filename: dist + "-py3-none-any.whl", Package: project, Version: version,
+	}
+}
+
+func metadataText(project, version, requiresPython string) string {
+	text := "Metadata-Version: 2.1\nName: " + project + "\nVersion: " + version + "\n"
+	if requiresPython != "" {
+		text += "Requires-Python: " + requiresPython + "\n"
+	}
+	return text + "\nA long description body.\n"
+}
+
+// sidecarObject is the PEP 658 core-metadata sidecar of a wheel.
+func sidecarObject(wheel distribution.Object, requiresPython string) ([]byte, distribution.Object) {
+	data := []byte(metadataText(wheel.Package, wheel.Version, requiresPython))
+	digest := sha256.Sum256(data)
+	return data, distribution.Object{
+		SHA256: hex.EncodeToString(digest[:]), Size: int64(len(data)), Kind: "metadata",
+		Filename: wheel.Filename + ".metadata", Package: wheel.Package, Version: wheel.Version,
 	}
 }
 
@@ -326,8 +368,8 @@ func activePointer(t *testing.T, f *catalogFixture, name string) string {
 
 func TestStoreActivatePreservesPreviousPointerOnFailure(t *testing.T) {
 	f := newCatalogFixture(t, distribution.Limits{})
-	oldData, newData := []byte("old content-only bytes"), []byte("new content-only bytes")
-	oldObject, newObject := contentObject(oldData, "old"), contentObject(newData, "new")
+	oldData, oldObject := wheelObject(t, "old", "1.0", "")
+	newData, newObject := wheelObject(t, "new", "1.0", "")
 	oldSet := stageSet(t, f, "python", "v1", oldObject)
 	newSet := stageSet(t, f, "python", "v2", newObject)
 	putContent(t, f, oldSet, oldObject, oldData)
@@ -382,10 +424,9 @@ func TestStoreActivatePreservesPreviousPointerOnFailure(t *testing.T) {
 	}
 }
 
-func TestStoreReopenActiveRevalidatesContentAndFailsClosed(t *testing.T) {
+func TestStoreReopenServesActiveSetAndDetectsCorruptBytes(t *testing.T) {
 	f := newCatalogFixture(t, distribution.Limits{})
-	data := []byte("content-only package bytes")
-	o := contentObject(data, "example")
+	data, o := wheelObject(t, "example", "1.0", ">=3.9")
 	set := stageSet(t, f, "python", "v1", o)
 	putContent(t, f, set, o, data)
 	if _, err := f.store.Activate(context.Background(), set.ID); err != nil {
@@ -397,32 +438,44 @@ func TestStoreReopenActiveRevalidatesContentAndFailsClosed(t *testing.T) {
 	}
 	f.openDatabase(t)
 	f.store = f.newStore(t, f.storage)
-	if active, err := f.store.Active(context.Background(), set.Name); err != nil || active.ID != set.ID || active.Serving {
-		t.Fatalf("reopened active state: %+v %v", active, err)
+	file, ok := f.store.ServingView().File(set.ID, o.SHA256)
+	if !ok || file.RequiresPython != ">=3.9" || file.Project != "example" {
+		t.Fatalf("reopened store does not serve the active set: %+v %v", file, ok)
+	}
+	readServed := func() error {
+		r, err := f.store.Open(context.Background(), file.ServedObject)
+		if err != nil {
+			return err
+		}
+		defer r.Close()
+		n, err := io.Copy(io.Discard, r)
+		if err != nil && n >= o.Size {
+			t.Fatalf("all %d bytes were delivered before the integrity failure", n)
+		}
+		return err
+	}
+	if err := readServed(); err != nil {
+		t.Fatalf("intact active content: %v", err)
 	}
 	overwriteContent(t, f, o, bytes.Repeat([]byte("x"), len(data)))
-	if active, err := f.store.Active(context.Background(), set.Name); active != nil || !errors.Is(err, distribution.ErrIncomplete) {
-		t.Fatalf("corrupt active content did not fail closed: %+v %v", active, err)
+	if err := readServed(); !errors.Is(err, distribution.ErrIntegrity) {
+		t.Fatalf("corrupt active content was served without an error: %v", err)
 	}
 	if activePointer(t, f, set.Name) != set.ID {
 		t.Fatal("content failure silently deselected the active revision")
 	}
-	putContent(t, f, set, o, data)
-	if active, err := f.store.Active(context.Background(), set.Name); err != nil || active.ID != set.ID {
-		t.Fatalf("repaired active revision unavailable: %+v %v", active, err)
-	}
 	if err := f.storage.Delete(context.Background(), storageKey(o.SHA256)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.store.Active(context.Background(), set.Name); !errors.Is(err, distribution.ErrIncomplete) {
-		t.Fatalf("restored catalog without bytes did not fail closed: %v", err)
+	if err := readServed(); !errors.Is(err, distribution.ErrIncomplete) {
+		t.Fatalf("missing active content: %v", err)
 	}
 }
 
 func TestStoreDeleteAndPruneRetainSharedAndActiveReferences(t *testing.T) {
 	f := newCatalogFixture(t, distribution.Limits{})
-	sharedData, oldData := []byte("shared content-only bytes"), []byte("old unique content-only bytes")
-	shared, old := contentObject(sharedData, "shared"), contentObject(oldData, "old")
+	sharedData, shared := wheelObject(t, "shared", "1.0", "")
+	oldData, old := wheelObject(t, "old", "1.0", "")
 	first := stageSet(t, f, "python", "v1", shared, old)
 	second := stageSet(t, f, "python", "v2", shared)
 	putContent(t, f, first, shared, sharedData)
