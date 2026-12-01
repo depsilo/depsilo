@@ -6,6 +6,22 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+- Activated dependency sets are served to pip on `/pypi/simple/`.
+  `depsilo distribution activate <set-id>` verifies a set, checks that every
+  wheel matches its declared package and version and has readable core
+  metadata, and serves it; `deactivate <name>` and `active` manage what is
+  served, and `import --activate` imports and activates in one step (Admin
+  API: `POST /sets/:id/activate`, `GET /active`, `DELETE /active/:name`,
+  `POST /import?activate=true`). A project in any active set is answered only
+  from the active sets, for every client of the instance; other projects are
+  proxied as before. Activated sets are exempt from the minimum release age;
+  the blocklist, snapshot-only mode and package rules still apply. Database
+  schema 18 adds the serving view.
+- `[offline] enabled = true` runs an instance on an isolated network: PyPI
+  serves only active sets, other package routes answer
+  `503 OFFLINE_NO_UPSTREAM`, and Upstream health checks, blocklist and
+  advisory sync and metadata updates do not start. `/health` reports
+  `offline`, and `depsilo status` shows the mode.
 - `[audit] retention_days` (default `90`; `0` keeps rows forever) deletes the
   oldest audit rows hourly. **An upgraded instance loses audit history older
   than 90 days on the first sweep unless this is set to `0` first.** Rows an
@@ -75,6 +91,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   connection check.
 
 ### Removed
+- The dependency-set list and prune responses no longer have `scope` and
+  `serving`; each set reports its own `serving` state.
 - The advisory import response no longer has `rules_created`; it was always
   `0`, because importing advisories never creates package rules.
 - `compose.v090-compat.yaml` and the deployment guide's procedure for
