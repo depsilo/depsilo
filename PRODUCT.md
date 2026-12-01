@@ -9,15 +9,16 @@ Self-hosted service with a web Portal, authenticated Admin, and CLI.
 Depsilo serves companies with constrained or costly internet bandwidth,
 Homelab operators, and teams with repeated dependency downloads across
 development machines and CI workers. Operators of isolated networks are a
-target audience for the planned offline dependency-transfer workflow; that
-workflow is not yet available.
+target audience for the offline dependency-transfer workflow, which exists for
+Python in a first form: one manual disconnected pip installation has passed,
+and it is not yet covered by automated or negative native-client runs.
 
 The hands-on Operator may be an individual developer, a technical founder, or
 a DevOps/platform engineer in a small team. They deploy Depsilo, configure
 storage and Upstreams, connect package managers and build machines, review
-service health, and manage supply-chain policy. Planned offline delivery also
-requires preparing dependency sets and transferring them through the
-organization's approved process.
+service health, and manage supply-chain policy. Offline delivery also requires
+preparing dependency sets and transferring them through the organization's
+approved process.
 
 End Users are developers and CI workers whose package installs and builds pass
 through Depsilo. They may never open the UI; they need dependency resolution to
@@ -38,7 +39,8 @@ repeatedly fetching them over constrained links. Its three product goals are:
    the internet connection.
 2. **Deliver dependencies into isolated networks.** Prepare complete dependency
    sets on a connected node, transfer them through an approved offline process,
-   and deliver later changes incrementally. This is planned work.
+   and deliver later changes incrementally. Full Python transfers and serving
+   are implemented; incremental delivery is planned.
 3. **Reuse dependencies through cascade caches.** Let clients and build machines
    use a nearby node whose misses can be filled by a parent node, reducing
    repeated upstream downloads across Homelabs and company networks.
@@ -58,8 +60,8 @@ install a prepared dependency set with external networking unavailable.
 
 Depsilo is a **self-hosted dependency cache and distribution service for company
 networks, isolated networks, and Homelabs**. Shared caching and cascade are
-current capabilities; offline artifact transfer and incremental delivery are
-the next product direction, not shipped features.
+current capabilities; offline Python transfer and serving exist in a first
+form, and incremental delivery is the next product direction.
 
 Security policies, authentication, audit, and project attribution support
 dependable dependency delivery. Their existing protections remain in force;
@@ -76,16 +78,18 @@ pre-1.0 scope; reopening that candidate direction requires a separate ADR.
 | --- | --- | --- |
 | Shared dependency cache | Implemented | Actual upstream bytes and installation time across multiple clean clients, compared with direct access and existing client caches |
 | Cascade reuse | Implemented; Docker OCI excluded | A second child reuses the parent's cached content; measure external traffic at the internet-facing node without adding duplicate savings across levels |
-| Offline dependency delivery | Planned; current snapshots and backups exclude artifact bytes | A complete artifact-and-metadata bundle installs successfully on the declared target environment with no external networking and an empty client cache |
+| Offline dependency delivery | Python: signed full transfer, activation, serving and isolated mode implemented; one manual disconnected pip install of the fixture passed. Snapshots and backups still exclude artifact bytes | A complete artifact-and-metadata bundle installs successfully on the declared target environment with no external networking and an empty client cache |
 | Incremental offline delivery | Planned | A target baseline identifies missing objects; subsequent bundles omit confirmed existing content and update the dependency set safely and repeatably |
 
 An opt-in [dependency-set preparation catalog](docs/distribution.md) now provides
 authenticated CLI/API staging, independent content retention, and streaming
 length/SHA-256 verification. It can also export a signed full transfer bundle
 and import it on an instance that trusts the signer's dedicated Ed25519 key.
-Imported sets are not activated or served to package managers. Offline
-package serving and installation, dependency closure verification, and
-incremental transfer are still planned.
+An activated set is served to pip on the ordinary PyPI route, and an isolated
+mode serves only activated sets without contacting any Upstream; one manual
+disconnected pip installation of the fixture passed. Automated and negative
+native-client runs, dependency closure verification, preparation from a
+requirements file, and incremental transfer are still planned.
 
 The next sequence is to validate shared/cascade reuse, complete one scoped
 offline workflow, then add baseline-based incremental transfer before expanding
@@ -116,7 +120,7 @@ telemetry.
 - Clients on one network can share one instance across many code projects.
   Additional cascade nodes are useful for network locality and cache placement;
   a separate node per code project is not required.
-- The planned isolated-network workflow uses approved offline transfer media
+- The isolated-network workflow uses approved offline transfer media
   or processes. An isolated target must not depend on a reachable parent or
   silently fall back to the public internet.
 - Depsilo may coexist with an existing registry or Upstream. Post-1.0
