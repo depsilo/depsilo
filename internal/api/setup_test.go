@@ -72,7 +72,7 @@ func setupRequest(handler *SetupHandler, remoteAddr, token string, body []byte) 
 
 func TestHealthHandlerSupportsCrossOriginSetupProbe(t *testing.T) {
 	router := gin.New()
-	router.GET("/health", healthHandler)
+	router.GET("/health", healthHandlerFor(false))
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)
 	req.Header.Set("Origin", "http://127.0.0.1:23333")
 	recorder := httptest.NewRecorder()

@@ -120,8 +120,9 @@ type CompileCacheRouteDependencies struct {
 
 func RegisterRoutes(r *gin.Engine, deps Deps) {
 	// Public routes
-	r.GET("/health", healthHandler)
-	r.GET("/live", healthHandler)
+	offline := deps.Config != nil && deps.Config.Offline.Enabled
+	r.GET("/health", healthHandlerFor(offline))
+	r.GET("/live", healthHandlerFor(offline))
 	r.GET("/ready", readinessHandler(deps.DB, deps.Storage, deps.PolicyStatusProvider))
 	r.GET("/metrics", MetricsHandler())
 
@@ -517,15 +518,18 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	adminWrite.POST("/projects/:id/token", projectsHandler.RegenerateToken)
 }
 
-func healthHandler(c *gin.Context) {
-	// Setup may move the service to a different port. Allow the setup page on
-	// the old origin to inspect the status code instead of relying on an opaque
-	// no-cors response, which cannot distinguish a healthy 200 from a 503.
-	c.Header("Access-Control-Allow-Origin", "*")
-	c.Header("Cache-Control", "no-store")
-	c.JSON(http.StatusOK, contract.HealthResponse{
-		Status:  "healthy",
-		Version: version.Version,
-		Uptime:  time.Since(startTime).String(),
-	})
+func healthHandlerFor(offline bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		// Setup may move the service to a different port. Allow the setup page on
+		// the old origin to inspect the status code instead of relying on an opaque
+		// no-cors response, which cannot distinguish a healthy 200 from a 503.
+		c.Header("Access-Control-Allow-Origin", "*")
+		c.Header("Cache-Control", "no-store")
+		c.JSON(http.StatusOK, contract.HealthResponse{
+			Status:  "healthy",
+			Version: version.Version,
+			Uptime:  time.Since(startTime).String(),
+			Offline: offline,
+		})
+	}
 }

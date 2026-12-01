@@ -71,6 +71,33 @@ type Config struct {
 	// Egress holds outbound network declarations for package upstreams and
 	// cascade peers: a default proxy and declared private address ranges.
 	Egress EgressConfig `mapstructure:"egress"`
+	// Offline runs the instance on an isolated network: it serves only
+	// activated dependency sets and never contacts an Upstream.
+	Offline OfflineConfig `mapstructure:"offline"`
+}
+
+// OfflineConfig is the isolated-network mode. When enabled, /pypi/ answers
+// only projects in active dependency sets, every other package route answers
+// 503 OFFLINE_NO_UPSTREAM, and the background tasks that contact the internet
+// (Upstream health checks, blocklist and advisory sync, metadata updates) do
+// not start. It is restart-managed.
+type OfflineConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+}
+
+// ValidateOfflineConfig rejects combinations that would let an isolated
+// instance serve nothing or reach another node.
+func ValidateOfflineConfig(cfg *Config) error {
+	if !cfg.Offline.Enabled {
+		return nil
+	}
+	if !cfg.Distribution.Enabled {
+		return fmt.Errorf("offline.enabled requires distribution.enabled: an isolated instance serves only activated dependency sets")
+	}
+	if cfg.Cascade.Enabled {
+		return fmt.Errorf("offline.enabled cannot be combined with cascade.enabled: an isolated instance neither relays to nor serves cascade peers")
+	}
+	return nil
 }
 
 // CascadeConfig is the operator-facing shape of multi-level cache peering.

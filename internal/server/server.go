@@ -526,7 +526,11 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		}
 		quarantineChecker.SetBlocklist(blocklistStore.QuarantineBridge())
 		quarantineChecker.SetBlocklistMode(blocklistMode)
-		if err := submitBackground("blocklist synchronizer", func(ctx context.Context) {
+		// An isolated instance keeps checking against its last synced data
+		// but never downloads the dataset.
+		if cfg.Offline.Enabled {
+			zap.L().Info("blocklist sync disabled in isolated mode; checks use the last synced data")
+		} else if err := submitBackground("blocklist synchronizer", func(ctx context.Context) {
 			blocklistSyncer.Start(ctx)
 		}); err != nil {
 			return nil, err
@@ -645,7 +649,9 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	resources.closeFetcher = osvFetcher.Close
 	resources.securityScanner = securityScanner
 
-	if secCfg.Enabled {
+	if secCfg.Enabled && cfg.Offline.Enabled {
+		zap.L().Info("security vulnerability scanner disabled in isolated mode")
+	} else if secCfg.Enabled {
 		if err := submitBackground("security scanner", func(ctx context.Context) {
 			security.StartBackgroundScan(ctx, securityScanner, secCfg.ScanInterval)
 		}); err != nil {
@@ -818,11 +824,14 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	if distributionStore != nil {
 		wiring.pypiLocal = distributionStore
 	}
+	wiring.offline = cfg.Offline.Enabled
 	if err := registerActiveAdapters(r, projectGroup, activeDefs, pools, cacheMgr, cfg.Cache, database, wiring); err != nil {
 		return nil, err
 	}
 
-	if len(cfg.Docker.Registries) > 0 {
+	if len(cfg.Docker.Registries) > 0 && cfg.Offline.Enabled {
+		registerOfflineRoutes(r.Group("/v2"))
+	} else if len(cfg.Docker.Registries) > 0 {
 		dockerHandler := dockeradapter.New(cacheMgr, cfg.Cache, database, cfg.Docker, egressPolicy, dockerRegistryDialer)
 		if quarantinePolicy.Threshold("docker") > 0 {
 			dockerHandler.SetProvenanceRequired(true)
@@ -848,6 +857,11 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		}
 	}
 	for _, idx := range cfg.ExtraIndexes {
+		if cfg.Offline.Enabled {
+			registerOfflineRoutes(r.Group("/" + idx.Path))
+			registerOfflineRoutes(projectGroup.Group("/" + idx.Path))
+			continue
+		}
 		idxPool, err := upstream.NewPoolWithOptions(idx.Upstreams, upstream.PoolOptions{Egress: egressPolicy})
 		if err != nil {
 			return nil, fmt.Errorf("create extra index %s pool: %w", idx.Name, err)
@@ -916,7 +930,9 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	// Start router-driven maintenance only after every API, proxy and frontend
 	// route has been registered. Gin's route tree is not safe to mutate while
 	// the producer is already serving internal refresh requests.
-	if cfg.UpstreamUpdates.IsEnabled() {
+	if cfg.Offline.Enabled {
+		zap.L().Info("proactive upstream metadata updates disabled in isolated mode")
+	} else if cfg.UpstreamUpdates.IsEnabled() {
 		interval, enabled, err := config.ParseUpdateCheckInterval(cfg.UpstreamUpdates.CheckInterval)
 		if err != nil {
 			return nil, fmt.Errorf("configure upstream metadata updates: %w", err)
@@ -957,7 +973,11 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	} else if err := config.ClearBootstrapToken(cfg.ConfigPath); err != nil {
 		zap.L().Warn("failed to remove completed bootstrap token", zap.Error(err))
 	}
-	registry.Start(serverCtx)
+	// Upstream health workers probe the internet; an isolated instance never
+	// starts them.
+	if !cfg.Offline.Enabled {
+		registry.Start(serverCtx)
+	}
 
 	go serveHTTP(srv, listener)
 	started = true

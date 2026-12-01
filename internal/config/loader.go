@@ -394,6 +394,9 @@ func decodeViper(v *viper.Viper) (*Config, error) {
 	if err := validateCascadeConfig(cfg); err != nil {
 		return nil, err
 	}
+	if err := ValidateOfflineConfig(cfg); err != nil {
+		return nil, err
+	}
 	// A comma-separated environment list is commonly written "a, b".
 	for _, entries := range [][]string{cfg.Egress.NoProxy, cfg.Egress.PrivateRanges} {
 		for index := range entries {
@@ -611,6 +614,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("compile_cache.storage.type", "local")
 	v.SetDefault("compile_cache.storage.path", "./data/compile-cache")
 	v.SetDefault("distribution.enabled", false)
+	v.SetDefault("offline.enabled", false)
 	v.SetDefault("distribution.max_size_bytes", int64(20)<<30)
 	v.SetDefault("distribution.max_object_bytes", int64(1)<<30)
 	v.SetDefault("distribution.storage.type", "local")
