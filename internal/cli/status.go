@@ -15,6 +15,7 @@ type healthResponse struct {
 	Status  string `json:"status"`
 	Version string `json:"version"`
 	Uptime  string `json:"uptime"`
+	Offline bool   `json:"offline"`
 }
 
 type statsResponse struct {
@@ -112,6 +113,7 @@ func runStatus(args []string) int {
 			"status":         health.Status,
 			"uptime":         health.Uptime,
 			"setup_required": setupRequired,
+			"offline":        health.Offline,
 		}
 		if statsErr == nil && statsStatus == 200 {
 			out["stats"] = stats
@@ -128,7 +130,12 @@ func runStatus(args []string) int {
 	if setupRequired {
 		fmt.Printf("Admin:   no administrator yet; open %s/admin to create one\n", baseURL)
 	}
-	fmt.Printf("Uptime:  %s\n\n", health.Uptime)
+	fmt.Printf("Uptime:  %s\n", health.Uptime)
+	if health.Offline {
+		fmt.Println("Mode:    isolated (offline.enabled): serves only activated dependency sets;")
+		fmt.Println("         Upstream health and blocklist data are not refreshed")
+	}
+	fmt.Println()
 
 	if statsErr == nil && statsStatus == 200 {
 		hitPct := stats.Today.HitRate * 100

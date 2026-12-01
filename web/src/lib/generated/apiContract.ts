@@ -2149,6 +2149,11 @@ export interface HealthResponse {
   status: 'healthy';
   version: string;
   uptime: string;
+  /**
+   * Offline is true in isolated mode: the instance serves only activated
+   * dependency sets and never contacts an Upstream.
+   */
+  offline: boolean;
 }
 /**
  * PublicPackageSummary is one cached package aggregated over its files.

@@ -6,6 +6,9 @@ type HealthResponse struct {
 	Status  string `json:"status" tstype:"'healthy'"`
 	Version string `json:"version"`
 	Uptime  string `json:"uptime"`
+	// Offline is true in isolated mode: the instance serves only activated
+	// dependency sets and never contacts an Upstream.
+	Offline bool `json:"offline"`
 }
 
 // PublicPackageSummary is one cached package aggregated over its files.

@@ -1,0 +1,229 @@
+package server
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"depsilo/internal/config"
+	"depsilo/internal/db"
+	"depsilo/internal/distribution"
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+)
+
+// seedActiveSet stages, uploads and activates one wheel in the database and
+// retained storage the server will open.
+func seedActiveSet(t *testing.T, databasePath string, cfg config.DistributionConfig) ([]byte, distribution.Object, string) {
+	t.Helper()
+	var buf bytes.Buffer
+	archive := zip.NewWriter(&buf)
+	entry, err := archive.Create("localpkg-1.0.dist-info/METADATA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.WriteString(entry, "Metadata-Version: 2.1\nName: localpkg\nVersion: 1.0\n")
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(buf.Bytes())
+	wheel := distribution.Object{SHA256: hex.EncodeToString(sum[:]), Size: int64(buf.Len()), Kind: "wheel",
+		Filename: "localpkg-1.0-py3-none-any.whl", Package: "localpkg", Version: "1.0"}
+	manifest, err := json.Marshal(distribution.Manifest{Format: distribution.ManifestFormat, Name: "python", Revision: "v1", Ecosystem: "pypi",
+		Target:  distribution.Target{OS: "linux", Architecture: "amd64", PythonVersion: "3.11", PythonABI: "cp311", PipVersion: "24.0", ClientImage: "python@sha256:" + strings.Repeat("1", 64)},
+		Objects: []distribution.Object{wheel}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	database, err := db.Open("sqlite", databasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := database.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqlDB.Close()
+	if err := db.AutoMigrate(database); err != nil {
+		t.Fatal(err)
+	}
+	storage, err := distribution.NewStorage(cfg, config.StorageConfig{}, config.StorageConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := distribution.NewStore(database, storage, distribution.Limits{MaxObjectBytes: cfg.MaxObjectBytes, MaxStorageBytes: cfg.MaxSizeBytes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	set, err := store.Stage(ctx, manifest, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Put(ctx, set.ID, wheel.SHA256, bytes.NewReader(buf.Bytes())); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Activate(ctx, set.ID); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes(), wheel, set.ID
+}
+
+func TestOfflineModeServesActiveSetsWithoutContactingAnyUpstream(t *testing.T) {
+	for name, upstreams := range map[string]bool{"with Upstreams configured": true, "without any Upstream": false} {
+		t.Run(name, func(t *testing.T) { checkOfflineMode(t, upstreams) })
+	}
+}
+
+func checkOfflineMode(t *testing.T, withUpstreams bool) {
+	gin.SetMode(gin.TestMode)
+	var outbound atomic.Int64
+	internet := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		outbound.Add(1)
+		t.Errorf("isolated instance contacted %s", r.URL.Path)
+		http.NotFound(w, r)
+	}))
+	defer internet.Close()
+
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	databasePath := filepath.Join(dir, "server.db")
+	retained := config.DistributionConfig{Enabled: true, MaxSizeBytes: 1 << 22, MaxObjectBytes: 1 << 20,
+		Storage: config.StorageConfig{Type: "local", Path: filepath.Join(dir, "retained")}}
+	wheelData, wheel, setID := seedActiveSet(t, databasePath, retained)
+
+	upstreams := ""
+	if withUpstreams {
+		upstreams = fmt.Sprintf(`
+[[pypi.upstreams]]
+name = "internet"
+url = %[1]q
+priority = 1
+probe_mode = "active"
+probe_interval = "1s"
+
+[[npm.upstreams]]
+name = "internet"
+url = %[1]q
+priority = 1
+probe_mode = "active"
+probe_interval = "1s"
+`, internet.URL)
+	}
+	configDocument := fmt.Sprintf(`
+[server]
+host = "127.0.0.1"
+port = 0
+log_level = "error"
+
+[database]
+driver = "sqlite"
+dsn = %[1]q
+
+[storage]
+type = "local"
+path = %[2]q
+
+[distribution]
+enabled = true
+max_size_bytes = 4194304
+max_object_bytes = 1048576
+
+[distribution.storage]
+type = "local"
+path = %[3]q
+
+[offline]
+enabled = true
+
+[access_log]
+rollup_enabled = false
+backfill_on_start = false
+
+[upstream_updates]
+enabled = true
+check_interval = "10ms"
+
+[security]
+enabled = true
+osv_api_url = %[4]q
+scan_interval = "10ms"
+
+[supply_chain.blocklist]
+enabled = true
+mirror_url = %[4]q
+sync_interval = "1m"
+
+[auth]
+enabled = true
+jwt_secret = "integration-test-secret-with-sufficient-length"
+token_ttl = "1h"
+`, databasePath, filepath.Join(dir, "cache"), retained.Storage.Path, internet.URL) + upstreams
+	configPath := filepath.Join(dir, "config.toml")
+	if err := os.WriteFile(configPath, []byte(configDocument), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DEPSILO_CONFIG", configPath)
+	t.Setenv("DEPSILO_ADMIN_PASSWORD", "integration-Test-password-123")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	srv, err := StartServer(ctx, zap.NewAtomicLevel())
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cancel()
+		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer shutdownCancel()
+		if err := Shutdown(shutdownCtx, srv); err != nil {
+			t.Errorf("shutdown server: %v", err)
+		}
+	})
+	get := func(path string) *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		srv.Handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://depsilo.internal"+path, nil))
+		return response
+	}
+
+	fileURL := "/pypi/files/_dist/" + setID + "/" + wheel.SHA256 + "/" + wheel.Filename
+	if page := get("/pypi/simple/localpkg/"); page.Code != http.StatusOK || !strings.Contains(page.Body.String(), fileURL+"#sha256="+wheel.SHA256) {
+		t.Fatalf("active project page: %d %s", page.Code, page.Body.String())
+	}
+	if file := get(fileURL); file.Code != http.StatusOK || !bytes.Equal(file.Body.Bytes(), wheelData) {
+		t.Fatalf("active wheel: %d", file.Code)
+	}
+	if root := get("/pypi/simple/"); root.Code != http.StatusOK || !strings.Contains(root.Body.String(), "localpkg") {
+		t.Fatalf("isolated root index: %d %s", root.Code, root.Body.String())
+	}
+	if missing := get("/pypi/simple/requests/"); missing.Code != http.StatusNotFound {
+		t.Fatalf("uncovered project: %d %s", missing.Code, missing.Body.String())
+	}
+	if withUpstreams {
+		for _, path := range []string{"/npm/express", "/npm/express/-/express-4.0.0.tgz"} {
+			if other := get(path); other.Code != http.StatusServiceUnavailable || !strings.Contains(other.Body.String(), "OFFLINE_NO_UPSTREAM") {
+				t.Fatalf("%s in isolated mode: %d %s", path, other.Code, other.Body.String())
+			}
+		}
+	}
+	// Give every background task several of its configured intervals.
+	time.Sleep(2500 * time.Millisecond)
+	if n := outbound.Load(); n != 0 {
+		t.Fatalf("isolated instance made %d outbound requests", n)
+	}
+}

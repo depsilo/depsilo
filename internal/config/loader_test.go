@@ -606,3 +606,38 @@ func TestLoadAuditRetentionDefaultsAndValidation(t *testing.T) {
 		t.Fatalf("negative audit.retention_days error = %v", err)
 	}
 }
+
+func TestLoadOfflineModeRequiresDistributionAndExcludesCascade(t *testing.T) {
+	setTestJWTSecret(t)
+	dir := t.TempDir()
+	write := func(extra string) {
+		t.Helper()
+		contents := "[database]\ndriver = \"sqlite\"\ndsn = \"" + filepath.ToSlash(filepath.Join(dir, "depsilo.db")) + "\"\n\n" +
+			"[storage]\ntype = \"local\"\npath = \"" + filepath.ToSlash(filepath.Join(dir, "cache")) + "\"\n\n" + extra
+		if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("DEPSILO_CONFIG", filepath.Join(dir, "config.toml"))
+	distribution := "[distribution]\nenabled = true\n\n[distribution.storage]\ntype = \"local\"\npath = \"" + filepath.ToSlash(filepath.Join(dir, "retained")) + "\"\n\n"
+
+	write("[offline]\nenabled = true\n")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "distribution.enabled") {
+		t.Fatalf("offline without distribution: %v", err)
+	}
+	write(distribution + "[offline]\nenabled = true\n")
+	cfg, err := Load()
+	if err != nil || !cfg.Offline.Enabled {
+		t.Fatalf("offline with distribution: %+v %v", cfg, err)
+	}
+	write(distribution)
+	t.Setenv("DEPSILO_OFFLINE_ENABLED", "true")
+	if cfg, err := Load(); err != nil || !cfg.Offline.Enabled {
+		t.Fatalf("offline from the environment: %v", err)
+	}
+	t.Setenv("DEPSILO_OFFLINE_ENABLED", "")
+	write(distribution + "[offline]\nenabled = true\n\n[cascade]\nenabled = true\ntoken = \"" + strings.Repeat("t", 32) + "\"\n")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "offline.enabled cannot be combined with cascade.enabled") {
+		t.Fatalf("offline with cascade: %v", err)
+	}
+}
