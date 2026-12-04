@@ -19,8 +19,11 @@ const chunkBudgetBytes = 500_000
 // Raised to 714 kB for headroom by the first-run surface (browser-language
 // default, first-run and loopback hints, client notes), which measured
 // 712.99 kB after reshaping.
+// Raised to 726 kB by security upgrades with no application change:
+// react-router 8.3.0 -> 8.5.3 (+7.5 kB) and i18next 26.0.1 -> 26.7.2 (+7.9 kB),
+// measured 724.12 kB.
 // Keep <2 kB headroom; the existing 320 kB transfer limit remains unchanged.
-const initialAssetsBudgetBytes = 714_000
+const initialAssetsBudgetBytes = 726_000
 const initialAssetsTransferBudgetBytes = 320_000
 const lazyModules = ['PortalApp-', 'SetupWizard-', 'AdminApp-', 'AdminShell-']
 

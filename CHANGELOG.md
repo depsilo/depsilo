@@ -94,6 +94,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   `beta.1` in the access log, recent downloads, tamper events and the
   connection check.
 
+### Security
+- The embedded web interface uses react-router 8.5.3 and i18next 26.7.2,
+  past the advisories GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj and
+  GHSA-mjj8-rxh9-q8f5 (react-router) and GHSA-6jcc-5g8w-32mx (i18next).
+  Development tooling moves to cross-spawn 7.1.2 and minimatch 11.0.10.
+
 ### Removed
 - The dependency-set list and prune responses no longer have `scope` and
   `serving`; each set reports its own `serving` state.
