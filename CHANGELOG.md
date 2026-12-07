@@ -17,6 +17,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   proxied as before. Activated sets are exempt from the minimum release age;
   the blocklist, snapshot-only mode and package rules still apply. Database
   schema 18 adds the serving view.
+- `depsilo distribution prepare --requirements FILE --python X.Y` builds a
+  dependency set from a requirements file: it runs `pip download` for wheels
+  only in a digest-pinned linux/amd64 Python container against this
+  instance's PyPI route, records the container's Python, ABI and pip versions
+  as the target, and stages and verifies the result. It needs Docker, and
+  refuses index options, editable installs, local paths and direct URLs in the
+  file.
 - `[offline] enabled = true` runs an instance on an isolated network: PyPI
   serves only active sets, other package routes answer
   `503 OFFLINE_NO_UPSTREAM`, and Upstream health checks, blocklist and

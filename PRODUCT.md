@@ -87,9 +87,10 @@ length/SHA-256 verification. It can also export a signed full transfer bundle
 and import it on an instance that trusts the signer's dedicated Ed25519 key.
 An activated set is served to pip on the ordinary PyPI route, and an isolated
 mode serves only activated sets without contacting any Upstream; one manual
-disconnected pip installation of the fixture passed. Automated and negative
-native-client runs, dependency closure verification, preparation from a
-requirements file, and incremental transfer are still planned.
+disconnected pip installation of the fixture passed. `depsilo distribution
+prepare` builds a set from a requirements file with native pip in a target
+container. Automated and negative native-client runs, dependency closure
+verification, and incremental transfer are still planned.
 
 The next sequence is to validate shared/cascade reuse, complete one scoped
 offline workflow, then add baseline-based incremental transfer before expanding

@@ -5,15 +5,18 @@ independently of the ordinary package and compiler caches, carry it to another
 instance as a signed full [transfer bundle](#transfer-bundles), and
 [serve](#activate-and-serve) it to native pip on `/pypi/simple/`, including on
 an [isolated network](#isolated-mode). This is the first part of
-[offline delivery](specs/2026-10-26-python-offline-distribution.md). There is
-no dependency resolver, incremental transfer, or Admin UI for it yet. One
-manual disconnected pip install of the
-[fixture](../testground/offline-pypi/README.md) passed; no disconnected
-native-client run is part of the automated checks.
+[offline delivery](specs/2026-10-26-python-offline-distribution.md).
+[`prepare`](#prepare-from-a-requirements-file) builds a set from a
+requirements file with native pip; Depsilo itself has no dependency resolver.
+There is no incremental transfer or Admin UI for it yet. Manual disconnected
+pip installs of the [fixture](../testground/offline-pypi/README.md) passed,
+the second from a set built by `prepare`; no disconnected native-client run is
+part of the automated checks.
 
 The current draft format accepts PyPI wheels and wheel metadata for an explicit
-Linux/amd64 Python target. The target and source URL are operator declarations;
-Depsilo does not execute the image, fetch the URL, or certify wheel compatibility.
+Linux/amd64 Python target. For a hand-made set, the target and source URL are
+operator declarations; Depsilo does not execute the image, fetch the URL, or
+certify wheel compatibility.
 
 ## Enable retained storage
 
@@ -49,7 +52,43 @@ Do not configure external lifecycle deletion on referenced S3 content. The quota
 counts currently visible objects, not noncurrent versions or incomplete uploads;
 use a bucket version/lifecycle policy that accounts for those separately.
 
-## Prepare a draft
+## Prepare from a requirements file
+
+On the connected instance, with Docker available on the machine that runs the
+CLI:
+
+```bash
+depsilo distribution prepare --requirements requirements.txt --python 3.11 --name web --json
+```
+
+`prepare` pulls the official `python:3.11-slim` image for linux/amd64 (or the
+image given with `--image`), pins it by its registry digest, and runs
+`pip download --only-binary=:all:` inside it against this instance's
+`/pypi/simple/`. Wheel tags and environment markers are therefore evaluated
+for the target, not for the preparing machine, and every download goes
+through the instance's cache and policy. pip resolves the transitive closure;
+hashes in the file are enforced as usual. The container reports its exact
+Python version, ABI tag and pip version, which become the manifest's target.
+The CLI then stages and verifies the wheels and prints the set ID and the
+`export` command to run next.
+
+- `--name` defaults to `python`, `--revision` to the current UTC time
+  (`YYYYMMDD-HHMMSS`).
+- `--out DIR` also keeps `manifest.json` and `objects/` in a new directory;
+  `--no-stage` writes only that directory.
+- The requirements file may name packages with versions, extras, markers and
+  `--hash` options, and use `--pre`, `--require-hashes`, `--prefer-binary` or
+  `--only-binary`. Index and link options, editable installs, local paths,
+  direct URLs and nested `-r`/`-c` files are refused before Docker runs. A
+  package without a wheel for the target fails the run with pip's message.
+- A loopback instance URL such as `http://127.0.0.1:23333` is reached from the
+  container as `host.docker.internal`. On Linux, Depsilo must then listen on
+  an address the Docker bridge can reach (`server.host`), not only 127.0.0.1.
+
+`prepare` does not install the set or check that it imports; the
+[disconnected install fixture](../testground/offline-pypi/README.md) does.
+
+## Prepare a draft by hand
 
 Obtain wheels with a native package manager in your declared target environment.
 Keep a private preparation directory with this structure:

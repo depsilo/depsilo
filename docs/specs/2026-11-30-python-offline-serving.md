@@ -255,8 +255,11 @@ and the negative completeness runs remain open.
 
 ## Out of scope
 
-Preparation from a requirements file (`depsilo distribution prepare`, next
-spec), incremental transfer, the Admin UI, other ecosystems, offline import of
+Preparation from a requirements file (`depsilo distribution prepare`, added
+2026-12-07 and documented in
+[distribution.md](../distribution.md#prepare-from-a-requirements-file);
+a second manual disconnected run passed with a set it built), incremental
+transfer, the Admin UI, other ecosystems, offline import of
 blocklist or advisory data, and serving sdists.
 
 ## Implementation order
