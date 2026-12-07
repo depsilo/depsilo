@@ -121,7 +121,8 @@ depsilo serve
 - **需要时再扩展。** 让一个实例通过另一个实例回源并填充缓存（[级联缓存](cascade.md)），
   或在构建机之间共享编译产物（[ccache 与 sccache](compile-cache.md)）。
 
-通过单个可执行文件或 Docker 容器运行，使用 SQLite，采用 MIT 许可证，不收集遥测。
+通过单个可执行文件或 Docker 容器运行，使用 SQLite，采用 MIT 许可证。所有功能免费且不限用量，
+没有付费功能、许可证密钥或用量上限；不收集遥测。
 
 ## 隔离网络
 
@@ -144,8 +145,7 @@ depsilo distribution import --bundle web.depsilo-bundle.tar --activate
 ```
 
 命令需要在 `DEPSILO_TOKEN` 中提供具有读写权限的管理员 API 令牌，`prepare` 还需要 Docker。
-目前支持 Linux/amd64 的 Python wheel，并以完整传输包交付。未使用 Pro 或试用时，
-导出限额为每个传输包 500 MiB、每月 5 GiB；导入不受限制。
+目前支持 Linux/amd64 的 Python wheel，并以完整传输包交付。
 配置方法（包括签名和校验传输包所用的密钥）见[依赖集指南](distribution.md)。
 
 ## 支持的客户端

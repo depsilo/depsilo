@@ -1,6 +1,6 @@
 # ADR-0009: Free Edition Includes Every Feature at a Bounded Scale
 
-**Status:** accepted
+**Status:** superseded by [ADR-0010](0010-free-self-hosted-product.md)
 **Date:** 2026-11-10
 **Amends:** the entitlement consequence of
 [ADR-0008](0008-dependency-cache-and-distribution.md): project SBOM export is no

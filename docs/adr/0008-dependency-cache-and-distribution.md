@@ -8,7 +8,9 @@
 enforcement-first criterion and Decision 6's build order in
 [ADR-0005](0005-enforcement-first-until-1-0.md).
 **Amended by:** [ADR-0009](0009-usage-limited-free-edition.md) (entitlement:
-free SBOM export and usage-limited offline delivery).
+free SBOM export and usage-limited offline delivery), itself superseded by
+[ADR-0010](0010-free-self-hosted-product.md) (the self-hosted product is free
+without limits).
 **Companion documents:** [PRODUCT.md](../../PRODUCT.md),
 [CONTEXT.md](../../CONTEXT.md), [cascade design](0006-cascade-cache-peering.md).
 

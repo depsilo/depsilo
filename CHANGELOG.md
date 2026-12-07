@@ -41,6 +41,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   broken.
 
 ### Changed
+- Every feature is free without limits
+  ([ADR-0010](docs/adr/0010-free-self-hosted-product.md)): any number of
+  projects can be created and transfer bundle exports are not metered. There is
+  no Pro tier, license key or trial. The `[license]` section and
+  `DEPSILO_LICENSE_KEY` are no longer recognized; a configuration file that
+  still contains the section fails to load until it is removed. Database
+  schema 19 drops the stored license key, the trial record and the export
+  ledger.
 - Package request outcomes (cache hit, miss, upstream error, refused request)
   are no longer written to the hash-chained audit log or forwarded to SIEM
   exporters; that history lives in the access log. The audit log keeps policy
@@ -112,6 +120,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   Development tooling moves to cross-spawn 7.1.2 and minimatch 11.0.10.
 
 ### Removed
+- The Admin License page and the `/api/v1/admin/license/*` routes, the
+  `GET /api/v1/admin/distribution/usage` route and `depsilo distribution usage`,
+  the projects list's `capabilities` field, the `402` answers `PRO_REQUIRED`,
+  `EXPORT_BUNDLE_LIMIT` and `EXPORT_MONTHLY_LIMIT`, the `license_expiring`
+  webhook event, and `make run-pro`.
 - The dependency-set list and prune responses no longer have `scope` and
   `serving`; each set reports its own `serving` state.
 - The advisory import response no longer has `rules_created`; it was always

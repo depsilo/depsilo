@@ -88,7 +88,6 @@ make logs          # follow the background log
 make cli-status    # query a built local binary
 make stop          # stop the background service
 make run           # foreground build + run
-make run-pro       # foreground run with local development entitlements
 ```
 
 ## Frontend hot reload

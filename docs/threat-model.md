@@ -36,7 +36,7 @@ Assumptions, all operator-controlled:
 | --- | --- | --- | --- |
 | Cached artifact bytes | storage dir or S3 bucket | Builds install these bytes | Tamper detection (first-seen SHA-256, mismatch alert, first-seen copy kept), upstream provenance bindings, ecosystem checksums/signatures preserved end to end |
 | Policy data (package rules, blocklist, snapshots, approvals, allow-lists) | SQLite | Decides what may be served | Authenticated admin writes, audited mutations, fail-closed gates |
-| Admin credentials and API tokens | SQLite (bcrypt password hashes, hashed tokens) | Full control plane | Read/write capability groups, Pro entitlement gates, bootstrap-token flow; local `depsilo reset-password` recovery needs state-directory access and is audited (§5.7) |
+| Admin credentials and API tokens | SQLite (bcrypt password hashes, hashed tokens) | Full control plane | Read/write capability groups, bootstrap-token flow; local `depsilo reset-password` recovery needs state-directory access and is audited (§5.7) |
 | External Operator identities and sessions | SQLite | Account binding, admission, revocation | Stable source ownership plus exact issuer/subject identity; explicit password-proven binding; absolute session lifetime and local account checks |
 | Per-source OIDC client secrets | Operator configuration/environment | Confidential provider client authentication | Write-only Admin input restricted to local credential authority; never returned; issuer-origin constrained requests; private configuration |
 | Instance signing key | managed `data/secrets/jwt.key` relative to the config directory, or explicit environment/config secret | Mints admin sessions and signs npm / extra PyPI artifact URLs | Automatic 256-bit generation for new instances; mode-0700 directory and mode-0600 file; restart reuse; explicit-secret startup guard |
@@ -47,7 +47,6 @@ Assumptions, all operator-controlled:
 | SIEM collector tokens (incl. Splunk HEC) | SQLite | Collector authentication | Write-only in the API; responses expose configured state, not the token |
 | Cascade shared/peer tokens | config file | Authenticated parent relay | Write-only in the API; responses expose configured state, not the token |
 | SBOM signing key (Ed25519) | operator-provided PEM file | Provenance of CRA exports | Never read into the DB; public key travels with each signature |
-| License key | SQLite (plaintext by design) | Entitlement only, not a credential | Documented as a key identifier, masked in the UI |
 | Audit log and quarantine events | SQLite | Accountability; SIEM source stream | Delivery cursor + lag/error status in Admin; at-least-once forwarding |
 | Compile-cache objects and credentials | compile storage + SQLite | Source code and build output | Per-namespace credentials; plaintext returned once at creation and omitted from lists (see `docs/compile-cache.md`) |
 
@@ -156,7 +155,7 @@ Ordinary Upstream/proxy, Webhook, and SIEM collector **URLs** follow the existin
 administrators, can read their complete URLs and any embedded credentials.
 Other Principals receive masked URLs. `can_manage_credentials` restricts
 credential mutations; it does not replace this existing URL visibility rule.
-The license key is masked in the UI. The JWT secret has a startup guard.
+The JWT secret has a startup guard.
 New instances without an explicit secret generate and persist a random
 256-bit signing key; an existing database with no key or a malformed key file
 fails startup instead of silently rotating sessions and signed artifact URLs.
@@ -242,9 +241,8 @@ sentence.
 ### 5.7 Privilege escalation
 
 Every admin route is registered in an explicit read or write capability
-group; Pro surfaces sit behind the entitlement checker; setup requires the
-bootstrap token; a router AST contract test fails if a route is registered
-outside those groups.
+group; setup requires the bootstrap token; a router AST contract test fails if
+a route is registered outside those groups.
 
 The bootstrap token authorizes creating the first administrator. A generated
 token is 256 random bits and is replaced on every restart. A token preset
@@ -585,7 +583,7 @@ These are deliberate, documented, and not vulnerabilities:
 | Snapshot-only mode | `internal/snapshot`, `internal/quarantine/snapshot_gate_test.go`, `docs/specs/2026-10-06-freeze-snapshot.md` |
 | SSRF and redirect guards | `internal/upstream/request` tests, `internal/upstream/egress_failure_test.go`, `internal/upstream/fake_ip_dial_test.go` (fake-IP answers dialed, not carried, or refused), `internal/egress/egress_test.go` (fake-IP and proxy-software ranges, local interface addresses), `internal/api/mcp_ssrf_test.go`, Docker resolver and egress tests (`internal/adapter/docker/egress_test.go`, `internal/adapter/docker/fake_ip_test.go`) |
 | Docker `502` text and its log redaction | `internal/adapter/docker/bad_gateway_test.go`, `internal/adapter/docker/failure_test.go` |
-| Capability groups and Pro gates | `internal/api/router_permissions_test.go`, `web/e2e` permission cases |
+| Capability groups | `internal/api/router_permissions_test.go`, `web/e2e` permission cases |
 | Preset bootstrap token rule | `internal/config/loader_test.go` |
 | Local password reset (`depsilo reset-password`) | `internal/cli/resetpassword_test.go` |
 | Owner of entries root-run offline commands create | `internal/backup/lease_security_test.go`, `internal/backup/restore_ownership_test.go`, `internal/backup/backup_ownership_test.go` (the `*AsRoot` tests run only as root and are not part of an automated gate) |

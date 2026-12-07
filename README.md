@@ -146,7 +146,8 @@ it, and put `depsilo` on your `PATH`.
   ([ccache and sccache](docs/compile-cache.md), in Chinese).
 
 Depsilo runs as a single binary or Docker container, backed by SQLite. It is
-MIT-licensed and collects no telemetry.
+MIT-licensed and free without limits: there are no paid features, license keys
+or usage caps. It collects no telemetry.
 
 ## Isolated networks
 
@@ -172,9 +173,8 @@ depsilo distribution import --bundle web.depsilo-bundle.tar --activate
 
 The commands need a read-write administrator API token in `DEPSILO_TOKEN`, and
 `prepare` needs Docker. The scope today is Python wheels for Linux/amd64,
-delivered as complete bundles. Without Pro or an active trial, exports are
-limited to 500 MiB per bundle and 5 GiB per month; imports are not limited.
-The [dependency-set guide](docs/distribution.md) covers setup, including the
+delivered as complete bundles. The
+[dependency-set guide](docs/distribution.md) covers setup, including the
 transfer keys that sign and verify bundles.
 
 ## Supported clients

@@ -203,25 +203,15 @@ telemetry.
   positioning while retaining this identity model and the repository limits.
 - The web product is bilingual in Chinese and English. Native mobile clients
   are not part of the current product.
-- The entitlement boundary is decided
-  ([ADR-0009](docs/adr/0009-usage-limited-free-edition.md)): the free edition
-  includes every feature at a bounded scale, and Pro or the 14-day trial removes
-  the limits. Governance primitives (minimum release age, known-malicious
-  blocklist, OSV scanning, package rules, quarantine, audit logs, and webhooks)
-  are open source. Without a license, an operator can create and use one
-  project, including its connection URL, package inventory, project token, and
-  runtime SBOM export with its CRA mode and technical-file preset. Transfer
-  bundle export is limited to 500 MiB per bundle and 5 GiB per UTC month;
-  imports are not limited. Creating additional projects requires Pro. When
-  entitlement expires, existing projects and their dependency traffic remain
-  available; further creation is limited until the instance has no projects or
-  Pro is restored.
-  This project limit concerns attribution records, not the number of code
-  projects or clients allowed to use the shared cache. Projects share instance
-  cache and policy; they do not provide tenant or package-access isolation.
-  Pricing, packaging, and support terms remain undecided. Do not present
-  `$99 lifetime Pro` or Enterprise contract licensing as durable product
-  truth.
+- The self-hosted product is free without limits
+  ([ADR-0010](docs/adr/0010-free-self-hosted-product.md)): every capability,
+  any number of projects, and unmetered transfer bundle export, with no license
+  key, Pro tier or trial. Projects are attribution records with a connection
+  URL, package inventory, project token, and runtime SBOM export with its CRA
+  mode and technical-file preset; they share instance cache and policy and do
+  not provide tenant or package-access isolation. A paid offering, if there is
+  one, would be a separately operated hosted service. Do not present pricing,
+  a Pro tier, trials, or Enterprise licensing as product truth.
 - General-purpose artifact repository support is a candidate post-1.0
   direction recorded in ADR-0005, not a shipped capability or a pre-1.0
   commitment. Its formats, hosted-repository workflows, permissions,

@@ -20,6 +20,10 @@ statements.
 > offline artifact delivery. Current entitlement includes one free project as
 > recorded in [PRODUCT.md](../../PRODUCT.md); ADR-0007 separately amends the SSO
 > non-goal. The original decision text below is retained for its historical scope.
+>
+> **2026-12-07 amendment:** [ADR-0010](0010-free-self-hosted-product.md)
+> supersedes Decision 3's entitlement boundary: the self-hosted product is free
+> without limits, with no Pro tier, license key or trial.
 
 ## Context
 

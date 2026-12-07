@@ -328,7 +328,8 @@ consequence.
   assuming every administrator session can manage long-lived credentials.
 - System management is visible only to administrators; personal Account
   security remains available to every authenticated browser account. The
-  existing Users, Settings, and License URLs are preserved. The new
+  existing Users and Settings URLs are preserved; the License page was removed
+  with the paid edition ([ADR-0010](adr/0010-free-self-hosted-product.md)). The new
   `/api/v1/admin/authentication/sources` collection supports listing, creation,
   per-source updates, and removal; reads require an administrator role and
   writes additionally require local credential-management authority. The

@@ -115,11 +115,6 @@ A verifiable delivery unit containing artifacts, metadata, and a manifest for
 moving a Dependency Set, or an increment to one, between nodes.
 _Avoid_: Instance Backup, Cache Snapshot, SBOM
 
-**Export Allowance**:
-The bounded Transfer Bundle export volume of the free edition: a largest bundle
-size and a total per UTC calendar month. Pro removes it; imports never consume it.
-_Avoid_: Bandwidth limit, rate limit, import quota
-
 **Baseline Inventory**:
 The inventory of content a target node is confirmed to hold for a transfer.
 It provides the basis for identifying content missing from that target.
@@ -142,7 +137,7 @@ _Avoid_: Slow network, temporarily unavailable Upstream, Cascade Peer
 
 ## Relationships
 
-- A **Buyer** authorises money; an **Operator** runs the product; **End Users** consume it. All three must be satisfied for a sale to stick.
+- A **Buyer** signs off on adoption; an **Operator** runs the product; **End Users** consume it. All three must be satisfied for adoption to stick.
 - An **Ecosystem** is the product-language name; an **Adapter** is its implementation. One Ecosystem ↔ one Adapter.
 - An **Upstream** belongs to exactly one **Ecosystem**.
 - An **Upstream** may egress through at most one **Cascade Peer**; the peer shares cache results, never the database or policy.
