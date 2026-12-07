@@ -116,22 +116,11 @@ if (
     exit 1
 fi
 
-for target in run run-pro; do
-    dry_run=$(make -n -C "$ROOT" "$target" BIN="$FAKE_BIN" CONFIG="$CONFIG_FILE" DEV_JWT_SECRET="$SECRET_FILE")
-    if ! grep -Fq 'scripts/run-dev.sh' <<<"$dry_run"; then
-        echo "make $target does not use the guarded development runner" >&2
-        exit 1
-    fi
-    if [ "$target" = run-pro ]; then
-        if ! grep -Fq 'DEPSILO_DEV_PRO=1' <<<"$dry_run"; then
-            echo "make run-pro no longer enables Pro development features" >&2
-            exit 1
-        fi
-    elif grep -Fq 'DEPSILO_DEV_PRO=1' <<<"$dry_run"; then
-        echo "make $target unexpectedly enables Pro development features" >&2
-        exit 1
-    fi
-done
+run_dry_run=$(make -n -C "$ROOT" run BIN="$FAKE_BIN" CONFIG="$CONFIG_FILE" DEV_JWT_SECRET="$SECRET_FILE")
+if ! grep -Fq 'scripts/run-dev.sh' <<<"$run_dry_run"; then
+    echo "make run does not use the guarded development runner" >&2
+    exit 1
+fi
 
 dev_dry_run=$(make -n -C "$ROOT" dev BIN="$FAKE_BIN" CONFIG="$CONFIG_FILE" DEV_JWT_SECRET="$SECRET_FILE")
 if ! grep -Fq 'scripts/dev-service.sh start' <<<"$dev_dry_run"; then
@@ -140,10 +129,6 @@ if ! grep -Fq 'scripts/dev-service.sh start' <<<"$dev_dry_run"; then
 fi
 if ! grep -Fq -- '--port "23333"' <<<"$dev_dry_run"; then
     echo "make dev does not keep its service and health-check ports aligned" >&2
-    exit 1
-fi
-if grep -Fq 'DEPSILO_DEV_PRO=1' <<<"$dev_dry_run"; then
-    echo "make dev unexpectedly enables Pro development features" >&2
     exit 1
 fi
 

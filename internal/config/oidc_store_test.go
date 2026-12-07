@@ -31,8 +31,8 @@ admin_groups = [
   "operators", # keep semantics even when changing the array
 ]
 readonly_groups = []
-[license]
-key = "preserve-license"
+[custom]
+note = "preserve-custom"
 `
 
 func newOIDCStoreFixture(t *testing.T, document string) (*Store, string) {
@@ -108,7 +108,7 @@ func TestOIDCSourceWritePreservesSecretsAndRestartAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, unchanged := range []string{"# preserve operator configuration", "log_level = \"info\" # keep this comment", "jwt_secret = \"local-signing-key-stays-unchanged\"", "client_secret = \"saved-provider-secret\"", "[license]\nkey = \"preserve-license\""} {
+	for _, unchanged := range []string{"# preserve operator configuration", "log_level = \"info\" # keep this comment", "jwt_secret = \"local-signing-key-stays-unchanged\"", "client_secret = \"saved-provider-secret\"", "[custom]\nnote = \"preserve-custom\""} {
 		if !strings.Contains(string(document), unchanged) {
 			t.Fatalf("unrelated configuration changed: %s", unchanged)
 		}

@@ -166,7 +166,7 @@ func newNPMRulesEngine(t *testing.T, models ...db.PackageRule) (*rules.Engine, *
 			t.Fatalf("create npm package rule %d: %v", index, err)
 		}
 	}
-	return rules.NewEngine(store, nil), database
+	return rules.NewEngine(store), database
 }
 
 func newNPMProvenanceRouterFactory(

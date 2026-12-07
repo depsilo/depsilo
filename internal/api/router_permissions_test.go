@@ -44,9 +44,9 @@ func TestAdminRoutesUseExplicitCapabilityGroups(t *testing.T) {
 		}
 		method := selector.Sel.Name
 		switch receiver.Name {
-		case "adminGroup", "proGroup":
+		case "adminGroup":
 			t.Errorf("%s %s bypasses explicit capability group via %s", method, path, receiver.Name)
-		case "adminRead", "proRead":
+		case "adminRead":
 			readCount++
 			if method != "GET" && !(receiver.Name == "adminRead" && method == "POST" && path == "/rules/test") {
 				t.Errorf("%s %s incorrectly registered as read capability", method, path)
@@ -54,7 +54,7 @@ func TestAdminRoutesUseExplicitCapabilityGroups(t *testing.T) {
 			seenRulesTest = seenRulesTest || (method == "POST" && path == "/rules/test")
 			seenLogExport = seenLogExport || (method == "GET" && path == "/logs/export")
 			seenRecentDownloads = seenRecentDownloads || (method == "GET" && path == "/dashboard/recent-downloads")
-		case "adminWrite", "proWrite":
+		case "adminWrite":
 			writeCount++
 			if method == "GET" {
 				t.Errorf("GET %s incorrectly registered as write capability", path)

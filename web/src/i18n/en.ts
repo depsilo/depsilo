@@ -1885,8 +1885,6 @@ const en = {
       actions: {
         download: "Dependency download",
         metadata: "Metadata request",
-        license_set: "Set license",
-        license_clear: "Remove license",
         exporter_create: "Create audit exporter",
         exporter_delete: "Delete audit exporter",
         rule_create: "Create package rule",
@@ -2294,25 +2292,6 @@ const en = {
       dbType: 'Database Type',
       enableAuth: 'Enable Authentication',
       tokenValidity: 'Token Validity',
-      license: 'License',
-      licenseProActive: 'Pro License Active',
-      licenseProDesc: 'All Pro features are unlocked.',
-      licenseKey: 'License Key',
-      licenseActivated: 'Activated',
-      licenseExpires: 'Expires',
-      licenseLastChecked: 'Last Verified',
-      licenseRevalidate: 'Re-verify',
-      licenseRevalidating: 'Verifying...',
-      licenseCommunityTitle: "You're on Community",
-      licenseCommunityDesc: 'Upgrade to Pro to unlock multi-project workspaces and unlimited offline bundle exports.',
-      licenseFeature12eco: 'All 14 ecosystems + Docker OCI',
-      licenseFeatureWebUI: 'Web UI + Prometheus metrics',
-      licenseFeatureAudit: 'Audit logs',
-      licenseFeatureRules: 'Package allow/deny rules',
-      licenseFeatureS3: 'Local and S3 storage backends',
-      licenseFeaturePG: 'SQLite database',
-      licenseUpgrade: 'Ask about Pro access',
-      licenseYearly: 'Current terms are available from the Depsilo team',
     },
 
     // Portal
@@ -2602,11 +2581,6 @@ const en = {
       noPackages: 'No packages recorded yet',
       detail: 'Project Detail',
       ecosystemBreakdown: 'Ecosystem Breakdown',
-      freeAllowance: 'Free includes {{limit}} project · {{used}} in use',
-      moreRequiresPro: 'Creating more projects requires Pro. Existing projects remain available to use and manage.',
-      managePro: 'Manage Pro access',
-      contactAdminForPro: 'Contact an administrator to enable Pro.',
-      capabilitiesUnavailable: 'Project limits are unavailable. Refresh before creating a project or exporting an SBOM.',
     },
 
     // SBOM
@@ -2838,89 +2812,6 @@ const en = {
       prev: 'Previous',
     },
 
-    // License & Pro
-    license: {
-      title: 'License & Pro',
-      subtitle: 'Manage your Pro trial and license key',
-
-      status: {
-        free: 'Free',
-        trial: 'Trial',
-        trial_expired: 'Trial ended',
-        pro: 'Pro',
-      },
-
-      trial: {
-        start_button: 'Start trial',
-        start_explainer: 'Evaluate the currently available Pro features locally. No payment details or account are required.',
-        days_left: '{{count}} days remaining',
-        expires_at: 'Expires {{date}}',
-        expired_message: 'Trial ended on {{date}}. Open-source features remain available.',
-      },
-
-      pro: {
-        activated: 'Pro activated',
-        key_label: 'Key',
-        expires_at: 'Expires {{date}}',
-        last_checked: 'Last checked {{relative_time}}',
-      },
-
-      revalidate: 'Revalidate',
-      buy_lifetime: 'Ask about Pro access',
-
-      key: {
-        title: 'License key',
-        placeholder: 'depsilo-xxxx-xxxx-xxxx-...',
-        activate_button: 'Activate',
-        change_button: 'Change key',
-        remove_button: 'Remove key',
-        save_button: 'Save',
-        remove_confirm_title: 'Remove this license key?',
-        remove_confirm_body: 'Removes the grant provided by this key. An active trial can still provide Pro access. A key in deployment configuration may be loaded again after restart; check that configuration too.',
-        success_toast: 'Key activated',
-        saved_pending_message: "Key saved. Depsilo couldn't confirm it as Pro right now. This can mean an invalid key or a network issue.",
-        try_revalidate: 'Try revalidate',
-        validationProblem: 'License validation needs attention',
-        notGranting: 'This key is not granting Pro access. The available entitlement and trial status are shown above.',
-        checking: 'Validation started. Waiting for a new result.',
-        checkDelayed: 'No new validation result has arrived yet. Refresh the status to check progress.',
-      },
-
-      paywall: {
-        title: 'This feature is part of Pro',
-        body: 'Multi-project workspaces track each project’s dependency activity, and offline bundle exports have no bundle-size or monthly limits. Cache and security policies are managed for the whole instance. Contact the Depsilo team to ask about currently available Pro access.',
-        start_trial: 'Start trial',
-        buy_lifetime: 'Ask about Pro access',
-        learn_more: 'Learn more',
-        view_status: 'View license status',
-        dismiss: 'Maybe later',
-        trial_activated_toast: 'Trial activated. Please try your action again.',
-        trial_error: "Couldn't activate trial. Try again or open the license page.",
-        features_preview_title: 'Pro includes',
-      },
-
-      features: {
-        heading: "What's in Open Source vs Pro?",
-        free: {
-          f1: 'Proxy for 14 ecosystems + Docker OCI',
-          f2: 'Audit log + CSV export',
-          f3: 'Package allow/deny rules engine + UI',
-          f4: 'Security intelligence dashboard (OSV · CVE · workflow)',
-          f5: 'Depsilo release SBOMs (CycloneDX + SPDX)',
-          f6: 'Local / S3 storage · webhooks · Prometheus · monitoring',
-          f7: '1 project: dedicated address, token, dependency activity, and SBOM export (including the CRA preset)',
-          f8: 'Offline bundle export: up to 500 MiB per bundle and 5 GiB per month in total; imports unlimited',
-        },
-        pro: {
-          f1: 'Dependency activity grouped across multiple projects',
-          f2: 'Offline bundle exports without bundle-size or monthly limits',
-          f3: 'Only currently shipped capabilities are listed',
-          f4: 'Future premium boundaries are not promised here',
-          f5: 'License terms depend on the current offering',
-          f6: 'Current activation status is shown above',
-        },
-      },
-    },
 
     // Webhook notifications
     webhook: {
@@ -2969,7 +2860,6 @@ const en = {
       },
       events_list: {
         upstream_down: 'Upstream Failure',
-        license_expiring: 'License Expiring',
         quarantine_blocked: 'Supply-chain Block',
         malware_blocked: 'Malware Blocked',
         tamper_detected: 'Content Tampering Detected',

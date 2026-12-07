@@ -2,15 +2,11 @@ package unit
 
 import (
 	"context"
-	"os"
 	"testing"
 
 	"go.uber.org/zap"
 
-	"depsilo/internal/config"
 	"depsilo/internal/db"
-	"depsilo/internal/entitlement"
-	"depsilo/internal/license"
 	"depsilo/internal/rules"
 )
 
@@ -23,10 +19,6 @@ func init() {
 // setupRulesEngine creates an in-memory SQLite DB + store + engine for testing.
 func setupRulesEngine(t *testing.T, rulesList []db.PackageRule) *rules.Engine {
 	t.Helper()
-	// Use dev pro mode for testing
-	os.Setenv("DEPSILO_DEV_PRO", "1")
-	t.Cleanup(func() { os.Unsetenv("DEPSILO_DEV_PRO") })
-
 	database, err := db.Open("sqlite", ":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -35,15 +27,13 @@ func setupRulesEngine(t *testing.T, rulesList []db.PackageRule) *rules.Engine {
 		t.Fatal(err)
 	}
 
-	licMgr := license.NewManager(config.LicenseConfig{}, nil)
-	checker := entitlement.NewChecker(licMgr, nil)
 	store := rules.NewStore(database)
 	for i := range rulesList {
 		if err := store.Create(&rulesList[i]); err != nil {
 			t.Fatalf("create rule %d: %v", i, err)
 		}
 	}
-	engine := rules.NewEngine(store, checker)
+	engine := rules.NewEngine(store)
 	return engine
 }
 
@@ -172,45 +162,6 @@ func TestRules_PrefixMatch(t *testing.T) {
 	allowed2, _, _ := engine.Check(context.Background(), "pypi", "good-pkg", "1.0.0")
 	if !allowed2 {
 		t.Error("good-pkg should be allowed")
-	}
-}
-
-func TestRules_CommunityEnforced(t *testing.T) {
-	// Do NOT set DEPSILO_DEV_PRO — community mode. Since the
-	// 2026-06-28 pricing reset (b03ca01) rules are open-source and
-	// enforce without any entitlement; the old IsPro bypass is gone.
-	os.Unsetenv("DEPSILO_DEV_PRO")
-
-	database, err := db.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.AutoMigrate(database); err != nil {
-		t.Fatal(err)
-	}
-	store := rules.NewStore(database)
-	if err := store.Create(&db.PackageRule{
-		Ecosystem:   "pypi",
-		PackageName: "log4j",
-		Version:     "*",
-		Action:      "deny",
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	licMgr := license.NewManager(config.LicenseConfig{}, nil) // no key, no dev mode
-	checker := entitlement.NewChecker(licMgr, nil)
-	engine := rules.NewEngine(store, checker)
-
-	allowed, matched, err := engine.Check(context.Background(), "pypi", "log4j", "2.14.0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if allowed {
-		t.Error("deny rule must enforce in community edition — rules are open-source")
-	}
-	if matched == nil || matched.PackageName != "log4j" {
-		t.Errorf("expected the log4j deny rule to match, got %+v", matched)
 	}
 }
 

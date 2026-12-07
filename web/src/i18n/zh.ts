@@ -1892,8 +1892,6 @@ const zh = {
       actions: {
         download: "依赖下载",
         metadata: "索引查询",
-        license_set: "设置许可证",
-        license_clear: "移除许可证",
         exporter_create: "创建审计投递",
         exporter_delete: "删除审计投递",
         rule_create: "创建包规则",
@@ -2301,25 +2299,6 @@ const zh = {
       dbType: '数据库类型',
       enableAuth: '启用登录认证',
       tokenValidity: 'Token 有效期',
-      license: 'License',
-      licenseProActive: 'Pro 许可证已激活',
-      licenseProDesc: '所有 Pro 功能已解锁。',
-      licenseKey: '许可证密钥',
-      licenseActivated: '激活时间',
-      licenseExpires: '过期时间',
-      licenseLastChecked: '最后验证',
-      licenseRevalidate: '重新验证',
-      licenseRevalidating: '验证中...',
-      licenseCommunityTitle: '当前为社区版',
-      licenseCommunityDesc: '升级到 Pro 解锁多项目工作区与不限量的离线包导出。',
-      licenseFeature12eco: '14 种生态代理 + Docker OCI',
-      licenseFeatureWebUI: 'Web UI + Prometheus 指标',
-      licenseFeatureAudit: '审计日志',
-      licenseFeatureRules: '包 Allow/Deny 规则',
-      licenseFeatureS3: '本地与 S3 存储后端',
-      licenseFeaturePG: 'SQLite 数据库',
-      licenseUpgrade: '咨询 Pro 授权',
-      licenseYearly: '当前授权条款请联系 Depsilo 团队',
     },
 
     // Portal
@@ -2609,11 +2588,6 @@ const zh = {
       noPackages: '暂无包记录',
       detail: '项目详情',
       ecosystemBreakdown: '生态分布',
-      freeAllowance: '免费版包含 {{limit}} 个项目 · 已使用 {{used}} 个',
-      moreRequiresPro: '创建更多项目需要 Pro。现有项目可继续使用和管理。',
-      managePro: '管理 Pro 授权',
-      contactAdminForPro: '请联系管理员启用 Pro。',
-      capabilitiesUnavailable: '项目额度暂不可用，请刷新后再创建项目或导出 SBOM。',
     },
 
     // SBOM
@@ -2845,89 +2819,6 @@ const zh = {
       prev: '上一步',
     },
 
-    // License & Pro
-    license: {
-      title: 'License 与 Pro',
-      subtitle: '管理您的 Pro 试用与许可证密钥',
-
-      status: {
-        free: 'Free',
-        trial: '试用中',
-        trial_expired: '试用已结束',
-        pro: 'Pro',
-      },
-
-      trial: {
-        start_button: '开始试用',
-        start_explainer: '在本机评估当前可用的 Pro 功能，无需支付信息或注册账号。',
-        days_left: '剩余 {{count}} 天',
-        expires_at: '将于 {{date}} 结束',
-        expired_message: '试用已于 {{date}} 结束，开源功能仍可继续使用。',
-      },
-
-      pro: {
-        activated: 'Pro 已激活',
-        key_label: '密钥',
-        expires_at: '到期：{{date}}',
-        last_checked: '上次校验：{{relative_time}}',
-      },
-
-      revalidate: '重新校验',
-      buy_lifetime: '咨询 Pro 授权',
-
-      key: {
-        title: '许可证密钥',
-        placeholder: 'depsilo-xxxx-xxxx-xxxx-...',
-        activate_button: '激活',
-        change_button: '更换密钥',
-        remove_button: '移除密钥',
-        save_button: '保存',
-        remove_confirm_title: '移除许可证密钥？',
-        remove_confirm_body: '移除当前密钥提供的授权；仍有效的试用可继续提供 Pro 功能。如果部署配置也设置了密钥，重启后可能重新加载，请检查部署配置。',
-        success_toast: '密钥已激活',
-        saved_pending_message: '密钥已保存。Depsilo 暂时无法确认其为 Pro 状态：可能是密钥无效，也可能是网络问题。',
-        try_revalidate: '重试校验',
-        validationProblem: '许可证校验需要关注',
-        notGranting: '当前密钥未提供 Pro 授权。上方显示实际可用的权限与试用状态。',
-        checking: '校验已发起，正在等待新结果。',
-        checkDelayed: '尚未收到新的校验结果。可刷新状态查看进展。',
-      },
-
-      paywall: {
-        title: '此功能在 Pro 版本提供',
-        body: '多项目工作区可归集各项目的依赖活动，离线交付包导出不受单包大小与月度总量限制。缓存与安全策略由实例统一管理。请联系 Depsilo 团队了解当前可用的 Pro 授权方式。',
-        start_trial: '开始试用',
-        buy_lifetime: '咨询 Pro 授权',
-        learn_more: '了解更多',
-        view_status: '查看许可证状态',
-        dismiss: '稍后',
-        trial_activated_toast: '试用已激活，请重试您的操作',
-        trial_error: '试用激活失败，请稍后重试或前往许可证页面',
-        features_preview_title: 'Pro 包含',
-      },
-
-      features: {
-        heading: '开源版 与 Pro 各自包含什么？',
-        free: {
-          f1: '14 种生态代理 + Docker OCI',
-          f2: '审计日志 + CSV 导出',
-          f3: '包级别 Allow/Deny 规则引擎 + UI',
-          f4: '安全情报 dashboard（OSV · CVE · 决策工作流）',
-          f5: 'Depsilo 发布制品 SBOM（CycloneDX + SPDX）',
-          f6: '本地 / S3 存储 · Webhook · Prometheus · 监控',
-          f7: '1 个项目：独立地址、Token、依赖活动归集与 SBOM 导出（含 CRA 预设）',
-          f8: '离线交付包导出：单包 ≤ 500 MiB，每月合计 ≤ 5 GiB；导入不限',
-        },
-        pro: {
-          f1: '多项目依赖活动归集',
-          f2: '离线交付包导出不限单包大小与月度总量',
-          f3: '这里只列出当前已经交付的能力',
-          f4: '不在此承诺未来的付费功能边界',
-          f5: '授权条款以当前实际方案为准',
-          f6: '当前激活状态显示在上方',
-        },
-      },
-    },
 
     // Webhook 通知
     webhook: {
@@ -2976,7 +2867,6 @@ const zh = {
       },
       events_list: {
         upstream_down: '上游源全部故障',
-        license_expiring: '许可证即将到期',
         quarantine_blocked: '供应链隔离拦截',
         malware_blocked: '恶意软件拦截',
         tamper_detected: '检测到内容篡改',

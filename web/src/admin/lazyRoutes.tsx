@@ -26,7 +26,6 @@ export const adminRouteComponents = {
   security: lazyRoute(adminRouteLoaders.security),
   projects: lazyRoute(adminRouteLoaders.projects),
   users: lazyRoute(adminRouteLoaders.users),
-  license: lazyRoute(adminRouteLoaders.license),
   authentication: lazyRoute(adminRouteLoaders.authentication),
   settings: lazyRoute(adminRouteLoaders.settings),
 } satisfies Record<AdminRouteId, LazyRouteComponent<object>>

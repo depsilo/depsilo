@@ -38,7 +38,6 @@ type Config struct {
 	Helm                       AdapterConfig      `mapstructure:"helm"`
 	HuggingFace                AdapterConfig      `mapstructure:"huggingface"`
 	Docker                     DockerConfig       `mapstructure:"docker"`
-	License                    LicenseConfig      `mapstructure:"license"`
 	Security                   SecurityConfig     `mapstructure:"security"`
 	ExtraIndexPresets          ExtraIndexPresets  `mapstructure:"extra_index_presets"`
 	ExtraIndexes               []ExtraIndexConfig `mapstructure:"extra_indexes"`
@@ -277,10 +276,6 @@ type WebhookConfig struct {
 	URL      string `mapstructure:"url"`
 	Events   string `mapstructure:"events"`
 	Enabled  bool   `mapstructure:"enabled"`
-}
-
-type LicenseConfig struct {
-	Key string `mapstructure:"key"`
 }
 
 type ServerConfig struct {

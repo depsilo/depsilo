@@ -176,11 +176,11 @@ if ! grep -Fq '"(^|[[:space:]])v?${baseline_version//./\\.}([[:space:]]|$)"' "$p
     echo 'previous-release qualification must match the baseline image version exactly, not as a substring' >&2
     exit 1
 fi
-for property in '/api/v1/admin/license/trial/activate' '/api/v1/admin/audit/integrity' \
+for property in '/api/v1/admin/audit/exporters' '/api/v1/admin/audit/integrity' \
     '"$origin/api/v1/admin/upstreams/$npm_upstream_id"' 'assert_private_state_files candidate' \
     '"level":"(error|dpanic|panic|fatal)"' "'Bootstrap token:'"; do
     if ! grep -Fq -- "$property" "$previous_release_script"; then
-        echo "previous-release qualification must carry trial, audit chain, edited upstream, state file modes and a clean candidate log across the upgrade: missing $property" >&2
+        echo "previous-release qualification must carry an audit exporter, the audit chain, edited upstream, state file modes and a clean candidate log across the upgrade: missing $property" >&2
         exit 1
     fi
 done

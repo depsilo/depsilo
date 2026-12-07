@@ -1,6 +1,6 @@
 import { test, expect, mockAdminApi, adminApiDefaults } from './fixtures/admin-api'
 import type { Request } from '@playwright/test'
-import type { AdminSettingsResponse, EntitlementStatus, UpdateAdminSettingsRequest, WebhookConfig } from '../src/lib/adminApi.types'
+import type { AdminSettingsResponse, UpdateAdminSettingsRequest, WebhookConfig } from '../src/lib/adminApi.types'
 
 test('settings review covers all sections and restores only this account’s draft across navigation', async ({ page }) => {
   const base = adminApiDefaults['GET /api/v1/admin/settings'] as AdminSettingsResponse
@@ -59,24 +59,4 @@ test('webhook operations retain failure details, mask list addresses, and preser
   await dialog.getByRole('button', { name: '保存', exact: true }).click()
   await expect(dialog.getByRole('alert')).toContainText('fixture save rejected')
   await expect(dialog.getByLabel('冷却时间（分钟）', { exact: true })).toHaveValue('60')
-})
-
-test('license validation errors survive reload and revalidation waits for a new status', async ({ page }) => {
-  let status: EntitlementStatus = { is_pro: false, source: 'none', days_left: 0, trial_used: true, trial_available: false, expires_at: '2026-10-01', license_key_masked: 'depsilo-***', license_error: 'fixture validation unavailable', last_checked: '2026-10-21T00:00:00Z' }
-  await mockAdminApi(page, {
-    'GET /api/v1/admin/license/status': () => status,
-    'POST /api/v1/admin/license/revalidate': { status: 202, body: { message: 'revalidation started' } },
-  })
-  await page.goto('/admin/license')
-  await expect(page.getByText('fixture validation unavailable')).toBeVisible()
-  await page.reload()
-  await expect(page.getByText('fixture validation unavailable')).toBeVisible()
-  const retry = page.getByRole('button', { name: '重新校验', exact: true })
-  await retry.click()
-  await expect(retry).toBeDisabled()
-  await expect(page.getByText('校验已发起，正在等待新结果。')).toBeVisible()
-  status = { ...status, is_pro: true, source: 'paid', license_error: undefined, last_checked: '2026-10-22T00:00:00Z' }
-  await expect(page.getByText('Pro 已激活', { exact: true })).toBeVisible()
-  await expect(retry).toBeEnabled()
-  await expect(page.getByText('fixture validation unavailable')).toHaveCount(0)
 })

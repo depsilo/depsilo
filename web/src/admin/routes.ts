@@ -18,7 +18,6 @@ interface AdminRouteDefinition {
   titleKey: string
   icon: IconName
   navGroup: AdminNavGroup
-  pro?: true
   hiddenFromNavigation?: true
 }
 
@@ -42,7 +41,6 @@ const routeDefinitions = [
   { id: 'users', path: 'users', titleKey: 'nav.userManage', icon: 'group', navGroup: 'instance' },
   { id: 'authentication', path: 'authentication', titleKey: 'nav.authentication', icon: 'security', navGroup: 'instance' },
   { id: 'settings', path: 'settings', titleKey: 'nav.settings', icon: 'settings', navGroup: 'instance' },
-  { id: 'license', path: 'license', titleKey: 'license.title', icon: 'key', navGroup: 'instance' },
 ] as const satisfies readonly AdminRouteDefinition[]
 
 export type AdminRouteId = (typeof routeDefinitions)[number]['id']
@@ -57,7 +55,6 @@ export interface AdminRoute {
   icon: IconName
   navGroup: AdminNavGroup
   index: boolean
-  pro: boolean
   hiddenFromNavigation: boolean
   /** System management is reserved for effective administrator roles. */
   requiresAdmin: boolean
@@ -69,7 +66,6 @@ export const adminRouteManifest: readonly AdminRoute[] = Object.freeze(
     href: route.path ? `/admin/${route.path}` : '/admin',
     index: route.path === '',
     requiresAdmin: route.navGroup === 'instance',
-    pro: 'pro' in route && route.pro === true,
     hiddenFromNavigation: 'hiddenFromNavigation' in route && route.hiddenFromNavigation === true,
   })),
 )

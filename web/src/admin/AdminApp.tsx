@@ -36,7 +36,6 @@ const {
   security: Security,
   projects: Projects,
   users: Users,
-  license: License,
   authentication: Authentication,
   settings: Settings,
 } = adminRouteComponents
@@ -59,7 +58,6 @@ const routeElements = {
   security: <Security />,
   projects: <Projects />,
   users: <Users />,
-  license: <License />,
   authentication: <Authentication />,
   settings: <Settings />,
 } satisfies Readonly<Record<AdminRouteId, ReactElement>>

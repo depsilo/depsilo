@@ -1099,13 +1099,6 @@ export default function Security() {
     setSearchParams(nextParams, { replace: true })
   }, [hasValidTab, requestedTab, serializedSearchParams, setSearchParams])
 
-  // Pro gate removed 2026-06-28 — the dashboard query no longer needs
-  // to be intercepted for 402, and the page's own data queries cover
-  // the loading / error UI in their tabs.
-
-  // Security intelligence dashboard moved to open-source on 2026-06-28 —
-  // the page no longer 402s, so there is no Pro paywall branch.
-
   const views = [
     { key: 'overview', label: t('security.overview'), content: <OverviewTab /> },
     { key: 'vulnerabilities', label: t('security.vulnerabilities'), content: <VulnerabilitiesTab /> },

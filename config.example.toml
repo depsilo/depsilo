@@ -241,9 +241,6 @@ token_ttl  = "168h"         # 7天
 # write-only in Admin; environment-only credentials are never written to TOML.
 # Browser editing requires explicit source tables, not inline/dotted-key forms.
 
-[license]
-key = ""   # Leave empty for Community edition, set License Key for Pro
-
 # On the first start after upgrading, Depsilo imports ordinary ecosystem upstreams
 # into the database and records the active ecosystems. After that seed, Admin and
 # the database are authoritative: deleting or editing an upstream is not overwritten

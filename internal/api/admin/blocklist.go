@@ -18,8 +18,7 @@ import (
 )
 
 // BlocklistHandler serves the known-malicious blocklist admin
-// endpoints: sync status, manual sync trigger, and override CRUD.
-// Open-source per docs/DIRECTION.md Task 2 (NOT Pro-gated); blocked,
+// endpoints: sync status, manual sync trigger, and override CRUD. Blocked,
 // warned, and bypassed request events flow through the quarantine
 // events endpoint (action = malware_blocked / malware_warned /
 // malware_bypassed).

@@ -37,7 +37,6 @@ GO_RACE_PKGS := \
 	./internal/db/... \
 	./internal/distribution/... \
 	./internal/identity/... \
-	./internal/license/... \
 	./internal/middleware/... \
 	./internal/notify/... \
 	./internal/quarantine/... \
@@ -45,7 +44,6 @@ GO_RACE_PKGS := \
 	./internal/security/... \
 	./internal/server/... \
 	./internal/traffic/... \
-	./internal/trial/... \
 	./internal/upstream/... \
 	./internal/upstreamupdates/...
 
@@ -115,13 +113,10 @@ install-linux uninstall-linux autostart-linux unautostart-linux:
 	@bash scripts/install-linux.sh $(LINUX_ACTION_$@)
 
 # ─── 运行 ─────────────────────────────────────
-.PHONY: run run-pro dev dev-ui stop logs
+.PHONY: run dev dev-ui stop logs
 
 run: build                      ## 编译并前台运行（自动复用本地开发 JWT）
-run-pro: build                  ## 编译并前台运行（开启全部 Pro 功能）
-run-pro: RUN_ENV := DEPSILO_DEV_PRO=1
-run run-pro:
-	@$(RUN_ENV) DEPSILO_DEV_JWT_FILE="$(DEV_JWT_SECRET)" bash scripts/run-dev.sh "./$(BIN)" "$(CONFIG)"
+	@DEPSILO_DEV_JWT_FILE="$(DEV_JWT_SECRET)" bash scripts/run-dev.sh "./$(BIN)" "$(CONFIG)"
 
 dev: build stop                 ## 编译并后台运行（dev 模式）
 	@DEPSILO_DEV_JWT_FILE="$(DEV_JWT_SECRET)" bash scripts/dev-service.sh start \

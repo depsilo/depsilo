@@ -30,7 +30,6 @@ func printDistributionHelp() {
 		"       depsilo distribution stage --manifest FILE --objects DIR [--url URL] [--json]\n" +
 		"       depsilo distribution list [--page N] [--per-page N] [--url URL] [--json]\n" +
 		"       depsilo distribution prune [--url URL] [--json]\n" +
-		"       depsilo distribution usage [--url URL] [--json]\n" +
 		"       depsilo distribution inspect|verify|delete|activate ID [--url URL] [--json]\n" +
 		"       depsilo distribution deactivate NAME [--url URL] [--json]\n" +
 		"       depsilo distribution active [--url URL] [--json]\n" +
@@ -45,9 +44,7 @@ func printDistributionHelp() {
 		"revision of the same name; every project in an active set is answered only\n" +
 		"from the active sets. Deactivate stops serving a name; active lists them.\n" +
 		"Export writes a signed full transfer bundle; import accepts it only from a\n" +
-		"configured trusted transfer key and activates it only with --activate.\n" +
-		"Usage reports this UTC month's export allowance; the free edition exports\n" +
-		"bundles up to 500 MiB and 5 GiB per month, and Pro removes both limits.")
+		"configured trusted transfer key and activates it only with --activate.")
 }
 
 func runDistribution(args []string) int {
@@ -122,9 +119,9 @@ func runDistribution(args []string) int {
 		if id != "" || manifestPath == "" || objectsPath == "" {
 			return distributionCLIError(jsonMode, errors.New("stage requires --manifest and --objects"))
 		}
-	} else if command == "list" || command == "prune" || command == "usage" || command == "active" {
+	} else if command == "list" || command == "prune" || command == "active" {
 		if id != "" || manifestPath != "" || objectsPath != "" {
-			return distributionCLIError(jsonMode, errors.New("list, prune, usage, and active do not accept a manifest, objects, or identifier"))
+			return distributionCLIError(jsonMode, errors.New("list, prune, and active do not accept a manifest, objects, or identifier"))
 		}
 	} else if command == "deactivate" {
 		if !distributionSetName(id) || manifestPath != "" || objectsPath != "" {
@@ -183,8 +180,6 @@ func runDistribution(args []string) int {
 		result, err = distributionRequest(ctx, client, http.MethodGet, strings.TrimSuffix(base, "/sets")+"/active", nil)
 	case "prune":
 		result, err = distributionRequest(ctx, client, http.MethodPost, strings.TrimSuffix(base, "/sets")+"/prune", nil)
-	case "usage":
-		result, err = distributionRequest(ctx, client, http.MethodGet, strings.TrimSuffix(base, "/sets")+"/usage", nil)
 	case "export":
 		result, err = exportDistribution(ctx, client, base+"/"+id+"/bundle", outPath)
 	case "import":

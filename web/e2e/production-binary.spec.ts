@@ -37,7 +37,7 @@ test('Go binary serves and executes its embedded production frontend', async ({ 
   expect(missingPackageRoute.headers()['content-type']).toContain('text/plain')
 })
 
-test('free project creation works through the embedded UI and enforces capacity on the server', async ({ page, request }, testInfo) => {
+test('project creation works through the embedded UI without a project limit', async ({ page, request }, testInfo) => {
   // These credentials belong only to run-production-ui-smoke.sh's disposable instance.
   await page.addInitScript(() => {
     localStorage.setItem('lang', 'en')
@@ -55,7 +55,6 @@ test('free project creation works through the embedded UI and enforces capacity 
   const headers = { Authorization: `Bearer ${await page.evaluate(() => localStorage.getItem('token'))}` }
   const before = await request.get('/api/v1/admin/projects', { headers })
   expect(before.status()).toBe(200)
-  expect((await before.json()).capabilities).toEqual({ project_limit: 1, can_create: true, can_export_sbom: true })
 
   await create.click()
   const form = page.getByRole('dialog', { name: 'Create Project', exact: true })
@@ -63,28 +62,30 @@ test('free project creation works through the embedded UI and enforces capacity 
   await form.getByRole('button', { name: 'Save', exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'OK', exact: true }).click()
   await expect(page.getByRole('button', { name: 'View production-first-project', exact: true })).toBeVisible()
-  await expect(create).toHaveCount(0)
+  await expect(create).toBeEnabled()
 
   const list: ProjectListResponse = await (await request.get('/api/v1/admin/projects', { headers })).json()
   expect(list.total).toBe(1)
-  expect(list.capabilities).toEqual({ project_limit: 1, can_create: false, can_export_sbom: true })
   const project = list.items[0]
+  let secondID: number | undefined
   try {
     const second = await request.post('/api/v1/admin/projects', { headers, data: { name: 'production-second-project' } })
-    expect(second.status()).toBe(402)
-    expect((await second.json()).code).toBe('PRO_REQUIRED')
+    expect(second.status()).toBe(201)
+    secondID = (await second.json()).id
     expect((await request.get(`/api/v1/admin/projects/${project.id}/sbom`, { headers })).status()).toBe(200)
     for (const width of [1440, 320]) {
       await page.setViewportSize({ width, height: 900 })
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-      await page.screenshot({ path: testInfo.outputPath(`free-project-${width}.png`), fullPage: true, animations: 'disabled' })
+      await page.screenshot({ path: testInfo.outputPath(`projects-${width}.png`), fullPage: true, animations: 'disabled' })
     }
     await page.getByRole('button', { name: 'View production-first-project', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'production-first-project', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Regenerate Token', exact: true })).toBeEnabled()
     expect((await request.get(`/api/v1/admin/projects/${project.id}/packages`, { headers })).status()).toBe(200)
   } finally {
-    expect((await request.delete(`/api/v1/admin/projects/${project.id}`, { headers })).status()).toBe(200)
+    for (const id of [project.id, secondID]) {
+      if (id !== undefined) expect((await request.delete(`/api/v1/admin/projects/${id}`, { headers })).status()).toBe(200)
+    }
   }
   await page.goto('/admin/projects')
   await expect(create).toBeEnabled()

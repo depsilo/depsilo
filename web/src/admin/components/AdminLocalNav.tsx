@@ -2,7 +2,6 @@ import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
 
-import { Badge } from '@/components/ui/badge'
 import { prefetchAdminRoute } from '../lazyRoutes'
 import { resolveAdminRoute, type AdminNavigationGroup } from '../routes'
 
@@ -45,7 +44,6 @@ export default function AdminLocalNav({ workspace }: AdminLocalNavProps) {
             className="stripe-focus-ring admin-page-destination"
           >
             {t(route.titleKey)}
-            {route.pro && <Badge variant="pro">Pro</Badge>}
           </Link>
         ))}
       </div>

@@ -378,19 +378,14 @@ curl --fail --silent --show-error \
   --data "$rule_payload" "$origin/api/v1/admin/rules" |
   jq -e '.ecosystem == "pypi" and .package_name == "*" and .version == "*" and .action == "deny"' >/dev/null
 
-# Trial entitlement: activation also writes a management row to the audit
-# chain, so the chain below is never empty.
-trial_status=$(curl --fail --silent --show-error --request POST \
+# A disabled audit exporter. Creating it writes a management row to the audit
+# chain, so the chain below is never empty; disabled, it never dials its URL.
+exporter_payload='{"name":"previous-release-upgrade-exporter","kind":"ndjson","url":"https://siem.previous-release-upgrade.invalid","enabled":false}'
+curl --fail --silent --show-error \
+  --header 'Content-Type: application/json' \
   --header "Authorization: Bearer $old_admin_token" \
-  "$origin/api/v1/admin/license/trial/activate")
-jq -e '.is_pro == true and .source == "trial" and .trial_used == true and (.expires_at | type) == "string"' \
-  <<<"$trial_status" >/dev/null || {
-    echo "$baseline_tag did not activate the trial: $trial_status" >&2
-    exit 1
-  }
-old_license_status=$(curl --fail --silent --show-error \
-  --header "Authorization: Bearer $old_admin_token" "$origin/api/v1/admin/license/status" |
-  jq -c '{is_pro, source, trial_used, expires_at}')
+  --data "$exporter_payload" "$origin/api/v1/admin/audit/exporters" |
+  jq -e '.name == "previous-release-upgrade-exporter" and .enabled == false' >/dev/null
 
 # One upstream edited through the Admin API. Passive probing keeps the
 # candidate from contacting the edited (unresolvable) address.
@@ -479,17 +474,6 @@ curl --fail --silent --show-error \
   --header "Authorization: Bearer $current_admin_token" "$origin/api/v1/admin/rules" |
   jq -e '.total == 1 and .items[0].ecosystem == "pypi" and .items[0].package_name == "*" and .items[0].version == "*" and .items[0].action == "deny" and .items[0].reason == "previous-release upgrade sentinel"' >/dev/null
 
-current_license_status=$(curl --fail --silent --show-error \
-  --header "Authorization: Bearer $current_admin_token" "$origin/api/v1/admin/license/status" |
-  jq -c '{is_pro, source, trial_used, expires_at}') || {
-    container_logs
-    echo "candidate could not report the $baseline_tag trial entitlement" >&2
-    exit 1
-  }
-[[ "$current_license_status" == "$old_license_status" ]] || {
-  echo "candidate lost the $baseline_tag trial entitlement: expected $old_license_status, got $current_license_status" >&2
-  exit 1
-}
 current_upstreams=$(curl --fail --silent --show-error \
   --header "Authorization: Bearer $current_admin_token" "$origin/api/v1/admin/upstreams") || {
     container_logs
@@ -556,7 +540,9 @@ checks = {
     "package rule": database.execute(
         "SELECT ecosystem, package_name, version, action, reason FROM package_rules"
     ).fetchall() == [("pypi", "*", "*", "deny", "previous-release upgrade sentinel")],
-    "trial singleton": database.execute("SELECT COUNT(*) FROM trial_records").fetchone()[0] == 1,
+    "audit exporter": database.execute(
+        "SELECT name, kind, enabled FROM audit_exporters"
+    ).fetchall() == [("previous-release-upgrade-exporter", "ndjson", 0)],
     "edited upstream": database.execute(
         "SELECT name, url, priority, probe_mode, probe_interval FROM upstream_records WHERE adapter_type = 'npm'"
     ).fetchall() == [("npm-upgrade-edited", "https://npm.previous-release-upgrade.invalid", 3, "passive", "45s")],
@@ -567,4 +553,4 @@ if failed:
     raise SystemExit("previous-release image/state upgrade contract is incomplete: " + ", ".join(failed))
 PY
 
-echo "$baseline_tag published image/state -> current upgrade contract passed (published digest, shipped named-volume layout, config, schema v$expected_schema_version, setup not reopened, session/password/API token, users, package rule, trial, edited upstream, audit chain, private state files, clean candidate log)"
+echo "$baseline_tag published image/state -> current upgrade contract passed (published digest, shipped named-volume layout, config, schema v$expected_schema_version, setup not reopened, session/password/API token, users, package rule, audit exporter, edited upstream, audit chain, private state files, clean candidate log)"

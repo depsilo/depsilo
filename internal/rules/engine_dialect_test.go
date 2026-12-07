@@ -18,7 +18,7 @@ func TestEngineDoesNotMatchSemVerPrereleaseAgainstReleaseFloor(t *testing.T) {
 	if err := store.Create(&rule); err != nil {
 		t.Fatal(err)
 	}
-	engine := NewEngine(store, nil)
+	engine := NewEngine(store)
 
 	allowed, matched, err := engine.Check(context.Background(), "cargo", "demo", "1.0.0-alpha")
 	if err != nil {
@@ -49,7 +49,7 @@ func TestEngineMatchesNormalizedPyPINameWithoutFoldingMavenCoordinates(t *testin
 			t.Fatal(err)
 		}
 	}
-	engine := NewEngine(store, nil)
+	engine := NewEngine(store)
 
 	allowed, _, err := engine.Check(context.Background(), "pypi", "friendly-kit", "1.0")
 	if err != nil || allowed {
@@ -74,7 +74,7 @@ func TestEngineUsesCRANPackageVersionEqualityForExactRule(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	allowed, matched, err := NewEngine(store, nil).Check(context.Background(), "cran", "R6", "0.1-0")
+	allowed, matched, err := NewEngine(store).Check(context.Background(), "cran", "R6", "0.1-0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestEngineRejectsMalformedRequestVersionInsteadOfTrimmingIt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	allowed, matched, err := NewEngine(store, nil).Check(context.Background(), "cargo", "demo", " 1.0.0")
+	allowed, matched, err := NewEngine(store).Check(context.Background(), "cargo", "demo", " 1.0.0")
 	if !errors.Is(err, ErrPolicyEvaluation) {
 		t.Fatalf("Check error = %v, want ErrPolicyEvaluation", err)
 	}
@@ -111,7 +111,7 @@ func TestEngineRejectsRequestSurfaceWithoutPackageRuleEnforcement(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	allowed, matched, err := NewEngine(store, nil).Check(context.Background(), "docker", "library/alpine", "latest")
+	allowed, matched, err := NewEngine(store).Check(context.Background(), "docker", "library/alpine", "latest")
 	if !errors.Is(err, ErrPolicyEvaluation) {
 		t.Fatalf("unsupported request surface error = %v, want ErrPolicyEvaluation", err)
 	}

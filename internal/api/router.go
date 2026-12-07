@@ -19,9 +19,7 @@ import (
 	"depsilo/internal/compilecache"
 	"depsilo/internal/config"
 	"depsilo/internal/distribution"
-	"depsilo/internal/entitlement"
 	"depsilo/internal/identity"
-	"depsilo/internal/license"
 	"depsilo/internal/middleware"
 	"depsilo/internal/notify"
 	"depsilo/internal/quarantine"
@@ -30,7 +28,6 @@ import (
 	"depsilo/internal/snapshot"
 	"depsilo/internal/sysmetrics"
 	"depsilo/internal/traffic"
-	"depsilo/internal/trial"
 	"depsilo/internal/upstream"
 	"depsilo/internal/upstreamupdates"
 	"depsilo/internal/version"
@@ -61,9 +58,6 @@ type Deps struct {
 	CompileCache     CompileCacheRouteDependencies
 	IndexRefresher   upstreamupdates.Refresher
 	EventBus         *cache.EventBus
-	LicenseManager   *license.Manager
-	TrialManager     *trial.Manager       // NEW
-	Entitlement      *entitlement.Checker // NEW
 	RulesStore       *rules.Store
 	RulesEngine      *rules.Engine
 	// PolicyStatusProvider is a read-only snapshot seam shared by readiness,
@@ -91,8 +85,6 @@ type Deps struct {
 	BlocklistStore    *blocklist.Store
 	SnapshotStore     *snapshot.Store
 	DistributionStore *distribution.Store
-	// DistributionQuota meters transfer-bundle exports for the free edition.
-	DistributionQuota *distribution.ExportQuota
 	AuditForwarder    *audit.Forwarder
 	AuditAnchor       *audit.Anchor
 	BlocklistSyncer   *blocklist.Syncer
@@ -240,9 +232,7 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	// A content-verified set is served on the PyPI route only after an explicit
 	// activation. Keep disabled responses authenticated.
 	distributionHandler := admin.NewDistributionHandler(deps.DistributionStore, deps.DB)
-	distributionHandler.SetExportQuota(deps.DistributionQuota)
 	adminRead.GET("/distribution/sets", distributionHandler.List)
-	adminRead.GET("/distribution/usage", distributionHandler.Usage)
 	adminRead.GET("/distribution/sets/:id", distributionHandler.Get)
 	adminRead.GET("/distribution/active", distributionHandler.Active)
 	distributionWrites := adminWrite.Group("/distribution", admin.AdminRoleRequired())
@@ -401,20 +391,7 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	adminWrite.DELETE("/webhooks/:id", webhookHandler.Delete)
 	adminWrite.POST("/webhooks/:id/test", webhookHandler.Test)
 
-	// License — status, key mutation, trial activation (no Pro gate; free users need these)
-	licenseHandler := admin.NewLicenseHandler(deps.LicenseManager, deps.TrialManager, deps.Entitlement)
-	adminRead.GET("/license/status", licenseHandler.GetStatus)
-	adminWrite.POST("/license/revalidate", licenseHandler.Revalidate)
-	adminWrite.POST("/license/trial/activate", licenseHandler.ActivateTrial)
-	adminWrite.PUT("/license/key", licenseHandler.SetKey)
-	adminWrite.DELETE("/license/key", licenseHandler.ClearKey)
-
-	// Audit logs, rules engine, and the security intelligence dashboard
-	// landed in open-source on 2026-06-28 as part of the pricing reset —
-	// these are governance primitives a self-hosted enforcement layer needs
-	// from day one. See docs/DIRECTION.md "Pricing reset" decisions log
-	// and ADR-0003. They mount on the regular adminGroup (auth-only, no
-	// entitlement gate).
+	// Audit logs, rules engine, and the security intelligence dashboard.
 	auditHandler := admin.NewAuditHandler(deps.DB)
 	auditHandler.SetAnchor(deps.AuditAnchor)
 	adminRead.GET("/audit-logs", auditHandler.List)
@@ -422,7 +399,7 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	adminRead.GET("/audit/integrity", auditHandler.Integrity)
 
 	// SIEM audit routing (ADR-0004 T2): forward the audit stream to external
-	// collectors. Open source like the audit log itself; not Pro-gated.
+	// collectors.
 	auditExporterHandler := admin.NewAuditExporterHandler(deps.DB, deps.AuditForwarder)
 	adminRead.GET("/audit/exporters", auditExporterHandler.List)
 	adminWrite.POST("/audit/exporters", auditExporterHandler.Create)
@@ -462,9 +439,7 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	adminWrite.PUT("/security/policies/:ecosystem", securityHandler.UpdatePolicy)
 
 	// Supply-chain quarantine — minimum-release-age event log +
-	// operator approvals. Wedge feature, open-source per
-	// docs/DIRECTION.md, so endpoints mount under adminGroup (NOT
-	// proGroup). See ADR-0003.
+	// operator approvals. See ADR-0003.
 	quarantineHandler := admin.NewQuarantineHandler(deps.DB, deps.QuarantineStore, deps.QuarantineApprovalsEnabled)
 	adminRead.GET("/quarantine/events", quarantineHandler.ListEvents)
 	adminRead.GET("/quarantine/approvals", quarantineHandler.ListApprovals)
@@ -500,10 +475,7 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 		adminWrite.DELETE("/snapshots/:id", snapshotsHandler.Delete)
 	}
 
-	// The free edition includes every project feature, including SBOM export,
-	// for one project. Additional creation is enforced atomically by the
-	// handler; existing project access survives entitlement expiry.
-	projectsHandler := admin.NewProjectsHandler(deps.DB, deps.Entitlement)
+	projectsHandler := admin.NewProjectsHandler(deps.DB)
 	if deps.Config != nil {
 		projectsHandler.SetCompliance(deps.Config.Compliance)
 		adminRead.GET("/compliance/profile", admin.NewComplianceHandler(deps.Config.Compliance).Profile)

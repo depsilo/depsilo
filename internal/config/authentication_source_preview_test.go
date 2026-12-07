@@ -119,7 +119,7 @@ func TestRestoreAuthenticationSourceUsesOriginalFileSnapshot(t *testing.T) {
 		t.Fatal("restored source differs from original running configuration")
 	}
 	raw, _ := os.ReadFile(path)
-	if !strings.Contains(string(raw), "saved-provider-secret") || !strings.Contains(string(raw), "preserve-license") {
+	if !strings.Contains(string(raw), "saved-provider-secret") || !strings.Contains(string(raw), "preserve-custom") {
 		t.Fatal("restore lost source or unrelated secret")
 	}
 }

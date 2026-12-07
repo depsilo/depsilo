@@ -230,19 +230,3 @@ func adminPut(t *testing.T, url string, body io.Reader) *http.Response {
 	}
 	return resp
 }
-
-// adminDelete sends an authenticated DELETE request using the test administrator token.
-func adminDelete(t *testing.T, url string) *http.Response {
-	t.Helper()
-	token := loginAdmin(t)
-	req, err := http.NewRequest(http.MethodDelete, url, nil)
-	if err != nil {
-		t.Fatalf("create request: %v", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("DELETE %s: %v", url, err)
-	}
-	return resp
-}

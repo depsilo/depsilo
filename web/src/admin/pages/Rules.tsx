@@ -316,9 +316,6 @@ export default function Rules() {
   const packagePlaceholder = form.ecosystem === 'maven' ? t('rules.mavenPackagePlaceholder') : t('rules.packagePlaceholder')
   const testPackagePlaceholder = testForm.ecosystem === 'maven' ? t('rules.mavenPackagePlaceholder') : t('rules.packagePlaceholder')
 
-  // Rules engine moved to open-source on 2026-06-28 — the page no longer
-  // 402s, so there is no Pro paywall branch to render.
-
   const columns = [
     { key: 'ecosystem', label: t('rules.ecosystem'), render: (v: unknown) => { const ecosystem = typeof v === 'string' ? v : ''; return <div className="flex items-center gap-1.5">{isAdminEcosystem(ecosystem) && <EcosystemIcon type={ecosystem} size={14} />}<Badge variant="default">{ecosystem === '*' ? t('rules.allEcosystems') : ecosystemLabel(ecosystem)}</Badge></div> } },
     { key: 'package_name', label: t('rules.packageName'), render: (v: unknown, row: RuleRecord) => <Button variant="link" className="h-auto min-h-10 whitespace-normal p-0 text-left break-all" onClick={() => setDetail(row)}>{v as string}</Button> },

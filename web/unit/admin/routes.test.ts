@@ -23,7 +23,6 @@ const expectedRoutes = {
   cascade: '/admin/cascade',
   upstreamUpdates: '/admin/upstream-updates',
   users: '/admin/users',
-  license: '/admin/license',
   rules: '/admin/rules',
   security: '/admin/security',
   projects: '/admin/projects',
@@ -38,7 +37,7 @@ const expectedGroups = [
   { id: 'logs', routes: ['accessLogs', 'upstreamUpdates', 'auditLogs'] },
   { id: 'security', routes: ['security', 'quarantine', 'rules'] },
   { id: 'projects', routes: ['projects'] },
-  { id: 'instance', routes: ['users', 'authentication', 'settings', 'license'] },
+  { id: 'instance', routes: ['users', 'authentication', 'settings'] },
 ] as const
 
 describe('Admin route manifest', () => {
@@ -46,7 +45,6 @@ describe('Admin route manifest', () => {
     expect(new Set(adminRouteManifest.map(route => route.id)).size).toBe(adminRouteManifest.length)
     expect(new Set(adminRouteManifest.map(route => route.path)).size).toBe(adminRouteManifest.length)
     expect(Object.fromEntries(adminRouteManifest.map(route => [route.id, route.href]))).toEqual(expectedRoutes)
-    expect(adminRouteManifest.find(route => route.id === 'projects')?.pro).toBe(false)
   })
 
   it('covers every visible route once in stable Operator-task order', () => {
@@ -76,7 +74,7 @@ describe('Admin route manifest', () => {
   })
 
   it('restricts system destinations without restricting personal account management', () => {
-    expect(adminRouteManifest.filter(route => route.requiresAdmin).map(route => route.id)).toEqual(['users', 'authentication', 'settings', 'license'])
+    expect(adminRouteManifest.filter(route => route.requiresAdmin).map(route => route.id)).toEqual(['users', 'authentication', 'settings'])
     expect(resolveAdminRoute('/admin/account')?.requiresAdmin).toBe(false)
   })
 

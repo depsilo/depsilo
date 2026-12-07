@@ -11,7 +11,6 @@ import (
 
 	"depsilo/internal/db"
 	ecosystemcatalog "depsilo/internal/ecosystem"
-	"depsilo/internal/entitlement"
 	"depsilo/internal/packagepolicy"
 	"go.uber.org/zap"
 )
@@ -250,7 +249,6 @@ type Evaluation struct {
 // migration-backed rules.
 type Engine struct {
 	store     *Store
-	checker   *entitlement.Checker
 	mu        sync.RWMutex
 	refreshMu sync.Mutex
 	cache     []compiledRule
@@ -274,10 +272,9 @@ type Engine struct {
 // NewEngine creates a new rules Engine. Existing callers retain the default
 // use_stale_then_allow behavior; production wiring passes explicit options
 // from config.
-func NewEngine(store *Store, checker *entitlement.Checker, options ...EngineOption) *Engine {
+func NewEngine(store *Store, options ...EngineOption) *Engine {
 	engine := &Engine{
 		store:                store,
-		checker:              checker,
 		cacheTTL:             30 * time.Second,
 		refreshRetryInterval: 5 * time.Second,
 		onLoadError:          DefaultOnLoadErrorPolicy,
@@ -299,8 +296,8 @@ func NewEngine(store *Store, checker *entitlement.Checker, options ...EngineOpti
 
 // NewEngineWithOptions is the error-returning constructor for startup code
 // that wants invalid policy configuration to fail before serving traffic.
-func NewEngineWithOptions(store *Store, checker *entitlement.Checker, options ...EngineOption) (*Engine, error) {
-	engine := NewEngine(store, checker, options...)
+func NewEngineWithOptions(store *Store, options ...EngineOption) (*Engine, error) {
+	engine := NewEngine(store, options...)
 	if engine.optionErr != nil {
 		return nil, engine.optionErr
 	}
@@ -308,7 +305,6 @@ func NewEngineWithOptions(store *Store, checker *entitlement.Checker, options ..
 }
 
 // Check returns (allowed, matchedRule, error).
-// As of the 2026-06-28 pricing reset the rules engine runs in open-source.
 func (e *Engine) Check(ctx context.Context, ecosystem, packageName, version string) (bool, *db.PackageRule, error) {
 	if ctx != nil {
 		if err := ctx.Err(); err != nil {

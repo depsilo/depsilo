@@ -180,11 +180,6 @@ func load(keyMode signingKeyLoadMode) (*Config, error) {
 		}
 	}
 
-	// License key from env (overrides config file)
-	if envKey := os.Getenv("DEPSILO_LICENSE_KEY"); envKey != "" {
-		cfg.License.Key = envKey
-	}
-
 	// A weak signing key on a remotely reachable listener allows forged admin
 	// JWTs. Keep loopback-only development compatible, but require the same
 	// 256-bit minimum used by generated secrets anywhere remote clients can

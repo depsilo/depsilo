@@ -211,7 +211,6 @@ Environment variables:
     DEPSILO_SERVER_PORT         Override [server] port (12-factor style)
     DEPSILO_SERVER_HOST         Override [server] host
     DEPSILO_SERVER_LOG_LEVEL    Override [server] log_level
-    DEPSILO_LICENSE_KEY         Pro license key (alternative to [license] key)
 
 Precedence (highest wins):
     CLI flag → environment variable → config file → built-in default

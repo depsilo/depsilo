@@ -3,7 +3,6 @@ package admin
 import (
 	"archive/zip"
 	"bytes"
-	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -17,7 +16,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -338,95 +336,47 @@ func (w *failAfterWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func TestDistributionAPIMetersFreeExports(t *testing.T) {
-	source, store, database, raw, digest := distributionAPIFixture(t)
+func TestDistributionAPIExportsWithoutLimitsAndAuditsInterruptedStreams(t *testing.T) {
+	_, store, database, raw, digest := distributionAPIFixture(t)
 	_, signer, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	store.ConfigureTransfer(distribution.TransferKeys{Signer: signer})
+	h := NewDistributionHandler(store, database)
+	router := gin.New()
+	router.POST("/sets", h.Stage)
+	router.PUT("/sets/:id/objects/:digest", h.Put)
+	router.POST("/sets/:id/verify", h.Verify)
+	router.GET("/sets/:id/bundle", h.Export)
 	var set contract.DistributionSet
-	if err := json.Unmarshal(distributionAPIRequest(source, http.MethodPost, "/sets", raw).Body.Bytes(), &set); err != nil {
+	if err := json.Unmarshal(distributionAPIRequest(router, http.MethodPost, "/sets", raw).Body.Bytes(), &set); err != nil {
 		t.Fatal(err)
 	}
-	distributionAPIRequest(source, http.MethodPut, "/sets/"+set.ID+"/objects/"+digest, []byte("wheel"))
-	distributionAPIRequest(source, http.MethodPost, "/sets/"+set.ID+"/verify", nil)
-	export, err := store.PrepareExport(context.Background(), set.ID)
-	if err != nil {
+	distributionAPIRequest(router, http.MethodPut, "/sets/"+set.ID+"/objects/"+digest, []byte("wheel"))
+	distributionAPIRequest(router, http.MethodPost, "/sets/"+set.ID+"/verify", nil)
+	bundlePath := "/sets/" + set.ID + "/bundle"
+
+	// Exports are never metered or refused, however often a set is exported.
+	var size int
+	for i := range 3 {
+		r := distributionAPIRequest(router, http.MethodGet, bundlePath, nil)
+		if r.Code != http.StatusOK || r.Header().Get("Content-Length") != strconv.Itoa(r.Body.Len()) {
+			t.Fatalf("export %d: %d %s", i+1, r.Code, r.Header())
+		}
+		size = r.Body.Len()
+	}
+	// A client that disconnects mid-stream leaves a separate audit record.
+	router.ServeHTTP(&failAfterWriter{header: http.Header{}, limit: size / 2}, httptest.NewRequest(http.MethodGet, bundlePath, nil))
+	var actions []string
+	if err := database.Model(&db.AuditLog{}).Where("version = ?", set.ID).Order("id").Pluck("action", &actions).Error; err != nil {
 		t.Fatal(err)
 	}
-	size, bundlePath := export.Size, "/sets/"+set.ID+"/bundle"
-
-	var pro atomic.Bool
-	metered := func(limits distribution.ExportLimits) *gin.Engine {
-		quota, err := distribution.NewExportQuota(database, pro.Load, limits)
-		if err != nil {
-			t.Fatal(err)
-		}
-		h := NewDistributionHandler(store, database)
-		h.SetExportQuota(quota)
-		router := gin.New()
-		router.GET("/sets/:id/bundle", h.Export)
-		router.GET("/usage", h.Usage)
-		return router
+	counts := map[string]int{}
+	for _, action := range actions {
+		counts[action]++
 	}
-	type refusal struct {
-		Code              string    `json:"code"`
-		BundleBytes       int64     `json:"bundle_bytes"`
-		BundleLimitBytes  int64     `json:"bundle_limit_bytes"`
-		MonthlyLimitBytes int64     `json:"monthly_limit_bytes"`
-		UsedBytes         int64     `json:"used_bytes"`
-		ResetsAt          time.Time `json:"resets_at"`
-		Upgrade           string    `json:"upgrade"`
-	}
-	refused := func(r *httptest.ResponseRecorder, code string) refusal {
-		t.Helper()
-		var body refusal
-		if r.Code != http.StatusPaymentRequired || r.Header().Get("Content-Type") == "application/x-tar" ||
-			json.Unmarshal(r.Body.Bytes(), &body) != nil || body.Code != code || body.Upgrade == "" {
-			t.Fatalf("want a %s refusal, got %d %s", code, r.Code, r.Body)
-		}
-		return body
-	}
-	usage := func(router *gin.Engine) contract.DistributionExportUsage {
-		t.Helper()
-		r := distributionAPIRequest(router, http.MethodGet, "/usage", nil)
-		var body contract.DistributionExportUsage
-		if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &body) != nil {
-			t.Fatalf("usage %d %s", r.Code, r.Body)
-		}
-		return body
-	}
-
-	// A bundle over the size limit is refused before any byte streams.
-	small := metered(distribution.ExportLimits{BundleBytes: size - 1, MonthlyBytes: 4 * size})
-	if body := refused(distributionAPIRequest(small, http.MethodGet, bundlePath, nil), "EXPORT_BUNDLE_LIMIT"); body.BundleBytes != size || body.BundleLimitBytes != size-1 {
-		t.Fatalf("bundle refusal %+v", body)
-	}
-
-	// The month allows two bundles; an interrupted download does not count.
-	monthly := 2*size + size/2
-	router := metered(distribution.ExportLimits{BundleBytes: size, MonthlyBytes: monthly})
-	router.ServeHTTP(&failAfterWriter{header: http.Header{}, limit: int(size / 2)}, httptest.NewRequest(http.MethodGet, bundlePath, nil))
-	if got := usage(router); got.Unlimited || got.UsedBytes != 0 || got.BundleLimit != size || got.MonthlyLimit != monthly {
-		t.Fatalf("usage after an interrupted export %+v", got)
-	}
-	for i := range 2 {
-		if r := distributionAPIRequest(router, http.MethodGet, bundlePath, nil); r.Code != http.StatusOK || int64(r.Body.Len()) != size {
-			t.Fatalf("export %d within the allowance: %d", i+1, r.Code)
-		}
-	}
-	if body := refused(distributionAPIRequest(router, http.MethodGet, bundlePath, nil), "EXPORT_MONTHLY_LIMIT"); body.UsedBytes != 2*size ||
-		body.MonthlyLimitBytes != monthly || !body.ResetsAt.After(time.Now()) {
-		t.Fatalf("monthly refusal %+v", body)
-	}
-
-	// Pro exports are neither limited nor metered.
-	pro.Store(true)
-	if r := distributionAPIRequest(small, http.MethodGet, bundlePath, nil); r.Code != http.StatusOK {
-		t.Fatalf("Pro export %d %s", r.Code, r.Body)
-	}
-	if got := usage(router); !got.Unlimited || got.BundleLimit != 0 || got.MonthlyLimit != 0 || got.UsedBytes != 2*size {
-		t.Fatalf("Pro usage %+v", got)
+	if counts["dist_export"] != 4 || counts["dist_export_incomplete"] != 1 {
+		t.Fatalf("export audit actions: %v", actions)
 	}
 }

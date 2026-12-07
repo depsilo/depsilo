@@ -88,7 +88,7 @@ func TestEngineUsesStructuredSpecificityInsteadOfAdditiveScore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	allowed, matched, err := NewEngine(store, nil).Check(context.Background(), "pypi", "requests", "1.0.0")
+	allowed, matched, err := NewEngine(store).Check(context.Background(), "pypi", "requests", "1.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestEngineDenyWinsEqualSpecificityBeforeID(t *testing.T) {
 		t.Fatalf("fixture IDs = deny %d allow %d, want newer allow ID", olderDeny.ID, newerAllow.ID)
 	}
 
-	allowed, matched, err := NewEngine(store, nil).Check(context.Background(), "npm", "fixture", "1.0.0")
+	allowed, matched, err := NewEngine(store).Check(context.Background(), "npm", "fixture", "1.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestEngineIDTieBreakIsIndependentOfSnapshotOrder(t *testing.T) {
 	if err := store.Create(&newer); err != nil {
 		t.Fatal(err)
 	}
-	first, err := NewEngine(store, nil).Explain(context.Background(), "npm", "fixture", "1.0.0")
+	first, err := NewEngine(store).Explain(context.Background(), "npm", "fixture", "1.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestEngineEcosystemSpecificityPrecedesVersionSpecificity(t *testing.T) {
 	if err := store.Create(&global); err != nil {
 		t.Fatal(err)
 	}
-	allowed, matched, err := NewEngine(store, nil).Check(context.Background(), "npm", "fixture", "1.0.0")
+	allowed, matched, err := NewEngine(store).Check(context.Background(), "npm", "fixture", "1.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestEngineExplainReturnsStableWinningCandidates(t *testing.T) {
 		}
 	}
 
-	evaluation, err := NewEngine(store, nil).Explain(context.Background(), "pypi", "requests", "1.0.0")
+	evaluation, err := NewEngine(store).Explain(context.Background(), "pypi", "requests", "1.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +251,7 @@ func TestEngineExplainNoMatchHasNoCandidates(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	evaluation, err := NewEngine(store, nil).Explain(context.Background(), "pypi", "flask", "1.0.0")
+	evaluation, err := NewEngine(store).Explain(context.Background(), "pypi", "flask", "1.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +274,7 @@ func TestIncompleteArtifactFallbackUsesDenyTieBreak(t *testing.T) {
 	if err := store.Create(&allow); err != nil {
 		t.Fatal(err)
 	}
-	allowed, matched, err := NewEngine(store, nil).CheckIncompleteArtifact(context.Background(), "pypi")
+	allowed, matched, err := NewEngine(store).CheckIncompleteArtifact(context.Background(), "pypi")
 	if err != nil {
 		t.Fatal(err)
 	}

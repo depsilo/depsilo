@@ -701,18 +701,6 @@ export interface DistributionActiveResponse {
   sets: DistributionActiveSet[];
 }
 /**
- * DistributionExportUsage answers GET /admin/distribution/usage: the current
- * UTC month's transfer-bundle export allowance. The limits are absent when
- * exports are unlimited; ResetsAt is null when exports are not metered at all.
- */
-export interface DistributionExportUsage {
-  unlimited: boolean;
-  bundle_limit_bytes?: number /* int64 */;
-  monthly_limit_bytes?: number /* int64 */;
-  used_bytes: number /* int64 */;
-  resets_at: string | null;
-}
-/**
  * DistributionImportResult answers POST /admin/distribution/import. A failed
  * import whose signed identity is known carries it under the error body's
  * "import" key, so the attempt can be inspected and retried.
@@ -2047,21 +2035,11 @@ export interface ProjectSummary {
   updated_at: string;
 }
 /**
- * ProjectCapabilities is what the active entitlement allows. ProjectLimit is
- * null when the entitlement does not limit the project count.
- */
-export interface ProjectCapabilities {
-  project_limit: number | null;
-  can_create: boolean;
-  can_export_sbom: boolean;
-}
-/**
  * ProjectListResponse answers GET /admin/projects.
  */
 export interface ProjectListResponse {
   items: ProjectSummary[];
   total: number /* int */;
-  capabilities: ProjectCapabilities;
 }
 /**
  * CreateProjectResponse answers POST /admin/projects. It is the only
@@ -2795,36 +2773,6 @@ export interface SecurityPolicy {
 //////////
 // source: system.go
 
-/**
- * EntitlementSource is which grant currently provides Pro access.
- */
-export const EntitlementSourceNone = "none";
-export const EntitlementSourceTrial = "trial";
-export const EntitlementSourcePaid = "paid";
-export type EntitlementSource = typeof EntitlementSourceNone | typeof EntitlementSourceTrial | typeof EntitlementSourcePaid;
-/**
- * EntitlementStatus answers GET /admin/license/status and every license or
- * trial mutation that succeeds. ExpiresAt is absent when no license or trial
- * carries an expiry.
- */
-export interface EntitlementStatus {
-  is_pro: boolean;
-  source: EntitlementSource;
-  expires_at?: string;
-  days_left: number /* int */;
-  trial_used: boolean;
-  trial_available: boolean;
-  license_key_masked?: string;
-  license_error?: string;
-  last_checked: string;
-}
-/**
- * LicenseRevalidateResponse answers POST /admin/license/revalidate, which only
- * starts the background check.
- */
-export interface LicenseRevalidateResponse {
-  message: string;
-}
 /**
  * WebhookPlatform is the message format a webhook is sent in.
  */

@@ -91,10 +91,3 @@ func toDistributionImportResult(result *distribution.ImportResult) contract.Dist
 		Verification: toDistributionVerification(result.Verification), Set: toDistributionSet(result.Set),
 	}
 }
-
-func toDistributionExportUsage(usage distribution.ExportUsage) contract.DistributionExportUsage {
-	return contract.DistributionExportUsage{
-		Unlimited: usage.Unlimited, BundleLimit: usage.BundleLimit, MonthlyLimit: usage.MonthlyLimit,
-		UsedBytes: usage.UsedBytes, ResetsAt: contract.NullableTime(usage.ResetsAt),
-	}
-}

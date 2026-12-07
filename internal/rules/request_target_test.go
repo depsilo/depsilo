@@ -432,7 +432,7 @@ func TestMiddlewareEnforcesRulesOnConfiguredExtraPyPIRoutes(t *testing.T) {
 				t.Fatal(err)
 			}
 			router := gin.New()
-			router.Use(Middleware(NewEngine(store, nil), routes...))
+			router.Use(Middleware(NewEngine(store), routes...))
 			router.GET("/*path", func(c *gin.Context) { c.Status(http.StatusNoContent) })
 
 			for _, requestPath := range []string{
@@ -474,7 +474,7 @@ func TestGlobalRuleOnlyAppliesToPackageRuleRoutesAndConfiguredExtraPyPI(t *testi
 		t.Fatal(err)
 	}
 	router := gin.New()
-	router.Use(Middleware(NewEngine(store, nil), extra))
+	router.Use(Middleware(NewEngine(store), extra))
 	router.GET("/*path", func(c *gin.Context) { c.Status(http.StatusNoContent) })
 
 	for _, test := range []struct {
@@ -544,7 +544,7 @@ func TestMiddlewareFailsClosedForAmbiguousPyPIArtifactsOnlyWhenRelevantRulesExis
 			}
 
 			router := gin.New()
-			router.Use(Middleware(NewEngine(store, nil)))
+			router.Use(Middleware(NewEngine(store)))
 			router.GET("/*path", func(c *gin.Context) { c.Status(http.StatusNoContent) })
 
 			response := httptest.NewRecorder()
@@ -609,7 +609,7 @@ func TestMiddlewareEvaluatesOnlyDeterministicRulesForIncompleteArtifactIdentity(
 				}
 			}
 			router := gin.New()
-			router.Use(Middleware(NewEngine(store, nil)))
+			router.Use(Middleware(NewEngine(store)))
 			router.GET("/*path", func(c *gin.Context) { c.Status(http.StatusNoContent) })
 
 			response := httptest.NewRecorder()
@@ -671,7 +671,7 @@ func TestMiddlewareEnforcesArtifactVersionsButNotUnknownMetadataVersions(t *test
 		}
 	}
 
-	engine := NewEngine(store, nil)
+	engine := NewEngine(store)
 	router := gin.New()
 	router.Use(Middleware(engine))
 	router.GET("/*path", func(c *gin.Context) { c.Status(http.StatusNoContent) })
@@ -725,7 +725,7 @@ func TestMiddlewareKeepsMultiSegmentCondaChannelsDistinct(t *testing.T) {
 		t.Fatal(err)
 	}
 	router := gin.New()
-	router.Use(Middleware(NewEngine(store, nil)))
+	router.Use(Middleware(NewEngine(store)))
 	router.GET("/*path", func(c *gin.Context) { c.Status(http.StatusNoContent) })
 
 	for _, test := range []struct {
@@ -764,7 +764,7 @@ func TestMiddlewareRecordsPolicyBlockAsHandledRequest(t *testing.T) {
 	scope := adapter.NewRequestScope(nil, audit, nil, nil)
 
 	router := gin.New()
-	router.Use(Middleware(NewEngine(store, nil)))
+	router.Use(Middleware(NewEngine(store)))
 	router.GET("/*path", func(c *gin.Context) { c.Status(http.StatusNoContent) })
 	request := httptest.NewRequest(http.MethodGet, "/pypi/files/requests-1.9.0.tar.gz", nil)
 	request.RemoteAddr = "192.0.2.20:4321"
@@ -879,7 +879,7 @@ func TestMiddlewareFailsClosedForUnsafePersistedRuleData(t *testing.T) {
 			test.mutate(t, database)
 
 			router := gin.New()
-			router.Use(Middleware(NewEngine(NewStore(database), nil)))
+			router.Use(Middleware(NewEngine(NewStore(database))))
 			router.GET("/*path", func(c *gin.Context) { c.Status(http.StatusNoContent) })
 
 			recorder := httptest.NewRecorder()

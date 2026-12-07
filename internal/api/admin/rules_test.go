@@ -194,7 +194,7 @@ func newRulesAdminTestRouter(t *testing.T) (*gin.Engine, *gorm.DB) {
 		t.Fatalf("migrate rules database: %v", err)
 	}
 	store := rules.NewStore(database)
-	handler := NewRulesHandler(store, rules.NewEngine(store, nil))
+	handler := NewRulesHandler(store, rules.NewEngine(store))
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
 		c.Set(middleware.ContextKeyPrincipal, middleware.Principal{ID: 7, Username: "operator", Role: "admin", Enabled: true, CanWrite: true})

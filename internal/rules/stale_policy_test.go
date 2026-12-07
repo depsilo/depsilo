@@ -68,7 +68,7 @@ func TestEngineUsesLastKnownGoodSnapshotAfterCacheExpiryAndStoreFailure(t *testi
 	}); err != nil {
 		t.Fatalf("create rule: %v", err)
 	}
-	engine := NewEngine(store, nil)
+	engine := NewEngine(store)
 	if allowed, _, err := engine.Check(context.Background(), "pypi", "requests", "1.0.0"); err != nil || allowed {
 		t.Fatalf("initial result = allowed %v err %v, want deny", allowed, err)
 	}
@@ -104,7 +104,7 @@ func TestEngineOnLoadErrorPoliciesWithoutLastKnownGoodSnapshot(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			database, store := openPolicyRulesFixture(t)
-			engine := NewEngine(store, nil, WithOnLoadErrorPolicy(test.policy))
+			engine := NewEngine(store, WithOnLoadErrorPolicy(test.policy))
 			closePolicyDatabase(t, database)
 
 			allowed, matched, err := engine.Check(context.Background(), "pypi", "requests", "1.0.0")
@@ -142,7 +142,7 @@ func TestEngineUsesConfiguredFallbackOnlyWhenNoSnapshotExists(t *testing.T) {
 			}); err != nil {
 				t.Fatalf("create rule: %v", err)
 			}
-			engine := NewEngine(store, nil, WithOnLoadErrorPolicy(test.policy))
+			engine := NewEngine(store, WithOnLoadErrorPolicy(test.policy))
 			if allowed, _, err := engine.Check(context.Background(), "pypi", "requests", "1.0.0"); err != nil || allowed {
 				t.Fatalf("initial result = allowed %v err %v, want deny", allowed, err)
 			}
@@ -175,7 +175,7 @@ func TestEnginePolicyStatusRecoversAfterStoreReturns(t *testing.T) {
 		t.Fatalf("create rule: %v", err)
 	}
 	telemetry := &enginePolicyTelemetryCapture{}
-	engine := NewEngine(store, nil, WithPolicyTelemetry(telemetry))
+	engine := NewEngine(store, WithPolicyTelemetry(telemetry))
 	checker := Wrap(engine)
 	if allowed, _, err := engine.Check(context.Background(), "pypi", "requests", "1.0.0"); err != nil || allowed {
 		t.Fatalf("initial result = allowed %v err %v, want deny", allowed, err)
@@ -246,7 +246,7 @@ func TestEngineConcurrentStaleReadsShareOneRefreshFailure(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("create rule: %v", err)
 	}
-	engine := NewEngine(store, nil)
+	engine := NewEngine(store)
 	if allowed, _, err := engine.Check(context.Background(), "pypi", "requests", "1.0.0"); err != nil || allowed {
 		t.Fatalf("initial result = allowed %v err %v, want deny", allowed, err)
 	}
@@ -293,7 +293,7 @@ func TestEngineIntegrityRefreshFailureDoesNotAdvertiseStaleUse(t *testing.T) {
 	if err := store.Create(rule); err != nil {
 		t.Fatalf("create rule: %v", err)
 	}
-	engine := NewEngine(store, nil)
+	engine := NewEngine(store)
 	if allowed, _, err := engine.Check(context.Background(), "pypi", "requests", "1.0.0"); err != nil || allowed {
 		t.Fatalf("initial result = allowed %v err %v, want deny", allowed, err)
 	}
@@ -332,7 +332,7 @@ func TestParseOnLoadErrorPolicyValidatesExplicitValues(t *testing.T) {
 	if _, err := ParseOnLoadErrorPolicy("sometimes"); err == nil || !strings.Contains(err.Error(), "policy.on_load_error") {
 		t.Fatalf("invalid policy error = %v, want actionable policy.on_load_error error", err)
 	}
-	if _, err := NewEngineWithOptions(nil, nil, WithOnLoadErrorPolicy(OnLoadErrorPolicy("invalid"))); err == nil {
+	if _, err := NewEngineWithOptions(nil, WithOnLoadErrorPolicy(OnLoadErrorPolicy("invalid"))); err == nil {
 		t.Fatal("NewEngineWithOptions accepted an invalid on-load-error policy")
 	}
 }

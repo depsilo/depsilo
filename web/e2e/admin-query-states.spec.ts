@@ -3,7 +3,6 @@ import {
   adminApiDefaults,
   expect,
   mockAdminApi,
-  proProjectCapabilities,
   test,
   type AdminApiOverrides,
   type JsonValue,
@@ -332,7 +331,7 @@ const projectSummary = {
 
 test('Project package failure never renders the successful empty state', async ({ page }) => {
   await mockAdminApi(page, {
-    'GET /api/v1/admin/projects': { items: [projectSummary], total: 1, capabilities: proProjectCapabilities },
+    'GET /api/v1/admin/projects': { items: [projectSummary], total: 1 },
     'GET /api/v1/admin/projects/1': { ...projectSummary, proxy_url: 'https://example.test/p/fixture-project', ecosystem_breakdown: { pypi: 1 } },
     'GET /api/v1/admin/projects/1/packages': { status: 500, body: { code: 'FAILED', message: 'fixture packages failure' } },
   })

@@ -147,7 +147,7 @@ func TestAuthenticationSourcesCRUDPreservesDocumentAndRestartLifecycle(t *testin
 		t.Fatal(err)
 	}
 	final, _ := os.ReadFile(path)
-	if !strings.Contains(string(final), "jwt_secret = \"local-signing-key-stays-unchanged\"") || !strings.Contains(string(final), "[license]\nkey = \"preserve-license\"") {
+	if !strings.Contains(string(final), "jwt_secret = \"local-signing-key-stays-unchanged\"") || !strings.Contains(string(final), "[custom]\nnote = \"preserve-custom\"") {
 		t.Fatal("source removal damaged unrelated settings")
 	}
 	cfg, err = decodeConfigDocument(final)

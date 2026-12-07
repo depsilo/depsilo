@@ -27,9 +27,7 @@ import (
 	"depsilo/internal/config"
 	"depsilo/internal/db"
 	"depsilo/internal/distribution"
-	"depsilo/internal/entitlement"
 	"depsilo/internal/identity"
-	"depsilo/internal/license"
 	"depsilo/internal/middleware"
 	"depsilo/internal/notify"
 	"depsilo/internal/quarantine"
@@ -41,7 +39,6 @@ import (
 	"depsilo/internal/sysmetrics"
 	"depsilo/internal/tamper"
 	"depsilo/internal/traffic"
-	"depsilo/internal/trial"
 	"depsilo/internal/upstream"
 	"depsilo/internal/upstreamupdates"
 	"depsilo/internal/version"
@@ -352,31 +349,6 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	// Sync webhook configs from config.toml to DB
 	syncWebhookConfigs(database, cfg.Webhooks)
 
-	// Initialize license manager
-	licenseManager := license.NewManagerWithSubmitter(background, cfg.License, database)
-	if err := submitBackground("license validator", func(ctx context.Context) {
-		licenseManager.Start(ctx)
-	}); err != nil {
-		return nil, err
-	}
-
-	// Phase 5: construct trial + checker BEFORE audit and rules
-	// (these modules query IsPro to decide whether to record entries / enforce rules)
-	trialManager, err := trial.NewManager(database)
-	if err != nil {
-		zap.L().Warn("trial.NewManager failed, continuing with nil trial", zap.Error(err))
-		// trialManager is nil but NewChecker handles that
-	}
-	checker := entitlement.NewChecker(licenseManager, trialManager)
-	// The free edition exports transfer bundles at a bounded scale; an active
-	// Pro license or trial removes the export limits.
-	var distributionQuota *distribution.ExportQuota
-	if distributionStore != nil {
-		if distributionQuota, err = distribution.NewExportQuota(database, checker.IsPro, distribution.FreeExportLimits()); err != nil {
-			return nil, fmt.Errorf("initialize distribution export quota: %w", err)
-		}
-	}
-
 	rulesStore := rules.NewStore(database)
 	policyOnLoadError, err := rules.ParseOnLoadErrorPolicy(cfg.Policy.OnLoadError)
 	if err != nil {
@@ -384,7 +356,6 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	}
 	rulesEngine, err := rules.NewEngineWithOptions(
 		rulesStore,
-		checker,
 		rules.WithOnLoadErrorPolicy(policyOnLoadError),
 		rules.WithPolicyTelemetry(api.M),
 	)
@@ -558,8 +529,7 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	}
 	if err := submitBackground("webhook scheduler", func(ctx context.Context) {
 		notify.StartScheduler(ctx, webhookNotifier, notify.SchedulerConfig{
-			Pools:   pools,
-			Checker: checker,
+			Pools: pools,
 		})
 	}); err != nil {
 		return nil, err
@@ -665,12 +635,6 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 
 	cacheMgr.SetSecurityScanner(securityScanner)
 
-	if cfg.License.Key == "" {
-		zap.L().Info("running as Community edition")
-	} else {
-		zap.L().Info("license key configured, validation in progress")
-	}
-
 	if err := submitBackground("upstream latency cleanup", func(ctx context.Context) {
 		upstream.StartLatencyLogCleanup(ctx, database)
 	}); err != nil {
@@ -773,9 +737,6 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		CompileCache:               compilerCache.handlerDependencies(),
 		IndexRefresher:             indexRefresher,
 		EventBus:                   eventBus,
-		LicenseManager:             licenseManager,
-		TrialManager:               trialManager,
-		Entitlement:                checker,
 		RulesStore:                 rulesStore,
 		RulesEngine:                rulesEngine,
 		PolicyStatusProvider:       rulesEngine,
@@ -790,7 +751,6 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		BlocklistMode:              string(blocklistMode),
 		SnapshotStore:              snapshotStore,
 		DistributionStore:          distributionStore,
-		DistributionQuota:          distributionQuota,
 		AuditForwarder:             auditForwarder,
 		AuditAnchor:                auditAnchor,
 		Tasks:                      background,

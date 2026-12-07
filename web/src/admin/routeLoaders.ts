@@ -22,7 +22,6 @@ export const adminRouteLoaders: Record<AdminRouteId, () => Promise<{ default: Co
   security: () => import('./pages/Security'),
   projects: () => import('./pages/Projects'),
   users: () => import('./pages/Users'),
-  license: () => import('./pages/License'),
   authentication: () => import('./pages/Authentication'),
   settings: () => import('./pages/Settings'),
 }

@@ -66,7 +66,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 export default function Projects() {
   const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
-  const { canWrite, principal } = usePrincipal()
+  const { canWrite } = usePrincipal()
 
   const [searchParams, setSearchParams] = useSearchParams()
   const projectParam = Number(searchParams.get('project'))
@@ -132,8 +132,6 @@ export default function Projects() {
   })
   const { data } = query
   const projects = data?.data.items ?? []
-  const capabilities = data?.data.capabilities
-  const canCreate = capabilities?.can_create === true
   const selectedProject = projects.find(project => project.id === projectId) ?? null
 
   const detailQuery = useQuery({
@@ -173,10 +171,6 @@ export default function Projects() {
       queryClient.invalidateQueries({ queryKey: ['admin', 'projects'] })
       setCreateOpen(false)
       setCreateForm({ name: '', description: '' })
-
-    },
-    onError: error => {
-      if (getApiError(error).status === 402) void queryClient.invalidateQueries({ queryKey: ['admin', 'projects'] })
     },
   })
 
@@ -216,7 +210,7 @@ export default function Projects() {
 
   function handleCreate(e: React.FormEvent) {
     e.preventDefault()
-    if (!canWrite || !canCreate) return
+    if (!canWrite) return
     createMutation.mutate(createForm)
   }
 
@@ -340,15 +334,9 @@ export default function Projects() {
     )
   }
 
-  const createProRequired = createMutation.isError && getApiError(createMutation.error).status === 402
-  const proAccessAction = principal?.role === 'admin'
-    ? <Button variant="outline" render={<Link to={getAdminRouteHref('license')} />} nativeButton={false} role="link">{t('projects.managePro')}</Button>
-    : <p className="text-sm text-muted-foreground">{t('projects.contactAdminForPro')}</p>
-  const capabilitiesNotice = data && !capabilities
-    ? <QueryErrorState message={t('projects.capabilitiesUnavailable')} onRetry={() => { void query.refetch() }} />
-    : data && query.isRefetchError
-      ? <StaleDataNotice refreshing={query.isFetching} onRefresh={() => query.refetch()} />
-      : null
+  const staleNotice = data && query.isRefetchError
+    ? <StaleDataNotice refreshing={query.isFetching} onRefresh={() => query.refetch()} />
+    : null
 
   // ── Detail view ────────────────────────────────────────────────
   if (projectId) {
@@ -376,7 +364,7 @@ export default function Projects() {
     return (
       <AdminPage description={t('projects.subtitle')}>
       <div className="space-y-6">
-        {capabilitiesNotice}
+        {staleNotice}
         {/* Detail header */}
         <div className="flex min-w-0 flex-wrap items-center gap-3">
             <Tooltip>
@@ -631,25 +619,13 @@ export default function Projects() {
     <AdminPage
       description={t('projects.subtitle')}
       actions={canWrite ? (
-        canCreate ? <Button onClick={() => { createMutation.reset(); setCreateOpen(true) }}>
+        <Button onClick={() => { createMutation.reset(); setCreateOpen(true) }}>
           <Icon name="add" size="sm" />{t('projects.create')}
-        </Button> : capabilities ? proAccessAction : <Button disabled><Icon name="add" size="sm" />{t('projects.create')}</Button>
+        </Button>
       ) : undefined}
     >
     <div className="space-y-6">
-      {capabilitiesNotice}
-      {data && capabilities && capabilities.project_limit !== null && (
-        <div className="flex w-fit max-w-full flex-col gap-2 rounded-lg border border-[var(--border)] bg-card px-4 py-3 text-sm" data-project-capacity>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <p>{t('projects.freeAllowance', { limit: capabilities.project_limit, used: data.data.total })}</p>
-            {/* The sentence beside it already states usage; the bar is a glance aid only. */}
-            <div aria-hidden className="h-1.5 w-28 overflow-hidden rounded-full bg-muted">
-              <div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, data.data.total / Math.max(capabilities.project_limit, 1) * 100)}%` }} />
-            </div>
-          </div>
-          {!canCreate && <p className="text-muted-foreground">{t('projects.moreRequiresPro')}</p>}
-        </div>
-      )}
+      {staleNotice}
       {projects.length === 0 ? (
         <Empty style={{ minHeight: 240 }}><EmptyHeader><EmptyMedia variant="icon"><Icon name={"folder_managed"} size="sm" /></EmptyMedia><EmptyTitle>{t('projects.noProjects')}</EmptyTitle>{t('projects.noProjectsHint') && <EmptyDescription>{t('projects.noProjectsHint')}</EmptyDescription>}</EmptyHeader></Empty>
       ) : (
@@ -684,12 +660,10 @@ export default function Projects() {
                   placeholder={t('projects.descPlaceholder')}
                 />
               </Field>
-              {createProRequired || (capabilities && !canCreate) ? (
-                <Alert role="alert"><AlertDescription className="space-y-3"><p>{t('projects.moreRequiresPro')}</p>{proAccessAction}</AlertDescription></Alert>
-              ) : createMutation.isError && <Alert variant="destructive"><AlertDescription>{getApiError(createMutation.error).message}</AlertDescription></Alert>}
+              {createMutation.isError && <Alert variant="destructive"><AlertDescription>{getApiError(createMutation.error).message}</AlertDescription></Alert>}
               <div className="flex justify-end gap-3 pt-2">
                 <Button type="button" variant="outline" disabled={createMutation.isPending} onClick={() => setCreateOpen(false)}>{t('cancel')}</Button>
-                <Button type="submit" aria-busy={createMutation.isPending || undefined} disabled={createMutation.isPending || !canWrite || !canCreate || createProRequired}>
+                <Button type="submit" aria-busy={createMutation.isPending || undefined} disabled={createMutation.isPending || !canWrite}>
                   {createMutation.isPending ? t('saving') : t('save')}
                 </Button>
               </div>

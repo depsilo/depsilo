@@ -333,7 +333,7 @@ func TestCacheIndexRefresherHonorsPackageDenyRules(t *testing.T) {
 		TTLBlob:  72 * time.Hour,
 	}, database)
 	router := gin.New()
-	router.Use(rules.Middleware(rules.NewEngine(ruleStore, nil)))
+	router.Use(rules.Middleware(rules.NewEngine(ruleStore)))
 	handler.Register(router.Group("/pypi"))
 
 	refresher := NewCacheIndexRefresher(router, nil, config.DockerConfig{})

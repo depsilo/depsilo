@@ -19,7 +19,6 @@ const ROUTES = [
   'projects',
   'users',
   'settings',
-  'license',
 ].map(function (route) {
   if (route === '/') return '/'
   if (route === '/monitor') return '/monitor'

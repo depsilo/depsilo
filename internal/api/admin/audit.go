@@ -13,7 +13,7 @@ import (
 	"depsilo/internal/audit"
 )
 
-// AuditHandler handles Pro audit log API endpoints.
+// AuditHandler handles the audit log API endpoints.
 type AuditHandler struct {
 	db     *gorm.DB
 	anchor *audit.Anchor

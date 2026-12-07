@@ -25,19 +25,10 @@ type ProjectSummary struct {
 	UpdatedAt      time.Time  `json:"updated_at"`
 }
 
-// ProjectCapabilities is what the active entitlement allows. ProjectLimit is
-// null when the entitlement does not limit the project count.
-type ProjectCapabilities struct {
-	ProjectLimit  *int `json:"project_limit" tstype:"number | null,required"`
-	CanCreate     bool `json:"can_create"`
-	CanExportSBOM bool `json:"can_export_sbom"`
-}
-
 // ProjectListResponse answers GET /admin/projects.
 type ProjectListResponse struct {
-	Items        []ProjectSummary    `json:"items"`
-	Total        int                 `json:"total"`
-	Capabilities ProjectCapabilities `json:"capabilities"`
+	Items []ProjectSummary `json:"items"`
+	Total int              `json:"total"`
 }
 
 // CreateProjectResponse answers POST /admin/projects. It is the only

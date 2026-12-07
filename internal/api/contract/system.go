@@ -2,36 +2,6 @@ package contract
 
 import "time"
 
-// EntitlementSource is which grant currently provides Pro access.
-type EntitlementSource string
-
-const (
-	EntitlementSourceNone  EntitlementSource = "none"
-	EntitlementSourceTrial EntitlementSource = "trial"
-	EntitlementSourcePaid  EntitlementSource = "paid"
-)
-
-// EntitlementStatus answers GET /admin/license/status and every license or
-// trial mutation that succeeds. ExpiresAt is absent when no license or trial
-// carries an expiry.
-type EntitlementStatus struct {
-	IsPro            bool              `json:"is_pro"`
-	Source           EntitlementSource `json:"source"`
-	ExpiresAt        *time.Time        `json:"expires_at,omitempty"`
-	DaysLeft         int               `json:"days_left"`
-	TrialUsed        bool              `json:"trial_used"`
-	TrialAvailable   bool              `json:"trial_available"`
-	LicenseKeyMasked string            `json:"license_key_masked,omitempty"`
-	LicenseError     string            `json:"license_error,omitempty"`
-	LastChecked      time.Time         `json:"last_checked"`
-}
-
-// LicenseRevalidateResponse answers POST /admin/license/revalidate, which only
-// starts the background check.
-type LicenseRevalidateResponse struct {
-	Message string `json:"message"`
-}
-
 // WebhookPlatform is the message format a webhook is sent in.
 type WebhookPlatform string
 

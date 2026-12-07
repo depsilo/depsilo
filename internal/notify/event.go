@@ -4,8 +4,7 @@ import "time"
 
 // Event types that can trigger a notification.
 const (
-	EventUpstreamDown    = "upstream_down"
-	EventLicenseExpiring = "license_expiring"
+	EventUpstreamDown = "upstream_down"
 	// EventQuarantineBlocked fires when the minimum-release-age policy
 	// refuses to serve a package. The webhook payload includes the
 	// (ecosystem, package, version) triple plus the observed age and

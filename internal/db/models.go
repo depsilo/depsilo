@@ -401,29 +401,6 @@ type ProjectPackage struct {
 	UpdatedAt     time.Time `json:"updated_at"`
 }
 
-// TrialRecord persists the local 14-day Pro trial state. Singleton (at most one
-// row, ID = 1). Uniqueness is enforced by the manager-layer mutex + count check,
-// not by a DB constraint, because Depsilo is single-instance today.
-type TrialRecord struct {
-	ID            uint      `gorm:"primarykey" json:"id"`
-	ActivatedAt   time.Time `gorm:"not null" json:"activated_at"`
-	ExpiresAt     time.Time `gorm:"not null" json:"expires_at"`
-	ActivatedBy   uint      `gorm:"index" json:"activated_by"`     // FK to User.ID; admin who clicked
-	ActivatedFrom string    `gorm:"size:64" json:"activated_from"` // client IP, reserved for future abuse analysis
-	CreatedAt     time.Time `json:"created_at"`
-}
-
-// LicenseStorage persists a license key that was set via the admin UI.
-// Takes precedence over the config.toml-loaded key when both exist.
-// Singleton (ID = 1). License keys are identifiers, not credentials —
-// stored as plaintext; masked only for display.
-type LicenseStorage struct {
-	ID        uint      `gorm:"primarykey" json:"id"`
-	Key       string    `gorm:"size:256" json:"key"`
-	UpdatedBy uint      `gorm:"index" json:"updated_by"`
-	UpdatedAt time.Time `json:"updated_at"`
-}
-
 // WebhookConfig stores a webhook endpoint configuration.
 // Each webhook subscribes to one or more event types and formats
 // payloads for a specific platform (Slack, DingTalk, WeCom, Feishu, or generic).

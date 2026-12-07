@@ -74,10 +74,7 @@ func (l *Logger) flush(batch []db.AuditLog) {
 	}
 }
 
-// Log enqueues an audit log entry. As of the 2026-06-28 pricing reset
-// audit logging is an open-source primitive — a self-hosted control
-// point needs an audit trail from day one — so the previous
-// `if !IsPro()` gate and its checker dependency are gone.
+// Log enqueues an audit log entry.
 func (l *Logger) Log(entry db.AuditLog) {
 	select {
 	case l.queue <- entry:

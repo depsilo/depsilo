@@ -25,7 +25,6 @@ import { getApiError } from '@/lib/apiError'
 const PLATFORM_OPTIONS = ['slack', 'dingtalk', 'wecom', 'feishu', 'generic'] as const
 const WEBHOOK_EVENTS = [
   'upstream_down',
-  'license_expiring',
   'quarantine_blocked',
   'malware_blocked',
   'tamper_detected',

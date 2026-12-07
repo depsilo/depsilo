@@ -183,17 +183,6 @@ type DistributionActiveResponse struct {
 	Sets []DistributionActiveSet `json:"sets"`
 }
 
-// DistributionExportUsage answers GET /admin/distribution/usage: the current
-// UTC month's transfer-bundle export allowance. The limits are absent when
-// exports are unlimited; ResetsAt is null when exports are not metered at all.
-type DistributionExportUsage struct {
-	Unlimited    bool       `json:"unlimited"`
-	BundleLimit  int64      `json:"bundle_limit_bytes,omitempty"`
-	MonthlyLimit int64      `json:"monthly_limit_bytes,omitempty"`
-	UsedBytes    int64      `json:"used_bytes"`
-	ResetsAt     *time.Time `json:"resets_at" tstype:"string | null,required"`
-}
-
 // DistributionImportResult answers POST /admin/distribution/import. A failed
 // import whose signed identity is known carries it under the error body's
 // "import" key, so the attempt can be inspected and retried.

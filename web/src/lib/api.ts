@@ -64,8 +64,6 @@ import type {
   DashboardBreakdownResponse,
   DashboardTrendsResponse,
   DismissSuggestionResponse,
-  EntitlementStatus,
-  LicenseRevalidateResponse,
   LoginResponse,
   LogoutResponse,
   NowResponse,
@@ -171,8 +169,6 @@ api.interceptors.response.use(
         window.dispatchEvent(new Event(AUTH_SESSION_EXPIRED_EVENT))
       }
     }
-    // Keep 402 PRO_REQUIRED local to the affected action so unrelated
-    // capabilities remain usable without an app-wide modal.
     return Promise.reject(error)
   }
 )
@@ -285,7 +281,7 @@ export const adminApi = {
   testAuditExporter: (id: number) => api.post<AuditExporterTestResponse>(`${auditExportersPath}/${id}/test`),
   getAuditIntegrity: (options: ApiGetOptions = {}) => api.get<AuditIntegrityResponse>('/admin/audit/integrity', options),
 
-  // Package Rules (Pro)
+  // Package Rules
   listRules: (options: ApiGetOptions = {}) => api.get<RuleListResponse>('/admin/rules', options),
   createRule: (data: RuleRequest) => api.post<RuleRecord>('/admin/rules', data),
   updateRule: (id: number, data: RuleRequest) => api.put<RuleRecord>(`/admin/rules/${id}`, data),
@@ -296,7 +292,7 @@ export const adminApi = {
   getBandwidthReport: (params: { range?: string; start?: string; end?: string }, options: ApiGetOptions = {}) =>
     api.get<BandwidthReportResponse>('/admin/bandwidth', { ...options, params }),
 
-  // Package Security (Pro)
+  // Package Security
   getSecurityDashboard: (options: ApiGetOptions = {}) => api.get<SecurityDashboard>('/admin/security/dashboard', options),
   getCapabilitySummary: (options: ApiGetOptions = {}) => api.get<CapabilitySummary>('/admin/capabilities/summary', options),
   listVulnerabilities: (params: SecurityQuery, options: ApiGetOptions = {}) => api.get<SecurityVulnerabilityPage>('/admin/security/vulnerabilities', { ...options, params }),
@@ -309,7 +305,7 @@ export const adminApi = {
   listSecurityPolicies: (options: ApiGetOptions = {}) => api.get<SecurityPolicy[]>('/admin/security/policies', options),
   updateSecurityPolicy: (ecosystem: string, data: UpdateSecurityPolicyRequest) => api.put<SecurityPolicy>(`/admin/security/policies/${ecosystem}`, data),
 
-  // Supply-chain quarantine (open-source wedge — NOT Pro)
+  // Supply-chain quarantine
   listQuarantineEvents: (params: QuarantineQuery, options: ApiGetOptions = {}) => api.get<QuarantineEventListResponse>('/admin/quarantine/events', { ...options, params }),
   listQuarantineApprovals: (params: QuarantineQuery, options: ApiGetOptions = {}) => api.get<QuarantineApprovalListResponse>('/admin/quarantine/approvals', { ...options, params }),
   approveQuarantine: (data: { ecosystem: string; package: string; version: string; reason: string }) =>
@@ -326,7 +322,7 @@ export const adminApi = {
   revokeBlocklistOverride: (id: number, data: { reason: string }) =>
     api.delete<BlocklistRevokeOverrideResponse>(`/admin/blocklist/overrides/${id}`, { data }),
 
-  // Projects (Pro)
+  // Projects
   listProjects: (options: ApiGetOptions = {}) => api.get<ProjectListResponse>('/admin/projects', options),
   createProject: (data: CreateProjectRequest) => api.post<CreateProjectResponse>('/admin/projects', data),
   getProject: (id: number, options: ApiGetOptions = {}) => api.get<ProjectDetail>(`/admin/projects/${id}`, options),
@@ -399,14 +395,6 @@ export const setupApi = {
   complete: (data: SetupRequest, bootstrapToken?: string) => api.post<SetupCompleteResponse>('/setup/complete', data, {
     headers: bootstrapToken ? { 'X-Depsilo-Bootstrap-Token': bootstrapToken } : undefined,
   }),
-}
-
-export const licenseApi = {
-  status:        (options: ApiGetOptions = {}) => api.get<EntitlementStatus>('/admin/license/status', options),
-  revalidate:    () => api.post<LicenseRevalidateResponse>('/admin/license/revalidate'),
-  activateTrial: () => api.post<EntitlementStatus>('/admin/license/trial/activate'),
-  setKey:        (key: string) => api.put<EntitlementStatus>('/admin/license/key', { key }),
-  clearKey:      () => api.delete<EntitlementStatus>('/admin/license/key'),
 }
 
 export const webhookApi = {

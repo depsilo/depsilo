@@ -209,9 +209,6 @@ export default function AuditLogs() {
     appliedSearch || ecosystems.length > 0 || resultFilter !== 'all' || timeRange.preset !== DEFAULT_RANGE,
   )
 
-  // Audit logs moved to open-source on 2026-06-28 — the page no longer
-  // 402s, so there is no Pro paywall branch to render.
-
   const headers = [t('audit.time'), t('audit.packageName'), t('audit.action'), t('audit.result'), t('audit.actor'), t('audit.eventDetails')]
   function actionLabel(action: string) {
     const key = `audit.actions.${action.replaceAll('.', '_')}`

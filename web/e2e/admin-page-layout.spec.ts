@@ -14,17 +14,6 @@ test('AdminPage renders the route title once and wraps its actions on mobile', a
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })
 
-test('workspace navigation remains stable while readable content has a narrower measure', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 1000 })
-
-  await page.goto('/admin/license')
-  const readableWidth = await page.locator('[data-admin-page-width="readable"] [data-admin-page-content]').evaluate(element => element.getBoundingClientRect().width)
-
-  await page.goto('/admin/upstream-updates')
-  const fluidWidth = await page.locator('[data-admin-page-width="fluid"] [data-admin-page-content]').evaluate(element => element.getBoundingClientRect().width)
-  expect(fluidWidth).toBeGreaterThan(readableWidth)
-})
-
 test('tab workspaces keep their own commands below the rail', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto('/admin/cache')
@@ -139,9 +128,6 @@ test('Dashboard aligns its snapshot with both fluid page content seams', async (
 test('duplicate page titles are removed while entity and section headings remain', async ({ page }) => {
   await page.goto('/admin/quarantine')
   await expect(page.getByRole('heading', { name: '隔离与拦截', exact: true })).toHaveCount(1)
-
-  await page.goto('/admin/license')
-  await expect(page.getByRole('heading', { name: 'License 与 Pro', exact: true })).toHaveCount(1)
 
   await page.goto('/admin/users')
   await expect(page.getByRole('heading', { name: '用户', exact: true })).toBeVisible()

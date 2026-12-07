@@ -17,9 +17,7 @@ import (
 )
 
 // QuarantineHandler serves the supply-chain quarantine admin endpoints:
-// event log + active approvals + approve / revoke actions. Quarantine
-// is an open-source wedge feature per docs/DIRECTION.md (NOT Pro-
-// gated) so the routes mount under adminGroup, not proGroup.
+// event log + active approvals + approve / revoke actions.
 type QuarantineHandler struct {
 	db               *gorm.DB
 	store            *quarantine.Store

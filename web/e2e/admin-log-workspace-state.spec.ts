@@ -89,9 +89,9 @@ test('Audit Logs renders successful management actions with their actor', async 
         items: [{
           id: 1,
           ecosystem: 'admin',
-          package_name: 'license',
+          package_name: 'audit-exporter',
           version: '',
-          action: 'license.set',
+          action: 'exporter_create',
           cache_result: 'success',
           client_ip: '',
           user_agent: 'operator:7',
@@ -124,7 +124,7 @@ test('Audit Logs renders successful management actions with their actor', async 
 
   await page.goto('/admin/audit?ecosystem=admin&result=success')
   await expect.poll(() => requests.at(-1)).toMatchObject({ ecosystem: 'admin', result: 'success' })
-  await expect(page.getByText('license.set')).toBeVisible()
+  await expect(page.getByText('exporter_create')).toBeVisible()
   await expect(page.getByText(/^(本机命令行重置密码|Password reset from the local CLI)$/)).toBeVisible()
   await expect(page.getByText('user.cli_reset', { exact: true })).toBeVisible()
   await expect(page.getByText('operator:7')).toBeVisible()

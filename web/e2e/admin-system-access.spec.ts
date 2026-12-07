@@ -6,11 +6,11 @@ const reader = {
   permission_source: 'local', login_method: 'password', can_manage_credentials: false,
 }
 
-for (const path of ['/admin/users', '/admin/authentication', '/admin/settings', '/admin/license']) {
+for (const path of ['/admin/users', '/admin/authentication', '/admin/settings']) {
   test(`readonly operators cannot open ${path} or request its protected page data`, async ({ page }) => {
     const protectedCalls: string[] = []
     page.on('request', request => {
-      if (/\/api\/v1\/admin\/(users|tokens|authentication(?:\/sources(?:\/[^/?]+)?)?|settings|license\/status|webhooks)(?:\?|$)/.test(request.url())) protectedCalls.push(request.url())
+      if (/\/api\/v1\/admin\/(users|tokens|authentication(?:\/sources(?:\/[^/?]+)?)?|settings|webhooks)(?:\?|$)/.test(request.url())) protectedCalls.push(request.url())
     })
     await mockAdminApi(page, { 'GET /api/v1/auth/me': reader })
     await page.goto(path)

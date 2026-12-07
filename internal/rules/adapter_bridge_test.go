@@ -27,7 +27,7 @@ func TestAdapterCheckerEvaluatesAuthenticatedNPMVersionPrecedence(t *testing.T) 
 		}
 	}
 
-	checker := Wrap(NewEngine(store, nil))
+	checker := Wrap(NewEngine(store))
 	if decision := checker.EvaluatePackageRule(
 		context.Background(), "npm", "fixture", "1.0.0-alpha",
 	); decision.Outcome != adapter.PackageRuleDeny || decision.Reason != "baseline package deny" {
@@ -55,7 +55,7 @@ func TestAdapterCheckerFailsClosedForUnsafePolicyData(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	decision := Wrap(NewEngine(store, nil)).EvaluatePackageRule(
+	decision := Wrap(NewEngine(store)).EvaluatePackageRule(
 		context.Background(), "npm", "fixture", "1.0.0",
 	)
 	if decision.Outcome != adapter.PackageRuleUnevaluable {
@@ -73,7 +73,7 @@ func TestAdapterCheckerFailsOpenForUnavailableRuleStore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	decision := Wrap(NewEngine(NewStore(database), nil)).EvaluatePackageRule(
+	decision := Wrap(NewEngine(NewStore(database))).EvaluatePackageRule(
 		context.Background(), "npm", "fixture", "1.0.0",
 	)
 	if decision.Outcome != adapter.PackageRuleAllow {

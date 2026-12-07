@@ -41,8 +41,8 @@ enabled = false
 name = "home"
 url = "http://127.0.0.1:23333"
 
-[license]
-key = ""
+[custom]
+note = ""
 `
 
 func TestCascadeConfigStateMasksTokens(t *testing.T) {
@@ -129,7 +129,7 @@ func TestUpdateCascadeConfigWritesScalarsAndPeers(t *testing.T) {
 		`token = "peer-secret-token-0123456789"`,
 		`forward_credentials = true`,
 		`# operator comment stays put`,
-		`[license]`,
+		`[custom]`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("written config missing %q:\n%s", want, text)
@@ -178,7 +178,7 @@ func TestUpdateCascadeConfigClearsTokensAndPeers(t *testing.T) {
 	if strings.Contains(text, "[[cascade.peers]]") || strings.Contains(text, "shared-secret-token") {
 		t.Fatalf("tokens or peers survived removal:\n%s", text)
 	}
-	if !strings.Contains(text, "enabled = false") || !strings.Contains(text, "[license]") {
+	if !strings.Contains(text, "enabled = false") || !strings.Contains(text, "[custom]") {
 		t.Fatalf("unrelated content was lost:\n%s", text)
 	}
 }

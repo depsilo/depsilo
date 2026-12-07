@@ -15,7 +15,6 @@ const legacyAdminHrefs = [
   '/admin/security',
   '/admin/projects',
   '/admin/users',
-  '/admin/license',
   '/admin/settings',
 ] as const
 
@@ -232,13 +231,12 @@ test('desktop navigation shows only workspaces and keeps destinations in page ta
   const instanceNavigation = page.locator('[data-admin-page-navigation="instance"]')
   await expect(instanceNavigation).toBeVisible()
   await expect(instanceNavigation.getByRole('link', { name: 'Authentication', exact: true })).toHaveAttribute('href', '/admin/authentication')
-  await expect(instanceNavigation.locator('a')).toHaveCount(4)
+  await expect(instanceNavigation.locator('a')).toHaveCount(3)
 
   const visibleRouteHrefs = [
     ...workspaceNavigation.flatMap(workspace => workspace.routes),
     '/admin/users',
     '/admin/settings',
-    '/admin/license',
   ]
   expect([...visibleRouteHrefs].sort()).toEqual(
     legacyAdminHrefs.filter(href => href !== '/admin/attention').sort(),

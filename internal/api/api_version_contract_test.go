@@ -73,7 +73,7 @@ func apiVersionViolations(source []byte) ([]string, error) {
 	httpMethods := map[string]bool{"GET": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true}
 	apiGroups := map[string]bool{
 		"apiV1": true, "authGroup": true, "adminGroup": true,
-		"adminRead": true, "adminWrite": true, "proRead": true, "proWrite": true,
+		"adminRead": true, "adminWrite": true,
 		"packageHistoryRead": true,
 	}
 	sawVersionedGroup := false
