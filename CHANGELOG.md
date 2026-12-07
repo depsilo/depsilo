@@ -85,6 +85,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   with no data yet, and capability facts report each ecosystem's own freshness.
 
 ### Fixed
+- The Portal's Helm guide no longer says to add one Helm Upstream per chart
+  repository. `/helm/` serves one repository; further Helm Upstreams are
+  fallbacks for it, and their indexes are not merged (#4).
 - A blocklist sync that finished while another write was committing no
   longer loses its record. The status kept reporting no successful sync until
   the next run, by default six hours later; the record is now written again on

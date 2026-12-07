@@ -623,8 +623,8 @@ const LANGUAGE_DEFINITIONS: Language[] = [
           { os: 'Windows',       path: '%APPDATA%\\helm\\repositories.yaml' },
         ],
         tutorial: [
-          'The repo URL is the Depsilo /helm/ root — Depsilo proxies to the single helm upstream configured on the server (e.g. https://charts.bitnami.com/bitnami).',
-          'Configure one Depsilo helm upstream per chart repository (Bitnami, Jetstack, Prometheus Community, …) — the chart repo URL is determined by the upstream config, not by a path suffix.',
+          'The repo URL is the Depsilo /helm/ root. It serves one chart repository: the Helm upstream configured on the server (e.g. https://charts.bitnami.com/bitnami).',
+          'Additional Helm upstreams are fallbacks for that same repository, tried in priority order; their indexes are not merged, and a path suffix such as /helm/<name> does not select one.',
           'Always run helm repo update after adding a new repo.',
         ],
       },
