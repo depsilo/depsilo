@@ -26,7 +26,8 @@ import (
 const distributionResponseLimit = 8 << 20
 
 func printDistributionHelp() {
-	fmt.Println("Usage: depsilo distribution stage --manifest FILE --objects DIR [--url URL] [--json]\n" +
+	fmt.Println("Usage: depsilo distribution prepare --requirements FILE --python X.Y [--name NAME] [--url URL] [--json]\n" +
+		"       depsilo distribution stage --manifest FILE --objects DIR [--url URL] [--json]\n" +
 		"       depsilo distribution list [--page N] [--per-page N] [--url URL] [--json]\n" +
 		"       depsilo distribution prune [--url URL] [--json]\n" +
 		"       depsilo distribution usage [--url URL] [--json]\n" +
@@ -36,6 +37,8 @@ func printDistributionHelp() {
 		"       depsilo distribution export ID --out FILE [--url URL] [--json]\n" +
 		"       depsilo distribution import --bundle FILE [--activate] [--url URL] [--json]\n" +
 		"       depsilo distribution keygen --out FILE [--json]\n\n" +
+		"Prepare resolves a requirements file with pip in a linux/amd64 container\n" +
+		"through this instance and stages the wheels (see distribution prepare --help).\n" +
 		"Objects are regular files named by their SHA-256 in DIR. Stage is repeatable.\n" +
 		"Delete removes the catalog entry; prune reclaims unreferenced object bytes.\n" +
 		"Activate serves a content-verified set on /pypi/simple/, replacing the active\n" +
@@ -57,6 +60,9 @@ func runDistribution(args []string) int {
 		return 0
 	}
 	command := args[0]
+	if command == "prepare" {
+		return runDistributionPrepare(jsonMode, args[1:])
+	}
 	serverURL, manifestPath, objectsPath, id, outPath, bundlePath := getServerURL(), "", "", "", "", ""
 	page, perPage := 1, 20
 	paginationSet, activateImport := false, false
