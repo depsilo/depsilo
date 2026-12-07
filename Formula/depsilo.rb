@@ -7,7 +7,7 @@
 # this main-repository placeholder is not updated automatically. Do not install it.
 
 class Depsilo < Formula
-  desc "A self-hosted dependency cache for homelabs and small teams"
+  desc "A self-hosted dependency cache and distribution service"
   homepage "https://depsilo.com"
   version "0.5.0"
   license "MIT"

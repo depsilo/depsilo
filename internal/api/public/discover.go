@@ -98,7 +98,7 @@ func (h *DiscoverHandler) catalog(base string) contract.DiscoverResponse {
 		Service:       "depsilo",
 		Version:       version.Version,
 		Commit:        version.Commit,
-		Description:   "A self-hosted dependency cache for homelabs and small teams.",
+		Description:   "A self-hosted dependency cache and distribution service.",
 		Homepage:      "https://depsilo.com",
 		Repository:    "https://github.com/depsilo/depsilo",
 		SetupRequired: setupRequired,

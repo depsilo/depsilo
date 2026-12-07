@@ -12,8 +12,9 @@ The design and its boundaries are recorded in
 guide.
 
 Cascade requires a network path to a parent. Delivery into an isolated network
-is a separate workflow: signed [transfer bundles](distribution.md#transfer-bundles)
-can be exported and imported, and offline package serving is planned
+is a separate workflow: a signed [transfer bundle](distribution.md#transfer-bundles)
+carries a dependency set to an instance in [isolated mode](distribution.md#isolated-mode),
+which serves it without a parent
 ([ADR-0008](adr/0008-dependency-cache-and-distribution.md)).
 The direct-upstream fallback below applies only where public internet access
 is permitted; it is not a way to connect an isolated network.

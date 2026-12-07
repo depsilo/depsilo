@@ -340,7 +340,7 @@ jobs:
             type=semver,pattern={{version}}
           labels: |
             org.opencontainers.image.title=Depsilo
-            org.opencontainers.image.description=A self-hosted dependency cache for homelabs and small teams.
+            org.opencontainers.image.description=A self-hosted dependency cache and distribution service.
             org.opencontainers.image.url=https://depsilo.com
             org.opencontainers.image.source=https://github.com/depsilo/depsilo
             org.opencontainers.image.licenses=MIT

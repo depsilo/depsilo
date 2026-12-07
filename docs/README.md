@@ -20,9 +20,9 @@ says otherwise.
 | Connect ccache or sccache | [Compiler cache](compile-cache.md) (in Chinese) |
 | Connect coding agents or MCP clients | [AI coding agents](deployment.md#ai-coding-agents) |
 | Share cached downloads between instances | [Cascade](cascade.md) |
-| Retain and verify a dependency-set draft | [Preparation catalog](distribution.md) (no offline serving yet) |
+| Deliver Python dependencies into an isolated network | [Dependency sets](distribution.md) · [Isolated mode](distribution.md#isolated-mode) |
 | Verify cache reuse and cascade traffic | [Controlled benchmark](../testground/README.md#controlled-cache-and-cascade-evidence) (the rest of that file is in Chinese) |
-| Evaluate an isolated installation | [Trial guide](trial-guide.md) (in Chinese) |
+| Plan a small trial with independent instances | [Trial guide](trial-guide.md) (in Chinese) |
 
 ## Operate and secure
 
@@ -46,7 +46,7 @@ says otherwise.
 | Understand runtime ownership | [Architecture](development/architecture.md) |
 | Find the files for a change | [Change map](development/change-map.md) |
 | Choose the right checks | [Testing](development/testing.md) |
-| Implement planned Python offline delivery | [First milestone specification](specs/2026-10-26-python-offline-distribution.md) · [Acceptance fixture](../testground/offline-pypi/README.md) |
+| Work on Python offline delivery | [First milestone specification](specs/2026-10-26-python-offline-distribution.md) · [Serving specification](specs/2026-11-30-python-offline-serving.md) · [Acceptance fixture](../testground/offline-pypi/README.md) |
 | Work on shared UI components | [Frontend component ownership](development/frontend-components.md) |
 | Contribute a change | [Contributing](../CONTRIBUTING.md) |
 
@@ -59,7 +59,7 @@ Coding agents should begin at [AGENTS.md](../AGENTS.md). Product scope lives in
 - [Architecture decisions](adr/) record accepted choices. Read the decisions
   relevant to the module being changed.
 - [Cache and distribution direction](adr/0008-dependency-cache-and-distribution.md)
-  records the current priorities: bandwidth reuse, cascade, and planned offline
+  records the current priorities: bandwidth reuse, cascade, and offline
   dependency delivery, with current runtime and entitlement boundaries preserved.
 - [Usage-limited free edition](adr/0009-usage-limited-free-edition.md) records
   the entitlement model: every feature is free at a bounded scale, and Pro
