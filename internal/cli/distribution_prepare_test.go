@@ -54,7 +54,7 @@ func TestPrepareIndexURLReachesLoopbackInstancesThroughTheDockerHost(t *testing.
 		"https://depsilo.lan":         {"https://depsilo.lan/pypi/simple/", ""},
 		"http://10.0.0.5:23333/depot": {"http://10.0.0.5:23333/depot/pypi/simple/", "10.0.0.5"},
 	} {
-		index, trusted, err := containerIndexURL(server)
+		index, trusted, err := containerIndexURL(server, false)
 		if err != nil || index != want[0] || trusted != want[1] {
 			t.Errorf("%s -> %q %q %v; want %q %q", server, index, trusted, err, want[0], want[1])
 		}
@@ -82,6 +82,7 @@ const fakeDocker = `#!/bin/sh
 printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
 case "$1" in
 pull|rm|create) exit 0 ;;
+info) echo "${FAKE_DOCKER_OS:-Ubuntu 24.04 LTS}" ;;
 image) echo '["python@sha256:` + "1111111111111111111111111111111111111111111111111111111111111111" + `"]' ;;
 start) if [ -n "$FAKE_DOCKER_FAIL" ]; then echo "ERROR: No matching distribution found for nosuchpkg"; exit 1; fi ;;
 cp) case "$2" in
@@ -95,6 +96,9 @@ func TestDistributionPrepareStagesTheContainerWheels(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake docker is a POSIX shell script")
 	}
+	previousOS := prepareHostOS
+	prepareHostOS = "darwin"
+	t.Cleanup(func() { prepareHostOS = previousOS })
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "bin")
 	out := filepath.Join(dir, "container-out")
@@ -225,5 +229,41 @@ func TestDistributionPrepareRejectsInvalidOptionsBeforeDocker(t *testing.T) {
 	})
 	if code != 1 || !strings.Contains(output, "Docker") {
 		t.Fatalf("missing docker: code=%d output=%s", code, output)
+	}
+}
+
+func TestPrepareSharesTheHostNetworkOnlyWithALocalLinuxEngine(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake docker is a POSIX shell script")
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(fakeDocker), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_DOCKER_LOG", filepath.Join(t.TempDir(), "docker.log"))
+	previousOS := prepareHostOS
+	t.Cleanup(func() { prepareHostOS = previousOS })
+	docker := filepath.Join(bin, "docker")
+	for _, c := range []struct {
+		name, hostOS, engine, dockerHost, server string
+		want                                     bool
+	}{
+		{"native linux engine", "linux", "Ubuntu 24.04 LTS", "", "http://127.0.0.1:23333", true},
+		{"local unix socket", "linux", "Debian GNU/Linux 12", "unix:///var/run/docker.sock", "http://localhost:23333", true},
+		{"docker desktop on linux", "linux", "Docker Desktop", "", "http://127.0.0.1:23333", false},
+		{"remote daemon", "linux", "Ubuntu 24.04 LTS", "tcp://build-host:2376", "http://127.0.0.1:23333", false},
+		{"macOS", "darwin", "OrbStack", "", "http://127.0.0.1:23333", false},
+		{"routable instance", "linux", "Ubuntu 24.04 LTS", "", "http://10.0.0.5:23333", false},
+	} {
+		prepareHostOS = c.hostOS
+		t.Setenv("FAKE_DOCKER_OS", c.engine)
+		t.Setenv("DOCKER_HOST", c.dockerHost)
+		if got := prepareUsesHostNetwork(context.Background(), docker, c.server); got != c.want {
+			t.Errorf("%s: host network = %v, want %v", c.name, got, c.want)
+		}
+	}
+	index, trusted, err := containerIndexURL("http://127.0.0.1:23333", true)
+	if err != nil || index != "http://127.0.0.1:23333/pypi/simple/" || trusted != "127.0.0.1" {
+		t.Fatalf("host-network index = %q %q %v", index, trusted, err)
 	}
 }

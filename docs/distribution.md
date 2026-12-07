@@ -81,9 +81,12 @@ The CLI then stages and verifies the wheels and prints the set ID and the
   `--only-binary`. Index and link options, editable installs, local paths,
   direct URLs and nested `-r`/`-c` files are refused before Docker runs. A
   package without a wheel for the target fails the run with pip's message.
-- A loopback instance URL such as `http://127.0.0.1:23333` is reached from the
-  container as `host.docker.internal`. On Linux, Depsilo must then listen on
-  an address the Docker bridge can reach (`server.host`), not only 127.0.0.1.
+- A loopback instance URL such as `http://127.0.0.1:23333` works with a native
+  Linux Docker engine on the same machine: the container then shares the host
+  network. With Docker Desktop, OrbStack or a remote daemon (`DOCKER_HOST`
+  other than a Unix socket), the container reaches the host as
+  `host.docker.internal`; with a remote daemon, pass `--url` with an address
+  that daemon's containers can reach.
 
 `prepare` does not install the set or check that it imports; the
 [disconnected install fixture](../testground/offline-pypi/README.md) does.

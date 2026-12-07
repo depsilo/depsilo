@@ -23,7 +23,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   instance's PyPI route, records the container's Python, ABI and pip versions
   as the target, and stages and verifies the result. It needs Docker, and
   refuses index options, editable installs, local paths and direct URLs in the
-  file.
+  file. With a native Linux engine, a loopback-only instance is reached through
+  the host network; Docker Desktop and OrbStack use `host.docker.internal`.
 - `[offline] enabled = true` runs an instance on an isolated network: PyPI
   serves only active sets, other package routes answer
   `503 OFFLINE_NO_UPSTREAM`, and Upstream health checks, blocklist and

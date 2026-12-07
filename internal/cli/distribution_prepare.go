@@ -19,6 +19,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -168,13 +169,14 @@ func prepareDistribution(ctx context.Context, opts prepareOptions) ([]byte, erro
 		return nil, err
 	}
 	server := strings.TrimSuffix(base, "/api/v1/admin/distribution/sets")
-	indexURL, trustedHost, err := containerIndexURL(server)
-	if err != nil {
-		return nil, err
-	}
 	docker, err := exec.LookPath("docker")
 	if err != nil {
 		return nil, errors.New("prepare runs pip in a Docker container; install Docker or make `docker` available on PATH")
+	}
+	hostNetwork := prepareUsesHostNetwork(ctx, docker, server)
+	indexURL, trustedHost, err := containerIndexURL(server, hostNetwork)
+	if err != nil {
+		return nil, err
 	}
 
 	work, err := os.MkdirTemp("", "depsilo-prepare-*")
@@ -186,7 +188,7 @@ func prepareDistribution(ctx context.Context, opts prepareOptions) ([]byte, erro
 	if err != nil {
 		return nil, err
 	}
-	target, err := runPrepareContainer(ctx, docker, clientImage, requirements, indexURL, trustedHost, work)
+	target, err := runPrepareContainer(ctx, docker, clientImage, requirements, indexURL, trustedHost, hostNetwork, work)
 	if err != nil {
 		return nil, err
 	}
@@ -294,15 +296,43 @@ func checkPrepareRequirements(data []byte) error {
 	return nil
 }
 
+// prepareHostOS is the operating system the CLI runs on; tests replace it.
+var prepareHostOS = runtime.GOOS
+
+func loopbackHost(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || (ip != nil && ip.IsLoopback())
+}
+
+// prepareUsesHostNetwork reports whether the container should share the
+// host's network to reach a loopback instance. That works only with a native
+// Linux engine on this machine; a Docker Desktop VM, OrbStack or a remote
+// daemon has its own loopback, and reaches the host as host.docker.internal.
+func prepareUsesHostNetwork(ctx context.Context, docker, server string) bool {
+	u, err := url.Parse(server)
+	if err != nil || !loopbackHost(u.Hostname()) || prepareHostOS != "linux" {
+		return false
+	}
+	if host := os.Getenv("DOCKER_HOST"); host != "" && !strings.HasPrefix(host, "unix://") {
+		return false
+	}
+	out, err := dockerOutput(ctx, docker, "info", "--format", "{{.OperatingSystem}}")
+	if err != nil {
+		return false
+	}
+	engine := strings.ToLower(out)
+	return !strings.Contains(engine, "docker desktop") && !strings.Contains(engine, "orbstack")
+}
+
 // containerIndexURL turns the instance URL into the PyPI index a container
-// can reach: a loopback host becomes the Docker host gateway.
-func containerIndexURL(server string) (string, string, error) {
+// can reach. Unless the container shares the host network, a loopback host
+// becomes the Docker host gateway.
+func containerIndexURL(server string, hostNetwork bool) (string, string, error) {
 	u, err := url.Parse(server)
 	if err != nil || u.Hostname() == "" {
 		return "", "", errors.New("invalid server URL")
 	}
-	host := u.Hostname()
-	if ip := net.ParseIP(host); host == "localhost" || (ip != nil && ip.IsLoopback()) {
+	if loopbackHost(u.Hostname()) && !hostNetwork {
 		if u.Port() != "" {
 			u.Host = net.JoinHostPort("host.docker.internal", u.Port())
 		} else {
@@ -352,7 +382,7 @@ func pinPrepareImage(ctx context.Context, docker, image string) (string, error) 
 
 // runPrepareContainer downloads wheels in a fresh container. It copies files
 // in and out with docker cp, so it also works with a remote Docker daemon.
-func runPrepareContainer(ctx context.Context, docker, image string, requirements []byte, indexURL, trustedHost, work string) (prepareTarget, error) {
+func runPrepareContainer(ctx context.Context, docker, image string, requirements []byte, indexURL, trustedHost string, hostNetwork bool, work string) (prepareTarget, error) {
 	var target prepareTarget
 	suffix := make([]byte, 6)
 	if _, err := rand.Read(suffix); err != nil {
@@ -373,8 +403,12 @@ func runPrepareContainer(ctx context.Context, docker, image string, requirements
 	if err := os.WriteFile(filepath.Join(inputs, "requirements.txt"), requirements, 0o600); err != nil {
 		return target, err
 	}
+	network := "--add-host=host.docker.internal:host-gateway"
+	if hostNetwork {
+		network = "--network=host"
+	}
 	if out, err := dockerOutput(ctx, docker, "create", "--name", name, "--pull=never", "--platform", prepareTargetPlatform,
-		"--add-host=host.docker.internal:host-gateway", "--entrypoint", "sh", image, "-c", script); err != nil {
+		network, "--entrypoint", "sh", image, "-c", script); err != nil {
 		return target, fmt.Errorf("create the preparation container: %s", out)
 	}
 	defer func() {
@@ -388,7 +422,7 @@ func runPrepareContainer(ctx context.Context, docker, image string, requirements
 		unreachable := strings.Contains(out, "NewConnectionError") || strings.Contains(out, "Connection refused") ||
 			strings.Contains(out, "Failed to establish a new connection")
 		if unreachable && strings.Contains(indexURL, "://host.docker.internal") {
-			hint = "\nThe container reaches this instance through the Docker host gateway; on Linux, Depsilo must listen on an address other than 127.0.0.1 (server.host)."
+			hint = "\nThe container reaches this instance through the Docker host gateway, which cannot reach an address Depsilo binds only on 127.0.0.1; set server.host so the Docker network can reach it, or pass --url with an address it can."
 		}
 		return target, fmt.Errorf("pip could not download every requirement as a wheel through %s:\n%s%s", indexURL, lastLines(out, 25), hint)
 	}
