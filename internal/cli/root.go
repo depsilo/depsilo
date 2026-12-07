@@ -187,7 +187,7 @@ Commands:
     backup [--out file.tar.gz]  Online backup of config + SQLite state
     restore <backup.tar.gz>     Validated restore; target server must be stopped
     reset-password [<username>] Set a local account's password; server must be stopped
-    distribution <command>     Prepare and verify durable dependency-set drafts
+    distribution <command>      Prepare, transfer and serve dependency sets
     audit verify [--json]       Recompute the tamper-evident audit hash chain
     cascade pair|join           Pair this node with a cascade parent in one step
     help                        Show this message
