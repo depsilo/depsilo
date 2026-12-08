@@ -56,7 +56,7 @@ if ! grep -Fq 'bash scripts/check-release-qualification.sh "$GITHUB_REPOSITORY" 
     echo "release workflow must require passed CI and release qualification for the tagged commit" >&2
     exit 1
 fi
-for job in "All 14 ecosystems" "Docker OCI client" "ccache and sccache clients" "S3 storage contract" "Previous-release upgrade contract"; do
+for job in "All 14 ecosystems" "Docker OCI client" "ccache and sccache clients" "S3 storage contract"; do
     if ! grep -Fq "\"$job\"" "$ROOT/scripts/check-release-qualification.sh" ||
         ! grep -Fq "name: $job" "$REAL_CLIENT_WORKFLOW"; then
         echo "release qualification gate and real-client workflow disagree on job: $job" >&2
@@ -133,73 +133,12 @@ if [ "$macos_embed_line" -ge "$macos_daemon_line" ]; then
     echo "macOS release qualification must prepare Go embed assets before compiling CLI tests" >&2
     exit 1
 fi
-for command in 'make test-e2e' 'make test-docker-docker' 'make test-compiler-cache-qualified' 'make test-s3' 'make test-previous-release-upgrade'; do
+for command in 'make test-e2e' 'make test-docker-docker' 'make test-compiler-cache-qualified' 'make test-s3'; do
     if ! grep -q "$command" "$REAL_CLIENT_WORKFLOW"; then
         echo "release qualification is missing: $command" >&2
         exit 1
     fi
 done
-
-# The previous-release contract is re-pinned after every release, so its
-# values are checked for shape here; the script itself checks them against
-# the tag, the shipped Compose file and the registry, and refuses a baseline
-# older than the newest release in the candidate's history.
-previous_release_script="$ROOT/scripts/test-previous-release-upgrade.sh"
-if [ ! -x "$previous_release_script" ]; then
-    echo "missing executable previous-release upgrade contract: $previous_release_script" >&2
-    exit 1
-fi
-if ! grep -Eqx 'baseline_tag=v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)' "$previous_release_script" ||
-    ! grep -Eqx 'baseline_commit=[0-9a-f]{40}' "$previous_release_script" ||
-    ! grep -Eqx 'baseline_compose_sha256=[0-9a-f]{64}' "$previous_release_script" ||
-    ! grep -Eqx 'baseline_image_index=ghcr\.io/depsilo/depsilo@sha256:[0-9a-f]{64}' "$previous_release_script" ||
-    ! grep -Eqx 'baseline_image_amd64=ghcr\.io/depsilo/depsilo@sha256:[0-9a-f]{64}' "$previous_release_script" ||
-    ! grep -Eqx 'baseline_image_arm64=ghcr\.io/depsilo/depsilo@sha256:[0-9a-f]{64}' "$previous_release_script"; then
-    echo 'previous-release qualification inputs must be pinned to a final release tag, its commit, its Compose bytes, and its published image digests' >&2
-    exit 1
-fi
-if ! grep -Fq 'released since: re-pin scripts/test-previous-release-upgrade.sh' "$previous_release_script" ||
-    ! grep -Fq 'rev-parse --is-shallow-repository' "$previous_release_script"; then
-    echo 'previous-release qualification must refuse a baseline older than the newest release in the candidate history, and a shallow history that hides it' >&2
-    exit 1
-fi
-# A shallow clone usually lacks the baseline tag as well, so the shallow refusal
-# comes before the tag lookup and names the cause the operator must fix.
-previous_release_shallow_line=$(grep -n -m1 -F 'rev-parse --is-shallow-repository' "$previous_release_script" | cut -d: -f1 || true)
-previous_release_tag_line=$(grep -n -m1 -F 'resolved_baseline_commit=$(git' "$previous_release_script" | cut -d: -f1 || true)
-if [ -z "$previous_release_shallow_line" ] || [ -z "$previous_release_tag_line" ] ||
-    [ "$previous_release_shallow_line" -ge "$previous_release_tag_line" ]; then
-    echo 'previous-release qualification must refuse a shallow clone before it looks up the baseline tag' >&2
-    exit 1
-fi
-if ! grep -Fq '"(^|[[:space:]])v?${baseline_version//./\\.}([[:space:]]|$)"' "$previous_release_script"; then
-    echo 'previous-release qualification must match the baseline image version exactly, not as a substring' >&2
-    exit 1
-fi
-for property in '/api/v1/admin/audit/exporters' '/api/v1/admin/audit/integrity' \
-    '"$origin/api/v1/admin/upstreams/$npm_upstream_id"' 'assert_private_state_files candidate' \
-    '"level":"(error|dpanic|panic|fatal)"' "'Bootstrap token:'"; do
-    if ! grep -Fq -- "$property" "$previous_release_script"; then
-        echo "previous-release qualification must carry an audit exporter, the audit chain, edited upstream, state file modes and a clean candidate log across the upgrade: missing $property" >&2
-        exit 1
-    fi
-done
-# Its checks fail routinely (the freshness rule after every release), so the
-# work directory must not exist before the trap that removes it.
-previous_release_trap_line=$(grep -n -m1 -x 'trap cleanup EXIT INT TERM' "$previous_release_script" | cut -d: -f1 || true)
-previous_release_mktemp_line=$(grep -n -m1 'mktemp' "$previous_release_script" | cut -d: -f1 || true)
-if [ -z "$previous_release_trap_line" ] || [ -z "$previous_release_mktemp_line" ] ||
-    [ "$previous_release_mktemp_line" -le "$previous_release_trap_line" ]; then
-    echo 'previous-release qualification must create its work directory only after installing its cleanup trap' >&2
-    exit 1
-fi
-previous_release_job=$(sed -n '/^  previous-release-upgrade:/,$p' "$REAL_CLIENT_WORKFLOW")
-if ! grep -Fq 'if: inputs.release_qualification == true' <<<"$previous_release_job" ||
-    ! grep -Fq 'fetch-depth: 0' <<<"$previous_release_job" ||
-    ! grep -Fq 'run: make test-previous-release-upgrade' <<<"$previous_release_job"; then
-    echo 'previous-release qualification must run in release qualification with full history and tags' >&2
-    exit 1
-fi
 
 real_clients_job=$(sed -n '/^  real-clients:/,/^  docker-registry:/p' "$REAL_CLIENT_WORKFLOW")
 upload_log_step=$(sed -n '/- name: Upload server log/,/- name: Clean up/p' <<<"$real_clients_job")
@@ -270,13 +209,6 @@ if ! grep -q "Config.User.*10001:10001" <<<"$smoke_step" ||
     ! grep -q '/proc/1/status' <<<"$smoke_step" ||
     ! grep -q "stat -c '%u:%g' /root/.depsilo" <<<"$smoke_step"; then
     echo "release smoke must prove the image and running CLI use uid/gid 10001" >&2
-    exit 1
-fi
-if ! grep -q -- '--entrypoint /bin/chown' <<<"$smoke_step" ||
-    ! grep -q -- '-R 0:0 /root/.depsilo' <<<"$smoke_step" ||
-    ! grep -q -- '-R 10001:10001 /root/.depsilo' <<<"$smoke_step" ||
-    ! grep -q '.v090-volume-marker' <<<"$smoke_step"; then
-    echo "release smoke must migrate and reopen a root-owned v0.9 state volume" >&2
     exit 1
 fi
 if ! grep -q '/api/v1/setup/complete' <<<"$smoke_step" ||

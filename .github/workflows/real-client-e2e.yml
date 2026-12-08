@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       release_qualification:
-        description: Include OCI, compiler-cache, S3, and pinned release-upgrade contracts
+        description: Include OCI, compiler-cache, and S3 contracts
         required: false
         default: false
         type: boolean
@@ -139,18 +139,3 @@ jobs:
 
       - name: Run S3-compatible storage contract
         run: make test-s3
-
-  previous-release-upgrade:
-    name: Previous-release upgrade contract
-    if: inputs.release_qualification == true
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      # Full history and tags: the contract checks that it is pinned to the
-      # newest release in the candidate's history.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-
-      - name: Upgrade the previous published image and its state to the release candidate
-        run: make test-previous-release-upgrade

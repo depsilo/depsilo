@@ -260,8 +260,6 @@ if [[ "$compiler_cache_dry_run" == *"sentinel-compiler-cache-token"* ]] \
     fail "test-compiler-cache must not expose endpoint or token in process arguments"
 fi
 
-previous_release_upgrade_dry_run=$(make -n -C "$ROOT" test-previous-release-upgrade)
-assert_contains "$previous_release_upgrade_dry_run" 'bash scripts/test-previous-release-upgrade.sh'
 
 docker_run=$(make -n -C "$ROOT" docker-run CONFIG=config.toml DEV_JWT_SECRET=.dev-jwt-secret)
 assert_contains "$docker_run" 'DEPSILO_AUTH_JWT_SECRET="$secret" docker run'

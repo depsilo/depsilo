@@ -54,7 +54,7 @@ RUN addgroup -S -g 10001 depsilo \
     && chmod 0555 /app/depsilo \
     && ln -s /app/depsilo /usr/local/bin/depsilo
 
-# Preserve the historical /root/.depsilo state path for v0.9 upgrades while
+# Keep state under /root/.depsilo, the binary's default state directory, while
 # running the service itself as an unprivileged, fixed identity.
 ENV HOME=/root
 USER 10001:10001

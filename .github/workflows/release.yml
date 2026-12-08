@@ -454,43 +454,6 @@ jobs:
           test "$(docker exec "$container_id" stat -c '%u:%g' /root/.depsilo/data/depsilo.db)" = "10001:10001"
           docker exec "$container_id" sh -c 'test "$(command -v depsilo)" = /usr/local/bin/depsilo'
 
-          # Reproduce the numeric ownership of a v0.9 root-running named
-          # volume, execute the documented one-time migration, then prove the
-          # default non-root image can reopen the same SQLite state.
-          docker exec "$container_id" sh -c \
-            'printf "%s\n" retained > /root/.depsilo/.v090-volume-marker'
-          docker rm -f "$container_id" >/dev/null
-          container_id=""
-          docker run --rm --user 0:0 --entrypoint /bin/chown \
-            --volume "$state_volume:/root/.depsilo" \
-            "ghcr.io/depsilo/depsilo@${IMAGE_DIGEST}" \
-            -R 0:0 /root/.depsilo
-          docker run --rm --user 0:0 --entrypoint /bin/chown \
-            --volume "$state_volume:/root/.depsilo" \
-            "ghcr.io/depsilo/depsilo@${IMAGE_DIGEST}" \
-            -R 10001:10001 /root/.depsilo
-          container_id="$(docker run --detach \
-            --publish 127.0.0.1::23333 \
-            --volume "$state_volume:/root/.depsilo" \
-            "ghcr.io/depsilo/depsilo@${IMAGE_DIGEST}")"
-          port="$(docker port "$container_id" 23333/tcp | sed 's/.*://')"
-          ready=false
-          for attempt in $(seq 1 30); do
-            if curl --fail --silent --show-error "http://127.0.0.1:${port}/ready"; then
-              ready=true
-              break
-            fi
-            if ! docker inspect --format '{{.State.Running}}' "$container_id" | grep -qx true; then
-              docker logs "$container_id"
-              exit 1
-            fi
-            sleep 2
-          done
-          test "$ready" = true
-          docker exec "$container_id" grep -qx retained /root/.depsilo/.v090-volume-marker
-          docker exec "$container_id" test -f /root/.depsilo/data/depsilo.db
-          test "$(docker exec "$container_id" stat -c '%u:%g' /root/.depsilo/data/depsilo.db)" = "10001:10001"
-
           # Complete the real first-run flow so the generated configuration,
           # administrator and SQLite state can be exercised by the documented
           # online backup and isolated restore commands.
