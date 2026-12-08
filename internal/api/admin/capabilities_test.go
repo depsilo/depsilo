@@ -80,12 +80,11 @@ func TestCapabilitySummaryDoesNotRefreshPolicy(t *testing.T) {
 }
 
 func TestCapabilitySummaryReportsSourceBoundMinimumReleaseAge(t *testing.T) {
-	enabled := true
 	bound := func(ecosystem string) bool {
 		return ecosystem == "npm" || ecosystem == "pypi" || ecosystem == "composer" || ecosystem == "nuget" || ecosystem == "cargo" || ecosystem == "rubygems"
 	}
 	policy, err := quarantine.NewPolicyWithProvenance(quarantine.Config{
-		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAgeEnabled: true,
 		MinReleaseAge: map[string]string{
 			"npm":      "168h",
 			"pypi":     "72h",
@@ -140,9 +139,8 @@ func TestCapabilitySummaryReportsSourceBoundMinimumReleaseAge(t *testing.T) {
 type policyCallback struct{ fn func() }
 
 func TestCapabilitySummaryReportsObservedMinimumReleaseAge(t *testing.T) {
-	enabled := true
 	policy, err := quarantine.NewPolicyWithProvenance(quarantine.Config{
-		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"docker": "168h"},
 		ObservationSources:   []string{"docker"},
 	}, nil)

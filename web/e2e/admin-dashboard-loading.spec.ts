@@ -41,7 +41,6 @@ function trendPoints(): DashboardTrendPoint[] {
     const hits = busyHours.has(hour) ? 368 : 0
     return {
       bucket: start + hour * 3600,
-      date: new Date((start + hour * 3600) * 1000).toISOString(),
       requests,
       hits,
       misses: requests - hits,

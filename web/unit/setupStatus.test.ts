@@ -16,6 +16,11 @@ async function decode(body: unknown) {
   return setupApi.getStatus()
 }
 
+const pending = {
+  needs_setup: true, token_required: true, listen_port: 23333,
+  token_command: 'depsilo setup token', config_exists: false,
+}
+
 describe('setup status decoding', () => {
   it('reads the listening port and the existing-configuration flag', async () => {
     expect(await decode({
@@ -29,40 +34,31 @@ describe('setup status decoding', () => {
       .toEqual({ kind: 'configured' })
   })
 
-  it('accepts an older server that reports neither', async () => {
-    expect(await decode({ needs_setup: true, token_required: false }))
-      .toEqual({ kind: 'setup-required', tokenRequired: false, listenPort: undefined, tokenCommand: undefined, configExists: false })
-  })
-
-  it('treats a listening port that cannot be one as absent', async () => {
+  it('rejects a pending setup without a listening port that can be one', async () => {
     // The value starts the port field, which setup writes to config.toml.
-    for (const port of [0, -1, 65536, 70000, 23333.5, '23333', null, true, Number.NaN]) {
-      const status = await decode({ needs_setup: true, token_required: true, listen_port: port })
-      expect(status, String(port)).toMatchObject({ kind: 'setup-required', listenPort: undefined })
+    for (const port of [undefined, 0, -1, 65536, 70000, 23333.5, '23333', null, true, Number.NaN]) {
+      await expect(decode({ ...pending, listen_port: port }), String(port)).rejects.toThrow('Invalid setup status response')
     }
     for (const port of [1, 65535]) {
-      expect(await decode({ needs_setup: true, token_required: true, listen_port: port }), String(port))
-        .toMatchObject({ listenPort: port })
+      expect(await decode({ ...pending, listen_port: port }), String(port)).toMatchObject({ listenPort: port })
     }
   })
 
-  it('shows only a token command that is one', async () => {
-    for (const command of [1, null, {}, '', 'rm -rf /', 'depsilo setup tokens', 'depsilo setup token\nrm -rf /',
+  it('accepts only a token command that is one', async () => {
+    for (const command of [undefined, 1, null, {}, '', 'rm -rf /', 'depsilo setup tokens', 'depsilo setup token\nrm -rf /',
       `depsilo setup token --host ${'x'.repeat(300)}`]) {
-      const status = await decode({ needs_setup: true, token_required: true, token_command: command })
-      expect(status, String(command)).toMatchObject({ kind: 'setup-required', tokenCommand: undefined })
+      await expect(decode({ ...pending, token_command: command }), String(command)).rejects.toThrow('Invalid setup status response')
     }
     for (const command of ['depsilo setup token', "depsilo setup token --host '::1%$(id)'"]) {
-      expect(await decode({ needs_setup: true, token_required: true, token_command: command }), command)
-        .toMatchObject({ tokenCommand: command })
+      expect(await decode({ ...pending, token_command: command }), command).toMatchObject({ tokenCommand: command })
     }
   })
 
-  it('reports an existing configuration only for the boolean true', async () => {
-    for (const flag of [false, 'true', 1, null, {}]) {
-      const status = await decode({ needs_setup: true, token_required: true, config_exists: flag })
-      expect(status, String(flag)).toMatchObject({ kind: 'setup-required', configExists: false })
+  it('requires a boolean existing-configuration flag', async () => {
+    for (const flag of [undefined, 'true', 1, null, {}]) {
+      await expect(decode({ ...pending, config_exists: flag }), String(flag)).rejects.toThrow('Invalid setup status response')
     }
+    expect(await decode({ ...pending, config_exists: false })).toMatchObject({ configExists: false })
   })
 
   it('rejects a response without the two required fields', async () => {

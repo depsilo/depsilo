@@ -53,8 +53,8 @@ func seedBreakdownAccessLogs(t *testing.T, database *gorm.DB, now time.Time) {
 		{AdapterType: "apt", PackageName: "curl", Hit: true, CacheResult: "hit", Upstream: "tuna", BytesSent: 0, LatencyMs: 0, UpstreamRequests: 1, UpstreamBytes: 4, CreatedAt: now.Add(-4 * time.Minute)},
 		// A miss answered without selecting an Upstream counts for its ecosystem only.
 		{AdapterType: "apt", PackageName: "curl", Hit: false, CacheResult: "miss", Upstream: "", BytesSent: 7, LatencyMs: 20, CreatedAt: now.Add(-6 * time.Minute)},
-		// Pre-diagnostics rows carry an empty cache_result and still count.
-		{AdapterType: "npm", PackageName: "left-pad", Hit: true, CacheResult: "", BytesSent: 11, LatencyMs: 2, CreatedAt: now.Add(-7 * time.Minute)},
+		// npm: one hit.
+		{AdapterType: "npm", PackageName: "left-pad", Hit: true, CacheResult: "hit", BytesSent: 11, LatencyMs: 2, CreatedAt: now.Add(-7 * time.Minute)},
 		// Blocked or incomplete requests never enter the period.
 		{AdapterType: "npm", PackageName: "blocked", Hit: false, CacheResult: "unknown", Upstream: "official", BytesSent: 999, LatencyMs: 1, StatusCode: 451, CreatedAt: now.Add(-8 * time.Minute)},
 		// Outside one hour, inside 24 hours.

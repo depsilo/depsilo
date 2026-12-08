@@ -30,7 +30,6 @@ func TestTriggerScanAtomicallyReservesServerOwnedJob(t *testing.T) {
 		&db.CacheEntry{},
 		&db.Vulnerability{},
 		&db.VulnerabilityCheck{},
-		&db.SecurityPolicy{},
 		&db.PackageRule{},
 	); err != nil {
 		t.Fatal(err)

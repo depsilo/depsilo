@@ -69,7 +69,7 @@ type OriginCoverage struct {
 }
 
 // DashboardUsageState is the lifetime artifact-usage state. NeverUsed requires
-// full lifecycle coverage; legacy uncertainty is Unknown.
+// full lifecycle coverage; a gap in that coverage is Unknown.
 type DashboardUsageState string
 
 const (
@@ -128,10 +128,9 @@ type DashboardResponse struct {
 }
 
 // DashboardTrendPoint is one bucket of the Overview trend. Bucket is unix
-// seconds at the bucket's UTC start; Date is a legacy UTC display label.
+// seconds at the bucket's UTC start.
 type DashboardTrendPoint struct {
 	Bucket      int64   `json:"bucket"`
-	Date        string  `json:"date"`
 	Requests    int64   `json:"requests"`
 	Hits        int64   `json:"hits"`
 	Misses      int64   `json:"misses"`

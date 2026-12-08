@@ -1,7 +1,6 @@
 package quarantine
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -84,8 +83,7 @@ func TestNewPolicy_Defaults(t *testing.T) {
 }
 
 func TestNewPolicy_ExplicitEnableHasNoSourceBoundThresholds(t *testing.T) {
-	enabled := true
-	p, err := NewPolicy(Config{MinReleaseAgeEnabled: &enabled})
+	p, err := NewPolicy(Config{MinReleaseAgeEnabled: true})
 	if err != nil {
 		t.Fatalf("NewPolicy(enabled): %v", err)
 	}
@@ -102,9 +100,8 @@ func TestNewPolicy_ExplicitEnableHasNoSourceBoundThresholds(t *testing.T) {
 }
 
 func TestNewPolicy_ExplicitDisableOverridesThresholdTable(t *testing.T) {
-	enabled := false
 	p, err := NewPolicy(Config{
-		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAgeEnabled: false,
 		MinReleaseAge:        map[string]string{"npm": "7d"},
 	})
 	if err != nil {
@@ -118,18 +115,10 @@ func TestNewPolicy_ExplicitDisableOverridesThresholdTable(t *testing.T) {
 	}
 }
 
-func TestNewPolicy_LegacyPositiveThresholdRequiresSafeDisable(t *testing.T) {
-	_, err := NewPolicy(Config{MinReleaseAge: map[string]string{"npm": "2d"}})
-	if err == nil || !strings.Contains(err.Error(), "not supported safely") {
-		t.Fatalf("NewPolicy(legacy positive threshold) error = %v, want safe startup rejection", err)
-	}
-}
-
 func TestNewPolicy_Overrides(t *testing.T) {
 	failClosed := false
-	disabled := false
 	p, err := NewPolicy(Config{
-		MinReleaseAgeEnabled: &disabled,
+		MinReleaseAgeEnabled: false,
 		MinReleaseAge: map[string]string{
 			"default": "1d",
 			"npm":     "0",
@@ -165,13 +154,12 @@ func TestNewPolicy_Overrides(t *testing.T) {
 }
 
 func TestNewPolicy_InvalidValues(t *testing.T) {
-	disabled := false
 	cases := []struct {
 		name string
 		cfg  Config
 	}{
 		{"bad duration", Config{MinReleaseAge: map[string]string{"npm": "forever"}}},
-		{"bad duration while disabled", Config{MinReleaseAgeEnabled: &disabled, MinReleaseAge: map[string]string{"npm": "forever"}}},
+		{"bad duration while disabled", Config{MinReleaseAgeEnabled: false, MinReleaseAge: map[string]string{"npm": "forever"}}},
 		{"negative duration", Config{MinReleaseAge: map[string]string{"npm": "-3d"}}},
 		{"bad mode", Config{Mode: "lenient"}},
 		{"bad allow rule", Config{Allow: []string{"this-has-no-colon-prefix"}}},

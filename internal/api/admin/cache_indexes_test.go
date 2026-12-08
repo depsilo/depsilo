@@ -30,7 +30,7 @@ func TestCacheIndexesListsMetadataAndSummarizesByEcosystem(t *testing.T) {
 	now := time.Now().UTC()
 	rows := []db.CacheEntry{
 		{Key: "pypi/simple/av/index.html", AdapterType: "pypi", CacheKind: db.CacheKindMetadata, PackageName: "av", ETag: `"av-v1"`, ExpiresAt: now.Add(time.Hour), LastAccessed: now, UpdatedAt: now},
-		{Key: "npm/react/metadata.json", AdapterType: "npm", CacheKind: db.CacheKindMetadata, PackageName: "react", ExpiresAt: now.Add(-time.Hour), LastAccessed: now, UpdatedAt: now.Add(-time.Minute)},
+		{Key: "npm-exact-v1/react/metadata.json", AdapterType: "npm", CacheKind: db.CacheKindMetadata, PackageName: "react", ExpiresAt: now.Add(-time.Hour), LastAccessed: now, UpdatedAt: now.Add(-time.Minute)},
 		{Key: "huggingface/__query__/metadata/hash/api/models/acme/model/tree/main", AdapterType: "huggingface", CacheKind: db.CacheKindMetadata, ExpiresAt: now.Add(time.Hour)},
 		{Key: "pypi/files/av.whl", AdapterType: "pypi", CacheKind: db.CacheKindArtifact, PackageName: "av", ExpiresAt: now.Add(time.Hour), LastAccessed: now},
 	}
@@ -148,7 +148,7 @@ func TestCacheIndexesFiltersAndRejectsBadStatus(t *testing.T) {
 	now := time.Now().UTC()
 	rows := []db.CacheEntry{
 		{Key: "pypi/simple/av/index.html", AdapterType: "pypi", CacheKind: db.CacheKindMetadata, PackageName: "av", ExpiresAt: now.Add(time.Hour)},
-		{Key: "npm/react/metadata.json", AdapterType: "npm", CacheKind: db.CacheKindMetadata, PackageName: "react", ExpiresAt: now.Add(-time.Hour)},
+		{Key: "npm-exact-v1/react/metadata.json", AdapterType: "npm", CacheKind: db.CacheKindMetadata, PackageName: "react", ExpiresAt: now.Add(-time.Hour)},
 	}
 	if err := database.Create(&rows).Error; err != nil {
 		t.Fatal(err)
@@ -194,8 +194,8 @@ func TestCacheIndexPublicPath(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "pypi", entry: metadata("pypi", "pypi/simple/pillow/index.html"), want: "/pypi/simple/pillow/"},
-		{name: "npm", entry: metadata("npm", "npm/react/metadata.json"), want: "/npm/react"},
-		{name: "npm scoped", entry: metadata("npm", "npm/@types/node/metadata.json"), want: "/npm/@types/node"},
+		{name: "npm", entry: metadata("npm", "npm-exact-v1/react/metadata.json"), want: "/npm/react"},
+		{name: "npm scoped", entry: metadata("npm", "npm-exact-v1/@types/node/metadata.json"), want: "/npm/@types/node"},
 		{name: "npm exact identity", entry: metadata("npm", "npm-exact-v1/Express/metadata.json"), want: "/npm/Express"},
 		{name: "npm exact identity scoped", entry: metadata("npm", "npm-exact-v1/@LegacyScope/Name/metadata.json"), want: "/npm/@LegacyScope/Name"},
 		{name: "go list", entry: metadata("go", "go/example.com/acme/mod/@v/list"), want: "/go/example.com/acme/mod/@v/list"},
@@ -215,7 +215,7 @@ func TestCacheIndexPublicPath(t *testing.T) {
 		{name: "huggingface opaque query cannot be reconstructed", entry: metadata("huggingface", "huggingface/__query__/metadata/abc/api/models/acme/model/tree/main"), wantErr: true},
 		{name: "huggingface file is not index metadata", entry: metadata("huggingface", "huggingface/acme/model/resolve/main/config.json"), wantErr: true},
 		{name: "apt repeated repo", entry: metadata("apt", "apt/ubuntu/ubuntu/dists/jammy/InRelease"), want: "/apt/ubuntu/dists/jammy/InRelease"},
-		{name: "apt normalized legacy key", entry: metadata("apt", "apt/ubuntu/dists/jammy/Release"), wantErr: true},
+		{name: "apt key without the repeated repo", entry: metadata("apt", "apt/ubuntu/dists/jammy/Release"), wantErr: true},
 		{name: "unsupported adapter", entry: metadata("docker", "docker/library/alpine/tags/list"), wantErr: true},
 		{name: "artifact", entry: db.CacheEntry{AdapterType: "pypi", CacheKind: db.CacheKindArtifact, Key: "pypi/files/pkg.whl"}, wantErr: true},
 		{name: "wrong prefix", entry: metadata("pypi", "extra:private/simple/pkg/index.html"), wantErr: true},
@@ -226,7 +226,7 @@ func TestCacheIndexPublicPath(t *testing.T) {
 		{name: "go checksum database tile", entry: metadata("go", "go/sumdb/sum.golang.org/tile/8/0/x001/234"), wantErr: true},
 		{name: "go checksum database key shaped like an index", entry: metadata("go", "go/sumdb/sum.golang.org/@latest"), wantErr: true},
 		{name: "go module named sumdb below a host", entry: metadata("go", "go/example.com/sumdb/@v/list"), want: "/go/example.com/sumdb/@v/list"},
-		{name: "invalid npm scope", entry: metadata("npm", "npm/@/pkg/metadata.json"), wantErr: true},
+		{name: "invalid npm scope", entry: metadata("npm", "npm-exact-v1/@/pkg/metadata.json"), wantErr: true},
 		{name: "apt artifact route", entry: metadata("apt", "apt/ubuntu/ubuntu/by-hash/file"), wantErr: true},
 		{name: "plain traversal", entry: metadata("go", "go/../escape/@latest"), wantErr: true},
 		{name: "encoded traversal", entry: metadata("go", "go/%252e%252e/escape/@latest"), wantErr: true},

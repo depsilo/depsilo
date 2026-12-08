@@ -82,7 +82,10 @@ const existingAdminApiDefaults: Record<string, JsonValue> = {
   },
   'GET /api/v1/auth/providers': { providers: [] },
   'GET /api/v1/auth/identities': { permission_source: 'local', password_enabled: true, can_link: false, identities: [], providers: [] },
-  'GET /api/v1/auth/me': { id: 1, username: 'admin', role: 'admin', enabled: true, auth_method: 'jwt', token_permissions: null, can_write: true },
+  'GET /api/v1/auth/me': {
+    id: 1, username: 'admin', role: 'admin', enabled: true, auth_method: 'jwt', token_permissions: null, can_write: true,
+    permission_source: 'local', login_method: 'password', can_manage_credentials: true,
+  },
   'GET /api/v1/integration-prompt': { status: 200, body: '# Depsilo project integration\nUse the configured Depsilo package mirror.', contentType: 'text/plain; charset=utf-8', serialize: 'text' },
   'GET /api/v1/stats': {
     service: { version: 'dev', status: 'healthy' },
@@ -199,7 +202,7 @@ const existingAdminApiDefaults: Record<string, JsonValue> = {
     events: [],
     has_more: false,
     delivery_events: [],
-    next_delivery_after_id: '',
+    next_delivery_after_id: 'delivery-baseline',
     deliveries_has_more: false,
   } satisfies OnboardingStatusResponse,
   'PUT /api/v1/admin/onboarding': { status: 'completed' },
@@ -229,7 +232,6 @@ const existingAdminApiDefaults: Record<string, JsonValue> = {
     allowed: true, matched_rule: null, winning_rule: null, winner: null,
     reason: 'no matching rule; default allow', winner_reason: '', precedence_reason: 'default_allow', candidates: [],
   } satisfies RuleTestResponse,
-  'GET /api/v1/admin/security/policies': [],
   'GET /api/v1/admin/webhooks': [],
 }
 
@@ -291,7 +293,6 @@ const canonicalAdminApiDefaults = {
     total_vulnerabilities: 0,
     affected_packages: 0,
     by_severity: { critical: 0, high: 0, medium: 0, low: 0 },
-    auto_blocked_count: 0,
     last_scan_at: null,
     scan_in_progress: false,
   } satisfies SecurityDashboard,
@@ -322,7 +323,6 @@ const canonicalAdminApiDefaults = {
       ok: true,
       rows_scanned: 0,
       chained_rows: 0,
-      unchained_rows: 0,
       base_created_at: null,
       scanned_at: '2026-10-06T10:00:00Z',
     },

@@ -106,8 +106,8 @@ func TestHistoryRecordCoalescesConsecutiveUnchangedAndErrorEpisodes(t *testing.T
 			if event.OccurrenceCount != 2 || event.LatencyMs != 19 {
 				t.Fatalf("coalesced event = %+v", event)
 			}
-			if !event.FirstSeenAt.Equal(firstSeen) || !event.CreatedAt.Equal(firstSeen) || !event.LastSeenAt.Equal(lastSeen) {
-				t.Fatalf("coalesced event times = first %v, created %v, last %v", event.FirstSeenAt, event.CreatedAt, event.LastSeenAt)
+			if !event.FirstSeenAt.Equal(firstSeen) || !event.LastSeenAt.Equal(lastSeen) {
+				t.Fatalf("coalesced event times = first %v, last %v", event.FirstSeenAt, event.LastSeenAt)
 			}
 		})
 	}
@@ -201,97 +201,6 @@ func TestHistoryRecordUsesAppendOrderWhenTheClockMovesBackward(t *testing.T) {
 	}
 }
 
-func TestHistoryListMapsLegacyRowsToOneOccurrence(t *testing.T) {
-	history, database := newHistoryContractTestSubject(t)
-	createdAt := time.Date(2026, 7, 16, 12, 30, 0, 0, time.UTC)
-	legacy := db.UpstreamUpdateEvent{
-		Ecosystem: "pypi",
-		Upstream:  "primary",
-		Package:   "legacy-package",
-		Result:    ResultUnchanged,
-		Detail:    "created before episode coalescing",
-		LatencyMs: 5,
-		CreatedAt: createdAt,
-	}
-	if err := database.Create(&legacy).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := database.Model(&db.UpstreamUpdateEvent{}).
-		Where("id = ?", legacy.ID).
-		UpdateColumns(map[string]any{"occurrence_count": 0, "last_seen_at": time.Time{}}).Error; err != nil {
-		t.Fatal(err)
-	}
-
-	page := mustListHistory(t, history, HistoryQuery{Limit: 10})
-	if page.Total != 1 || len(page.Items) != 1 {
-		t.Fatalf("page = %+v", page)
-	}
-	event := page.Items[0]
-	if event.OccurrenceCount != 1 {
-		t.Fatalf("legacy occurrence count = %d, want 1", event.OccurrenceCount)
-	}
-	if !event.FirstSeenAt.Equal(createdAt) || !event.LastSeenAt.Equal(createdAt) || !event.CreatedAt.Equal(createdAt) {
-		t.Fatalf("legacy times = first %v, last %v, created %v", event.FirstSeenAt, event.LastSeenAt, event.CreatedAt)
-	}
-}
-
-func TestHistoryMigrationPreservesLegacyRowsWithoutCompressingThem(t *testing.T) {
-	database, err := db.Open("sqlite", filepath.Join(t.TempDir(), "legacy-history.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlDB, err := database.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = sqlDB.Close() })
-
-	if err := database.Exec(`CREATE TABLE upstream_update_events (
-		id integer PRIMARY KEY AUTOINCREMENT,
-		ecosystem text,
-		upstream text,
-		package text,
-		result text,
-		detail text,
-		latency_ms integer,
-		created_at datetime
-	)`).Error; err != nil {
-		t.Fatal(err)
-	}
-	createdAt := time.Date(2026, 7, 16, 6, 30, 0, 0, time.UTC)
-	for id := 7; id <= 8; id++ {
-		if err := database.Exec(
-			`INSERT INTO upstream_update_events
-				(id, ecosystem, upstream, package, result, detail, latency_ms, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, "pypi", "primary", "legacy-package", ResultUnchanged,
-			"upstream metadata not modified", 5, createdAt.Add(time.Duration(id-7)*time.Minute),
-		).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	if err := db.AutoMigrate(database); err != nil {
-		t.Fatal(err)
-	}
-	history, err := NewHistory(database)
-	if err != nil {
-		t.Fatal(err)
-	}
-	page := mustListHistory(t, history, HistoryQuery{Limit: 10})
-	if page.Total != 2 || len(page.Items) != 2 {
-		t.Fatalf("migration compressed legacy rows: %+v", page)
-	}
-	if page.Items[0].ID != 8 || page.Items[1].ID != 7 {
-		t.Fatalf("legacy IDs changed: %+v", page.Items)
-	}
-	for _, event := range page.Items {
-		if event.CacheEntryID != 0 || event.OccurrenceCount != 1 || !event.LastSeenAt.Equal(event.CreatedAt) {
-			t.Fatalf("legacy fallback = %+v", event)
-		}
-	}
-}
-
 func TestHistoryCursorKeepsAStableSnapshotAcrossInsertsAndCoalescing(t *testing.T) {
 	history, _ := newHistoryContractTestSubject(t)
 	sharedTime := time.Date(2026, 7, 17, 11, 0, 0, 0, time.UTC)
@@ -355,7 +264,7 @@ func TestHistoryCursorKeepsAStableSnapshotAcrossInsertsAndCoalescing(t *testing.
 		t.Fatalf("snapshot ids = %v, want %v", gotIDs, wantIDs)
 	}
 	last := items[len(items)-1]
-	if last.OccurrenceCount != 2 || !last.CreatedAt.Equal(sharedTime) || !last.FirstSeenAt.Equal(sharedTime) || !last.LastSeenAt.Equal(sharedTime.Add(2*time.Hour)) {
+	if last.OccurrenceCount != 2 || !last.FirstSeenAt.Equal(sharedTime) || !last.LastSeenAt.Equal(sharedTime.Add(2*time.Hour)) {
 		t.Fatalf("coalesced snapshot event = %+v", last)
 	}
 }
@@ -371,14 +280,12 @@ func TestHistoryListRejectsInvalidAndMismatchedCursors(t *testing.T) {
 		t.Fatal("first page did not return a cursor")
 	}
 
-	zero := 0
 	tests := []struct {
 		name  string
 		query HistoryQuery
 	}{
 		{name: "malformed cursor", query: HistoryQuery{Limit: 1, Cursor: "not-a-cursor"}},
 		{name: "filter mismatch", query: HistoryQuery{Limit: 1, Cursor: page.NextCursor, Ecosystems: []string{"npm"}}},
-		{name: "cursor and offset", query: HistoryQuery{Limit: 1, Cursor: page.NextCursor, LegacyOffset: &zero, Ecosystems: []string{"pypi"}}},
 		{name: "unknown result", query: HistoryQuery{Limit: 1, Result: "success"}},
 		{name: "ecosystem filter too long", query: HistoryQuery{Limit: 1, Ecosystems: []string{strings.Repeat("e", eventEcosystemLimit+1)}}},
 		{name: "upstream filter too long", query: HistoryQuery{Limit: 1, Upstream: strings.Repeat("u", eventUpstreamLimit+1)}},
@@ -442,9 +349,9 @@ func TestHistorySanitizesCredentialBearingURLs(t *testing.T) {
 	}
 }
 
-func TestHistorySanitizesLegacyRowsAtReadBoundary(t *testing.T) {
+func TestHistorySanitizesStoredRowsAtReadBoundary(t *testing.T) {
 	history, database := newHistoryContractTestSubject(t)
-	legacy := db.UpstreamUpdateEvent{
+	stored := db.UpstreamUpdateEvent{
 		CacheEntryID: 92,
 		Ecosystem:    "https://ecosystem-user:ecosystem-secret@ecosystem.example/private?token=hidden",
 		Upstream:     "https://upstream-user:upstream-secret@mirror.example/private?token=hidden",
@@ -453,7 +360,7 @@ func TestHistorySanitizesLegacyRowsAtReadBoundary(t *testing.T) {
 		Detail:       "https://detail-user:detail-secret@detail.example/private?token=hidden",
 		CreatedAt:    time.Date(2026, 7, 17, 14, 30, 0, 0, time.UTC),
 	}
-	if err := database.Create(&legacy).Error; err != nil {
+	if err := database.Create(&stored).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -466,12 +373,12 @@ func TestHistorySanitizesLegacyRowsAtReadBoundary(t *testing.T) {
 		event.Upstream != "https://mirror.example/***" ||
 		event.Package != "https://packages.example/***" ||
 		event.Detail != "https://detail.example/***" {
-		t.Fatalf("sanitized legacy event = %+v", event)
+		t.Fatalf("sanitized stored event = %+v", event)
 	}
 	projected := event.Ecosystem + event.Upstream + event.Package + event.Detail
 	for _, secret := range []string{"user", "secret", "token", "hidden", "/private"} {
 		if strings.Contains(projected, secret) {
-			t.Fatalf("legacy event disclosed %q: %+v", secret, event)
+			t.Fatalf("stored event disclosed %q: %+v", secret, event)
 		}
 	}
 }
@@ -529,7 +436,7 @@ func TestHistoryConcurrentRecordsDoNotLoseOccurrences(t *testing.T) {
 }
 
 func TestHistoryWindowKeepsEpisodesThatOverlapIt(t *testing.T) {
-	history, database := newHistoryContractTestSubject(t)
+	history, _ := newHistoryContractTestSubject(t)
 	day := time.Date(2026, 7, 20, 0, 0, 0, 0, time.UTC)
 	// A coalesced episode first seen before the window but still seen in it.
 	mustRecordHistory(t, history, historyObservation(81, ResultUnchanged, day.Add(-48*time.Hour)))
@@ -538,20 +445,15 @@ func TestHistoryWindowKeepsEpisodesThatOverlapIt(t *testing.T) {
 	old := historyObservation(82, ResultUpdated, day.Add(-72*time.Hour))
 	old.Ecosystem = "npm"
 	mustRecordHistory(t, history, old)
-	// A legacy row (zero last_seen_at) inside the window, in another ecosystem.
-	legacy := db.UpstreamUpdateEvent{Ecosystem: "cargo", Upstream: "primary", Package: "serde", Result: ResultUpdated, CreatedAt: day.Add(3 * time.Hour)}
-	if err := database.Create(&legacy).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := database.Model(&db.UpstreamUpdateEvent{}).Where("id = ?", legacy.ID).
-		UpdateColumns(map[string]any{"last_seen_at": time.Time{}}).Error; err != nil {
-		t.Fatal(err)
-	}
+	// An event inside the window, in another ecosystem.
+	inside := historyObservation(83, ResultUpdated, day.Add(3*time.Hour))
+	inside.Ecosystem = "cargo"
+	mustRecordHistory(t, history, inside)
 
 	window := HistoryQuery{Limit: 10, Since: day, Until: day.Add(24 * time.Hour)}
 	page := mustListHistory(t, history, window)
 	if page.Total != 2 {
-		t.Fatalf("window total = %d, want the overlapping episode and the legacy row", page.Total)
+		t.Fatalf("window total = %d, want the overlapping episode and the event inside", page.Total)
 	}
 
 	scoped := window

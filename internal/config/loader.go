@@ -55,11 +55,6 @@ func load(keyMode signingKeyLoadMode) (*Config, error) {
 	v.SetEnvPrefix("DEPSILO")
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	v.AutomaticEnv()
-	// Keep this key out of setDefaults: its nil state distinguishes a new
-	// default-off install from an older config with explicit thresholds.
-	if err := v.BindEnv("supply_chain.min_release_age_enabled"); err != nil {
-		return nil, fmt.Errorf("bind minimum release age environment override: %w", err)
-	}
 	for _, key := range []string{
 		"storage.bucket",
 		"storage.endpoint",
@@ -126,7 +121,7 @@ func load(keyMode signingKeyLoadMode) (*Config, error) {
 		// Config schema metadata belongs to the document, not the environment.
 		// Pin the missing-document version so DEPSILO_CONFIG_VERSION cannot
 		// fabricate or mask an on-disk schema version.
-		v.Set("config_version", 0)
+		v.Set("config_version", CurrentConfigVersion)
 		zap.L().Info("config file not found, using defaults — visit the web UI to run setup")
 
 		// Keep first-run state together under ~/.depsilo without turning those
@@ -305,12 +300,6 @@ func decodeViper(v *viper.Viper) (*Config, error) {
 	if err := v.UnmarshalExact(cfg); err != nil {
 		return nil, fmt.Errorf("decode config schema: %w; remove unknown keys or consult config.example.toml", err)
 	}
-	if cfg.ConfigVersion == 0 {
-		// Files written before the version field was introduced are schema zero.
-		// The first schema has no structural rewrite, so it is safe to migrate in
-		// memory while preserving the operator-owned file byte-for-byte.
-		cfg.ConfigVersion = CurrentConfigVersion
-	}
 	resolvedExtraIndexes, err := resolveExtraIndexPresets(cfg.ExtraIndexPresets, cfg.ExtraIndexes)
 	if err != nil {
 		return nil, err
@@ -421,8 +410,8 @@ func validateConfigVersion(documentVersion int) error {
 			CurrentConfigVersion,
 		)
 	}
-	if documentVersion < 0 {
-		return fmt.Errorf("config_version must be between 0 and %d", CurrentConfigVersion)
+	if documentVersion < 1 {
+		return fmt.Errorf("config_version must be between 1 and %d", CurrentConfigVersion)
 	}
 	return nil
 }
@@ -524,7 +513,7 @@ func decodeConfigDocument(data []byte) (*Config, error) {
 			return nil, fmt.Errorf("parse config: %w", err)
 		}
 	} else {
-		v.Set("config_version", 0)
+		v.Set("config_version", CurrentConfigVersion)
 	}
 	if err := prepareAuthenticationSources(v, false); err != nil {
 		return nil, err
@@ -567,7 +556,7 @@ func pinDocumentConfigVersion(v *viper.Viper, document []byte) error {
 	if err := toml.Unmarshal(document, &metadata); err != nil {
 		return fmt.Errorf("parse config metadata: %w", err)
 	}
-	version := 0
+	version := CurrentConfigVersion
 	if metadata.ConfigVersion != nil {
 		version = *metadata.ConfigVersion
 	}
@@ -580,6 +569,7 @@ func pinDocumentConfigVersion(v *viper.Viper, document []byte) error {
 
 func setDefaults(v *viper.Viper) {
 	v.SetDefault("server.host", "127.0.0.1")
+	v.SetDefault("supply_chain.min_release_age_enabled", false)
 	v.SetDefault("server.port", 23333)
 	v.SetDefault("server.log_level", "info")
 	v.SetDefault("server.trusted_proxies", []string{})
@@ -636,9 +626,8 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("egress.allow_fake_ip", true)
 	// Access log rollup. retention_days bounds the raw access_logs table
 	// at 7 days of detail (the admin "recent logs" page); rollup retention
-	// keeps a year of aggregated dashboards. Operators who upgrade and
-	// want to keep the historical raw rows can override both to 0 in
-	// config.toml to disable sweeping entirely. Rollup writes themselves
+	// keeps a year of aggregated dashboards. Setting both to 0 in
+	// config.toml disables sweeping entirely. Rollup writes themselves
 	// are on by default — flip to false to fall back to raw-only writes.
 	v.SetDefault("access_log.retention_days", 7)
 	v.SetDefault("access_log.batch_size", 100)

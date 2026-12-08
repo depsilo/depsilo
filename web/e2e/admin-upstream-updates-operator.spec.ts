@@ -28,7 +28,6 @@ function updateEvent(
     occurrence_count: 1,
     first_seen_at: `2026-07-17T0${id}:00:00Z`,
     last_seen_at: `2026-07-17T0${id}:00:00Z`,
-    created_at: `2026-07-17T0${id}:00:00Z`,
     ...overrides,
   }
 }
@@ -46,7 +45,6 @@ function updatePage(
 interface CapturedQuery {
   cursor: string | null
   ecosystem: string | null
-  hasOffset: boolean
   packageName: string | null
   result: string | null
 }
@@ -56,7 +54,6 @@ function captureQuery(request: Request): CapturedQuery {
   return {
     cursor: params.get('cursor'),
     ecosystem: params.get('ecosystem'),
-    hasOffset: params.has('offset'),
     packageName: params.get('package'),
     result: params.get('result'),
   }
@@ -132,7 +129,7 @@ test('trims package search, sends server filters, resets cursors, and clears fil
     && query.result === 'updated'
   ))).toBe(true)
   expect(queries.slice(filteredRequestStart).every(query => (
-    query.cursor === null && !query.hasOffset
+    query.cursor === null
   ))).toBe(true)
   await expect(table.getByText('requests', { exact: true })).toBeVisible()
 
@@ -144,7 +141,6 @@ test('trims package search, sends server filters, resets cursors, and clears fil
     && query.ecosystem === null
     && query.result === null
     && query.cursor === null
-    && !query.hasOffset
   ))).toBe(true)
   await expect(table.getByText('newer-package', { exact: true })).toBeVisible()
 })
@@ -343,7 +339,6 @@ test('keeps loaded history visible when the next cursor page fails', async ({ pa
           occurrence_count: 1,
           first_seen_at: '2026-07-17T08:00:00Z',
           last_seen_at: '2026-07-17T08:00:00Z',
-          created_at: '2026-07-17T08:00:00Z',
         }],
         total: 2,
         next_cursor: 'page-2',

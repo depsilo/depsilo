@@ -114,14 +114,14 @@ func TestOIDCMultipleSourceSelectionAndBrowserFlows(t *testing.T) {
 	}
 	forged := *completion
 	forged.Value = strings.Replace(completion.Value, "company.", "community.", 1)
-	if response := oidcCookieRequest(r, http.MethodPost, "/api/v1/auth/oidc/complete", `{}`, &forged); response.Code != 400 {
+	if response := oidcCookieRequest(r, http.MethodPost, "/api/v1/auth/identity/complete", `{}`, &forged); response.Code != 400 {
 		t.Fatalf("foreign completion accepted: %d", response.Code)
 	}
-	response := oidcCookieRequest(r, http.MethodPost, "/api/v1/auth/oidc/complete", `{}`, completion)
+	response := oidcCookieRequest(r, http.MethodPost, "/api/v1/auth/identity/complete", `{}`, completion)
 	if response.Code != 403 || !strings.Contains(response.Body.String(), "ACCESS_DENIED") {
 		t.Fatalf("correct source result lost: %d %s", response.Code, response.Body)
 	}
-	if response := oidcCookieRequest(r, http.MethodPost, "/api/v1/auth/oidc/complete", `{}`, completion); response.Code != 400 {
+	if response := oidcCookieRequest(r, http.MethodPost, "/api/v1/auth/identity/complete", `{}`, completion); response.Code != 400 {
 		t.Fatal("completion replay allowed")
 	}
 }

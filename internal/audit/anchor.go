@@ -38,8 +38,8 @@ type ChainCheckpoint struct {
 	HeadHash  string    `json:"head_hash"`
 }
 
-// ChainHead returns the highest chained audit row. An empty hash means no
-// chained row exists yet (fresh install or pre-v8 rows only).
+// ChainHead returns the highest audit row. An empty hash means no row exists
+// yet.
 func ChainHead(ctx context.Context, database *gorm.DB) (uint, string, error) {
 	var head db.AuditLog
 	err := database.WithContext(ctx).Order("id DESC").Limit(1).Find(&head).Error

@@ -6,41 +6,24 @@ import (
 	"time"
 )
 
-func TestDependencyUsageFreshAndLegacyInitialization(t *testing.T) {
-	for _, legacy := range []bool{false, true} {
-		name := "fresh"
-		if legacy {
-			name = "legacy-empty-history"
+func TestDependencyUsageStartsNeverUsed(t *testing.T) {
+	database := openTestDatabase(t)
+	if err := AutoMigrate(database); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		usage, err := ReadDependencyUsage(context.Background(), database)
+		if err != nil || usage.State != DependencyNeverUsed || usage.FirstSuccessfulRequestAt != nil {
+			t.Fatalf("usage = %+v, %v; want never-used and no fabricated first request", usage, err)
 		}
-		t.Run(name, func(t *testing.T) {
-			database := openCompileCacheMigrationTestDB(t)
-			if legacy {
-				if err := database.AutoMigrate(&AccessLog{}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := AutoMigrate(database); err != nil {
-				t.Fatal(err)
-			}
-			want := DependencyNeverUsed
-			if legacy {
-				want = DependencyUnknown
-			}
-			for range 2 {
-				usage, err := ReadDependencyUsage(context.Background(), database)
-				if err != nil || usage.State != want || usage.FirstSuccessfulRequestAt != nil {
-					t.Fatalf("usage = %+v, %v; want %s and no fabricated first request", usage, err, want)
-				}
-				if err := AutoMigrate(database); err != nil {
-					t.Fatal(err)
-				}
-			}
-		})
+		if err := AutoMigrate(database); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
 func TestDependencyUsageDirtyRestartAndCleanClose(t *testing.T) {
-	database := openCompileCacheMigrationTestDB(t)
+	database := openTestDatabase(t)
 	if err := AutoMigrate(database); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +51,7 @@ func TestDependencyUsageDirtyRestartAndCleanClose(t *testing.T) {
 }
 
 func TestDependencyUsageSurvivesRetentionAndKeepsPositiveEvidence(t *testing.T) {
-	database := openCompileCacheMigrationTestDB(t)
+	database := openTestDatabase(t)
 	if err := AutoMigrate(database); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +81,7 @@ func TestDependencyUsageSurvivesRetentionAndKeepsPositiveEvidence(t *testing.T) 
 }
 
 func TestDependencyUsageDirtyRestartKeepsUseButRevokesExactFirstTime(t *testing.T) {
-	database := openCompileCacheMigrationTestDB(t)
+	database := openTestDatabase(t)
 	if err := AutoMigrate(database); err != nil {
 		t.Fatal(err)
 	}

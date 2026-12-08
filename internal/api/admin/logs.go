@@ -46,7 +46,7 @@ func parseAccessLogFilter(c *gin.Context) (accessLogFilter, error) {
 	if err != nil || pageSize < 1 || pageSize > 200 {
 		pageSize = 50
 	}
-	adapterTypes, err := parseEcosystemFilter(c, "adapter_type", "type")
+	adapterTypes, err := parseEcosystemFilter(c, "adapter_type")
 	if err != nil {
 		return accessLogFilter{}, err
 	}
@@ -92,7 +92,7 @@ func applyAccessLogFilter(database *gorm.DB, filter accessLogFilter) *gorm.DB {
 		query = query.Where("hit = ?", *filter.Hit)
 	}
 	if filter.Result != "" {
-		query = query.Where("CASE WHEN cache_result IN ('hit', 'miss', 'unknown') THEN cache_result WHEN hit = 1 THEN 'hit' ELSE 'unknown' END = ?", filter.Result)
+		query = query.Where("cache_result = ?", filter.Result)
 	}
 	return query
 }
@@ -108,7 +108,7 @@ func toAccessLogResponses(items []db.AccessLog) []contract.AccessLog {
 			PackageName:      item.PackageName,
 			Version:          packagekey.ExtractVersion(item.AdapterType, item.CacheKey),
 			Hit:              item.Hit,
-			CacheResult:      normalizedAccessCacheResult(item.CacheResult, item.Hit),
+			CacheResult:      normalizedAccessCacheResult(item.CacheResult),
 			Upstream:         item.Upstream,
 			LatencyMs:        item.LatencyMs,
 			StatusCode:       item.StatusCode,
@@ -122,14 +122,11 @@ func toAccessLogResponses(items []db.AccessLog) []contract.AccessLog {
 	return responses
 }
 
-func normalizedAccessCacheResult(result string, legacyHit bool) contract.AccessLogCacheResult {
+func normalizedAccessCacheResult(result string) contract.AccessLogCacheResult {
 	switch value := contract.AccessLogCacheResult(result); value {
-	case contract.AccessLogCacheResultHit, contract.AccessLogCacheResultMiss, contract.AccessLogCacheResultUnknown:
+	case contract.AccessLogCacheResultHit, contract.AccessLogCacheResultMiss:
 		return value
 	default:
-		if legacyHit {
-			return contract.AccessLogCacheResultHit
-		}
 		return contract.AccessLogCacheResultUnknown
 	}
 }
@@ -176,7 +173,6 @@ func encodeAccessLogsCSV(items []contract.AccessLog) ([]byte, error) {
 		return nil, err
 	}
 	for _, item := range items {
-		cacheResult := normalizedAccessCacheResult(string(item.CacheResult), item.Hit)
 		record := []string{
 			item.CreatedAt.Format(time.RFC3339),
 			item.Method,
@@ -189,7 +185,7 @@ func encodeAccessLogsCSV(items []contract.AccessLog) ([]byte, error) {
 			item.Upstream,
 			item.ClientIP,
 			item.CacheKey,
-			string(cacheResult),
+			string(item.CacheResult),
 		}
 		for i := range record {
 			record[i] = neutralizeCSVCell(record[i])
@@ -245,7 +241,7 @@ func (h *AccessLogHandler) Detail(c *gin.Context) {
 	}
 	detail := contract.AccessLogDetail{
 		AccessLog: toAccessLogResponses([]db.AccessLog{item})[0],
-		RequestID: item.RequestID, CacheResult: normalizedAccessCacheResult(item.CacheResult, item.Hit), CacheReason: item.CacheReason,
+		RequestID: item.RequestID, CacheResult: normalizedAccessCacheResult(item.CacheResult), CacheReason: item.CacheReason,
 		PolicyDecision: item.PolicyDecision, PolicyReason: item.PolicyReason,
 		DeliveryResult: item.DeliveryResult, DeliveryReason: item.DeliveryReason,
 	}

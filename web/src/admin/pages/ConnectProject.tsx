@@ -281,7 +281,6 @@ function ConnectionWorkspace({ connection, restored, managerName, selectors, onR
           </dl>}
           {resultEvent?.status_code === 206 && <p className="connection-note">{t('onboarding.partialDelivery')}</p>}
           <p className="connection-note">{t('onboarding.observationScope', { package: connection.test.targetPackage ?? managerName })}</p>
-          {session && !session.deliveryAfterId && <p className="connection-note">{t('onboarding.deliveryUnsupported')}</p>}
           {connection.selection.ecosystem === 'docker' && <p className="connection-note">{t('onboarding.testDockerHint')}</p>}
           {success && !session?.firstCacheHit && <p className="connection-note">{t('onboarding.cacheNext')}</p>}
           {save.isError && <p role="alert" className="connection-note connection-warning">{t('onboarding.saveError')}</p>}

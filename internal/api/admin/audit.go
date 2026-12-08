@@ -76,7 +76,7 @@ func (h *AuditHandler) Export(c *gin.Context) {
 }
 
 // Integrity recomputes the tamper-evident audit chain and reports the first
-// broken row, the pre-chain prefix, the retention base, and the current head.
+// broken row, the retention base, and the current head.
 func (h *AuditHandler) Integrity(c *gin.Context) {
 	report, err := audit.VerifyChain(c.Request.Context(), h.db, 2000)
 	if err != nil {
@@ -108,7 +108,6 @@ func (h *AuditHandler) Integrity(c *gin.Context) {
 		},
 		Integrity: contract.AuditChainReport{
 			OK: report.OK, RowsScanned: report.RowsScanned, ChainedRows: report.ChainedRows,
-			UnchainedRows: report.UnchainedRows, FirstChainedID: report.FirstChainedID,
 			BaseID: report.BaseID, BaseHash: report.BaseHash, BaseCreatedAt: report.BaseCreatedAt,
 			HeadID: report.HeadID, HeadHash: report.HeadHash, BrokenAtID: report.BrokenAtID,
 			Reason: report.Reason, ScannedAt: report.ScannedAt,

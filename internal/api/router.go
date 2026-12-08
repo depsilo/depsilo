@@ -92,7 +92,7 @@ type Deps struct {
 	Tasks             asyncruntime.Submitter
 
 	// TrafficMeter is the process-wide client/origin byte-rate meter. Nil in
-	// isolated tests; the /now response falls back to legacy client-side values.
+	// isolated tests; the /now response then falls back to client-side values.
 	TrafficMeter *traffic.Meter
 	// DependencyUsage reports lifecycle evidence outside the retained log windows.
 	DependencyUsage accesslog.UsageReader
@@ -209,9 +209,6 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	authGroup.GET("/providers", oidcHandler.Providers)
 	authGroup.POST("/oidc/start", oidcHandler.Start)
 	authGroup.GET("/oidc/:provider_id/callback", oidcHandler.Callback)
-	authGroup.POST("/oidc/complete", middleware.OptionalLogoutPrincipal(deps.Config.Auth.JWTSecret, deps.DB), oidcHandler.Complete)
-	authGroup.POST("/oidc/resolve", oidcHandler.Resolve)
-	authGroup.POST("/oidc/cancel", oidcHandler.Cancel)
 	authGroup.POST("/identity/complete", middleware.OptionalLogoutPrincipal(deps.Config.Auth.JWTSecret, deps.DB), oidcHandler.Complete)
 	authGroup.POST("/identity/resolve", oidcHandler.Resolve)
 	authGroup.POST("/identity/cancel", oidcHandler.Cancel)
@@ -431,12 +428,10 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	adminRead.GET("/security/vulnerabilities", securityHandler.ListVulnerabilities)
 	adminRead.GET("/security/packages", securityHandler.ListPackages)
 	adminRead.GET("/security/suggestions", securityHandler.ListSuggestions)
-	adminRead.GET("/security/policies", securityHandler.ListPolicies)
 	adminWrite.POST("/security/suggestions/:vuln_id/approve", securityHandler.ApproveSuggestion)
 	adminWrite.POST("/security/suggestions/:vuln_id/dismiss", securityHandler.DismissSuggestion)
 	adminWrite.POST("/security/scan", securityHandler.TriggerScan)
 	adminWrite.POST("/security/import", securityHandler.ImportData)
-	adminWrite.PUT("/security/policies/:ecosystem", securityHandler.UpdatePolicy)
 
 	// Supply-chain quarantine — minimum-release-age event log +
 	// operator approvals. See ADR-0003.

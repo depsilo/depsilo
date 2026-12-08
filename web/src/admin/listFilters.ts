@@ -53,8 +53,7 @@ function isValidInstant(value: string | null): value is string {
 
 /**
  * Reads `range`, `start`, and `end`. A custom range needs at least one valid
- * bound; anything unknown falls back to the page's default preset. `today`
- * is the audit log's former first preset and reads as 24 hours.
+ * bound; anything unknown falls back to the page's default preset.
  */
 export function parseTimeRange(params: URLSearchParams, fallback: TimePreset): TimeRangeValue {
   const range = params.get('range')
@@ -67,7 +66,6 @@ export function parseTimeRange(params: URLSearchParams, fallback: TimePreset): T
     if (value.start || value.end) return value
     return { preset: fallback }
   }
-  if (range === 'today') return { preset: '24h' }
   return (TIME_PRESETS as readonly string[]).includes(range ?? '') ? { preset: range as TimePreset } : { preset: fallback }
 }
 

@@ -57,14 +57,13 @@ func TestAppendAuditRowsChainsInOrder(t *testing.T) {
 	}
 }
 
-func TestVerifyChainReportsHealthyChainAndPreChainPrefix(t *testing.T) {
+func TestVerifyChainReportsHealthyChain(t *testing.T) {
 	database := newChainTestDB(t)
-	// Legacy rows written before schema v8: no prev_hash, no hash.
-	legacy := []db.AuditLog{sampleAuditRow("legacy-a"), sampleAuditRow("legacy-b")}
-	if err := database.Create(&legacy).Error; err != nil {
+	if err := AppendAuditRows(context.Background(), database, []db.AuditLog{sampleAuditRow("fresh-a"), sampleAuditRow("fresh-b")}); err != nil {
 		t.Fatal(err)
 	}
-	if err := AppendAuditRows(context.Background(), database, []db.AuditLog{sampleAuditRow("fresh-a"), sampleAuditRow("fresh-b")}); err != nil {
+	var rows []db.AuditLog
+	if err := database.Order("id").Find(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -72,11 +71,11 @@ func TestVerifyChainReportsHealthyChainAndPreChainPrefix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !report.OK || report.ChainedRows != 2 || report.UnchainedRows != 2 {
+	if !report.OK || report.ChainedRows != 2 || report.RowsScanned != 2 {
 		t.Fatalf("report = %+v", report)
 	}
-	if report.FirstChainedID != legacy[1].ID+1 || report.HeadID != legacy[1].ID+2 || report.HeadHash == "" {
-		t.Fatalf("report head/first = %+v", report)
+	if report.HeadID != rows[1].ID || report.HeadHash != rows[1].Hash {
+		t.Fatalf("report head = %+v", report)
 	}
 }
 
@@ -141,6 +140,19 @@ func TestVerifyChainDetectsDeletionAndUnchainedRows(t *testing.T) {
 	}
 	if report.OK || !strings.Contains(report.Reason, "not chained") {
 		t.Fatalf("unchained report = %+v", report)
+	}
+
+	// So is an unchained first row.
+	unchainedFirst := newChainTestDB(t)
+	if err := unchainedFirst.Create(&db.AuditLog{Action: "download", CreatedAt: time.Now().UTC()}).Error; err != nil {
+		t.Fatal(err)
+	}
+	report, err = VerifyChain(context.Background(), unchainedFirst, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.OK || !strings.Contains(report.Reason, "not chained") {
+		t.Fatalf("unchained first row report = %+v", report)
 	}
 }
 

@@ -64,11 +64,10 @@ export function authenticationConfiguredStatus(source: OIDCAuthenticationSourceS
   return 'disabled'
 }
 
-/** A saved security change still matters when the only new edit is a label.
- * Older servers omit the impact flag; retain their conservative warning. */
+/** A saved security change still matters when the only new edit is a label. */
 export function authenticationMayResetSessions(source: AuthenticationSourceState, patch: AuthenticationPatch) {
   if (!source.effective?.enabled) return false
-  return source.sessions_will_reset !== false || Object.keys(patch).some(field => field !== 'display_name')
+  return source.sessions_will_reset || Object.keys(patch).some(field => field !== 'display_name')
 }
 
 export function authenticationCreateSettings(draft: AuthenticationDraft): AuthenticationPatch {

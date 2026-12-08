@@ -26,7 +26,6 @@ export function isAdminEcosystem(value: string): value is AdminEcosystem {
 
 export interface SecurityBaseQuery { page?: number; per_page?: number; ecosystem?: string }
 export interface SecurityQuery extends SecurityBaseQuery { severity?: SecuritySeverity; package?: string }
-export interface UpdateSecurityPolicyRequest { auto_block_enabled: boolean; min_cvss_score: number }
 export interface ApproveSuggestionRequest { version: string; reason?: string }
 
 /** Ecosystem filters accept several ids, sent comma-separated (`pypi,npm`). */
@@ -142,7 +141,6 @@ export interface AdminCascadeConfigPatch {
 
 export interface AdminUpstreamUpdateQuery {
   limit?: number
-  offset?: number
   cursor?: string
   ecosystem?: string
   upstream?: string

@@ -206,25 +206,6 @@ func TestPruneStopsBeforeABrokenLink(t *testing.T) {
 	}
 }
 
-func TestPruneCoversThePreChainPrefix(t *testing.T) {
-	database := newChainTestDB(t)
-	old := retentionCutoff.Add(-time.Hour)
-	legacy := []db.AuditLog{agedAuditRow("legacy-a", old), agedAuditRow("legacy-b", old)}
-	if err := database.Create(&legacy).Error; err != nil {
-		t.Fatal(err)
-	}
-	rows := appendRows(t, database, agedAuditRow("a", old), sampleAuditRow("b"))
-
-	deleted, err := NewRetention(database, 90).PruneBefore(context.Background(), retentionCutoff)
-	if err != nil || deleted != 3 {
-		t.Fatalf("deleted=%d err=%v", deleted, err)
-	}
-	report, err := VerifyChain(context.Background(), database, 100)
-	if err != nil || !report.OK || report.ChainedRows != 1 || report.BaseID != rows[2].ID {
-		t.Fatalf("report = %+v err=%v", report, err)
-	}
-}
-
 func TestRetentionZeroDaysKeepsEverything(t *testing.T) {
 	database := newChainTestDB(t)
 	appendRows(t, database, agedAuditRow("ancient", time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)))

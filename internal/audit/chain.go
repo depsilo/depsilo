@@ -163,28 +163,25 @@ func isChainAppendConflict(err error) bool {
 // last row removed by retention, which the first retained row links to;
 // BaseCreatedAt is that row's time and nil when nothing was pruned.
 type ChainReport struct {
-	OK             bool       `json:"ok"`
-	RowsScanned    int64      `json:"rows_scanned"`
-	ChainedRows    int64      `json:"chained_rows"`
-	UnchainedRows  int64      `json:"unchained_rows"`
-	FirstChainedID uint       `json:"first_chained_id,omitempty"`
-	BaseID         uint       `json:"base_id,omitempty"`
-	BaseHash       string     `json:"base_hash,omitempty"`
-	BaseCreatedAt  *time.Time `json:"base_created_at,omitempty"`
-	HeadID         uint       `json:"head_id,omitempty"`
-	HeadHash       string     `json:"head_hash,omitempty"`
-	BrokenAtID     uint       `json:"broken_at_id,omitempty"`
-	Reason         string     `json:"reason,omitempty"`
-	ScannedAt      time.Time  `json:"scanned_at"`
+	OK            bool       `json:"ok"`
+	RowsScanned   int64      `json:"rows_scanned"`
+	ChainedRows   int64      `json:"chained_rows"`
+	BaseID        uint       `json:"base_id,omitempty"`
+	BaseHash      string     `json:"base_hash,omitempty"`
+	BaseCreatedAt *time.Time `json:"base_created_at,omitempty"`
+	HeadID        uint       `json:"head_id,omitempty"`
+	HeadHash      string     `json:"head_hash,omitempty"`
+	BrokenAtID    uint       `json:"broken_at_id,omitempty"`
+	Reason        string     `json:"reason,omitempty"`
+	ScannedAt     time.Time  `json:"scanned_at"`
 }
 
 // VerifyChain walks audit_logs in id order and recomputes the hash chain.
-// Rows written before the chain existed are reported as an unchained prefix.
 // When retention pruned the oldest rows, the walk starts from the recorded
 // chain base: the first retained row must link to the base hash, and a first
 // row that does not start the chain without a recorded base is a break. Any
-// missing, reordered, or modified row after the first chained row makes OK
-// false and names the first broken id.
+// unchained, missing, reordered, or modified row makes OK false and names the
+// first broken id.
 func VerifyChain(ctx context.Context, database *gorm.DB, batchSize int) (ChainReport, error) {
 	report := ChainReport{OK: true, ScannedAt: time.Now().UTC()}
 	if database == nil {
@@ -208,12 +205,11 @@ func verifyChainSnapshot(ctx context.Context, database *gorm.DB, batchSize int, 
 		return err
 	}
 	prev := ""
-	started := false
 	if hasBase {
 		report.BaseID, report.BaseHash = base.ID, base.Hash
 		baseCreatedAt := base.CreatedAt
 		report.BaseCreatedAt = &baseCreatedAt
-		prev, started = base.Hash, base.Hash != ""
+		prev = base.Hash
 	}
 	fail := func(row db.AuditLog, reason string) {
 		report.OK = false
@@ -232,20 +228,10 @@ func verifyChainSnapshot(ctx context.Context, database *gorm.DB, batchSize int, 
 				return nil
 			}
 			if row.Hash == "" {
-				if started {
-					fail(row, "row is not chained after the chain started")
-					return nil
-				}
-				report.UnchainedRows++
-				continue
+				fail(row, "row is not chained")
+				return nil
 			}
-			first := !started
-			if first {
-				started = true
-			}
-			if report.FirstChainedID == 0 {
-				report.FirstChainedID = row.ID
-			}
+			first := report.ChainedRows == 0
 			rowPrev := ""
 			if row.PrevHash != nil {
 				rowPrev = *row.PrevHash
@@ -253,8 +239,8 @@ func verifyChainSnapshot(ctx context.Context, database *gorm.DB, batchSize int, 
 			if rowPrev != prev {
 				switch {
 				case first && !hasBase:
-					fail(row, "first chained row does not start the chain and no pruned chain base is recorded")
-				case report.ChainedRows == 0 && hasBase:
+					fail(row, "first row does not start the chain and no pruned chain base is recorded")
+				case first:
 					fail(row, "prev_hash does not link to the pruned chain base")
 				default:
 					fail(row, "prev_hash does not link to the previous row")

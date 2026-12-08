@@ -30,8 +30,6 @@ const reconnectTimeoutMs = 30_000
 const reconnectInitialDelayMs = 1_500
 const reconnectIntervalMs = 1_000
 const reconnectAttemptTimeoutMs = 2_500
-// Used only when the server does not report its listening port.
-const defaultListenPort = 23333
 
 function abortableDelay(ms: number, signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
@@ -106,7 +104,7 @@ export default function SetupWizard({ status }: SetupWizardProps) {
   const { t } = useTranslation()
   // Start from the port in use: the value is written to config.toml, so a
   // fixed default would move a server started with another port.
-  const [port, setPort] = useState(listenPort ?? defaultListenPort)
+  const [port, setPort] = useState(listenPort)
   const [storagePath, setStoragePath] = useState('./data/cache')
   const [adminUsername, setAdminUsername] = useState('admin')
   const [adminPassword, setAdminPassword] = useState('')
@@ -140,13 +138,9 @@ export default function SetupWizard({ status }: SetupWizardProps) {
   // The bare command asks 127.0.0.1 on the default port, so a server
   // listening elsewhere has to be named or the token comes from a different
   // instance. The server sends the command with the flags it needs, built by
-  // the same rule as its startup summary; an older server sends only the
-  // port. Inside a container the port is the default whatever the host
-  // publishes.
+  // the same rule as its startup summary. Inside a container the port is the
+  // default whatever the host publishes.
   const localTokenCommand = tokenCommand
-    ?? (listenPort === undefined || listenPort === defaultListenPort
-      ? 'depsilo setup token'
-      : `depsilo setup token --port ${listenPort}`)
   const submitting = phase === 'saving'
   const reconnecting = phase === 'restarting' || phase === 'ready'
   const selectedList = ecosystemDefaults.filter((ecosystem) => selectedEcosystems.has(ecosystem.key))

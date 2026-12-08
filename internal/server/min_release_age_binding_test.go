@@ -21,9 +21,8 @@ func TestSourceBoundMinimumReleaseAgeEcosystems(t *testing.T) {
 }
 
 func TestSourceBoundPolicyAcceptsBoundThresholdsAndRejectsUnbound(t *testing.T) {
-	enabled := true
 	policy, err := quarantine.NewPolicyWithProvenance(quarantine.Config{
-		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAgeEnabled: true,
 		MinReleaseAge: map[string]string{
 			"npm":      "168h",
 			"pypi":     "72h",
@@ -53,7 +52,7 @@ func TestSourceBoundPolicyAcceptsBoundThresholdsAndRejectsUnbound(t *testing.T) 
 	}
 	for _, ecosystem := range []string{"conda", "maven", "alpine"} {
 		if _, err := quarantine.NewPolicyWithProvenance(quarantine.Config{
-			MinReleaseAgeEnabled: &enabled,
+			MinReleaseAgeEnabled: true,
 			MinReleaseAge:        map[string]string{ecosystem: "72h"},
 		}, sourceBoundMinimumReleaseAge); err == nil {
 			t.Fatalf("unacknowledged %s threshold was accepted", ecosystem)

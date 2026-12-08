@@ -246,9 +246,9 @@ func (s *Store) Revoke(ctx context.Context, ecosystem, pkg, version, reason stri
 	})
 }
 
-// equivalentApprovalIDs locates both current canonical rows and valid rows
-// written by older releases. Invalid legacy rows are never treated as an
-// approval; schema migration reports them separately instead of guessing.
+// equivalentApprovalIDs locates the approvals whose coordinate is the same
+// package and an equal version under the ecosystem's dialect. A row that no
+// longer normalizes is never treated as an approval.
 func equivalentApprovalIDs(database *gorm.DB, target Coordinate) ([]uint, error) {
 	var candidates []db.ApprovedVersion
 	if err := database.Where("lower(ecosystem) = ?", target.Ecosystem).

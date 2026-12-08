@@ -318,10 +318,9 @@ type AuditLog struct {
 	StatusCode  int       `json:"status_code"`
 	CreatedAt   time.Time `gorm:"index" json:"created_at"`
 	RequestID   string    `gorm:"size:128;index" json:"request_id"`
-	// PrevHash/Hash make the audit log tamper-evident. PrevHash is nil for
-	// rows written before the chain existed (schema v8) and unique otherwise:
-	// the uniqueness is what prevents two concurrent writers from forking the
-	// chain. Hash is empty exactly when the row is not chained yet.
+	// PrevHash/Hash make the audit log tamper-evident. PrevHash is the
+	// previous row's hash ("" for the first row) and unique: the uniqueness is
+	// what prevents two concurrent writers from forking the chain.
 	PrevHash *string `gorm:"size:64;uniqueIndex:idx_audit_logs_prev_hash" json:"prev_hash,omitempty"`
 	Hash     string  `gorm:"size:64" json:"hash,omitempty"`
 }
@@ -344,7 +343,6 @@ type Vulnerability struct {
 	UpdatedAt      time.Time `json:"updated_at"`
 	// DetailRevision records which advisory parser derived these fields; an
 	// older revision is fetched and parsed again on the next package scan.
-	// It is last because schema v15 appends the column to existing tables.
 	DetailRevision int `gorm:"not null;default:0" json:"-"`
 }
 
@@ -358,16 +356,6 @@ type VulnerabilityCheck struct {
 	NextFetchAt        time.Time `gorm:"index" json:"next_fetch_at"`
 	CreatedAt          time.Time `json:"created_at"`
 	UpdatedAt          time.Time `json:"updated_at"`
-}
-
-type SecurityPolicy struct {
-	ID               uint      `gorm:"primarykey" json:"id"`
-	Ecosystem        string    `gorm:"size:16;uniqueIndex" json:"ecosystem"`
-	AutoBlockEnabled bool      `gorm:"default:false" json:"auto_block_enabled"`
-	MinCVSSScore     float32   `gorm:"default:9.0" json:"min_cvss_score"`
-	CreatedBy        string    `gorm:"size:64" json:"created_by"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
 }
 
 type DismissedVuln struct {

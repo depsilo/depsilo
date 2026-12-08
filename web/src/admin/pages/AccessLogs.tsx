@@ -227,7 +227,7 @@ export default function AccessLogs() {
   }
 
   const hasFilters = Boolean(appliedSearch || ecosystems.length > 0 || hitFilter !== 'all' || timeRange.preset !== DEFAULT_RANGE)
-  const cacheResult = (row: AccessLog) => row.cache_result || (row.hit ? 'hit' : 'unknown')
+  const cacheResult = (row: AccessLog) => row.cache_result
 
   return (
     <AdminPage

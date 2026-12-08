@@ -108,7 +108,6 @@ import type {
   SecurityDashboard,
   SecurityImportResponse,
   SecurityPackagePage,
-  SecurityPolicy,
   SecurityQuery,
   SecurityScanResponse,
   SecuritySuggestionPage,
@@ -120,7 +119,6 @@ import type {
   UpdateProjectRequest,
   UpdateAdminSettingsRequest,
   UpdateAdminSettingsResponse,
-  UpdateSecurityPolicyRequest,
   UpdateUserRequest,
   WebhookAck,
   WebhookConfig,
@@ -140,9 +138,9 @@ export const AUTH_SESSION_EXPIRED_EVENT = 'depsilo:auth-session-expired'
 function isPublicAuthRequest(url?: string) {
   if (!url) return false
   try {
-    return /\/auth\/(?:login|providers|ldap\/login|identity\/(?:complete|resolve|cancel)|oidc\/(?:start|complete|resolve|cancel))$/.test(new URL(url, window.location.origin).pathname)
+    return /\/auth\/(?:login|providers|ldap\/login|identity\/(?:complete|resolve|cancel)|oidc\/start)$/.test(new URL(url, window.location.origin).pathname)
   } catch {
-    return /\/auth\/(?:login|providers|ldap\/login|identity\/(?:complete|resolve|cancel)|oidc\/(?:start|complete|resolve|cancel))$/.test(url)
+    return /\/auth\/(?:login|providers|ldap\/login|identity\/(?:complete|resolve|cancel)|oidc\/start)$/.test(url)
   }
 }
 
@@ -302,8 +300,6 @@ export const adminApi = {
   dismissSuggestion: (vulnerabilityID: number) => api.post<DismissSuggestionResponse>(`/admin/security/suggestions/${vulnerabilityID}/dismiss`),
   triggerSecurityScan: () => api.post<SecurityScanResponse>('/admin/security/scan'),
   importVulnerabilities: (formData: FormData) => api.post<SecurityImportResponse>('/admin/security/import', formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
-  listSecurityPolicies: (options: ApiGetOptions = {}) => api.get<SecurityPolicy[]>('/admin/security/policies', options),
-  updateSecurityPolicy: (ecosystem: string, data: UpdateSecurityPolicyRequest) => api.put<SecurityPolicy>(`/admin/security/policies/${ecosystem}`, data),
 
   // Supply-chain quarantine
   listQuarantineEvents: (params: QuarantineQuery, options: ApiGetOptions = {}) => api.get<QuarantineEventListResponse>('/admin/quarantine/events', { ...options, params }),
@@ -348,10 +344,10 @@ export const adminApi = {
 export interface SetupRequired {
   kind: 'setup-required'
   tokenRequired: boolean
-  /** The port the server listens on now; absent from an older server. */
-  listenPort?: number
-  /** The command that prints the bootstrap token on this server; absent from an older server. */
-  tokenCommand?: string
+  /** The port the server listens on now. */
+  listenPort: number
+  /** The command that prints the bootstrap token on this server. */
+  tokenCommand: string
   /** A configuration file already exists and setup will replace it. */
   configExists: boolean
 }
@@ -367,23 +363,23 @@ function decodeSetupStatus(value: unknown): SetupDecision {
     throw new TypeError('Invalid setup status response')
   }
   if (!status.needs_setup) return { kind: 'configured' }
-  // listen_port, token_command and config_exists are later additions that
-  // an older server omits, so none is required and a malformed value counts
-  // as absent.
   const port = status.listen_port
   const command = status.token_command
+  if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new TypeError('Invalid setup status response')
+  }
+  // Shown for the operator to copy, so only the command it is meant to be.
+  if (typeof command !== 'string' || command.length > 300
+    || !/^depsilo setup token(?: .+)?$/.test(command) || /\p{Cc}/u.test(command)) {
+    throw new TypeError('Invalid setup status response')
+  }
+  if (typeof status.config_exists !== 'boolean') throw new TypeError('Invalid setup status response')
   return {
     kind: 'setup-required',
     tokenRequired: status.token_required,
-    listenPort: typeof port === 'number' && Number.isInteger(port) && port >= 1 && port <= 65535
-      ? port
-      : undefined,
-    // Shown for the operator to copy, so only the command it is meant to be.
-    tokenCommand: typeof command === 'string' && command.length <= 300
-      && /^depsilo setup token(?: .+)?$/.test(command) && !/\p{Cc}/u.test(command)
-      ? command
-      : undefined,
-    configExists: status.config_exists === true,
+    listenPort: port,
+    tokenCommand: command,
+    configExists: status.config_exists,
   }
 }
 

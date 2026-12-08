@@ -35,7 +35,7 @@ func DialectFor(ecosystem string) (PackagePolicyDialect, error) {
 	return dialectForRevision1(ecosystem)
 }
 
-// dialectForRevision1 is the frozen type registry persisted by schema v3.
+// dialectForRevision1 is the frozen type registry of rule revision 1.
 // Future dialect revisions must add a sibling registry instead of editing the
 // dispatch used by PrepareRuleRevision1.
 func dialectForRevision1(ecosystem string) (PackagePolicyDialect, error) {

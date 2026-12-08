@@ -57,13 +57,10 @@ type DiscoverEcosystem struct {
 	Purpose string `json:"purpose"`
 }
 
-// DiscoverEndpoints lists service paths by stable key. PublicPackages keeps
-// its legacy key although the route now requires read authentication.
+// DiscoverEndpoints lists service paths by stable key.
 type DiscoverEndpoints struct {
 	AdminDashboard    string `json:"admin_dashboard"`
-	AdminLicense      string `json:"admin_license"`
 	AdminLogin        string `json:"admin_login"`
-	AdminTrial        string `json:"admin_trial"`
 	AgentPrompt       string `json:"agent_prompt"`
 	Discover          string `json:"discover"`
 	EventsStream      string `json:"events_stream"`
@@ -71,7 +68,7 @@ type DiscoverEndpoints struct {
 	IntegrationPrompt string `json:"integration_prompt"`
 	MCP               string `json:"mcp"`
 	Metrics           string `json:"metrics"`
-	PublicPackages    string `json:"public_packages"`
+	Packages          string `json:"packages"`
 	PublicStats       string `json:"public_stats"`
 	SetupStatus       string `json:"setup_status"`
 }
@@ -79,9 +76,9 @@ type DiscoverEndpoints struct {
 // DiscoverEndpointAuthentication describes the credentials an authenticated
 // endpoint in DiscoverEndpoints expects.
 type DiscoverEndpointAuthentication struct {
-	EventsStream   string `json:"events_stream"`
-	MCP            string `json:"mcp"`
-	PublicPackages string `json:"public_packages"`
+	EventsStream string `json:"events_stream"`
+	MCP          string `json:"mcp"`
+	Packages     string `json:"packages"`
 }
 
 // DiscoverMCP describes the Model Context Protocol endpoint.

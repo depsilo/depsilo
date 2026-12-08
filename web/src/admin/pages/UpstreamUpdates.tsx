@@ -126,7 +126,7 @@ export default function UpstreamUpdates() {
     [query.data],
   )
   const loadedChecks = useMemo(
-    () => events.reduce((sum, event) => sum + (event.occurrence_count ?? 1), 0),
+    () => events.reduce((sum, event) => sum + event.occurrence_count, 0),
     [events],
   )
   const total = query.data?.pages[0]?.total ?? 0
@@ -280,9 +280,9 @@ export default function UpstreamUpdates() {
   }
 
   function observation(event: AdminUpstreamUpdateEvent) {
-    const occurrenceCount = event.occurrence_count ?? 1
-    const firstSeenAt = event.first_seen_at ?? event.created_at
-    const lastSeenAt = event.last_seen_at ?? event.created_at
+    const occurrenceCount = event.occurrence_count
+    const firstSeenAt = event.first_seen_at
+    const lastSeenAt = event.last_seen_at
     const firstSeen = formatTime(firstSeenAt)
     const lastSeen = formatTime(lastSeenAt)
     const isEpisode = firstSeenAt !== lastSeenAt

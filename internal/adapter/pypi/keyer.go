@@ -45,8 +45,8 @@ func canonicalProjectName(packageName string) string {
 	return normalized.String()
 }
 
-// IndexPackageFromCacheKey extracts the project name from either the legacy
-// unsigned index-key shape or the versioned signed shape used by extra indexes.
+// IndexPackageFromCacheKey extracts the project name from either the unsigned
+// index-key shape or the versioned signed shape used by extra indexes.
 func IndexPackageFromCacheKey(prefix, key string) (string, bool) {
 	rest, ok := strings.CutPrefix(key, prefix+"/simple/")
 	if !ok {

@@ -324,20 +324,12 @@ type EcosystemSync struct {
 
 // EcosystemSyncStates returns every covered ecosystem's sync outcome.
 func (s *Store) EcosystemSyncStates(ctx context.Context) (map[string]EcosystemSync, error) {
-	run, err := s.SyncState(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return ecosystemSyncStates(s.db.WithContext(ctx), run)
+	return ecosystemSyncStates(s.db.WithContext(ctx))
 }
 
-// ecosystemSyncStates reads the per-ecosystem record. A database without
-// one was last synced by an earlier release (or never synced), so every
-// ecosystem reports the run-level state, which is what that release recorded
-// for all of them. Once the record exists, an ecosystem missing from it has
-// never been attempted (it was covered after the record was written) and
-// reports the zero value: never synced.
-func ecosystemSyncStates(tx *gorm.DB, run db.BlocklistSyncState) (map[string]EcosystemSync, error) {
+// ecosystemSyncStates reads the per-ecosystem record. An ecosystem missing
+// from it has never been attempted and reports the zero value: never synced.
+func ecosystemSyncStates(tx *gorm.DB) (map[string]EcosystemSync, error) {
 	var rows []db.ControlPlaneState
 	if err := tx.Where("key = ?", ecosystemSyncKey).Limit(1).Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("read blocklist ecosystem sync state: %w", err)
@@ -353,12 +345,7 @@ func ecosystemSyncStates(tx *gorm.DB, run db.BlocklistSyncState) (map[string]Eco
 		out[eco] = state
 	}
 	for _, eco := range SyncedEcosystems() {
-		if _, ok := out[eco]; ok {
-			continue
-		}
-		if len(rows) == 0 {
-			out[eco] = EcosystemSync{LastSuccessAt: run.LastSuccessAt, LastError: run.LastError}
-		} else {
+		if _, ok := out[eco]; !ok {
 			out[eco] = EcosystemSync{}
 		}
 	}
@@ -386,10 +373,7 @@ func (s *Store) recordSyncOnce(ctx context.Context, result SyncResult, took time
 		if err := tx.Limit(1).Find(&st, 1).Error; err != nil {
 			return err
 		}
-		// Carry forward what the earlier release recorded before applying
-		// this run, so an ecosystem that fails its first per-ecosystem sync
-		// keeps the success time of the data it still blocks on.
-		perEcosystem, err := ecosystemSyncStates(tx, st)
+		perEcosystem, err := ecosystemSyncStates(tx)
 		if err != nil {
 			return err
 		}

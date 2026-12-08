@@ -52,7 +52,7 @@ test.describe('a browser that prefers English', () => {
     await page.route('**/api/v1/setup/status', route => route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ needs_setup: true, token_required: false }),
+      body: JSON.stringify({ needs_setup: true, token_required: false, listen_port: 23333, token_command: 'depsilo setup token', config_exists: false }),
     }))
 
     await page.goto('/admin')

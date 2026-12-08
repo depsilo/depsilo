@@ -120,10 +120,3 @@ export function supportsPackageRuleVersions(ecosystem: string): boolean {
 export function supportsPackageRuleRanges(ecosystem: string): boolean {
   return packageRuleCapabilityFor(ecosystem) === 'range'
 }
-
-const vulnerabilityAutoBlockEcosystemIds: ReadonlySet<string> = new Set()
-
-/** Whether complete OSV affected sets can be projected into Package Rules. */
-export function supportsVulnerabilityAutoBlock(ecosystem: string): boolean {
-  return vulnerabilityAutoBlockEcosystemIds.has(ecosystem)
-}

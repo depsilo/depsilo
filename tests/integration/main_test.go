@@ -245,8 +245,7 @@ func startDepsilo(ctx context.Context, dir string) (<-chan error, error) {
 		return nil, fmt.Errorf("build integration binary: %w: %s", err, output)
 	}
 
-	// Exercise the same public CLI entry point documented for operators instead
-	// of the legacy server-only compatibility binary.
+	// Exercise the same public CLI entry point documented for operators.
 	cmd := exec.CommandContext(ctx, binary, "serve")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(),

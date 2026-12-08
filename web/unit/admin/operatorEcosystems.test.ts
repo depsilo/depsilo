@@ -10,7 +10,6 @@ import {
   supportsPackageRuleRanges,
   supportsPackageRules,
   supportsPackageRuleVersions,
-  supportsVulnerabilityAutoBlock,
 } from '../../src/admin/operatorEcosystems'
 
 describe('Operator ecosystem catalogs', () => {
@@ -101,12 +100,7 @@ describe('Operator ecosystem catalogs', () => {
     }
   })
 
-  it('exposes request-path version and auto-block capability', () => {
-    expect(
-      securityEcosystems
-        .filter(ecosystem => supportsVulnerabilityAutoBlock(ecosystem.id))
-        .map(ecosystem => ecosystem.id),
-    ).toEqual([])
+  it('exposes request-path version capability', () => {
     expect(supportsPackageRuleVersions('apt')).toBe(false)
     expect(supportsPackageRuleVersions('npm')).toBe(true)
     expect(supportsPackageRuleVersions('composer')).toBe(false)
@@ -114,9 +108,5 @@ describe('Operator ecosystem catalogs', () => {
     expect(supportsPackageRuleVersions('alpine')).toBe(true)
     expect(supportsPackageRuleRanges('apt')).toBe(false)
     expect(supportsPackageRuleRanges('npm')).toBe(true)
-    expect(supportsVulnerabilityAutoBlock('pypi')).toBe(false)
-    expect(supportsVulnerabilityAutoBlock('cargo')).toBe(false)
-    expect(supportsVulnerabilityAutoBlock('apt')).toBe(false)
-    expect(supportsVulnerabilityAutoBlock('npm')).toBe(false)
   })
 })

@@ -69,9 +69,8 @@ func TestNPMQuarantineUsesSourceBoundPublishTime(t *testing.T) {
 	if err := db.AutoMigrate(database); err != nil {
 		t.Fatal(err)
 	}
-	enabled := true
 	policy, err := quarantine.NewPolicyWithProvenance(quarantine.Config{
-		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"npm": "168h"},
 	}, func(ecosystem string) bool { return ecosystem == "npm" })
 	if err != nil {

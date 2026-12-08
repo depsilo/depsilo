@@ -201,8 +201,8 @@ path = "./data/cache"
 	if got, want := cfg.Storage.Path, "/root/.depsilo/data/cache"; got != want {
 		t.Errorf("Storage.Path = %q, want %q", got, want)
 	}
-	if cfg.SupplyChain.MinReleaseAgeEnabled != nil {
-		t.Fatal("omitted minimum release age switch must remain nil for compatibility resolution")
+	if cfg.SupplyChain.MinReleaseAgeEnabled {
+		t.Fatal("an omitted minimum release age switch must leave the gate off")
 	}
 }
 
@@ -312,7 +312,7 @@ func TestConfigExampleLoadsWithCurrentSchema(t *testing.T) {
 	if cfg.Server.Port != 23333 {
 		t.Fatalf("Server.Port = %d, want 23333", cfg.Server.Port)
 	}
-	if cfg.SupplyChain.MinReleaseAgeEnabled == nil || *cfg.SupplyChain.MinReleaseAgeEnabled {
+	if cfg.SupplyChain.MinReleaseAgeEnabled {
 		t.Fatal("config.example.toml must explicitly default minimum release age to disabled")
 	}
 	for ecosystem, threshold := range cfg.SupplyChain.MinReleaseAge {
@@ -405,7 +405,7 @@ func TestLoadRejectsFutureVersionBeforeDecodingFutureKeys(t *testing.T) {
 	}
 }
 
-func TestLoadMigratesUnversionedConfigInMemory(t *testing.T) {
+func TestLoadReadsAnUnversionedConfigAsTheCurrentSchema(t *testing.T) {
 	setTestJWTSecret(t)
 	configPath := filepath.Join(t.TempDir(), "config.toml")
 	if err := os.WriteFile(configPath, []byte("[server]\nhost = \"127.0.0.1\"\n"), 0o600); err != nil {
@@ -415,10 +415,10 @@ func TestLoadMigratesUnversionedConfigInMemory(t *testing.T) {
 
 	cfg, err := Load()
 	if err != nil {
-		t.Fatalf("Load legacy config: %v", err)
+		t.Fatalf("Load unversioned config: %v", err)
 	}
 	if cfg.ConfigVersion != CurrentConfigVersion {
-		t.Fatalf("ConfigVersion = %d, want in-memory migration to %d", cfg.ConfigVersion, CurrentConfigVersion)
+		t.Fatalf("ConfigVersion = %d, want %d", cfg.ConfigVersion, CurrentConfigVersion)
 	}
 }
 
@@ -455,7 +455,7 @@ func TestLoadMinimumReleaseAgeEnvironmentOverride(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Load: %v", err)
 			}
-			if cfg.SupplyChain.MinReleaseAgeEnabled == nil || *cfg.SupplyChain.MinReleaseAgeEnabled != testCase.want {
+			if cfg.SupplyChain.MinReleaseAgeEnabled != testCase.want {
 				t.Fatalf("MinReleaseAgeEnabled = %v, want environment value %v", cfg.SupplyChain.MinReleaseAgeEnabled, testCase.want)
 			}
 		})

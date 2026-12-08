@@ -43,9 +43,9 @@ describe('time range filter', () => {
     expect(params.toString()).toBe('')
   })
 
-  it('falls back on unknown or empty ranges and reads the old "today" as 24 hours', () => {
+  it('falls back on unknown or empty ranges', () => {
     expect(parseTimeRange(new URLSearchParams('range=decade'), 'all')).toEqual({ preset: 'all' })
     expect(parseTimeRange(new URLSearchParams('range=custom&start=nope'), 'all')).toEqual({ preset: 'all' })
-    expect(parseTimeRange(new URLSearchParams('range=today'), 'all')).toEqual({ preset: '24h' })
+    expect(parseTimeRange(new URLSearchParams('range=today'), 'all')).toEqual({ preset: 'all' })
   })
 })

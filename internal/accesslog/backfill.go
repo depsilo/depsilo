@@ -94,7 +94,7 @@ SELECT
   COALESCE(SUM(latency_ms), 0),
   COALESCE(SUM(CASE WHEN status_code >= 500 THEN 1 ELSE 0 END), 0), datetime('now')
 FROM access_logs
-WHERE created_at >= ? AND COALESCE(cache_result, '') IN ('', 'hit', 'miss')
+WHERE created_at >= ? AND cache_result IN ('hit', 'miss')
 GROUP BY 1, adapter_type, hit, COALESCE(upstream, '')`
 		if err := tx.Exec(sql, cutoff).Error; err != nil {
 			return err
@@ -127,7 +127,7 @@ SELECT
     SUM(CASE WHEN status_code >= 500 THEN 1 ELSE 0 END),
     datetime('now')
 FROM access_logs
-WHERE COALESCE(cache_result, '') IN ('', 'hit', 'miss')
+WHERE cache_result IN ('hit', 'miss')
   AND strftime('%Y-%m-%d', created_at) >= ?
 GROUP BY date, hour, adapter_type, hit, upstream
 ON CONFLICT(date, hour, adapter_type, hit, upstream) DO UPDATE SET
@@ -161,7 +161,7 @@ SELECT
     SUM(CASE WHEN status_code >= 500 THEN 1 ELSE 0 END),
     datetime('now')
 FROM access_logs
-WHERE COALESCE(cache_result, '') IN ('', 'hit', 'miss')
+WHERE cache_result IN ('hit', 'miss')
   AND strftime('%Y-%m-%d', created_at) >= ?
 GROUP BY date, adapter_type, hit, upstream
 ON CONFLICT(date, adapter_type, hit, upstream) DO UPDATE SET

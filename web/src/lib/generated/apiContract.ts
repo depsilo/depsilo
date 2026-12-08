@@ -352,7 +352,6 @@ export interface AdminUpstreamUpdateEvent {
   occurrence_count: number /* uint64 */;
   first_seen_at: string;
   last_seen_at: string;
-  created_at: string;
 }
 /**
  * AdminUpstreamUpdateListResponse answers GET /admin/upstream-updates.
@@ -1058,8 +1057,7 @@ export interface EcosystemCount {
   count: number /* int64 */;
 }
 /**
- * AccessLogCacheResult is an access log's cache outcome. Rows written before
- * the outcome was recorded report hit from their legacy hit flag, else unknown.
+ * AccessLogCacheResult is an access log's cache outcome.
  */
 export const AccessLogCacheResultHit = "hit";
 export const AccessLogCacheResultMiss = "miss";
@@ -1121,16 +1119,13 @@ export interface AccessLogDetail extends AccessLog {
 // source: logs_audit.go
 
 /**
- * AuditLogCacheResult is an audit row's outcome: hit, miss, or error for a
- * package request, blocked for a policy denial, and success or error for a
- * management event.
+ * AuditLogCacheResult is an audit row's outcome: blocked for a policy denial,
+ * and success or error for a management event.
  */
-export const AuditLogCacheResultHit = "hit";
-export const AuditLogCacheResultMiss = "miss";
 export const AuditLogCacheResultSuccess = "success";
 export const AuditLogCacheResultError = "error";
 export const AuditLogCacheResultBlocked = "blocked";
-export type AuditLogCacheResult = typeof AuditLogCacheResultHit | typeof AuditLogCacheResultMiss | typeof AuditLogCacheResultSuccess | typeof AuditLogCacheResultError | typeof AuditLogCacheResultBlocked;
+export type AuditLogCacheResult = typeof AuditLogCacheResultSuccess | typeof AuditLogCacheResultError | typeof AuditLogCacheResultBlocked;
 /**
  * AuditLog is one audit row. UpstreamURL is credential-masked for roles that
  * may not view credentials.
@@ -1220,8 +1215,6 @@ export interface AuditChainReport {
   ok: boolean;
   rows_scanned: number /* int64 */;
   chained_rows: number /* int64 */;
-  unchained_rows: number /* int64 */;
-  first_chained_id?: number /* uint */;
   base_id?: number /* uint */;
   base_hash?: string;
   base_created_at: string | null;
@@ -1348,7 +1341,7 @@ export interface OriginCoverage {
 }
 /**
  * DashboardUsageState is the lifetime artifact-usage state. NeverUsed requires
- * full lifecycle coverage; legacy uncertainty is Unknown.
+ * full lifecycle coverage; a gap in that coverage is Unknown.
  */
 export const DashboardUsageStateNeverUsed = "never-used";
 export const DashboardUsageStateUsed = "used";
@@ -1412,11 +1405,10 @@ export interface DashboardResponse {
 }
 /**
  * DashboardTrendPoint is one bucket of the Overview trend. Bucket is unix
- * seconds at the bucket's UTC start; Date is a legacy UTC display label.
+ * seconds at the bucket's UTC start.
  */
 export interface DashboardTrendPoint {
   bucket: number /* int64 */;
-  date: string;
   requests: number /* int64 */;
   hits: number /* int64 */;
   misses: number /* int64 */;
@@ -1959,8 +1951,7 @@ export interface StatsLatencyPoint {
   requests: number /* int64 */;
 }
 /**
- * StatsLatencySeries answers GET /api/v1/latency-series, keyed by Upstream ID,
- * or legacy:<name> for probe rows recorded before Upstreams had IDs.
+ * StatsLatencySeries answers GET /api/v1/latency-series, keyed by Upstream ID.
  */
 export type StatsLatencySeries = { [key: string]: StatsLatencyPoint[]};
 /**
@@ -2185,14 +2176,11 @@ export interface DiscoverEcosystem {
   purpose: string;
 }
 /**
- * DiscoverEndpoints lists service paths by stable key. PublicPackages keeps
- * its legacy key although the route now requires read authentication.
+ * DiscoverEndpoints lists service paths by stable key.
  */
 export interface DiscoverEndpoints {
   admin_dashboard: string;
-  admin_license: string;
   admin_login: string;
-  admin_trial: string;
   agent_prompt: string;
   discover: string;
   events_stream: string;
@@ -2200,7 +2188,7 @@ export interface DiscoverEndpoints {
   integration_prompt: string;
   mcp: string;
   metrics: string;
-  public_packages: string;
+  packages: string;
   public_stats: string;
   setup_status: string;
 }
@@ -2211,7 +2199,7 @@ export interface DiscoverEndpoints {
 export interface DiscoverEndpointAuthentication {
   events_stream: string;
   mcp: string;
-  public_packages: string;
+  packages: string;
 }
 /**
  * DiscoverMCP describes the Model Context Protocol endpoint.
@@ -2662,7 +2650,6 @@ export interface SecurityDashboard {
   total_vulnerabilities: number /* int64 */;
   affected_packages: number /* int64 */;
   by_severity: { [severity in SecuritySeverity]?: number };
-  auto_blocked_count: number /* int64 */;
   last_scan_at: string | null;
   scan_in_progress: boolean;
 }
@@ -2755,19 +2742,6 @@ export interface SecurityImportResponse {
   packages: number /* int */;
   duplicates: number /* int */;
   skipped: number /* int */;
-}
-/**
- * SecurityPolicy is one ecosystem's advisory policy. GET
- * /admin/security/policies answers an array of these.
- */
-export interface SecurityPolicy {
-  id: number /* uint */;
-  ecosystem: string;
-  auto_block_enabled: boolean;
-  min_cvss_score: number /* float32 */;
-  created_by: string;
-  created_at: string;
-  updated_at: string;
 }
 
 //////////

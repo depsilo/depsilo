@@ -99,9 +99,8 @@ func newDockerTestHandler(t *testing.T, upstreamURL string, threshold string) (h
 	router := gin.New()
 	handler.Register(router.Group("/v2"))
 
-	enabled := true
 	policy, err := quarantine.NewPolicyWithProvenance(quarantine.Config{
-		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"docker": threshold},
 		ObservationSources:   []string{"docker"},
 	}, nil)

@@ -336,8 +336,8 @@ func (r *batchedRecorder) ingest(e Event) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.rawBuf = append(r.rawBuf, toAccessLog(e))
-	// Rollups mirror the raw hit-rate denominator: hit, miss, and legacy
-	// pre-diagnostics rows (empty cache_result). Blocked/incomplete outcomes are
+	// Rollups mirror the raw hit-rate denominator: hit and miss rows.
+	// Blocked/incomplete outcomes are
 	// recorded as "unknown" and must not inflate the miss count or the
 	// denominator at coarser grains, otherwise a 7d view would disagree with
 	// the equivalent 24h raw view.

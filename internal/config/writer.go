@@ -228,7 +228,7 @@ func ensureConfigDirectory(dir string) error {
 		return fmt.Errorf("%s is not a directory", dir)
 	case filepath.Base(filepath.Clean(dir)) == ".depsilo":
 		// This is Depsilo's dedicated default state/config directory, so it is
-		// safe to tighten an older installation that was created as 0755.
+		// safe to tighten it to 0700 even when something else created it.
 		return os.Chmod(dir, 0700)
 	default:
 		// ConfigPath may point at an arbitrary project or system directory. Do

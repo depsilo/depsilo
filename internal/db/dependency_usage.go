@@ -11,12 +11,12 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-const dependencyUsageKey = "dependency_usage_v11"
+const dependencyUsageKey = "dependency_usage"
 
 // DependencyUsage is lifetime evidence, independent of access-log retention,
 // cache eviction and process uptime. A timestamp is supplied only when the
-// complete lifetime was observed; an upgraded instance may be used with no
-// provable first request timestamp.
+// complete lifetime was observed; after an interrupted recording session the
+// instance may be used with no provable first request timestamp.
 type DependencyUsage struct {
 	State                    string     `json:"state"`
 	FirstSuccessfulRequestAt *time.Time `json:"first_successful_request_at"`
@@ -189,11 +189,4 @@ func durableUsageTransaction(ctx context.Context, database *gorm.DB, update func
 		return err
 	}
 	return tx.Commit().Error
-}
-
-func migrateDependencyUsage(database *gorm.DB) error {
-	// Existing databases have incomplete history even when every retained log
-	// and cached artifact has already been removed. Never backfill a first
-	// timestamp from that truncated history.
-	return writeDependencyUsageRecord(database, dependencyUsageRecord{DependencyUsage: DependencyUsage{State: DependencyUnknown}})
 }

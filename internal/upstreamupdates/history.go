@@ -29,7 +29,6 @@ const (
 	historyCursorV1     = 1
 	defaultHistoryPage  = 50
 	maxHistoryPage      = 500
-	maxLegacyOffset     = 100000
 	maxCursorLength     = 4096
 )
 
@@ -63,12 +62,10 @@ type Receipt struct {
 	OccurrenceCount uint64
 }
 
-// HistoryQuery supports stable cursor pagination and a compatibility offset
-// path. Cursor and LegacyOffset are mutually exclusive.
+// HistoryQuery selects one stable cursor page of the history.
 type HistoryQuery struct {
-	Limit        int
-	Cursor       string
-	LegacyOffset *int
+	Limit  int
+	Cursor string
 	// Ecosystems keeps events in any of these ecosystems; empty means all.
 	Ecosystems []string
 	Upstream   string
@@ -81,7 +78,6 @@ type HistoryQuery struct {
 }
 
 // HistoryEvent is the read-only domain projection returned to API adapters.
-// CreatedAt remains the legacy first-observed field.
 type HistoryEvent struct {
 	ID              uint      `json:"id"`
 	CacheEntryID    uint      `json:"cache_entry_id"`
@@ -94,7 +90,6 @@ type HistoryEvent struct {
 	OccurrenceCount uint64    `json:"occurrence_count"`
 	FirstSeenAt     time.Time `json:"first_seen_at"`
 	LastSeenAt      time.Time `json:"last_seen_at"`
-	CreatedAt       time.Time `json:"created_at"`
 }
 
 // HistoryPage is a stable snapshot page. Total counts episodes, while each
@@ -155,17 +150,10 @@ func (h *History) Record(ctx context.Context, observation Observation) (Receipt,
 			}
 
 			if queryErr == nil && canCoalesce(latest, normalized) {
-				count := latest.OccurrenceCount
-				if count == 0 {
-					count = 1
-				}
-				count++
+				count := latest.OccurrenceCount + 1
 				lastSeen := normalized.ObservedAt
 				if latest.LastSeenAt.After(lastSeen) {
 					lastSeen = latest.LastSeenAt
-				}
-				if latest.CreatedAt.After(lastSeen) {
-					lastSeen = latest.CreatedAt
 				}
 				if updateErr := tx.Model(&db.UpstreamUpdateEvent{}).
 					Where("id = ?", latest.ID).
@@ -211,7 +199,7 @@ func (h *History) Record(ctx context.Context, observation Observation) (Receipt,
 	return Receipt{}, fmt.Errorf("record upstream update observation: %w", err)
 }
 
-// List returns either a stable keyset page or the explicit legacy offset page.
+// List returns a stable keyset page.
 func (h *History) List(ctx context.Context, query HistoryQuery) (HistoryPage, error) {
 	if ctx == nil {
 		return HistoryPage{}, fmt.Errorf("%w: context is required", ErrInvalidHistoryQuery)
@@ -222,9 +210,6 @@ func (h *History) List(ctx context.Context, query HistoryQuery) (HistoryPage, er
 	normalized, err := normalizeHistoryQuery(query)
 	if err != nil {
 		return HistoryPage{}, err
-	}
-	if normalized.legacyOffset != nil {
-		return h.listOffset(ctx, normalized)
 	}
 	return h.listCursor(ctx, normalized)
 }
@@ -298,16 +283,15 @@ func waitForHistoryRetry(ctx context.Context, attempt int) error {
 }
 
 type normalizedHistoryQuery struct {
-	limit        int
-	cursor       string
-	legacyOffset *int
-	ecosystems   []string
-	since        time.Time
-	until        time.Time
-	upstream     string
-	packageName  string
-	result       string
-	fingerprint  string
+	limit       int
+	cursor      string
+	ecosystems  []string
+	since       time.Time
+	until       time.Time
+	upstream    string
+	packageName string
+	result      string
+	fingerprint string
 }
 
 type historyCursor struct {
@@ -327,17 +311,6 @@ func normalizeHistoryQuery(query HistoryQuery) (normalizedHistoryQuery, error) {
 		return normalizedHistoryQuery{}, fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidHistoryQuery, maxHistoryPage)
 	}
 	cursor := strings.TrimSpace(query.Cursor)
-	if cursor != "" && query.LegacyOffset != nil {
-		return normalizedHistoryQuery{}, fmt.Errorf("%w: cursor and offset are mutually exclusive", ErrInvalidHistoryQuery)
-	}
-	var offset *int
-	if query.LegacyOffset != nil {
-		value := *query.LegacyOffset
-		if value < 0 || value > maxLegacyOffset {
-			return normalizedHistoryQuery{}, fmt.Errorf("%w: offset is out of range", ErrInvalidHistoryQuery)
-		}
-		offset = &value
-	}
 	result := strings.TrimSpace(query.Result)
 	if result != "" && !validHistoryResult(result) {
 		return normalizedHistoryQuery{}, fmt.Errorf("%w: unsupported result", ErrInvalidHistoryQuery)
@@ -364,15 +337,14 @@ func normalizeHistoryQuery(query HistoryQuery) (normalizedHistoryQuery, error) {
 		return normalizedHistoryQuery{}, fmt.Errorf("%w: filter is too long", ErrInvalidHistoryQuery)
 	}
 	normalized := normalizedHistoryQuery{
-		limit:        limit,
-		cursor:       cursor,
-		legacyOffset: offset,
-		ecosystems:   ecosystems,
-		since:        query.Since.UTC(),
-		until:        query.Until.UTC(),
-		upstream:     upstream,
-		packageName:  packageName,
-		result:       result,
+		limit:       limit,
+		cursor:      cursor,
+		ecosystems:  ecosystems,
+		since:       query.Since.UTC(),
+		until:       query.Until.UTC(),
+		upstream:    upstream,
+		packageName: packageName,
+		result:      result,
 	}
 	normalized.fingerprint = historyFilterFingerprint(normalized)
 	return normalized, nil
@@ -415,9 +387,9 @@ func (h *History) filteredExcept(ctx context.Context, query normalizedHistoryQue
 		database = database.Where("ecosystem IN ?", query.ecosystems)
 	}
 	// An event spans its first observation (created_at) to its last
-	// (last_seen_at, zero for legacy rows); keep it when that span overlaps.
+	// (last_seen_at); keep it when that span overlaps.
 	if !query.since.IsZero() {
-		database = database.Where("COALESCE(NULLIF(last_seen_at, ?), created_at) >= ?", time.Time{}, query.since)
+		database = database.Where("last_seen_at >= ?", query.since)
 	}
 	if !query.until.IsZero() {
 		database = database.Where("created_at <= ?", query.until)
@@ -432,22 +404,6 @@ func (h *History) filteredExcept(ctx context.Context, query normalizedHistoryQue
 		database = database.Where(`package LIKE ? ESCAPE '\'`, "%"+escapeLike(query.packageName)+"%")
 	}
 	return database
-}
-
-func (h *History) listOffset(ctx context.Context, query normalizedHistoryQuery) (HistoryPage, error) {
-	var total int64
-	if err := h.filtered(ctx, query).Count(&total).Error; err != nil {
-		return HistoryPage{}, fmt.Errorf("count upstream update history: %w", err)
-	}
-	var rows []db.UpstreamUpdateEvent
-	if err := h.filtered(ctx, query).
-		Order("created_at DESC, id DESC").
-		Limit(query.limit).
-		Offset(*query.legacyOffset).
-		Find(&rows).Error; err != nil {
-		return HistoryPage{}, fmt.Errorf("list upstream update history: %w", err)
-	}
-	return HistoryPage{Items: projectHistoryEvents(rows), Total: total}, nil
 }
 
 func (h *History) listCursor(ctx context.Context, query normalizedHistoryQuery) (HistoryPage, error) {
@@ -536,14 +492,6 @@ func decodeHistoryCursor(encoded, filterHash string) (historyCursor, time.Time, 
 func projectHistoryEvents(rows []db.UpstreamUpdateEvent) []HistoryEvent {
 	items := make([]HistoryEvent, 0, len(rows))
 	for _, row := range rows {
-		count := row.OccurrenceCount
-		if count == 0 {
-			count = 1
-		}
-		lastSeen := row.LastSeenAt
-		if lastSeen.IsZero() {
-			lastSeen = row.CreatedAt
-		}
 		items = append(items, HistoryEvent{
 			ID:              row.ID,
 			CacheEntryID:    row.CacheEntryID,
@@ -553,10 +501,9 @@ func projectHistoryEvents(rows []db.UpstreamUpdateEvent) []HistoryEvent {
 			Result:          row.Result,
 			Detail:          sanitizeEventValue(row.Detail, eventDetailLimit),
 			LatencyMs:       row.LatencyMs,
-			OccurrenceCount: count,
+			OccurrenceCount: row.OccurrenceCount,
 			FirstSeenAt:     row.CreatedAt,
-			LastSeenAt:      lastSeen,
-			CreatedAt:       row.CreatedAt,
+			LastSeenAt:      row.LastSeenAt,
 		})
 	}
 	return items
@@ -605,7 +552,7 @@ type EcosystemCount struct {
 // EcosystemCounts counts the events query matches per ecosystem, ignoring
 // its own ecosystem filter and pagination, by descending count.
 func (h *History) EcosystemCounts(ctx context.Context, query HistoryQuery) ([]EcosystemCount, error) {
-	query.Cursor, query.LegacyOffset = "", nil
+	query.Cursor = ""
 	normalized, err := normalizeHistoryQuery(query)
 	if err != nil {
 		return nil, err

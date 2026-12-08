@@ -96,16 +96,9 @@ func runAudit(args []string) int {
 	}
 	fmt.Println("✓ audit chain verified")
 	fmt.Printf("  chained rows: %d (head %d, %s)\n", report.ChainedRows, report.HeadID, shortHash(report.HeadHash))
-	if report.UnchainedRows > 0 {
-		fmt.Printf("  pre-chain rows: %d (written before schema v8; not covered by the chain)\n", report.UnchainedRows)
-	}
 	if report.BaseCreatedAt != nil {
-		continues := "only pre-chain rows were pruned"
-		if report.BaseHash != "" {
-			continues = "the chain continues from " + shortHash(report.BaseHash)
-		}
-		fmt.Printf("  pruned by retention through row %d (created %s); %s\n",
-			report.BaseID, report.BaseCreatedAt.Format(time.RFC3339), continues)
+		fmt.Printf("  pruned by retention through row %d (created %s); the chain continues from %s\n",
+			report.BaseID, report.BaseCreatedAt.Format(time.RFC3339), shortHash(report.BaseHash))
 	}
 	if anchors.Configured {
 		fmt.Printf("  anchor checkpoints: %d (latest head %d at %s)\n",

@@ -11,11 +11,9 @@ import type {
   ProjectListResponse,
   ProjectPackageQuery,
   ProjectPackagesResponse,
-  SecurityPolicy,
   SecurityVulnerabilityPage,
   UpdateAdminSettingsRequest,
   UpdateAdminSettingsResponse,
-  UpdateSecurityPolicyRequest,
   UpstreamMutationRequest,
 } from '../src/lib/adminApi.types'
 import { expect, mockAdminApi, setUiPreferences, test } from './fixtures/admin-api'
@@ -23,7 +21,7 @@ import { expect, mockAdminApi, setUiPreferences, test } from './fixtures/admin-a
 type AdminOperation =
   | 'getSettings' | 'updateSettings'
   | 'listUpstreams' | 'createUpstream'
-  | 'listVulnerabilities' | 'updateSecurityPolicy'
+  | 'listVulnerabilities'
   | 'listLogs' | 'exportLogs' | 'listAuditLogs'
   | 'listProjects' | 'createProject' | 'listProjectPackages'
 
@@ -167,11 +165,6 @@ const vulnerabilities = {
   total: 1,
   page: 2,
 } satisfies SecurityVulnerabilityPage
-const policyRequest = { auto_block_enabled: true, min_cvss_score: 8.5 } satisfies UpdateSecurityPolicyRequest
-const policy = {
-  id: 3, ecosystem: 'pypi', ...policyRequest, created_by: 'admin',
-  created_at: '2026-07-10T00:00:00Z', updated_at: '2026-07-10T00:00:00Z',
-} satisfies SecurityPolicy
 
 const logs = {
   items: [{
@@ -187,9 +180,9 @@ const logsCSV = 'Time,Method,Ecosystem,Package,Hit,Status,Latency(ms),Bytes,Upst
 
 const audit = {
   items: [{
-    id: 31, ecosystem: 'pypi', package_name: 'requests', version: '2.32.0', action: 'proxy', cache_result: 'hit',
+    id: 31, ecosystem: 'pypi', package_name: 'requests', version: '2.32.0', action: 'download', cache_result: 'blocked',
     client_ip: '127.0.0.1', user_agent: 'fixture-agent', upstream_url: 'https://pypi.example/simple',
-    latency_ms: 12, bytes_sent: 1024, status_code: 200, created_at: '2026-07-10T00:00:00Z',
+    latency_ms: 12, bytes_sent: 1024, status_code: 403, created_at: '2026-07-10T00:00:00Z',
   }],
   total: 1, page: 3, ecosystems: [{ id: 'pypi', count: 1 }],
 } satisfies AuditLogListResponse
@@ -235,10 +228,6 @@ test('Security client uses package/per_page and canonical policy fields', async 
   await expectAdminCall(page, {
     operation: 'listVulnerabilities', args: [query], method: 'GET', path: '/api/v1/admin/security/vulnerabilities',
     query: { ecosystem: 'pypi', package: 'requests', page: '2', per_page: '25', severity: 'high' }, response: vulnerabilities,
-  })
-  await expectAdminCall(page, {
-    operation: 'updateSecurityPolicy', args: ['pypi', policyRequest], method: 'PUT',
-    path: '/api/v1/admin/security/policies/pypi', body: policyRequest, response: policy,
   })
 })
 

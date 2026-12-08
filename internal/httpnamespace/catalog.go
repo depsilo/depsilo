@@ -35,8 +35,8 @@ var fallbackOnlyMachineRoots = [...]string{
 	"/metric",
 	"/metricsz",
 
-	// Legacy invalid Debian-security route. Keeping it out of the SPA prevents
-	// APT from parsing index.html as repository metadata.
+	// A plausible but invalid Debian-security route. Keeping it out of the SPA
+	// prevents APT from parsing index.html as repository metadata.
 	"/apt-security",
 }
 

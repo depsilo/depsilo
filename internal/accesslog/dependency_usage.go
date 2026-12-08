@@ -55,7 +55,7 @@ func (t *usageTracker) observe(e Event) {
 				return
 			}
 		} else if t.usage.State != db.DependencyNeverUsed {
-			// An upgrade or observation gap can prove use, but not its first time.
+			// An observation gap can prove use, but not its first time.
 			t.usage.State = db.DependencyUsed
 			t.usage.FirstSuccessfulRequestAt = nil
 			t.pending = true

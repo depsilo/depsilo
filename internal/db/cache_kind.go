@@ -1,80 +1,6 @@
 package db
 
-import (
-	"strings"
-
-	"gorm.io/gorm"
-
-	"depsilo/internal/adapter/packagekey"
-)
-
-// cacheBackfillRow is intentionally narrower than CacheEntry. Schema
-// migrations must not inherit future domain-model fields merely to repair the
-// three legacy columns they need.
-type cacheBackfillRow struct {
-	ID          uint `gorm:"primaryKey"`
-	AdapterType string
-	Key         string
-	PackageName string
-}
-
-// backfillSchemaV1CacheKinds classifies rows created before cache_kind was
-// introduced. New writes are tagged by cache.Manager, so this runs only for
-// legacy rows.
-func backfillSchemaV1CacheKinds(database *gorm.DB) error {
-	var rows []cacheBackfillRow
-	return database.Table("cache_entries").Where("cache_kind = '' OR cache_kind IS NULL").
-		FindInBatches(&rows, 500, func(_ *gorm.DB, _ int) error {
-			metadataIDs := make([]uint, 0, len(rows))
-			artifactIDs := make([]uint, 0, len(rows))
-			for _, row := range rows {
-				if ClassifyCacheKind(row.AdapterType, row.Key) == schemaV1CacheKindMetadata {
-					metadataIDs = append(metadataIDs, row.ID)
-				} else {
-					artifactIDs = append(artifactIDs, row.ID)
-				}
-			}
-			if len(metadataIDs) > 0 {
-				if err := database.Table("cache_entries").Where("id IN ?", metadataIDs).Update("cache_kind", schemaV1CacheKindMetadata).Error; err != nil {
-					return err
-				}
-			}
-			if len(artifactIDs) > 0 {
-				if err := database.Table("cache_entries").Where("id IN ?", artifactIDs).Update("cache_kind", schemaV1CacheKindArtifact).Error; err != nil {
-					return err
-				}
-			}
-			return nil
-		}).Error
-}
-
-// backfillSchemaV1HuggingFacePackageNames gives legacy API metadata and
-// opaque-query rows the same repository identity as artifact rows.
-// Repository-level revocation depends on this exact identity to remove every
-// cached sibling.
-func backfillSchemaV1HuggingFacePackageNames(database *gorm.DB) error {
-	var rows []cacheBackfillRow
-	return database.
-		Table("cache_entries").
-		Where("adapter_type = ? AND (package_name = '' OR package_name IS NULL)", "huggingface").
-		FindInBatches(&rows, 500, func(_ *gorm.DB, _ int) error {
-			idsByPackage := make(map[string][]uint)
-			for _, row := range rows {
-				packageName := packagekey.ExtractName(row.AdapterType, row.Key)
-				if packageName != "" {
-					idsByPackage[packageName] = append(idsByPackage[packageName], row.ID)
-				}
-			}
-			for packageName, ids := range idsByPackage {
-				if err := database.Table("cache_entries").
-					Where("id IN ?", ids).
-					Update("package_name", packageName).Error; err != nil {
-					return err
-				}
-			}
-			return nil
-		}).Error
-}
+import "strings"
 
 // GoSumDBKeyPrefix starts every cache key of the Go adapter's checksum
 // database relay. The answers are verification data that the go command
@@ -83,9 +9,9 @@ func backfillSchemaV1HuggingFacePackageNames(database *gorm.DB) error {
 const GoSumDBKeyPrefix = "go/sumdb/"
 
 // ClassifyCacheKind derives whether a generated adapter cache key is mutable
-// metadata or an immutable artifact. It is used both for legacy backfills and
-// new writes so classification remains correct even when operators configure
-// ttl_index greater than the tamper-detection threshold.
+// metadata or an immutable artifact, so classification remains correct even
+// when operators configure ttl_index greater than the tamper-detection
+// threshold.
 func ClassifyCacheKind(adapterType, key string) string {
 	adapterType = strings.ToLower(adapterType)
 	if adapterType == "huggingface" {

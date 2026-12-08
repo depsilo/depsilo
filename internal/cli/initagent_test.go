@@ -93,7 +93,6 @@ func TestInitAgentWritesTheServerPromptBeforeAndAfterSetup(t *testing.T) {
 	for name, discover := range map[string]string{
 		"setup pending": `{"service":"depsilo","setup_required":true}`,
 		"setup done":    `{"service":"depsilo","setup_required":false}`,
-		"older server":  `{"service":"depsilo"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := newInitAgentServer(t, discover, "PROMPT-FROM-SERVER")

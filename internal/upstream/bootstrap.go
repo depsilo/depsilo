@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -17,10 +16,8 @@ import (
 )
 
 const (
-	SeedMarkerKey             = "upstreams_seeded_v1"
-	ActiveEcosystemsKey       = "upstreams_active_ecosystems_v1"
-	builtInDefaultsVersionKey = "upstreams_builtin_defaults_version"
-	builtInDefaultsV1         = 1
+	SeedMarkerKey       = "upstreams_seeded_v1"
+	ActiveEcosystemsKey = "upstreams_active_ecosystems_v1"
 	// seedOriginKey records that the persisted Upstreams are the built-in
 	// defaults an instance without a config file serves from, not ones an
 	// operator chose. Its only value is seedOriginBuiltIn.
@@ -31,21 +28,6 @@ const (
 var supportedEcosystems = standardUpstreamNames()
 
 var bootstrapMu sync.Mutex
-
-type builtInUpstreamURLMigration struct {
-	adapter string
-	name    string
-	newName string
-	oldURL  string
-	newURL  string
-}
-
-var builtInUpstreamURLMigrations = []builtInUpstreamURLMigration{
-	{adapter: "cargo", name: "rsproxy", oldURL: "https://rsproxy.cn/index", newURL: "https://rsproxy.cn/index/"},
-	{adapter: "maven", name: "central", oldURL: "https://repo1.maven.org/maven2", newURL: "https://repo.maven.apache.org/maven2/"},
-	{adapter: "rubygems", name: "ruby-china", newName: "tuna", oldURL: "https://gems.ruby-china.com", newURL: "https://mirrors.tuna.tsinghua.edu.cn/rubygems/"},
-	{adapter: "composer", name: "aliyun", oldURL: "https://mirrors.aliyun.com/composer", newURL: "https://mirrors.aliyun.com/composer/"},
-}
 
 type SeedSource struct {
 	Ecosystem string
@@ -104,27 +86,11 @@ func ReconcileBootstrap(database *gorm.DB, sources []SeedSource, builtIn []SeedS
 				return err
 			}
 			if persisted == 0 {
-				// Nothing to preserve: either a new database, or one an older
-				// release seeded with no ecosystem before setup.
+				// A new database: serve the built-in defaults.
 				explicit, seeded = defaults, false
 				if err := tx.Save(&db.ControlPlaneState{Key: seedOriginKey, Value: seedOriginBuiltIn}).Error; err != nil {
 					return fmt.Errorf("save seed origin: %w", err)
 				}
-			}
-		}
-		defaultsVersion, err := loadBuiltInDefaultsVersion(tx)
-		if err != nil {
-			return err
-		}
-		if defaultsVersion < builtInDefaultsV1 {
-			// Rewrite only rows that already existed when this start began. Running
-			// before config import keeps explicit config authoritative while still
-			// repairing records persisted by older Depsilo releases.
-			if err := migrateBuiltInUpstreamURLs(tx); err != nil {
-				return err
-			}
-			if err := tx.Save(&db.ControlPlaneState{Key: builtInDefaultsVersionKey, Value: strconv.Itoa(builtInDefaultsV1)}).Error; err != nil {
-				return fmt.Errorf("save built-in upstream defaults version: %w", err)
 			}
 		}
 		if seeded {
@@ -145,12 +111,8 @@ func ReconcileBootstrap(database *gorm.DB, sources []SeedSource, builtIn []SeedS
 			}
 		} else {
 			for _, ecosystem := range supportedEcosystems {
-				var count int64
-				if err := tx.Model(&db.UpstreamRecord{}).Where("adapter_type = ?", ecosystem).Count(&count).Error; err != nil {
-					return err
-				}
 				src, configured := explicit[ecosystem]
-				if count > 0 || configured && len(src.Upstreams) > 0 {
+				if configured && len(src.Upstreams) > 0 {
 					active = append(active, ecosystem)
 				}
 				if configured {
@@ -243,72 +205,6 @@ func releaseBuiltInSeed(tx *gorm.DB) error {
 	}
 	if err := tx.Where("key IN ?", []string{SeedMarkerKey, ActiveEcosystemsKey, seedOriginKey}).Delete(&db.ControlPlaneState{}).Error; err != nil {
 		return fmt.Errorf("clear built-in seed state: %w", err)
-	}
-	return nil
-}
-
-func loadBuiltInDefaultsVersion(tx *gorm.DB) (int, error) {
-	var state db.ControlPlaneState
-	err := tx.First(&state, "key = ?", builtInDefaultsVersionKey).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return 0, nil
-	}
-	if err != nil {
-		return 0, fmt.Errorf("load built-in upstream defaults version: %w", err)
-	}
-	version, err := strconv.Atoi(state.Value)
-	if err != nil || version < 0 {
-		return 0, fmt.Errorf("invalid built-in upstream defaults version %q", state.Value)
-	}
-	if version > builtInDefaultsV1 {
-		return 0, fmt.Errorf("unsupported built-in upstream defaults version %d", version)
-	}
-	return version, nil
-}
-
-func migrateBuiltInUpstreamURLs(tx *gorm.DB) error {
-	for _, migration := range builtInUpstreamURLMigrations {
-		var record db.UpstreamRecord
-		err := tx.Where("adapter_type = ? AND name = ? AND url = ?", migration.adapter, migration.name, migration.oldURL).First(&record).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			continue
-		}
-		if err != nil {
-			return fmt.Errorf("load built-in upstream %s/%s: %w", migration.adapter, migration.name, err)
-		}
-		if migration.newName != "" && migration.newName != migration.name {
-			var conflicts int64
-			if err := tx.Model(&db.UpstreamRecord{}).
-				Where("adapter_type = ? AND name = ? AND id <> ?", migration.adapter, migration.newName, record.ID).
-				Count(&conflicts).Error; err != nil {
-				return fmt.Errorf("check built-in upstream rename %s/%s: %w", migration.adapter, migration.name, err)
-			}
-			if conflicts == 0 {
-				record.Name = migration.newName
-			}
-		}
-		updates := map[string]any{
-			"url":             migration.newURL,
-			"healthy":         true,
-			"avg_latency_ms":  int64(0),
-			"success_rate":    float64(1),
-			"last_checked_at": time.Time{},
-		}
-		if record.Name != migration.name {
-			updates["name"] = record.Name
-		}
-		result := tx.Model(&db.UpstreamRecord{}).
-			Where("id = ? AND adapter_type = ? AND name = ? AND url = ?", record.ID, migration.adapter, migration.name, migration.oldURL).
-			Updates(updates)
-		if result.Error != nil {
-			return fmt.Errorf("migrate built-in upstream %s/%s: %w", migration.adapter, migration.name, result.Error)
-		}
-		if result.RowsAffected != 1 {
-			return fmt.Errorf("migrate built-in upstream %s/%s: expected one row, updated %d", migration.adapter, migration.name, result.RowsAffected)
-		}
-		if err := tx.Where("upstream_id = ?", record.ID).Delete(&db.UpstreamLatencyLog{}).Error; err != nil {
-			return fmt.Errorf("clear migrated upstream history %s/%s: %w", migration.adapter, migration.name, err)
-		}
 	}
 	return nil
 }

@@ -24,7 +24,6 @@ func newCatalogTestDB(t *testing.T) *gorm.DB {
 	if err := database.AutoMigrate(
 		&db.Vulnerability{},
 		&db.VulnerabilityCheck{},
-		&db.SecurityPolicy{},
 		&db.PackageRule{},
 	); err != nil {
 		t.Fatal(err)
@@ -610,13 +609,6 @@ func TestAdvisoryCatalogEnabledAutoBlockPolicyRemainsSafetyDisabled(t *testing.T
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			database := newCatalogTestDB(t)
-			if err := database.Create(&db.SecurityPolicy{
-				Ecosystem:        test.ecosystem,
-				AutoBlockEnabled: true,
-				MinCVSSScore:     7,
-			}).Error; err != nil {
-				t.Fatal(err)
-			}
 			catalog := newCatalogForTest(t, database, time.Hour)
 			advisory := catalogTestAdvisory("OSV-BLOCK", test.osvEcosystem, test.packageName, 9.8)
 			if test.ranges != nil {
@@ -719,13 +711,6 @@ func TestAdvisoryCatalogImportNeverDeletesPackageRules(t *testing.T) {
 
 func TestAdvisoryCatalogSharesSafetyDisabledGateAcrossScanAndImport(t *testing.T) {
 	database := newCatalogTestDB(t)
-	if err := database.Create(&db.SecurityPolicy{
-		Ecosystem:        "pypi",
-		AutoBlockEnabled: true,
-		MinCVSSScore:     7,
-	}).Error; err != nil {
-		t.Fatal(err)
-	}
 	catalog := newCatalogForTest(t, database, time.Hour)
 	advisory := catalogTestAdvisory("OSV-SHARED-GATE", "PyPI", "shared", 9.1)
 	importJSON := mustJSON(t, advisory)
@@ -768,13 +753,6 @@ func TestAdvisoryCatalogImportRollsBackEveryWriteStage(t *testing.T) {
 	for _, stage := range stages {
 		t.Run(stage.name, func(t *testing.T) {
 			database := newCatalogTestDB(t)
-			if err := database.Create(&db.SecurityPolicy{
-				Ecosystem:        "pypi",
-				AutoBlockEnabled: true,
-				MinCVSSScore:     7,
-			}).Error; err != nil {
-				t.Fatal(err)
-			}
 			catalog := newCatalogForTest(t, database, time.Hour)
 			injected := errors.New("injected " + stage.name + " write failure")
 			callbackName := "catalog:test-fail-" + stage.name

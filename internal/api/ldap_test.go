@@ -33,9 +33,6 @@ func newLDAPAPI(t *testing.T) (*gin.Engine, string, *OIDCHandler) {
 	}
 	router.POST("/api/v1/auth/ldap/login", h.LDAPLogin)
 	router.POST("/api/v1/auth/identities/ldap/link", middleware.JWTOnly(auth.JWTSecret, database), h.LDAPLink)
-	router.POST("/api/v1/auth/identity/complete", middleware.OptionalLogoutPrincipal(auth.JWTSecret, database), h.Complete)
-	router.POST("/api/v1/auth/identity/resolve", h.Resolve)
-	router.POST("/api/v1/auth/identity/cancel", h.Cancel)
 	h.ConfigureDraftPreview(ldapDraftFixture{source: auth.Sources["directory"]})
 	adminGroup := router.Group("/api/v1/admin", middleware.Authenticate(auth.JWTSecret, database), admin.AdminRoleRequired(), middleware.CredentialManagementRequired())
 	adminGroup.POST("/authentication/ldap/check", h.LDAPCheck)

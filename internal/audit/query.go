@@ -45,9 +45,9 @@ func RunQuery(database *gorm.DB, q Query) (*QueryResult, error) {
 	}
 
 	var items []db.AuditLog
-	// Order via datetime() too — otherwise rows whose stored zone-suffix
-	// differs (legacy CST vs new UTC-Z) get sorted lexicographically and
-	// "16:10+08:00" wrongly outranks "08:25Z" despite being earlier.
+	// Order via datetime() too — otherwise rows whose stored zone suffix
+	// differs get sorted lexicographically and "16:10+08:00" wrongly
+	// outranks "08:25Z" despite being earlier.
 	if err := query.Order("datetime(created_at) DESC").
 		Offset((q.Page - 1) * q.PageSize).
 		Limit(q.PageSize).

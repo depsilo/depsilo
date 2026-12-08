@@ -31,10 +31,11 @@ func TestExtractPackageName_Npm(t *testing.T) {
 		key      string
 		expected string
 	}{
-		{"npm/lodash/metadata.json", "lodash"},
-		{"npm/lodash/-/lodash-4.17.21.tgz", "lodash"},
-		{"npm/@babel/core/metadata.json", "@babel/core"},
-		{"npm/@babel/core/-/core-7.24.0.tgz", "@babel/core"},
+		{"npm-exact-v1/lodash/metadata.json", "lodash"},
+		{"npm-exact-v1/lodash/-/lodash-4.17.21.tgz", "lodash"},
+		{"npm-exact-v1/@babel/core/metadata.json", "@babel/core"},
+		{"npm-exact-v1/@babel/core/-/core-7.24.0.tgz", "@babel/core"},
+		{"npm/lodash/metadata.json", ""},
 		{"npm-exact-v1/Express/metadata.json", "Express"},
 		{"npm-exact-v1/@LegacyScope/Name/-/Name-1.0.0.tgz", "@LegacyScope/Name"},
 	}

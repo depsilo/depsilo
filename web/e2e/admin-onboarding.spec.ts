@@ -99,7 +99,10 @@ for (const { status, url, overview } of [
     let configured = false
     let loginBody: unknown
     await mockAdminApi(page, {
-      'GET /api/v1/setup/status': () => ({ needs_setup: !configured, token_required: false }),
+      'GET /api/v1/setup/status': () => ({
+        needs_setup: !configured, token_required: false, listen_port: 23333,
+        token_command: 'depsilo setup token', config_exists: false,
+      }),
       'POST /api/v1/setup/complete': (request: Request) => {
         configured = true
         return {

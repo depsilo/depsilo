@@ -7,7 +7,6 @@ const populatedTrendPoints = [0, 1, 2, 3].map(index => {
   const misses = requests - hits
   return {
     bucket: 1783641600 + index * 300,
-    date: '2026-07-10',
     requests,
     hits,
     misses,
@@ -58,7 +57,6 @@ interface TrendCounts { requests: number; hits?: number; misses?: number; errors
 function trendPoint(bucket: number, { requests, hits = requests, misses = requests - hits, errors = 0, upstreamRequests = misses }: TrendCounts) {
   return {
     bucket,
-    date: new Date(bucket * 1000).toISOString().slice(0, 16).replace('T', ' '),
     requests,
     hits,
     misses,

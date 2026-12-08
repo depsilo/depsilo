@@ -13,7 +13,7 @@ const populated = {
     total: 1, page: 1, page_size: 50, ecosystems: null,
   } satisfies AccessLogListResponse,
   'GET /api/v1/admin/audit-logs': {
-    items: [{ id: 1, ecosystem: 'pypi', package_name: 'requests', version: '2.32.0', action: 'proxy', cache_result: 'hit', latency_ms: 12, bytes_sent: 1024, client_ip: '127.0.0.1', user_agent: 'fixture', upstream_url: 'https://pypi.example/simple', status_code: 200, created_at: '2026-07-10T00:00:00Z' }],
+    items: [{ id: 1, ecosystem: 'pypi', package_name: 'requests', version: '2.32.0', action: 'download', cache_result: 'blocked', latency_ms: 12, bytes_sent: 1024, client_ip: '127.0.0.1', user_agent: 'fixture', upstream_url: 'https://pypi.example/simple', status_code: 403, created_at: '2026-07-10T00:00:00Z' }],
     total: 1, page: 1, ecosystems: [],
   } satisfies AuditLogListResponse,
   'GET /api/v1/admin/cache': { items: [{ id: 1, adapter_type: 'pypi', package_name: 'requests', key: 'pypi/requests', size: 1024, hit_count: 2, expires_at: '2026-07-11T00:00:00Z', last_accessed: '2026-07-10T00:00:00Z' }], total: 1 },

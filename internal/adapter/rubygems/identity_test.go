@@ -51,9 +51,8 @@ func newRubyGemsDatasetHandler(t *testing.T, upstreamURL string, blocklist quara
 	router := gin.New()
 	handler.Register(router.Group("/rubygems"))
 
-	enabled := true
 	policy, err := quarantine.NewPolicyWithProvenance(quarantine.Config{
-		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAgeEnabled: true,
 	}, nil)
 	if err != nil {
 		t.Fatalf("NewPolicyWithProvenance: %v", err)

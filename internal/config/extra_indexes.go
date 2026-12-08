@@ -31,9 +31,9 @@ func builtinExtraIndexPresets() []ExtraIndexConfig {
 }
 
 // resolveExtraIndexPresets preserves operator declaration order. A same-name
-// entry overlays the preset so omitted layout fields inherit safe defaults; a
-// canonical-path match remains fully operator-owned for upgrade compatibility.
-// Other enabled presets are appended in catalog order.
+// entry overlays the preset so omitted layout fields inherit safe defaults; an
+// entry on a preset's route claims that route under any name. Other enabled
+// presets are appended in catalog order.
 func resolveExtraIndexPresets(policy ExtraIndexPresets, operator []ExtraIndexConfig) ([]ExtraIndexConfig, error) {
 	presets := builtinExtraIndexPresets()
 	catalog := make(map[string]ExtraIndexConfig, len(presets))
@@ -76,12 +76,10 @@ func resolveExtraIndexPresets(policy ExtraIndexPresets, operator []ExtraIndexCon
 				claimed[key] = true
 				break
 			}
-			// Older configurations may have used a different display name for
-			// the route that later became built in. Treat the canonical route as
-			// operator-owned so an upgrade never appends a duplicate and fails
-			// startup. A route that still points at the preset's upstream also
-			// inherits omitted layout fields; a repurposed route preserves every
-			// operator field.
+			// An operator entry on the preset's route owns it under any name,
+			// so the preset is not appended as a duplicate route. An entry that
+			// still points at the preset's upstream also inherits omitted layout
+			// fields; a repurposed route preserves every operator field.
 			if operatorPath != "" && operatorPath == normalizedExtraIndexRouteIdentity(preset.Path) {
 				if extraIndexUsesPresetUpstream(resolved[index], preset) {
 					resolved[index] = overlayExtraIndexPreset(preset, resolved[index])

@@ -412,7 +412,7 @@ func readDaemonRecord(path string) (daemonRecord, error) {
 	}
 	var record daemonRecord
 	if err := json.Unmarshal(data, &record); err != nil {
-		return daemonRecord{}, fmt.Errorf("legacy or malformed PID-only record is not a safe process identity: %w", err)
+		return daemonRecord{}, fmt.Errorf("malformed daemon record is not a safe process identity: %w", err)
 	}
 	if record.Version != daemonRecordVersion || record.PID <= 0 || strings.TrimSpace(record.ProcessIdentity) == "" {
 		return daemonRecord{}, errors.New("invalid daemon record fields")
@@ -491,18 +491,4 @@ func daemonBaseEnvironment() []string {
 		}
 	}
 	return environment
-}
-
-// readPID remains a compatibility helper for tests and diagnostics. Production
-// stop/start paths intentionally require the full structured daemon record.
-func readPID(path string) (int, error) {
-	record, err := readDaemonRecord(path)
-	if err == nil {
-		return record.PID, nil
-	}
-	data, readErr := os.ReadFile(path)
-	if readErr != nil {
-		return 0, readErr
-	}
-	return strconv.Atoi(strings.TrimSpace(string(data)))
 }

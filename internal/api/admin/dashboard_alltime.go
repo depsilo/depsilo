@@ -70,7 +70,7 @@ func (h *DashboardHandler) allTimeStart(ctx context.Context) (time.Time, bool, e
 		// over a time column as text, which does not scan into time.Time.
 		var first []db.AccessLog
 		if err := database.Select("created_at").
-			Where("cache_result IN (?, ?) OR cache_result = ''", "hit", "miss").
+			Where("cache_result IN (?, ?)", "hit", "miss").
 			Order("created_at ASC").Limit(1).Find(&first).Error; err != nil {
 			return time.Time{}, false, err
 		}

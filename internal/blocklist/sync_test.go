@@ -544,54 +544,6 @@ func TestSyncFailureKeepsLastGoodData(t *testing.T) {
 	}
 }
 
-func TestEcosystemSyncStatesFallBackToTheRunLevelRecord(t *testing.T) {
-	store := testStore(t)
-	ctx := context.Background()
-	// A database last synced by a release without per-ecosystem state.
-	synced := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
-	if err := store.db.Create(&db.BlocklistSyncState{ID: 1, LastSyncAt: &synced, LastSuccessAt: &synced, LastError: "maven: HTTP 404"}).Error; err != nil {
-		t.Fatal(err)
-	}
-	perEcosystem, err := store.EcosystemSyncStates(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, eco := range SyncedEcosystems() {
-		if state := perEcosystem[eco]; state.LastSuccessAt == nil || !state.LastSuccessAt.Equal(synced) || state.LastError != "maven: HTTP 404" {
-			t.Errorf("%s state = %+v, want the run-level record", eco, state)
-		}
-	}
-}
-
-func TestFirstPartialSyncAfterUpgradeKeepsTheRunLevelSuccess(t *testing.T) {
-	store := testStore(t)
-	ctx := context.Background()
-	// A database last fully synced by a release without per-ecosystem state.
-	synced := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
-	if err := store.db.Create(&db.BlocklistSyncState{ID: 1, LastSyncAt: &synced, LastSuccessAt: &synced}).Error; err != nil {
-		t.Fatal(err)
-	}
-	result := SyncResult{Refreshed: map[string]int64{}, Failed: map[string]error{"maven": errors.New("timeout")}}
-	for _, eco := range SyncedEcosystems() {
-		if eco != "maven" {
-			result.Refreshed[eco] = 1
-		}
-	}
-	if err := store.RecordSync(ctx, result, 0); err != nil {
-		t.Fatal(err)
-	}
-	perEcosystem, err := store.EcosystemSyncStates(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if maven := perEcosystem["maven"]; maven.LastSuccessAt == nil || !maven.LastSuccessAt.Equal(synced) || maven.LastError != "timeout" {
-		t.Errorf("maven state = %+v, want the earlier run-level success kept with the new failure", maven)
-	}
-	if npm := perEcosystem["npm"]; npm.LastSuccessAt == nil || !npm.LastSuccessAt.After(synced) || npm.LastError != "" {
-		t.Errorf("npm state = %+v, want refreshed by this run", npm)
-	}
-}
-
 func TestEcosystemAddedAfterPerEcosystemSyncStartsNeverSynced(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()

@@ -166,8 +166,6 @@ export default function AdminApp() {
         {adminRouteManifest.map(route => route.index
           ? <Route key={route.id} index element={routeElements[route.id]} />
           : <Route key={route.id} path={route.path} element={route.requiresAdmin ? <RequireAdministrator>{routeElements[route.id]}</RequireAdministrator> : routeElements[route.id]} />)}
-        {/* Bandwidth reporting merged into the Dashboard; keep the legacy URL working. */}
-        <Route path="bandwidth" element={<Navigate to="/admin" replace />} />
         <Route path="*" element={<RouteNotFound area="admin" />} />
       </Route>
     </Routes>

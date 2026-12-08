@@ -10,9 +10,8 @@ function shortHash(hash: string) {
 }
 
 // AuditIntegrityNotice recomputes the tamper-evident audit chain and shows the
-// result: verified head, the pre-chain prefix (rows written before schema v8),
-// the retention base the retained chain starts from, or the exact row where
-// the chain stopped matching.
+// result: verified head, the retention base the retained chain starts from, or
+// the exact row where the chain stopped matching.
 export default function AuditIntegrityNotice() {
   const { t, i18n } = useTranslation()
   const query = useQuery({
@@ -101,9 +100,6 @@ export default function AuditIntegrityNotice() {
               head: report.head_id ?? 0,
               hash: shortHash(report.head_hash ?? ''),
             })}
-          {report.unchained_rows > 0
-            ? ` · ${t('auditIntegrity.preChain', { count: report.unchained_rows.toLocaleString() })}`
-            : ''}
           {report.base_created_at && !fullyPruned
             ? ` · ${t('auditIntegrity.pruned', { id: report.base_id ?? 0, time: baseTime })}`
             : ''}

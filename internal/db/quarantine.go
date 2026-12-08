@@ -38,8 +38,7 @@ func (PackageTimestamp) TableName() string { return "package_timestamp" }
 // the approval, they revoke via the admin UI.
 //
 // Reason is mandatory at the admin-handler layer; the DB allows empty
-// strings only so that legacy / programmatic inserts (config-based
-// pre-seeding) work without a migration headache.
+// strings so that programmatic inserts work.
 type ApprovedVersion struct {
 	ID         uint      `gorm:"primarykey" json:"id"`
 	Ecosystem  string    `gorm:"size:32;uniqueIndex:idx_approved_eco_pkg_ver,priority:1" json:"ecosystem"`

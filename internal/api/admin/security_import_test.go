@@ -37,7 +37,6 @@ func newSecurityImportTestDB(t *testing.T) *gorm.DB {
 	if err := database.AutoMigrate(
 		&db.Vulnerability{},
 		&db.VulnerabilityCheck{},
-		&db.SecurityPolicy{},
 		&db.PackageRule{},
 	); err != nil {
 		t.Fatal(err)

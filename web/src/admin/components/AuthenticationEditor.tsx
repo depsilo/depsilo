@@ -164,7 +164,7 @@ export default function AuthenticationEditor({ source, creating, configWritable,
         {source.effective?.enabled && <p className="mt-1 break-all text-sm text-muted-foreground">{source.effective.issuer}</p>}
       </div>{!creating && <Button variant="outline" size="sm" disabled={fetching || busy || checking || dirty} onClick={refresh}><Icon name="refresh" size="sm" />{t('now.refresh')}</Button>}
     </section>
-    {state.pending_restart && <Alert variant="warning"><AlertDescription>{t('authentication.pendingRestart')}{source.effective?.enabled && <span className="block">{t(source.sessions_will_reset === false ? 'authentication.sessionsPreserved' : 'authentication.sessionsReset')}</span>}</AlertDescription></Alert>}
+    {state.pending_restart && <Alert variant="warning"><AlertDescription>{t('authentication.pendingRestart')}{source.effective?.enabled && <span className="block">{t(source.sessions_will_reset ? 'authentication.sessionsReset' : 'authentication.sessionsPreserved')}</span>}</AlertDescription></Alert>}
     {saved && <Alert variant="success"><AlertDescription>{t('authentication.saved')}</AlertDescription></Alert>}
     {stale && <Alert variant="warning"><AlertDescription>{t('authentication.stale')} <Button variant="link" size="sm" disabled={fetching || busy} onClick={refresh}>{t('now.refresh')}</Button></AlertDescription></Alert>}
     {!canManageCredentials && <Alert variant="info"><AlertDescription>{t('authentication.localAdminRequired')}</AlertDescription></Alert>}

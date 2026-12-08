@@ -10,7 +10,10 @@ test('expired session and failed login stay in-app, then return to the deep link
   })
   await mockAdminApi(page, {
     'GET /api/v1/auth/me': () => authenticated
-      ? { id: 1, username: 'admin', role: 'admin', enabled: true, auth_method: 'jwt', token_permissions: null, can_write: true }
+      ? {
+          id: 1, username: 'admin', role: 'admin', enabled: true, auth_method: 'jwt', token_permissions: null, can_write: true,
+          permission_source: 'local', login_method: 'password', can_manage_credentials: true,
+        }
       : { status: 401, body: { code: 'UNAUTHORIZED', message: 'session expired' } },
     'POST /api/v1/auth/login': async (request: Request) => {
       expect(request.headers().authorization).toBeUndefined()
@@ -106,7 +109,7 @@ test('leaving Login cancels the pending request without pulling the user back', 
 test('single-page setup explains invalid credentials without disabling the primary action', async ({ page }) => {
   let setupRequests = 0
   await mockAdminApi(page, {
-    'GET /api/v1/setup/status': { needs_setup: true, token_required: false },
+    'GET /api/v1/setup/status': { needs_setup: true, token_required: false, listen_port: 23333, token_command: 'depsilo setup token', config_exists: false },
     'POST /api/v1/setup/complete': () => {
       setupRequests += 1
       return { status: 500, body: { code: 'UNEXPECTED_REQUEST' } }
@@ -116,8 +119,7 @@ test('single-page setup explains invalid credentials without disabling the prima
   await page.goto('/admin')
   await expect(page.getByRole('region', { name: '获取初始化令牌' })).toHaveCount(0)
   await expect(page.getByLabel('初始化令牌', { exact: true })).toHaveCount(0)
-  // A server that predates listen_port and config_exists: the default port
-  // and no notice about an existing configuration file.
+  // The default port and no notice about an existing configuration file.
   await expect(page.locator('summary').filter({ hasText: '高级设置' })).toContainText('端口 23333')
   await expect(page.getByRole('note')).toHaveCount(0)
   // The test server is on loopback, where plain HTTP never leaves the machine.
@@ -186,7 +188,7 @@ for (const labels of [
     await page.setViewportSize({ width: 320, height: 800 })
     await setUiPreferences(page, 'light', labels.locale)
     await mockAdminApi(page, {
-      'GET /api/v1/setup/status': { needs_setup: true, token_required: true },
+      'GET /api/v1/setup/status': { needs_setup: true, token_required: true, listen_port: 23333, token_command: 'depsilo setup token', config_exists: false },
       'POST /api/v1/setup/complete': {
         status: 403,
         body: { code: 'BOOTSTRAP_TOKEN_REQUIRED', message: 'A valid bootstrap token is required to complete initial setup' },
@@ -261,7 +263,7 @@ for (const viewport of [{ width: 390, height: 844 }]) {
     await setUiPreferences(page, 'light', 'zh')
     await mockAdminApi(page, {
       // A reopened setup shows the config.toml notice above the fields.
-      'GET /api/v1/setup/status': { needs_setup: true, token_required: true, listen_port: 23333, config_exists: true },
+      'GET /api/v1/setup/status': { needs_setup: true, token_required: true, listen_port: 23333, config_exists: true, token_command: 'depsilo setup token' },
       'POST /api/v1/setup/complete': {
         status: 403,
         body: { code: 'BOOTSTRAP_TOKEN_REQUIRED', message: 'A valid bootstrap token is required to complete initial setup' },
@@ -286,7 +288,7 @@ for (const viewport of [{ width: 390, height: 844 }]) {
 test('setup explains the failures an operator can act on in the page language', async ({ page }) => {
   let failure = { status: 500, body: { code: 'UNSET', message: 'unset' } }
   await mockAdminApi(page, {
-    'GET /api/v1/setup/status': { needs_setup: true, token_required: true },
+    'GET /api/v1/setup/status': { needs_setup: true, token_required: true, listen_port: 23333, token_command: 'depsilo setup token', config_exists: false },
     'POST /api/v1/setup/complete': () => failure,
   })
 
@@ -326,7 +328,7 @@ test('setup starts from the listening port and warns before replacing a configur
   let submittedPort: number | undefined
   await page.clock.install()
   await mockAdminApi(page, {
-    'GET /api/v1/setup/status': { needs_setup: true, token_required: false, listen_port: 24646, config_exists: true },
+    'GET /api/v1/setup/status': { needs_setup: true, token_required: false, listen_port: 24646, config_exists: true, token_command: 'depsilo setup token --port 24646' },
     'POST /api/v1/auth/login': { status: 401, body: { code: 'UNAUTHORIZED' } },
     'POST /api/v1/setup/complete': (request: Request) => {
       submittedPort = (request.postDataJSON() as { server: { port: number } }).server.port
@@ -355,7 +357,7 @@ test('the local token command names a listening port other than the default', as
   // `depsilo serve --port 24646`: the bare command would ask port 23333 and
   // print nothing, or the token of another instance pending setup there.
   await mockAdminApi(page, {
-    'GET /api/v1/setup/status': { needs_setup: true, token_required: true, listen_port: 24646 },
+    'GET /api/v1/setup/status': { needs_setup: true, token_required: true, listen_port: 24646, token_command: 'depsilo setup token --port 24646', config_exists: false },
   })
 
   await page.goto('/admin')
@@ -374,7 +376,7 @@ test('the local token command names a listener that 127.0.0.1 does not reach', a
   await mockAdminApi(page, {
     'GET /api/v1/setup/status': {
       needs_setup: true, token_required: true, listen_port: 24646,
-      token_command: 'depsilo setup token --port 24646 --host ::1',
+      token_command: 'depsilo setup token --port 24646 --host ::1', config_exists: false,
     },
   })
 
@@ -403,7 +405,7 @@ for (const labels of [
     await page.setViewportSize({ width: 320, height: 800 })
     await setUiPreferences(page, 'light', labels.locale)
     await mockAdminApi(page, {
-      'GET /api/v1/setup/status': { needs_setup: true, token_required: true, listen_port: 23333 },
+      'GET /api/v1/setup/status': { needs_setup: true, token_required: true, listen_port: 23333, token_command: 'depsilo setup token', config_exists: false },
     })
 
     await page.goto('/admin')
@@ -423,7 +425,7 @@ for (const labels of [
 test('single-page setup passes axe with advanced settings exposed', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await mockAdminApi(page, {
-    'GET /api/v1/setup/status': { needs_setup: true, token_required: true, listen_port: 23333, config_exists: true },
+    'GET /api/v1/setup/status': { needs_setup: true, token_required: true, listen_port: 23333, config_exists: true, token_command: 'depsilo setup token' },
   })
 
   await page.goto('/admin')
@@ -442,7 +444,7 @@ test('single-page setup submits secure defaults and recovers after a reconnect t
   const healthURLs: string[] = []
   await page.clock.install()
   await mockAdminApi(page, {
-    'GET /api/v1/setup/status': { needs_setup: true, token_required: true },
+    'GET /api/v1/setup/status': { needs_setup: true, token_required: true, listen_port: 23333, token_command: 'depsilo setup token', config_exists: false },
     'POST /api/v1/auth/login': { status: 401, body: { code: 'UNAUTHORIZED' } },
     'POST /api/v1/setup/complete': async (request: Request) => {
       expect(request.headers()['x-depsilo-bootstrap-token']).toBe('bootstrap-token-from-log')
@@ -524,7 +526,7 @@ test('setup that needs a manual restart reports success and waits for the operat
   let healthRequests = 0
   await page.clock.install()
   await mockAdminApi(page, {
-    'GET /api/v1/setup/status': { needs_setup: true, token_required: false },
+    'GET /api/v1/setup/status': { needs_setup: true, token_required: false, listen_port: 23333, token_command: 'depsilo setup token', config_exists: false },
     'POST /api/v1/auth/login': { status: 401, body: { code: 'UNAUTHORIZED' } },
     // Windows cannot replace the running process, so the server asks for a restart.
     'POST /api/v1/setup/complete': {
@@ -572,7 +574,7 @@ test('setup over plain HTTP from another machine says that the credentials are s
     }
   })
   await mockAdminApi(page, {
-    'GET /api/v1/setup/status': { needs_setup: true, token_required: true },
+    'GET /api/v1/setup/status': { needs_setup: true, token_required: true, listen_port: 23333, token_command: 'depsilo setup token', config_exists: false },
   })
 
   await page.goto('http://depsilo.example.test/admin')
@@ -608,7 +610,7 @@ for (const publicOrigin of ['https://depsilo.example.test', 'https://depsilo.exa
       }
     })
     await mockAdminApi(page, {
-      'GET /api/v1/setup/status': { needs_setup: true, token_required: false },
+      'GET /api/v1/setup/status': { needs_setup: true, token_required: false, listen_port: 23333, token_command: 'depsilo setup token', config_exists: false },
       'POST /api/v1/setup/complete': {
         status: 'ok',
         reconnect_url: 'http://127.0.0.1:23333/',
@@ -636,7 +638,7 @@ for (const publicOrigin of ['https://depsilo.example.test', 'https://depsilo.exa
 
 test('before setup the Portal opens directly and only Admin asks for the administrator', async ({ page }) => {
   await mockAdminApi(page, {
-    'GET /api/v1/setup/status': { needs_setup: true, token_required: false },
+    'GET /api/v1/setup/status': { needs_setup: true, token_required: false, listen_port: 23333, token_command: 'depsilo setup token', config_exists: false },
   })
 
   await page.goto('/')

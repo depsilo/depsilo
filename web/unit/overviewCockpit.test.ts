@@ -18,7 +18,6 @@ import {
 function point(bucket: number, overrides: Partial<DashboardTrendPoint> = {}): DashboardTrendPoint {
   return {
     bucket,
-    date: '',
     requests: 0,
     hits: 0,
     misses: 0,
@@ -242,7 +241,7 @@ describe('buildAttentionItems', () => {
     const items = buildAttentionItems({
       status: health,
       suggestionsTotal: 12,
-      security: { total_vulnerabilities: 30, affected_packages: 4, by_severity: { critical: 2 }, auto_blocked_count: 0, last_scan_at: null, scan_in_progress: false },
+      security: { total_vulnerabilities: 30, affected_packages: 4, by_severity: { critical: 2 }, last_scan_at: null, scan_in_progress: false },
     })
     expect(health.health).toBe('healthy')
     expect(items).toEqual([{ kind: 'security', key: 'security', tone: 'info', suggestions: 12, affectedPackages: 4, critical: 2 }])

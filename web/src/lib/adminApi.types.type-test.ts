@@ -31,13 +31,11 @@ import type {
   SecurityBaseQuery,
   SecurityImportResponse,
   SecurityPackagePage,
-  SecurityPolicy,
   SecurityQuery,
   SecurityScanResponse,
   SecuritySuggestionPage,
   SecurityVulnerabilityPage,
   UpdateProjectRequest,
-  UpdateSecurityPolicyRequest,
   UpstreamMutationRequest,
 } from './adminApi.types'
 
@@ -67,14 +65,11 @@ export type ApproveSuggestionContract = Assert<Equal<ResponseData<typeof adminAp
 export type DismissSuggestionContract = Assert<Equal<ResponseData<typeof adminApi.dismissSuggestion>, DismissSuggestionResponse>>
 export type SecurityScanContract = Assert<Equal<ResponseData<typeof adminApi.triggerSecurityScan>, SecurityScanResponse>>
 export type SecurityImportContract = Assert<Equal<ResponseData<typeof adminApi.importVulnerabilities>, SecurityImportResponse>>
-export type PolicyContract = Assert<Equal<ResponseData<typeof adminApi.listSecurityPolicies>, SecurityPolicy[]>>
-export type UpdatePolicyContract = Assert<Equal<ResponseData<typeof adminApi.updateSecurityPolicy>, SecurityPolicy>>
 export type SecurityQueryContract = Assert<Equal<FirstArg<typeof adminApi.listVulnerabilities>, SecurityQuery>>
 export type VulnerablePackagesQueryContract = Assert<Equal<FirstArg<typeof adminApi.listVulnerablePackages>, SecurityBaseQuery>>
 export type SuggestionsQueryContract = Assert<Equal<FirstArg<typeof adminApi.listSuggestions>, SecurityBaseQuery>>
 export type ApproveSuggestionInputContract = Assert<Equal<SecondArg<typeof adminApi.approveSuggestion>, ApproveSuggestionRequest>>
 export type SecurityImportInputContract = Assert<Equal<FirstArg<typeof adminApi.importVulnerabilities>, FormData>>
-export type UpdatePolicyInputContract = Assert<Equal<SecondArg<typeof adminApi.updateSecurityPolicy>, UpdateSecurityPolicyRequest>>
 
 export type ProjectsContract = Assert<Equal<ResponseData<typeof adminApi.listProjects>, ProjectListResponse>>
 export type CreateProjectContract = Assert<Equal<ResponseData<typeof adminApi.createProject>, CreateProjectResponse>>

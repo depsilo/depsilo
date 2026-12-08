@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/url"
@@ -199,7 +200,7 @@ func Open(driver, dsn string) (*gorm.DB, error) {
 // CurrentSchemaVersion is the newest database schema understood by this
 // binary. Every schema-changing release must add a numbered migration rather
 // than relying on GORM to infer an upgrade from the latest model definitions.
-const CurrentSchemaVersion = 19
+const CurrentSchemaVersion = 20
 
 type schemaMigrationRecord struct {
 	Version   int       `gorm:"primaryKey;autoIncrement:false"`
@@ -216,48 +217,31 @@ type schemaMigration struct {
 }
 
 var schemaMigrations = []schemaMigration{
-	{version: 1, name: "baseline", apply: migrateBaselineSchema},
-	{version: 2, name: "user credential version", apply: migrateUserCredentialVersion},
-	{version: 3, name: "package policy and identity dialects", apply: migratePackageRuleDialects},
-	{version: 4, name: "request diagnostics", apply: migrateRequestDiagnostics},
-	{version: 5, name: "measured origin traffic", apply: migrateOriginTraffic},
-	{version: 6, name: "freeze snapshots", apply: migrateSnapshots},
-	{version: 7, name: "siem audit exporters", apply: migrateAuditExporters},
-	{version: 8, name: "tamper-evident audit chain", apply: migrateAuditChain},
-	{version: 9, name: "docker image observations", apply: migrateDockerObservations},
-	{version: 10, name: "cascade upstream egress", apply: migrateCascadeUpstreamEgress},
-	{version: 11, name: "lifetime dependency usage", apply: migrateDependencyUsage},
-	{version: 12, name: "external login identities and sessions", apply: migrateExternalIdentities},
-	{version: 13, name: "durable dependency distribution catalog", apply: migrateDistributionCatalog},
-	{version: 14, name: "signed dependency transfer provenance", apply: migrateDistributionProvenance},
-	{version: 15, name: "vulnerability detail revision", apply: migrateVulnerabilityDetailRevision},
-	{version: 16, name: "distribution export usage ledger", apply: migrateDistributionExportUsage},
-	{version: 17, name: "access log archive", apply: migrateAccessLogArchive},
-	{version: 18, name: "distribution serving view", apply: migrateDistributionServing},
-	{version: 19, name: "retire license, trial and export allowance", apply: migrateRetireEntitlement},
+	{version: baselineVersion, name: baselineName, apply: migrateBaseline},
 }
 
-// AutoMigrate applies each numbered schema migration exactly once. Databases
-// created before the migration ledger are treated as version zero, so the
-// baseline migration remains an idempotent upgrade path for existing installs.
-// A database written by a newer binary is rejected to prevent a downgrade from
-// silently mutating a schema it does not understand.
+// errPreBaselineDatabase refuses a database created before the schema
+// baseline: the earlier migrations were squashed into it while Depsilo had no
+// users to migrate.
+var errPreBaselineDatabase = errors.New("this database was created by a Depsilo release before the current schema baseline, and its upgrade path was removed; start from an empty state directory")
+
+// AutoMigrate applies each numbered schema migration exactly once, starting
+// with the baseline on a new database. A database created before the baseline,
+// or written by a newer binary, is refused instead of being changed.
 func AutoMigrate(database *gorm.DB) error {
-	// Only a truly empty SQLite database has complete lifetime coverage. A
-	// pre-ledger legacy database or interrupted migration is historical unknown.
 	var existingTables int64
-	if err := database.Raw("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").Scan(&existingTables).Error; err != nil {
+	if err := database.Raw("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> ?", schemaMigrationRecord{}.TableName()).Scan(&existingTables).Error; err != nil {
 		return fmt.Errorf("inspect initial database: %w", err)
 	}
 	if err := database.AutoMigrate(&schemaMigrationRecord{}); err != nil {
 		return fmt.Errorf("create schema migration ledger: %w", err)
 	}
-
-	var current int
-	if err := database.Model(&schemaMigrationRecord{}).
-		Select("COALESCE(MAX(version), 0)").
-		Scan(&current).Error; err != nil {
-		return fmt.Errorf("read database schema version: %w", err)
+	current, err := RecordedSchemaVersion(database)
+	if err != nil {
+		return err
+	}
+	if current == 0 && existingTables > 0 {
+		return errPreBaselineDatabase
 	}
 	if current > CurrentSchemaVersion {
 		return fmt.Errorf(
@@ -281,17 +265,6 @@ func AutoMigrate(database *gorm.DB) error {
 		}
 		current = migration.version
 	}
-
-	// These checks are deliberately repeatable. Besides upgrading old schemas,
-	// they repair interrupted index swaps and rows left partially backfilled by
-	// older binaries. Keeping them outside the one-shot ledger means a later
-	// startup can heal that drift without pretending a new schema version exists.
-	if err := ensureCurrentSchemaInvariants(database); err != nil {
-		return err
-	}
-	if existingTables == 0 {
-		return writeDependencyUsageRecord(database, dependencyUsageRecord{DependencyUsage: DependencyUsage{State: DependencyNeverUsed}})
-	}
 	return nil
 }
 
@@ -314,6 +287,16 @@ func RecordedSchemaVersion(database *gorm.DB) (int, error) {
 		Scan(&current).Error; err != nil {
 		return 0, fmt.Errorf("read database schema version: %w", err)
 	}
+	if current == 0 {
+		return 0, nil
+	}
+	var baseline schemaMigrationRecord
+	if err := database.Where("version = ?", baselineVersion).Limit(1).Find(&baseline).Error; err != nil {
+		return 0, fmt.Errorf("read database schema baseline: %w", err)
+	}
+	if baseline.Version != baselineVersion || baseline.Name != baselineName {
+		return 0, errPreBaselineDatabase
+	}
 	return current, nil
 }
 
@@ -332,20 +315,4 @@ func applySchemaMigration(database *gorm.DB, migration schemaMigration, appliedA
 		}
 		return nil
 	})
-}
-
-func ensureCurrentSchemaInvariants(database *gorm.DB) error {
-	if err := ensureSchemaV1Invariants(database); err != nil {
-		return err
-	}
-	if err := ensureSchemaV2Invariants(database); err != nil {
-		return err
-	}
-	if err := ensureSchemaV3Invariants(database); err != nil {
-		return err
-	}
-	if err := ensureSchemaV4Invariants(database); err != nil {
-		return err
-	}
-	return ensureSchemaV5Invariants(database)
 }

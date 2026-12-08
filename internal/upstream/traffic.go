@@ -18,7 +18,7 @@ type TrafficMeter interface {
 	ObserveOriginBytes(n int64)
 }
 
-// routedTrafficMeter adds transport attribution without requiring legacy
+// routedTrafficMeter adds transport attribution without requiring
 // origin-only observers to change. Historical origin remains an aggregate of
 // direct and cascade fetches, while these counters distinguish the two paths.
 type routedTrafficMeter interface {

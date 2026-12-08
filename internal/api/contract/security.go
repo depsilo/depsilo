@@ -21,7 +21,6 @@ type SecurityDashboard struct {
 	TotalVulnerabilities int64            `json:"total_vulnerabilities"`
 	AffectedPackages     int64            `json:"affected_packages"`
 	BySeverity           map[string]int64 `json:"by_severity" tstype:"{ [severity in SecuritySeverity]?: number }"`
-	AutoBlockedCount     int64            `json:"auto_blocked_count"`
 	LastScanAt           *string          `json:"last_scan_at" tstype:"string | null,required"`
 	ScanInProgress       bool             `json:"scan_in_progress"`
 }
@@ -105,16 +104,4 @@ type SecurityImportResponse struct {
 	Packages   int `json:"packages"`
 	Duplicates int `json:"duplicates"`
 	Skipped    int `json:"skipped"`
-}
-
-// SecurityPolicy is one ecosystem's advisory policy. GET
-// /admin/security/policies answers an array of these.
-type SecurityPolicy struct {
-	ID               uint      `json:"id"`
-	Ecosystem        string    `json:"ecosystem"`
-	AutoBlockEnabled bool      `json:"auto_block_enabled"`
-	MinCVSSScore     float32   `json:"min_cvss_score"`
-	CreatedBy        string    `json:"created_by"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
 }

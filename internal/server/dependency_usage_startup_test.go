@@ -27,7 +27,7 @@ func TestStartServerRejectsUnrecordableUsageObservation(t *testing.T) {
 	// are served. Refuse dirty markers but allow shutdown to save unknown.
 	if err := database.Exec(`CREATE TRIGGER reject_usage_session
 BEFORE INSERT ON control_plane_states
-WHEN NEW.key = 'dependency_usage_v11' AND json_extract(NEW.value, '$.in_progress') = 1
+WHEN NEW.key = 'dependency_usage' AND json_extract(NEW.value, '$.in_progress') = 1
 BEGIN SELECT RAISE(FAIL, 'cannot start observation'); END`).Error; err != nil {
 		t.Fatal(err)
 	}

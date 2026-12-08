@@ -33,15 +33,11 @@ func (f resolverFunc) Lookup(_ context.Context, pkg, version string) (time.Time,
 // deterministic.
 func newChecker(t *testing.T, cfg Config, reg resolvers.Registry, now time.Time) *Checker {
 	t.Helper()
-	ageGateEnabled := len(cfg.MinReleaseAge) > 0
-	if cfg.MinReleaseAgeEnabled != nil {
-		ageGateEnabled = *cfg.MinReleaseAgeEnabled
-	}
+	ageGateEnabled := cfg.MinReleaseAgeEnabled
 	// Production NewPolicy rejects every positive threshold until timestamp
 	// source provenance is wired. Checker tests inject that completed seam so
 	// the decision engine itself retains coverage without opening a config path.
-	disabled := false
-	cfg.MinReleaseAgeEnabled = &disabled
+	cfg.MinReleaseAgeEnabled = false
 	p, err := NewPolicy(cfg)
 	if err != nil {
 		t.Fatalf("NewPolicy: %v", err)
@@ -77,9 +73,8 @@ func TestChecker_RejectsServeLastEligible(t *testing.T) {
 
 func TestChecker_CheckWithProvenanceUsesAuthenticatedTimestamp(t *testing.T) {
 	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
-	enabled := true
 	c := newChecker(t, Config{
-		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"npm": "168h"},
 	}, nil, now)
 	const sourceID = "c291cmNlLWJvdW5kLW5wbQ"
@@ -128,9 +123,8 @@ func TestChecker_CheckWithProvenanceUsesAuthenticatedTimestamp(t *testing.T) {
 
 func TestChecker_DependencySetSkipsReleaseAgeButNotBlocklist(t *testing.T) {
 	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
-	enabled := true
 	c := newChecker(t, Config{
-		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"pypi": "168h"},
 	}, nil, now)
 	set := Provenance{SourceID: "distribution:python@v1", Kind: ProvenanceKindDependencySet}
@@ -157,11 +151,10 @@ func TestChecker_EcosystemDisabled(t *testing.T) {
 }
 
 func TestChecker_ExplicitDisableSkipsPositiveThreshold(t *testing.T) {
-	enabled := false
 	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
 	calls := 0
 	c := newChecker(t, Config{
-		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAgeEnabled: false,
 		MinReleaseAge:        map[string]string{"npm": "7d"},
 	}, resolvers.Registry{
 		"npm": resolverFunc(func(_, _ string) (time.Time, error) {
@@ -184,7 +177,8 @@ func TestChecker_BlocksUnderThreshold(t *testing.T) {
 	// Published 2 days ago, threshold 7d → block.
 	publishedAt := now.Add(-2 * 24 * time.Hour)
 	c := newChecker(t, Config{
-		MinReleaseAge: map[string]string{"npm": "7d"},
+		MinReleaseAgeEnabled: true,
+		MinReleaseAge:        map[string]string{"npm": "7d"},
 	}, resolvers.Registry{
 		"npm": canned{t: publishedAt},
 	}, now)
@@ -222,7 +216,8 @@ func TestChecker_AllowsOverThreshold(t *testing.T) {
 	// Published 30 days ago, threshold 7d → allow.
 	publishedAt := now.Add(-30 * 24 * time.Hour)
 	c := newChecker(t, Config{
-		MinReleaseAge: map[string]string{"npm": "7d"},
+		MinReleaseAgeEnabled: true,
+		MinReleaseAge:        map[string]string{"npm": "7d"},
 	}, resolvers.Registry{
 		"npm": canned{t: publishedAt},
 	}, now)
@@ -243,8 +238,9 @@ func TestChecker_AllowlistBypass(t *testing.T) {
 	// Published 1 minute ago — would normally be blocked.
 	publishedAt := now.Add(-1 * time.Minute)
 	c := newChecker(t, Config{
-		MinReleaseAge: map[string]string{"npm": "7d"},
-		Allow:         []string{"npm:@scope/internal-*"},
+		MinReleaseAgeEnabled: true,
+		MinReleaseAge:        map[string]string{"npm": "7d"},
+		Allow:                []string{"npm:@scope/internal-*"},
 	}, resolvers.Registry{
 		"npm": canned{t: publishedAt},
 	}, now)
@@ -267,7 +263,8 @@ func TestChecker_AdminApprovalBypass(t *testing.T) {
 	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
 	publishedAt := now.Add(-1 * time.Hour)
 	c := newChecker(t, Config{
-		MinReleaseAge: map[string]string{"npm": "7d"},
+		MinReleaseAgeEnabled: true,
+		MinReleaseAge:        map[string]string{"npm": "7d"},
 	}, resolvers.Registry{
 		"npm": canned{t: publishedAt},
 	}, now)
@@ -297,8 +294,9 @@ func TestChecker_UpstreamUnavailable_AlwaysAllows(t *testing.T) {
 	// build whenever pypi.org has a bad day."
 	failClosed := true
 	c := newChecker(t, Config{
-		MinReleaseAge: map[string]string{"npm": "7d"},
-		FailClosed:    &failClosed,
+		MinReleaseAgeEnabled: true,
+		MinReleaseAge:        map[string]string{"npm": "7d"},
+		FailClosed:           &failClosed,
 	}, resolvers.Registry{
 		"npm": canned{err: resolvers.ErrUpstreamUnavailable},
 	}, now)
@@ -313,8 +311,9 @@ func TestChecker_NotFound_FailClosed_Blocks(t *testing.T) {
 	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
 	failClosed := true
 	c := newChecker(t, Config{
-		MinReleaseAge: map[string]string{"npm": "7d"},
-		FailClosed:    &failClosed,
+		MinReleaseAgeEnabled: true,
+		MinReleaseAge:        map[string]string{"npm": "7d"},
+		FailClosed:           &failClosed,
 	}, resolvers.Registry{
 		"npm": canned{err: resolvers.ErrNotFound},
 	}, now)
@@ -335,8 +334,9 @@ func TestChecker_NotFound_FailOpen_Allows(t *testing.T) {
 	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
 	failOpen := false
 	c := newChecker(t, Config{
-		MinReleaseAge: map[string]string{"npm": "7d"},
-		FailClosed:    &failOpen,
+		MinReleaseAgeEnabled: true,
+		MinReleaseAge:        map[string]string{"npm": "7d"},
+		FailClosed:           &failOpen,
 	}, resolvers.Registry{
 		"npm": canned{err: resolvers.ErrNotFound},
 	}, now)
@@ -350,8 +350,9 @@ func TestChecker_NotFound_FailOpen_Allows(t *testing.T) {
 func TestChecker_UnsupportedEcosystemPositiveThresholdIsRejectedAtStartup(t *testing.T) {
 	failClosed := true
 	_, err := NewPolicy(Config{
-		MinReleaseAge: map[string]string{"exotic": "1d"}, // configured but no resolver
-		FailClosed:    &failClosed,
+		MinReleaseAgeEnabled: true,
+		MinReleaseAge:        map[string]string{"exotic": "1d"}, // configured but no resolver
+		FailClosed:           &failClosed,
 	})
 	if err == nil || !strings.Contains(err.Error(), "not supported safely") {
 		t.Fatalf("NewPolicy unsupported positive threshold error = %v", err)
@@ -365,7 +366,8 @@ func TestChecker_EmptyVersion_Allows(t *testing.T) {
 	// default for a bug in our caller.
 	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
 	c := newChecker(t, Config{
-		MinReleaseAge: map[string]string{"npm": "7d"},
+		MinReleaseAgeEnabled: true,
+		MinReleaseAge:        map[string]string{"npm": "7d"},
 	}, resolvers.Registry{
 		"npm": canned{err: errors.New("should not be called")},
 	}, now)
@@ -380,7 +382,8 @@ func TestChecker_OnBlockHookPanicIsRecovered(t *testing.T) {
 	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
 	publishedAt := now.Add(-2 * 24 * time.Hour)
 	c := newChecker(t, Config{
-		MinReleaseAge: map[string]string{"npm": "7d"},
+		MinReleaseAgeEnabled: true,
+		MinReleaseAge:        map[string]string{"npm": "7d"},
 	}, resolvers.Registry{
 		"npm": canned{t: publishedAt},
 	}, now)
@@ -504,8 +507,9 @@ func TestChecker_AgeWarnModeServesAndRecords(t *testing.T) {
 	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
 	publishedAt := now.Add(-24 * time.Hour)
 	c := newChecker(t, Config{
-		Mode:          "warn",
-		MinReleaseAge: map[string]string{"npm": "7d"},
+		MinReleaseAgeEnabled: true,
+		Mode:                 "warn",
+		MinReleaseAge:        map[string]string{"npm": "7d"},
 	}, resolvers.Registry{"npm": canned{t: publishedAt}}, now)
 
 	d := c.Check(context.Background(), "npm", "lodash", "4.17.99", "10.0.0.1")
@@ -524,9 +528,10 @@ func TestChecker_AgeWarnModeFailClosedServes(t *testing.T) {
 	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
 	failClosed := true
 	c := newChecker(t, Config{
-		Mode:          "warn",
-		MinReleaseAge: map[string]string{"npm": "7d"},
-		FailClosed:    &failClosed,
+		MinReleaseAgeEnabled: true,
+		Mode:                 "warn",
+		MinReleaseAge:        map[string]string{"npm": "7d"},
+		FailClosed:           &failClosed,
 	}, resolvers.Registry{"npm": canned{err: resolvers.ErrNotFound}}, now)
 
 	d := c.Check(context.Background(), "npm", "ghostpkg", "1.0.0", "10.0.0.1")
@@ -544,7 +549,8 @@ func TestChecker_MalwareOverrideFallsThroughToQuarantine(t *testing.T) {
 	// also 1 day old with a 7d threshold, so quarantine still blocks.
 	publishedAt := now.Add(-24 * time.Hour)
 	c := newChecker(t, Config{
-		MinReleaseAge: map[string]string{"npm": "7d"},
+		MinReleaseAgeEnabled: true,
+		MinReleaseAge:        map[string]string{"npm": "7d"},
 	}, resolvers.Registry{"npm": canned{t: publishedAt}}, now)
 	c.SetBlocklist(fakeBlocklist{
 		match:      &BlocklistMatch{SourceID: "MAL-2026-8888", Summary: "false positive"},

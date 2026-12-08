@@ -55,9 +55,9 @@ func newOIDCAPI(t *testing.T, enabled bool) (*gin.Engine, *gorm.DB, config.AuthC
 	r.GET("/api/v1/auth/providers", h.Providers)
 	r.POST("/api/v1/auth/oidc/start", h.Start)
 	r.GET("/api/v1/auth/oidc/:provider_id/callback", h.Callback)
-	r.POST("/api/v1/auth/oidc/complete", middleware.OptionalLogoutPrincipal(auth.JWTSecret, database), h.Complete)
-	r.POST("/api/v1/auth/oidc/resolve", h.Resolve)
-	r.POST("/api/v1/auth/oidc/cancel", h.Cancel)
+	r.POST("/api/v1/auth/identity/complete", middleware.OptionalLogoutPrincipal(auth.JWTSecret, database), h.Complete)
+	r.POST("/api/v1/auth/identity/resolve", h.Resolve)
+	r.POST("/api/v1/auth/identity/cancel", h.Cancel)
 	g := r.Group("/api/v1/auth", middleware.JWTOnly(auth.JWTSecret, database))
 	g.GET("/identities", h.Identities)
 	g.POST("/identities/link", h.Link)
@@ -122,7 +122,7 @@ func TestOIDCAPIProviderAndBrowserBoundStart(t *testing.T) {
 	if callback.Code != 303 || callback.Header().Get("Location") != "/admin/auth/complete" || strings.Contains(callback.Body.String(), "secret-code") {
 		t.Fatal("callback leaked code or wrong redirect")
 	}
-	complete := oidcRequest(r, "POST", "/api/v1/auth/oidc/complete", `{}`, "", "http://127.0.0.1:18081")
+	complete := oidcRequest(r, "POST", "/api/v1/auth/identity/complete", `{}`, "", "http://127.0.0.1:18081")
 	if complete.Code != 400 || !strings.Contains(complete.Body.String(), "LOGIN_EXPIRED") {
 		t.Fatalf("missing completion: %s", complete.Body)
 	}

@@ -21,7 +21,7 @@ export interface OnboardingSession extends OnboardingScope {
   schemaVersion: 2
   startedAt: string
   afterId: number
-  /** Opaque backend cursor; empty only when delivery evidence is unsupported. */
+  /** Opaque backend cursor for delivery evidence. */
   deliveryAfterId: string
   /** Earliest request seen: a policy block or any access-log request. */
   firstRequest?: OnboardingRequestFields
@@ -101,7 +101,8 @@ function withinSession(event: OnboardingRequestFields, session: OnboardingSessio
 }
 
 export function startOnboardingSession(response: OnboardingStatusResponse, scope: OnboardingScope): OnboardingSession {
-  if (!validTimestamp(response.started_at) || !validID(response.next_after_id) || !validScope({ ...scope })) {
+  if (!validTimestamp(response.started_at) || !validID(response.next_after_id) ||
+      !validDeliveryCursor(response.next_delivery_after_id) || !validScope({ ...scope })) {
     throw new Error('Invalid client connection baseline')
   }
   return {
@@ -109,7 +110,7 @@ export function startOnboardingSession(response: OnboardingStatusResponse, scope
     schemaVersion: 2,
     startedAt: response.started_at,
     afterId: response.next_after_id,
-    deliveryAfterId: validDeliveryCursor(response.next_delivery_after_id) ? response.next_delivery_after_id : '',
+    deliveryAfterId: response.next_delivery_after_id,
   }
 }
 
@@ -124,7 +125,7 @@ export function advanceOnboardingSession(
   const events = (Array.isArray(response.events) ? response.events : [])
     .filter(event => validEvent(event) && event.id > session.afterId && event.id <= response.next_after_id && withinSession(event, session, true))
     .sort((left, right) => left.id - right.id)
-  const canReadDeliveries = validDeliveryCursor(session.deliveryAfterId) && validDeliveryCursor(response.next_delivery_after_id)
+  const canReadDeliveries = validDeliveryCursor(response.next_delivery_after_id)
   const deliveries = (canReadDeliveries && Array.isArray(response.delivery_events) ? response.delivery_events : [])
     .filter(event => validDelivery(event) && withinSession(event, session, true))
     .sort((left, right) => left.id - right.id)
@@ -165,16 +166,16 @@ export function parseOnboardingSession(value: string | null): OnboardingSession 
     const candidate: unknown = JSON.parse(value)
     if (!isRecord(candidate) || candidate.schemaVersion !== 2 || !validScope(candidate) ||
         !validTimestamp(candidate.startedAt) || !validID(candidate.afterId) ||
-        (candidate.deliveryAfterId !== '' && !validDeliveryCursor(candidate.deliveryAfterId))) return null
+        !validDeliveryCursor(candidate.deliveryAfterId)) return null
     const session = candidate as unknown as OnboardingSession
     if (session.firstRequest !== undefined && (!validEvent(session.firstRequest) || !withinSession(session.firstRequest, session, true))) return null
     if (session.latestRequest !== undefined && (!validEvent(session.latestRequest) ||
         !withinSession(session.latestRequest, session, true) || session.latestRequest.id > session.afterId)) return null
     if (session.latestRequest && !session.firstRequest) return null
     if (session.latestDelivery !== undefined && (!validDelivery(session.latestDelivery) ||
-        !withinSession(session.latestDelivery, session, true) || !validDeliveryCursor(session.deliveryAfterId))) return null
+        !withinSession(session.latestDelivery, session, true))) return null
     for (const event of [session.successfulDownload, session.firstCacheHit]) {
-      if (event !== undefined && (!isSuccessfulOnboardingDownload(event) || !withinSession(event, session) || !validDeliveryCursor(session.deliveryAfterId))) return null
+      if (event !== undefined && (!isSuccessfulOnboardingDownload(event) || !withinSession(event, session))) return null
     }
     if (session.firstCacheHit && (!session.successfulDownload || session.firstCacheHit.outcome !== 'hit' ||
         session.firstCacheHit.cache_key !== session.successfulDownload.cache_key)) return null

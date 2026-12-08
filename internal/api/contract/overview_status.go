@@ -163,8 +163,7 @@ type StatsLatencyPoint struct {
 	Requests  int64  `json:"requests"`
 }
 
-// StatsLatencySeries answers GET /api/v1/latency-series, keyed by Upstream ID,
-// or legacy:<name> for probe rows recorded before Upstreams had IDs.
+// StatsLatencySeries answers GET /api/v1/latency-series, keyed by Upstream ID.
 type StatsLatencySeries map[string][]StatsLatencyPoint
 
 // ReadinessState is the service-level readiness verdict.

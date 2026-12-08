@@ -111,9 +111,8 @@ func (h *SecurityHandler) Dashboard(c *gin.Context) {
 		// Automatic blocking is safety-disabled until OSV affected sets have
 		// a lossless native policy representation. A username is not machine
 		// provenance and must never be counted as an automatic rule owner.
-		AutoBlockedCount: 0,
-		LastScanAt:       lastScanStr,
-		ScanInProgress:   h.scanner.IsScanning(),
+		LastScanAt:     lastScanStr,
+		ScanInProgress: h.scanner.IsScanning(),
 	})
 }
 
@@ -341,55 +340,4 @@ func (h *SecurityHandler) ImportData(c *gin.Context) {
 			"code": "IMPORT_FAILED", "message": "advisory import failed",
 		})
 	}
-}
-
-func (h *SecurityHandler) ListPolicies(c *gin.Context) {
-	var policies []db.SecurityPolicy
-	if err := h.db.Order("ecosystem").Find(&policies).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"code": "DB_ERROR", "message": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, toSecurityPolicyResponses(policies))
-}
-
-func (h *SecurityHandler) UpdatePolicy(c *gin.Context) {
-	ecosystem := strings.ToLower(strings.TrimSpace(c.Param("ecosystem")))
-
-	var req updateSecurityPolicyRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"code": "BAD_REQUEST", "message": "invalid request body"})
-		return
-	}
-	minCVSSScore, valid := req.validatedMinCVSSScore()
-	if !valid {
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"code": "INVALID_POLICY", "message": "min_cvss_score must be between 0 and 10"})
-		return
-	}
-	autoBlockSupported, err := security.SupportsAutomaticVersionBlocking(ecosystem)
-	if err != nil {
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"code": "INVALID_POLICY", "message": err.Error()})
-		return
-	}
-	if req.AutoBlockEnabled && !autoBlockSupported {
-		c.JSON(http.StatusUnprocessableEntity, gin.H{
-			"code":    "INVALID_POLICY",
-			"message": "automatic vulnerability blocking is safety-disabled because OSV affected sets cannot be projected losslessly to Package Rule selectors",
-		})
-		return
-	}
-
-	policy := db.SecurityPolicy{
-		Ecosystem: ecosystem, AutoBlockEnabled: req.AutoBlockEnabled,
-		MinCVSSScore: minCVSSScore, CreatedBy: "admin",
-	}
-	result := h.db.Where("ecosystem = ?", ecosystem).Assign(map[string]any{
-		"auto_block_enabled": req.AutoBlockEnabled,
-		"min_cvss_score":     minCVSSScore,
-		"created_by":         "admin",
-	}).FirstOrCreate(&policy)
-	if result.Error != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"code": "DB_ERROR", "message": result.Error.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, toSecurityPolicyResponse(policy))
 }

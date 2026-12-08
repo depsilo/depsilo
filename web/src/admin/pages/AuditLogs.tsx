@@ -34,18 +34,16 @@ import TimeRangeControl from '@/admin/components/TimeRangeControl'
 import { parseEcosystemList, parseTimeRange, resolveTimeWindow, serializeEcosystemList, writeTimeRange, type TimePreset, type TimeRangeValue } from '@/admin/listFilters'
 
 function resultBadge(result: string, t: (k: string) => string) {
-  if (result === 'hit') return <Badge variant="success">{t('audit.hit')}</Badge>
   if (result === 'success') return <Badge variant="success">{t('audit.success')}</Badge>
   if (result === 'error') return <Badge variant="destructive">{t('audit.error')}</Badge>
   if (result === 'blocked') return <Badge variant="warning">{t('audit.blocked')}</Badge>
-  if (result === 'miss') return <Badge>{t('audit.miss')}</Badge>
   return <Badge>{result || '-'}</Badge>
 }
 
 /** Rows per page, the same on every Admin list. */
 const PAGE_SIZE = 20
 
-/** The audit log opens on the last day, as its former "today" did. */
+/** The audit log opens on the last day. */
 const DEFAULT_RANGE: TimePreset = '24h'
 
 function parsePage(value: string | null): number {
@@ -64,8 +62,6 @@ function canonicalizeSearchParams(current: URLSearchParams): URLSearchParams {
   if (ecosystems) next.set('ecosystem', ecosystems)
   else next.delete('ecosystem')
 
-  // Hit and miss are package request outcomes, which the access log records;
-  // older audit rows still show them, but they are not a current filter.
   const result = current.get('result')
   if (result === 'success' || result === 'error' || result === 'blocked') next.set('result', result)
   else next.delete('result')

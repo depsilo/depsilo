@@ -16,37 +16,34 @@ import (
 // Ecosystems plus a few adapter aliases; anything longer is not a real filter.
 const maxFilterEcosystems = 32
 
-// parseEcosystemFilter reads an ecosystem filter from the first parameter
-// name that is present. Values may repeat (`?ecosystem=pypi&ecosystem=npm`)
-// or be comma-separated (`?ecosystem=pypi,npm`); blanks and duplicates are
-// dropped, and an empty result means no ecosystem filter.
-func parseEcosystemFilter(c *gin.Context, names ...string) ([]string, error) {
-	for _, name := range names {
-		raw, ok := c.GetQueryArray(name)
-		if !ok {
-			continue
-		}
-		seen := make(map[string]struct{})
-		values := make([]string, 0, len(raw))
-		for _, entry := range raw {
-			for _, part := range strings.Split(entry, ",") {
-				value := strings.TrimSpace(part)
-				if value == "" || value == "all" {
-					continue
-				}
-				if _, dup := seen[value]; dup {
-					continue
-				}
-				seen[value] = struct{}{}
-				values = append(values, value)
-			}
-		}
-		if len(values) > maxFilterEcosystems {
-			return nil, fmt.Errorf("%s accepts at most %d values", name, maxFilterEcosystems)
-		}
-		return values, nil
+// parseEcosystemFilter reads the ecosystem filter parameter name. Values may
+// repeat (`?ecosystem=pypi&ecosystem=npm`) or be comma-separated
+// (`?ecosystem=pypi,npm`); blanks and duplicates are dropped, and an empty
+// result means no ecosystem filter.
+func parseEcosystemFilter(c *gin.Context, name string) ([]string, error) {
+	raw, ok := c.GetQueryArray(name)
+	if !ok {
+		return nil, nil
 	}
-	return nil, nil
+	seen := make(map[string]struct{})
+	values := make([]string, 0, len(raw))
+	for _, entry := range raw {
+		for _, part := range strings.Split(entry, ",") {
+			value := strings.TrimSpace(part)
+			if value == "" || value == "all" {
+				continue
+			}
+			if _, dup := seen[value]; dup {
+				continue
+			}
+			seen[value] = struct{}{}
+			values = append(values, value)
+		}
+	}
+	if len(values) > maxFilterEcosystems {
+		return nil, fmt.Errorf("%s accepts at most %d values", name, maxFilterEcosystems)
+	}
+	return values, nil
 }
 
 // timeWindow is an optional [Start, End] filter on a row's creation time.
@@ -80,7 +77,7 @@ func parseTimeWindow(c *gin.Context) (timeWindow, error) {
 }
 
 // apply restricts query to the window. datetime() normalises stored zone
-// suffixes so mixed legacy and UTC timestamps compare correctly.
+// suffixes so timestamps compare as instants.
 func (w timeWindow) apply(query *gorm.DB, column string) *gorm.DB {
 	if !w.Start.IsZero() {
 		query = query.Where("datetime("+column+") >= datetime(?)", w.Start.UTC())

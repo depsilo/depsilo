@@ -24,7 +24,7 @@ func VersionCapabilityFor(ecosystem string) (PolicyVersionCapability, error) {
 }
 
 // versionCapabilityForRevision1 is the request-provenance capability snapshot
-// persisted by schema v3. It is intentionally explicit instead of deriving
+// of rule revision 1. It is intentionally explicit instead of deriving
 // from a future dialect's SupportsRanges result.
 func versionCapabilityForRevision1(ecosystem string) (PolicyVersionCapability, error) {
 	normalized := strings.ToLower(strings.TrimSpace(ecosystem))

@@ -67,9 +67,9 @@ type preparedTarballReference struct {
 	Integrity string `json:"integrity,omitempty"`
 	Shasum    string `json:"shasum,omitempty"`
 	// PublishAt is the packument time[version] in Unix seconds. It is zero
-	// for legacy cached references and for versions whose source declares no
-	// parseable timestamp; an enabled minimum-release-age gate treats zero as
-	// unbound provenance and fails closed.
+	// for versions whose source declares no parseable timestamp; an enabled
+	// minimum-release-age gate treats zero as unbound provenance and fails
+	// closed.
 	PublishAt int64 `json:"publish_at,omitempty"`
 }
 

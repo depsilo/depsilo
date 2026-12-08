@@ -77,7 +77,6 @@ describe('source session impact', () => {
     expect(authenticationMayResetSessions(source, { client_secret: 'replacement' })).toBe(true)
     expect(authenticationMayResetSessions(source, { session_ttl: '15m' })).toBe(true)
     expect(authenticationMayResetSessions({ ...source, sessions_will_reset: true }, { display_name: 'New label' })).toBe(true)
-    expect(authenticationMayResetSessions({ ...source, sessions_will_reset: undefined }, { display_name: 'New label' })).toBe(true)
     expect(authenticationMayResetSessions({ ...source, effective: null }, { enabled: true })).toBe(false)
   })
 })

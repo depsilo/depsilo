@@ -39,7 +39,7 @@ type Handler struct {
 	adapterID  string
 	// cacheNamespace and artifactAudience may vary inside a channel-aware
 	// index family while adapterID stays stable for policy, metrics, and DB
-	// classification. Empty values preserve the legacy adapterID identity.
+	// classification. Empty values fall back to adapterID.
 	cacheNamespace   string
 	artifactAudience string
 	// upstreamSimplePath is the upstream root that contains project index

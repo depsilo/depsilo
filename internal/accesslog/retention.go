@@ -191,8 +191,5 @@ func ParseArchiveFirstHour(value string) (time.Time, bool) {
 	if parsed, err := time.Parse(time.RFC3339, value); err == nil {
 		return parsed.UTC(), true
 	}
-	if parsed, err := time.Parse("2006-01-02", value); err == nil {
-		return parsed.UTC(), true
-	}
 	return time.Time{}, false
 }

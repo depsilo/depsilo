@@ -109,7 +109,7 @@ allow_insecure_loopback = true
     await page.locator('#username').waitFor()
     await page.locator('#username').fill(credentials.users[username].username)
     await page.locator('#password').fill(credentials.users[username].password)
-    const completed = page.waitForResponse(response => [`${base}/api/v1/auth/identity/complete`, `${base}/api/v1/auth/oidc/complete`].includes(response.url()), { timeout: 25000 })
+    const completed = page.waitForResponse(response => response.url() === `${base}/api/v1/auth/identity/complete`, { timeout: 25000 })
     await page.getByRole('button', { name: 'Sign In', exact: true }).click()
     const response = await completed
     return { status: response.status(), body: await response.json() }
@@ -120,7 +120,7 @@ allow_insecure_loopback = true
   }
   async function chooseAccount(page, action) {
     await page.getByRole('heading', { name: '选择如何继续', exact: true }).waitFor()
-    const resolved = page.waitForResponse(response => [`${base}/api/v1/auth/identity/resolve`, `${base}/api/v1/auth/oidc/resolve`].includes(response.url()))
+    const resolved = page.waitForResponse(response => response.url() === `${base}/api/v1/auth/identity/resolve`)
     if (action === 'link') {
       await page.getByLabel('用户名', { exact: true }).fill('recovery')
       await page.getByLabel('当前本地密码', { exact: true }).fill(password)
@@ -285,7 +285,7 @@ allow_insecure_loopback = true
   check(cancelled.body.mode === 'choice' && !cancelled.token, 'Unassociated login did not request an explicit account choice')
   check(JSON.stringify(authenticationCounts()) === JSON.stringify(beforeChoice), 'Unassociated login created state before choice')
   await cancelled.page.screenshot({ path: join(run, 'first-login-choice.png'), fullPage: true })
-  const cancelResponse = cancelled.page.waitForResponse(response => [`${base}/api/v1/auth/identity/cancel`, `${base}/api/v1/auth/oidc/cancel`].includes(response.url()))
+  const cancelResponse = cancelled.page.waitForResponse(response => response.url() === `${base}/api/v1/auth/identity/cancel`)
   await cancelled.page.getByRole('button', { name: '取消并返回登录', exact: true }).click()
   check((await cancelResponse).status() === 204, 'Choice cancellation failed')
   check(JSON.stringify(authenticationCounts()) === JSON.stringify(beforeChoice), 'Cancellation created authentication state')

@@ -129,9 +129,8 @@ func TestNuGetFlatContainerGateUsesRegistrationPublishedTime(t *testing.T) {
 	router := gin.New()
 	handler.Register(router.Group("/nuget"))
 
-	enabled := true
 	policy, err := quarantine.NewPolicyWithProvenance(quarantine.Config{
-		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"nuget": "168h"},
 	}, func(ecosystem string) bool { return ecosystem == "nuget" })
 	if err != nil {
@@ -221,9 +220,8 @@ func TestNuGetProvenanceMemoizesRegistrationLookups(t *testing.T) {
 	router := gin.New()
 	handler.Register(router.Group("/nuget"))
 
-	enabled := true
 	policy, err := quarantine.NewPolicyWithProvenance(quarantine.Config{
-		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"nuget": "168h"},
 	}, func(ecosystem string) bool { return ecosystem == "nuget" })
 	if err != nil {

@@ -24,7 +24,7 @@ func TestDependencyUsageRecorderClassifiesOnlyCompletedArtifactDownloads(t *test
 			d := newTestDB(t)
 			// A clean never-used state is established only by a fresh DB migration
 			// in production; seed that fixture explicitly for this recorder test.
-			if err := d.Create(&db.ControlPlaneState{Key: "dependency_usage_v11", Value: `{"state":"never-used","first_successful_request_at":null,"in_progress":false}`}).Error; err != nil {
+			if err := d.Create(&db.ControlPlaneState{Key: "dependency_usage", Value: `{"state":"never-used","first_successful_request_at":null,"in_progress":false}`}).Error; err != nil {
 				t.Fatal(err)
 			}
 			r := NewRecorder(d, Config{Enabled: enabled, BatchSize: 1000, BatchInterval: time.Hour})
@@ -72,7 +72,7 @@ func TestDependencyUsageRetriesPersistenceWithoutAnotherRequest(t *testing.T) {
 			d := newTestDB(t)
 			r := NewRecorder(d, Config{Enabled: enabled, BatchSize: 1000, BatchInterval: time.Hour})
 			t.Cleanup(func() { _ = r.Close(context.Background()) })
-			if err := d.Exec(`CREATE TRIGGER reject_usage BEFORE INSERT ON control_plane_states WHEN NEW.key = 'dependency_usage_v11' BEGIN SELECT RAISE(FAIL, 'unavailable'); END`).Error; err != nil {
+			if err := d.Exec(`CREATE TRIGGER reject_usage BEFORE INSERT ON control_plane_states WHEN NEW.key = 'dependency_usage' BEGIN SELECT RAISE(FAIL, 'unavailable'); END`).Error; err != nil {
 				t.Fatal(err)
 			}
 			r.Record(completedArtifactEvent())
@@ -127,7 +127,7 @@ func TestDependencyUsageObservationPrecedesLossyQueue(t *testing.T) {
 
 func TestDependencyUsageUnknownArtifactCompletionLosesAbsenceCertainty(t *testing.T) {
 	d := newTestDB(t)
-	if err := d.Create(&db.ControlPlaneState{Key: "dependency_usage_v11", Value: `{"state":"never-used","first_successful_request_at":null,"in_progress":false}`}).Error; err != nil {
+	if err := d.Create(&db.ControlPlaneState{Key: "dependency_usage", Value: `{"state":"never-used","first_successful_request_at":null,"in_progress":false}`}).Error; err != nil {
 		t.Fatal(err)
 	}
 	r := NewRecorder(d, Config{Enabled: true, BatchInterval: time.Hour})
@@ -156,7 +156,7 @@ func TestDependencyUsageEarlierUnknownCompletionRevokesFirstTimestamp(t *testing
 	for _, flushBeforeGap := range []bool{false, true} {
 		t.Run(fmt.Sprintf("flush-before-gap=%t", flushBeforeGap), func(t *testing.T) {
 			d := newTestDB(t)
-			if err := d.Create(&db.ControlPlaneState{Key: "dependency_usage_v11", Value: `{"state":"never-used","first_successful_request_at":null,"in_progress":false}`}).Error; err != nil {
+			if err := d.Create(&db.ControlPlaneState{Key: "dependency_usage", Value: `{"state":"never-used","first_successful_request_at":null,"in_progress":false}`}).Error; err != nil {
 				t.Fatal(err)
 			}
 			r := NewRecorder(d, Config{Enabled: true, BatchInterval: time.Hour})
@@ -189,7 +189,7 @@ func TestDependencyUsageEarlierUnknownCompletionRevokesFirstTimestamp(t *testing
 
 func TestDependencyUsageInitializationFailureIsObservable(t *testing.T) {
 	d := newTestDB(t)
-	if err := d.Exec(`CREATE TRIGGER reject_usage BEFORE INSERT ON control_plane_states WHEN NEW.key = 'dependency_usage_v11' BEGIN SELECT RAISE(FAIL, 'unavailable'); END`).Error; err != nil {
+	if err := d.Exec(`CREATE TRIGGER reject_usage BEFORE INSERT ON control_plane_states WHEN NEW.key = 'dependency_usage' BEGIN SELECT RAISE(FAIL, 'unavailable'); END`).Error; err != nil {
 		t.Fatal(err)
 	}
 	r := NewRecorder(d, Config{Enabled: true, BatchInterval: time.Hour})
@@ -210,7 +210,7 @@ func TestDependencyUsageCloseRetriesFailedFinalWrite(t *testing.T) {
 		t.Run(fmt.Sprintf("rollups=%t", enabled), func(t *testing.T) {
 			d := newTestDB(t)
 			r := NewRecorder(d, Config{Enabled: enabled, BatchInterval: time.Hour})
-			if err := d.Exec(`CREATE TRIGGER reject_usage BEFORE INSERT ON control_plane_states WHEN NEW.key = 'dependency_usage_v11' BEGIN SELECT RAISE(FAIL, 'unavailable'); END`).Error; err != nil {
+			if err := d.Exec(`CREATE TRIGGER reject_usage BEFORE INSERT ON control_plane_states WHEN NEW.key = 'dependency_usage' BEGIN SELECT RAISE(FAIL, 'unavailable'); END`).Error; err != nil {
 				t.Fatal(err)
 			}
 			r.Record(completedArtifactEvent())

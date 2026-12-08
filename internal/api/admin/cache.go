@@ -69,8 +69,8 @@ func cacheContractSlice[T, U any](items []T, convert func(T) U) []U {
 }
 
 // ListIndexes returns mutable package-manager indexes separately from cached
-// artifacts. cache_kind is persisted by cache.Manager and legacy rows are
-// classified during migration, so this query does not depend on key guessing.
+// artifacts. cache_kind is persisted by cache.Manager, so this query does not
+// depend on key guessing.
 // Two kinds of metadata are no index and stay out: opaque Hugging Face query
 // answers and the relayed Go checksum database. The checksum prefix is
 // compared exactly, as the Go handler does; LIKE would fold its case.
@@ -249,10 +249,7 @@ func CacheIndexPublicPath(entry db.CacheEntry) (string, error) {
 
 	case "npm":
 		const suffix = "/metadata.json"
-		prefix := "npm/"
-		if strings.HasPrefix(entry.Key, packagekey.NPMExactIdentityCachePrefix) {
-			prefix = packagekey.NPMExactIdentityCachePrefix
-		}
+		prefix := packagekey.NPMExactIdentityCachePrefix
 		if !strings.HasPrefix(entry.Key, prefix) || !strings.HasSuffix(entry.Key, suffix) {
 			return "", unsupportedIndexKey(entry)
 		}
@@ -318,10 +315,7 @@ func CacheIndexPublicPath(entry db.CacheEntry) (string, error) {
 		// CacheKey(repo, upstreamPath) stores both repo and the full
 		// upstream path, so normal keys contain repo twice.
 		if !strings.HasPrefix(storedPath, repo+"/") {
-			// Older normalized keys do not round-trip through the current APT
-			// handler (which stores the repo twice). Reject them instead of
-			// refreshing a different cache row and reporting false success.
-			return "", fmt.Errorf("legacy APT index key %q must be re-cached before manual refresh", entry.Key)
+			return "", unsupportedIndexKey(entry)
 		}
 		storedPath = strings.TrimPrefix(storedPath, repo+"/")
 		if !strings.HasPrefix(storedPath, "dists/") && !strings.HasPrefix(storedPath, "pool/") {
@@ -396,7 +390,7 @@ func (h *CacheHandler) List(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
 	search := c.Query("search")
-	adapterTypes, err := parseEcosystemFilter(c, "adapter_type", "type")
+	adapterTypes, err := parseEcosystemFilter(c, "adapter_type")
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"code": "BAD_REQUEST", "message": err.Error()})
 		return
@@ -552,9 +546,9 @@ func (h *CacheHandler) Cleanup(c *gin.Context) {
 	})
 }
 
-// parseCleanupRequest preserves only the explicitly supported legacy contract:
-// a request with no body invokes the broad manual reclaim. Any body must be a
-// strict plan request; malformed input must never fall through to reclaim.
+// parseCleanupRequest reads a cleanup request. A request with no body (the
+// CLI's) invokes the broad manual reclaim. Any body must be a strict plan
+// request; malformed input must never fall through to reclaim.
 func parseCleanupRequest(body io.Reader) (string, error) {
 	if body == nil {
 		return "", nil

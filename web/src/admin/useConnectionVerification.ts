@@ -27,7 +27,7 @@ export function useConnectionVerification(scope: OnboardingScope, restored: Onbo
       const previous = queryClient.getQueryData<{ session: OnboardingSession }>(queryKey)?.session ?? restored
       const { data } = await adminApi.getOnboardingStatus(previous ? {
         after_id: previous.afterId,
-        delivery_after_id: previous.deliveryAfterId || undefined,
+        delivery_after_id: previous.deliveryAfterId,
         started_at: previous.startedAt,
       } : {}, { signal })
       const session = previous

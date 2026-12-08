@@ -128,7 +128,7 @@ func (h *DashboardHandler) breakdownRowsRaw(ctx context.Context, from, to time.T
 			COALESCE(SUM(latency_ms), 0) AS sum_latency,
 			COALESCE(SUM(upstream_requests), 0) AS upstream_requests,
 			COALESCE(SUM(upstream_bytes), 0) AS upstream_bytes`).
-		Where("created_at >= ? AND created_at < ? AND (cache_result IN (?, ?) OR cache_result = '')", from, to, "hit", "miss").
+		Where("created_at >= ? AND created_at < ? AND cache_result IN (?, ?)", from, to, "hit", "miss").
 		Group("adapter_type, hit, upstream").
 		Scan(&rows).Error
 	return rows, err
@@ -164,7 +164,7 @@ func (h *DashboardHandler) breakdownPackagesRaw(ctx context.Context, from, to ti
 			COUNT(*) AS requests,
 			COALESCE(SUM(bytes_sent), 0) AS total_bytes,
 			COALESCE(SUM(CASE WHEN hit = 1 THEN bytes_sent ELSE 0 END), 0) AS hit_bytes`).
-		Where("created_at >= ? AND created_at < ? AND (cache_result IN (?, ?) OR cache_result = '') AND package_name != ''", from, to, "hit", "miss").
+		Where("created_at >= ? AND created_at < ? AND cache_result IN (?, ?) AND package_name != ''", from, to, "hit", "miss").
 		Group("adapter_type, package_name").
 		Order(breakdownPackageOrder).
 		Limit(breakdownPackageLimit).

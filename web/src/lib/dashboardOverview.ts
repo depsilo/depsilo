@@ -415,7 +415,6 @@ export type RequestOutcome = 'hit' | 'miss' | 'blocked' | 'failed' | 'unknown'
  */
 export function requestOutcome(log: {
   cache_result?: string
-  hit?: boolean
   status_code?: number
 }): RequestOutcome {
   const status = log.status_code ?? 0
@@ -423,7 +422,6 @@ export function requestOutcome(log: {
   if (status >= 400) return 'failed'
   if (log.cache_result === 'hit') return 'hit'
   if (log.cache_result === 'miss') return 'miss'
-  if (log.hit === true) return 'hit'
   return 'unknown'
 }
 

@@ -97,10 +97,9 @@ type Policy struct {
 // docs/DIRECTION.md §Task 1 example and binds via mapstructure inside
 // config.Config.SupplyChain.
 type Config struct {
-	// MinReleaseAgeEnabled is tri-state for backward compatibility. Nil with
-	// no threshold table means off; nil with an explicit table preserves the
-	// pre-switch behavior; an explicit bool always wins.
-	MinReleaseAgeEnabled *bool `mapstructure:"min_release_age_enabled"`
+	// MinReleaseAgeEnabled turns the age gate on. Off, every threshold is
+	// zero and no request waits for a publish timestamp.
+	MinReleaseAgeEnabled bool `mapstructure:"min_release_age_enabled"`
 
 	// MinReleaseAge holds the per-ecosystem threshold strings. Keys
 	// are ecosystem names; values are Go-style duration strings
@@ -185,10 +184,7 @@ func NewPolicy(cfg Config) (*Policy, error) {
 // other positive threshold keeps the startup rejection.
 func NewPolicyWithProvenance(cfg Config, bound func(ecosystem string) bool) (*Policy, error) {
 	thresholds := DefaultThresholds()
-	ageGateEnabled := len(cfg.MinReleaseAge) > 0
-	if cfg.MinReleaseAgeEnabled != nil {
-		ageGateEnabled = *cfg.MinReleaseAgeEnabled
-	}
+	ageGateEnabled := cfg.MinReleaseAgeEnabled
 
 	var defaultThreshold time.Duration
 	// approximate holds the ecosystems whose adapters really provide

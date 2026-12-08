@@ -29,7 +29,7 @@ func SnapshotJWTSecret(document []byte, configPath string) ([]byte, error) {
 			return nil, errors.New("cannot back up an invalid DEPSILO_AUTH_JWT_SECRET")
 		}
 	} else if source.Auth.JWTSecret != nil {
-		// Preserve legacy documents byte-for-byte, including old weak values.
+		// A document that carries its own key is backed up byte-for-byte.
 		return document, nil
 	} else {
 		path, err := ManagedJWTSecretPath(configPath)

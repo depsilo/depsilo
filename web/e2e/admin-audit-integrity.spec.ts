@@ -5,10 +5,8 @@ function integrity(overrides: Partial<AuditChainReport>): AuditIntegrityResponse
   return {
     integrity: {
       ok: true,
-      rows_scanned: 1200,
+      rows_scanned: 1180,
       chained_rows: 1180,
-      unchained_rows: 20,
-      first_chained_id: 21,
       head_id: 1200,
       head_hash: 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789',
       base_created_at: null,
@@ -25,21 +23,19 @@ function integrity(overrides: Partial<AuditChainReport>): AuditIntegrityResponse
   }
 }
 
-test('audit page shows a verified chain including the pre-chain prefix', async ({ page }) => {
+test('audit page shows a verified chain', async ({ page }) => {
   await mockAdminApi(page, {
     'GET /api/v1/admin/audit/integrity': integrity({}),
   })
   await page.goto('/admin/audit')
 
   await expect(page.getByText(/审计链已校验：1,180 行/)).toBeVisible()
-  await expect(page.getByText(/20 行早于哈希链/)).toBeVisible()
 })
 
 test('audit page shows where audit retention pruned the chain', async ({ page }) => {
   await mockAdminApi(page, {
     'GET /api/v1/admin/audit/integrity': {
       ...integrity({
-        unchained_rows: 0,
         base_id: 20,
         base_hash: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
         base_created_at: '2026-07-01T10:00:00Z',
@@ -59,8 +55,6 @@ test('audit page shows only the retention base once every row was pruned', async
     'GET /api/v1/admin/audit/integrity': integrity({
       rows_scanned: 0,
       chained_rows: 0,
-      unchained_rows: 0,
-      first_chained_id: undefined,
       head_id: undefined,
       head_hash: undefined,
       base_id: 1200,

@@ -8,19 +8,14 @@ function deferred<T>() {
 
 async function openSecurityImport(page: import('@playwright/test').Page) {
   await page.goto('/admin/security')
-  await page.getByRole('combobox', { name: /情报视图|Intelligence view/ }).selectOption('policies')
+  await page.getByRole('combobox', { name: /情报视图|Intelligence view/ }).selectOption('import')
   return page.locator('[data-security-import-dropzone]')
 }
 
 test('security import reports exact results and rejects duplicate interaction while pending', async ({ page }) => {
   const releaseImport = deferred<void>()
   let importCalls = 0
-  let policyCalls = 0
   await mockAdminApi(page, {
-    'GET /api/v1/admin/security/policies': () => {
-      policyCalls += 1
-      return []
-    },
     'POST /api/v1/admin/security/import': async () => {
       importCalls += 1
       await releaseImport.promise
@@ -56,12 +51,10 @@ test('security import reports exact results and rejects duplicate interaction wh
   await expect(page.getByText(/已导入 3 条漏洞|3 vulnerabilities imported/)).toBeVisible()
   await expect(page.getByText(/^接收 5 · 涉及包 2 · 重复 1 · 跳过 1$|^Received 5 · Packages 2 · Duplicates 1 · Skipped 1$/)).toBeVisible()
   await expect(page.getByText(/新建规则|Rules created/)).toHaveCount(0)
-  await expect.poll(() => policyCalls).toBeGreaterThanOrEqual(2)
 })
 
 test('security import shows the server-safe failure message', async ({ page }) => {
   await mockAdminApi(page, {
-    'GET /api/v1/admin/security/policies': [],
     'POST /api/v1/admin/security/import': {
       status: 400,
       body: { code: 'INVALID_IMPORT', message: 'only valid OSV JSON can be imported' },

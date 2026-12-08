@@ -83,7 +83,6 @@ const measuredIdle: NowResponse = {
 }
 const populatedPoints: DashboardTrendPoint[] = [8, 12, 6, 19, 30, 15, 28].map((requests, index) => ({
   bucket: 1789948800 + index * 86400,
-  date: `2026-09-${21 + index}`,
   requests,
   hits: requests - 2,
   misses: 2,

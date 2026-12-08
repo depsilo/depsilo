@@ -18,7 +18,7 @@ function dailyPoints() {
   return Array.from({ length: 10 }, (_, index) => {
     const requests = index === 0 ? 4 : index === 9 ? 6 : 0
     return {
-      bucket: start + index * 86400, date: '', requests, hits: requests, misses: 0, hit_rate: requests ? 1 : 0,
+      bucket: start + index * 86400, requests, hits: requests, misses: 0, hit_rate: requests ? 1 : 0,
       bytes_served: requests * 100, bytes_hit: requests * 100, bytes_miss: 0, upstream_requests: 0, upstream_bytes: 0,
       sum_latency_ms: requests * 5, avg_latency_ms: requests ? 5 : 0, errors: 0,
     }

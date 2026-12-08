@@ -62,7 +62,7 @@ func (h *DashboardHandler) GetDashboard(c *gin.Context) {
 
 	// Selected Overview range. 1h/24h read raw rows for exact boundaries;
 	// 7d/30d read the hourly rollup so polling stays bounded. Both cover the
-	// same request set: hit, miss, and legacy pre-diagnostics rows.
+	// same request set: hit and miss rows.
 	windowSpec := normalizeWindowRange(c.Query("range"))
 	windowFrom := now.Add(-windowSpec.duration)
 	var windowAgg, prevWindowAgg aggSnapshot
@@ -357,7 +357,7 @@ func (h *DashboardHandler) aggWindow(ctx context.Context, from, to time.Time) (a
 		// Empty cache_result is retained for pre-diagnostics rows. New
 		// diagnostic rows use "unknown" for blocked/incomplete outcomes;
 		// those must not inflate the hit-rate denominator or served bytes.
-		Where("created_at >= ? AND created_at < ? AND (cache_result IN (?, ?) OR cache_result = '')", from, to, "hit", "miss").
+		Where("created_at >= ? AND created_at < ? AND cache_result IN (?, ?)", from, to, "hit", "miss").
 		Scan(&out).Error
 	return out, err
 }
@@ -365,7 +365,7 @@ func (h *DashboardHandler) aggWindow(ctx context.Context, from, to time.Time) (a
 // aggWindowHourly is the coarse-range equivalent of aggWindow. It reads the
 // hourly rollup (retained for a year by default) instead of scanning raw rows,
 // so a 30d Overview refresh never walks the access log. The recorder folds only
-// hit/miss/legacy rows into rollups, matching the raw filter above.
+// hit and miss rows into rollups, matching the raw filter above.
 func (h *DashboardHandler) aggWindowHourly(ctx context.Context, from, to time.Time) (aggSnapshot, error) {
 	var out aggSnapshot
 	from, to = from.UTC(), to.UTC()
@@ -559,7 +559,6 @@ func (b *trendHourBucket) add(other trendHourBucket) {
 func (b trendHourBucket) toPoint(bucketStart time.Time) contract.DashboardTrendPoint {
 	p := contract.DashboardTrendPoint{
 		Bucket:           bucketStart.Unix(),
-		Date:             bucketStart.Format("2006-01-02 15:04"),
 		Requests:         b.Requests,
 		Hits:             b.Hits,
 		Misses:           b.Misses,
@@ -639,7 +638,7 @@ func (h *DashboardHandler) trendsRawWindow(ctx context.Context, window trendWind
 			COALESCE(SUM(latency_ms), 0) AS sum_latency_ms,
 			COALESCE(SUM(CASE WHEN status_code >= 500 THEN 1 ELSE 0 END), 0) AS errors`,
 			intervalSec, intervalSec).
-		Where("created_at >= ? AND created_at <= ? AND (cache_result IN (?, ?) OR cache_result = '')", window.start, window.now, "hit", "miss").
+		Where("created_at >= ? AND created_at <= ? AND cache_result IN (?, ?)", window.start, window.now, "hit", "miss").
 		Group("bucket").Order("bucket ASC").Scan(&rows)
 	if result.Error != nil {
 		return nil, result.Error

@@ -23,7 +23,7 @@ const (
 	retentionBatchSize = 1000
 	retentionInterval  = time.Hour
 	// retentionBatchPause leaves the write lock free between batches so a
-	// large first sweep after an upgrade does not starve audit appends.
+	// large first sweep does not starve audit appends.
 	retentionBatchPause = 20 * time.Millisecond
 	// retentionBatchAttempts bounds reruns of a batch that lost its read
 	// snapshot to a concurrent audit append.
@@ -219,9 +219,8 @@ func (r *Retention) pruneBatch(ctx context.Context, cutoff time.Time, batch int)
 			return fmt.Errorf("read oldest audit rows: %w", err)
 		}
 		prev := ""
-		started := false
 		if hasBase {
-			prev, started = base.Hash, base.Hash != ""
+			prev = base.Hash
 		}
 		var last *db.AuditLog
 		for index := range oldest {
@@ -236,14 +235,11 @@ func (r *Retention) pruneBatch(ctx context.Context, cutoff time.Time, batch int)
 				broken = fmt.Errorf("audit retention stopped at row %d: row precedes the pruned chain base", row.ID)
 				break
 			}
-			if reason := chainLinkFailure(prev, *row, started); reason != "" {
+			if reason := chainLinkFailure(prev, *row); reason != "" {
 				broken = fmt.Errorf("audit retention stopped at row %d: %s", row.ID, reason)
 				break
 			}
-			if row.Hash != "" {
-				started = true
-				prev = row.Hash
-			}
+			prev = row.Hash
 			last = row
 			deleted++
 		}
@@ -267,12 +263,9 @@ func (r *Retention) pruneBatch(ctx context.Context, cutoff time.Time, batch int)
 
 // chainLinkFailure reports why row does not continue the chain from prev, or
 // "" when it does.
-func chainLinkFailure(prev string, row db.AuditLog, started bool) string {
+func chainLinkFailure(prev string, row db.AuditLog) string {
 	if row.Hash == "" {
-		if started {
-			return "row is not chained after the chain started"
-		}
-		return ""
+		return "row is not chained"
 	}
 	rowPrev := ""
 	if row.PrevHash != nil {

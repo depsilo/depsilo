@@ -26,10 +26,10 @@ func TestAccessLogListAndExportShareFilters(t *testing.T) {
 	database := newAccessLogTestDB(t)
 	now := time.Date(2026, 7, 10, 8, 30, 0, 0, time.UTC)
 	rows := []db.AccessLog{
-		{AdapterType: "pypi", Method: "GET", PackageName: "requests", CacheKey: "pypi/requests.whl", Hit: true, Upstream: "primary", LatencyMs: 12, StatusCode: 200, ClientIP: "10.0.0.1", BytesSent: 1200, CreatedAt: now},
-		{AdapterType: "pypi", Method: "GET", PackageName: "requests", CacheKey: "pypi/requests.json", Hit: false, Upstream: "primary", LatencyMs: 40, StatusCode: 200, ClientIP: "10.0.0.2", BytesSent: 300, CreatedAt: now.Add(-time.Minute)},
-		{AdapterType: "npm", Method: "GET", PackageName: "requests", CacheKey: "npm/requests", Hit: true, Upstream: "npmjs", LatencyMs: 15, StatusCode: 200, ClientIP: "10.0.0.4", BytesSent: 700, CreatedAt: now.Add(-90 * time.Second)},
-		{AdapterType: "npm", Method: "GET", PackageName: "react", CacheKey: "npm/react", Hit: true, Upstream: "npmjs", LatencyMs: 10, StatusCode: 200, ClientIP: "10.0.0.3", BytesSent: 800, CreatedAt: now.Add(-2 * time.Minute)},
+		{CacheResult: "hit", AdapterType: "pypi", Method: "GET", PackageName: "requests", CacheKey: "pypi/requests.whl", Hit: true, Upstream: "primary", LatencyMs: 12, StatusCode: 200, ClientIP: "10.0.0.1", BytesSent: 1200, CreatedAt: now},
+		{CacheResult: "miss", AdapterType: "pypi", Method: "GET", PackageName: "requests", CacheKey: "pypi/requests.json", Hit: false, Upstream: "primary", LatencyMs: 40, StatusCode: 200, ClientIP: "10.0.0.2", BytesSent: 300, CreatedAt: now.Add(-time.Minute)},
+		{CacheResult: "hit", AdapterType: "npm", Method: "GET", PackageName: "requests", CacheKey: "npm/requests", Hit: true, Upstream: "npmjs", LatencyMs: 15, StatusCode: 200, ClientIP: "10.0.0.4", BytesSent: 700, CreatedAt: now.Add(-90 * time.Second)},
+		{CacheResult: "hit", AdapterType: "npm", Method: "GET", PackageName: "react", CacheKey: "npm/react", Hit: true, Upstream: "npmjs", LatencyMs: 10, StatusCode: 200, ClientIP: "10.0.0.3", BytesSent: 800, CreatedAt: now.Add(-2 * time.Minute)},
 	}
 	if err := database.Create(&rows).Error; err != nil {
 		t.Fatalf("seed: %v", err)
@@ -105,31 +105,21 @@ func TestAccessLogListAndExportShareFilters(t *testing.T) {
 	if strings.Contains(exportRec.Body.String(), "react") || strings.Contains(exportRec.Body.String(), "10.0.0.2") || strings.Contains(exportRec.Body.String(), "10.0.0.4") {
 		t.Fatalf("export ignored list filters: %s", exportRec.Body.String())
 	}
-
-	legacyFilter := "search=requests&type=pypi&hit=true"
-	legacyListRec := performAccessLogRequest(r, "/logs?"+legacyFilter)
-	if legacyListRec.Code != http.StatusOK || legacyListRec.Body.String() != listRec.Body.String() {
-		t.Fatalf("legacy list differs: canonical=%s legacy_status=%d legacy=%s", listRec.Body.String(), legacyListRec.Code, legacyListRec.Body.String())
-	}
-	legacyExportRec := performAccessLogRequest(r, "/logs/export?"+legacyFilter)
-	if legacyExportRec.Code != http.StatusOK || legacyExportRec.Body.String() != exportRec.Body.String() {
-		t.Fatalf("legacy export differs: canonical=%s legacy_status=%d legacy=%s", exportRec.Body.String(), legacyExportRec.Code, legacyExportRec.Body.String())
-	}
 }
 
 func TestAccessLogUnknownResultIsExplicitAndFilterable(t *testing.T) {
 	database := newAccessLogTestDB(t)
-	if err := database.Create(&db.AccessLog{AdapterType: "pypi", PackageName: "legacy", Hit: false, StatusCode: 500, CreatedAt: time.Now().UTC()}).Error; err != nil {
-		t.Fatalf("seed legacy row: %v", err)
-	}
-	if err := database.Create(&db.AccessLog{AdapterType: "pypi", PackageName: "legacy-hit", Hit: true, StatusCode: 200, CreatedAt: time.Now().UTC()}).Error; err != nil {
-		t.Fatalf("seed legacy hit row: %v", err)
-	}
-	if err := database.Create(&db.AccessLog{AdapterType: "pypi", PackageName: "miss", Hit: false, CacheResult: "miss", StatusCode: 200, CreatedAt: time.Now().UTC()}).Error; err != nil {
-		t.Fatalf("seed miss row: %v", err)
+	for _, row := range []db.AccessLog{
+		{AdapterType: "pypi", PackageName: "refused", CacheResult: "unknown", StatusCode: 500, CreatedAt: time.Now().UTC()},
+		{AdapterType: "pypi", PackageName: "cached", Hit: true, CacheResult: "hit", StatusCode: 200, CreatedAt: time.Now().UTC()},
+		{AdapterType: "pypi", PackageName: "miss", CacheResult: "miss", StatusCode: 200, CreatedAt: time.Now().UTC()},
+	} {
+		if err := database.Create(&row).Error; err != nil {
+			t.Fatalf("seed %s row: %v", row.PackageName, err)
+		}
 	}
 	rec := performAccessLogRequest(newAccessLogTestRouter(database), "/logs?result=unknown")
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"package_name":"legacy"`) || strings.Contains(rec.Body.String(), `"package_name":"miss"`) {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"package_name":"refused"`) || strings.Contains(rec.Body.String(), `"package_name":"miss"`) {
 		t.Fatalf("unknown filter status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var body struct {
@@ -143,7 +133,7 @@ func TestAccessLogUnknownResultIsExplicitAndFilterable(t *testing.T) {
 		t.Fatalf("unknown export status = %d, body = %s", export.Code, export.Body.String())
 	}
 	records := readAccessLogCSV(t, export.Body.String())
-	if len(records) != 2 || records[1][3] != "legacy" || records[1][11] != "unknown" {
+	if len(records) != 2 || records[1][3] != "refused" || records[1][11] != "unknown" {
 		t.Fatalf("unknown export records = %#v", records)
 	}
 	hitExport := performAccessLogRequest(newAccessLogTestRouter(database), "/logs/export?result=hit")
@@ -151,8 +141,8 @@ func TestAccessLogUnknownResultIsExplicitAndFilterable(t *testing.T) {
 		t.Fatalf("hit export status = %d, body = %s", hitExport.Code, hitExport.Body.String())
 	}
 	hitRecords := readAccessLogCSV(t, hitExport.Body.String())
-	if len(hitRecords) != 2 || hitRecords[1][3] != "legacy-hit" || hitRecords[1][11] != "hit" {
-		t.Fatalf("legacy hit export records = %#v", hitRecords)
+	if len(hitRecords) != 2 || hitRecords[1][3] != "cached" || hitRecords[1][11] != "hit" {
+		t.Fatalf("hit export records = %#v", hitRecords)
 	}
 }
 
@@ -229,7 +219,7 @@ func TestEncodeAccessLogsCSVNeutralizesAllTextCells(t *testing.T) {
 	item := contract.AccessLog{
 		Method: "=method", AdapterType: "+ecosystem", PackageName: "-package",
 		Upstream: "@upstream", ClientIP: "\tclient", CacheKey: "\rcache",
-		Hit: true, StatusCode: 200, LatencyMs: 12, BytesSent: 34,
+		Hit: true, CacheResult: contract.AccessLogCacheResultHit, StatusCode: 200, LatencyMs: 12, BytesSent: 34,
 		CreatedAt: time.Date(2026, 7, 10, 8, 30, 0, 0, time.UTC),
 	}
 	data, err := encodeAccessLogsCSV([]contract.AccessLog{item})
@@ -260,7 +250,7 @@ func TestAccessLogExportCapsRowsAtTenThousand(t *testing.T) {
 	database := newAccessLogTestDB(t)
 	rows := make([]db.AccessLog, seedRows)
 	for i := range rows {
-		rows[i] = db.AccessLog{Method: "GET", PackageName: "package", CreatedAt: time.Unix(int64(i), 0).UTC()}
+		rows[i] = db.AccessLog{CacheResult: "miss", Method: "GET", PackageName: "package", CreatedAt: time.Unix(int64(i), 0).UTC()}
 	}
 	if err := database.CreateInBatches(&rows, 500).Error; err != nil {
 		t.Fatalf("seed: %v", err)
@@ -376,10 +366,10 @@ func TestAccessLogListFiltersSeveralEcosystemsAndAWindow(t *testing.T) {
 	database := newAccessLogTestDB(t)
 	now := time.Date(2026, 7, 10, 8, 30, 0, 0, time.UTC)
 	rows := []db.AccessLog{
-		{AdapterType: "pypi", Method: "GET", PackageName: "requests", CacheKey: "pypi/a", Hit: true, StatusCode: 200, CreatedAt: now},
-		{AdapterType: "npm", Method: "GET", PackageName: "react", CacheKey: "npm/a", Hit: true, StatusCode: 200, CreatedAt: now.Add(-time.Hour)},
-		{AdapterType: "cargo", Method: "GET", PackageName: "serde", CacheKey: "cargo/a", Hit: true, StatusCode: 200, CreatedAt: now.Add(-2 * time.Hour)},
-		{AdapterType: "pypi", Method: "GET", PackageName: "flask", CacheKey: "pypi/b", Hit: true, StatusCode: 200, CreatedAt: now.Add(-48 * time.Hour)},
+		{CacheResult: "hit", AdapterType: "pypi", Method: "GET", PackageName: "requests", CacheKey: "pypi/a", Hit: true, StatusCode: 200, CreatedAt: now},
+		{CacheResult: "hit", AdapterType: "npm", Method: "GET", PackageName: "react", CacheKey: "npm/a", Hit: true, StatusCode: 200, CreatedAt: now.Add(-time.Hour)},
+		{CacheResult: "hit", AdapterType: "cargo", Method: "GET", PackageName: "serde", CacheKey: "cargo/a", Hit: true, StatusCode: 200, CreatedAt: now.Add(-2 * time.Hour)},
+		{CacheResult: "hit", AdapterType: "pypi", Method: "GET", PackageName: "flask", CacheKey: "pypi/b", Hit: true, StatusCode: 200, CreatedAt: now.Add(-48 * time.Hour)},
 	}
 	if err := database.Create(&rows).Error; err != nil {
 		t.Fatalf("seed: %v", err)

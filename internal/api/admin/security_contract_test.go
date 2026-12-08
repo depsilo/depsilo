@@ -38,7 +38,6 @@ func newSecurityContractRouterWithInvalidator(
 	if err := database.AutoMigrate(
 		&db.Vulnerability{},
 		&db.VulnerabilityCheck{},
-		&db.SecurityPolicy{},
 		&db.DismissedVuln{},
 		&db.PackageRule{},
 	); err != nil {
@@ -51,8 +50,6 @@ func newSecurityContractRouterWithInvalidator(
 	r.GET("/security/packages", h.ListPackages)
 	r.GET("/security/suggestions", h.ListSuggestions)
 	r.POST("/security/suggestions/:vuln_id/approve", h.ApproveSuggestion)
-	r.GET("/security/policies", h.ListPolicies)
-	r.PUT("/security/policies/:ecosystem", h.UpdatePolicy)
 	return r, database
 }
 
@@ -183,128 +180,6 @@ func TestSecurityVulnerabilityPackageQuery(t *testing.T) {
 	}
 }
 
-func TestSecurityPolicyCanonicalFieldsAndCVSSRange(t *testing.T) {
-	r, database := newSecurityContractRouter(t)
-	for _, score := range []string{"-0.1", "10.1", "10.0000001", "1e309"} {
-		t.Run("reject "+score, func(t *testing.T) {
-			payload := []byte(`{"auto_block_enabled":true,"min_cvss_score":` + score + `}`)
-			rec := httptest.NewRecorder()
-			r.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/security/policies/pypi", bytes.NewReader(payload)))
-			if rec.Code != http.StatusUnprocessableEntity {
-				t.Fatalf("score %s status = %d, body = %s", score, rec.Code, rec.Body.String())
-			}
-			var body map[string]any
-			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-				t.Fatalf("decode error: %v", err)
-			}
-			if body["code"] != "INVALID_POLICY" || body["message"] != "min_cvss_score must be between 0 and 10" {
-				t.Fatalf("score %s body = %#v", score, body)
-			}
-		})
-	}
-
-	for _, score := range []string{"0", "10"} {
-		payload := []byte(`{"auto_block_enabled":false,"min_cvss_score":` + score + `}`)
-		rec := httptest.NewRecorder()
-		r.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/security/policies/pypi", bytes.NewReader(payload)))
-		if rec.Code != http.StatusOK {
-			t.Fatalf("boundary score %s status = %d, body = %s", score, rec.Code, rec.Body.String())
-		}
-	}
-
-	rec := httptest.NewRecorder()
-	quotedNumber := []byte(`{"auto_block_enabled":false,"min_cvss_score":"7.5"}`)
-	r.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/security/policies/pypi", bytes.NewReader(quotedNumber)))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("quoted score status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-
-	payload := []byte(`{"auto_block_enabled":false,"min_cvss_score":7.5}`)
-	rec = httptest.NewRecorder()
-	r.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/security/policies/pypi", bytes.NewReader(payload)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("valid policy status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-	var body map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode policy: %v", err)
-	}
-	if body["auto_block_enabled"] != false || body["min_cvss_score"] != 7.5 {
-		t.Fatalf("policy body = %#v", body)
-	}
-	if _, exists := body["auto_block"]; exists {
-		t.Fatal("response includes deprecated auto_block")
-	}
-	if _, exists := body["cvss_threshold"]; exists {
-		t.Fatal("response includes deprecated cvss_threshold")
-	}
-	var count int64
-	if err := database.Model(&db.SecurityPolicy{}).Count(&count).Error; err != nil {
-		t.Fatalf("count policies: %v", err)
-	}
-	if count != 1 {
-		t.Fatalf("policy count = %d, want 1", count)
-	}
-}
-
-func TestSecurityPolicyRejectsAutomaticBlockingForEveryEcosystem(t *testing.T) {
-	r, database := newSecurityContractRouter(t)
-	for _, ecosystem := range []string{"pypi", "cargo", "apt", "npm", "go", "maven", "rubygems", "composer", "nuget", "cran"} {
-		payload := bytes.NewBufferString(`{"auto_block_enabled":true,"min_cvss_score":7.5}`)
-		recorder := httptest.NewRecorder()
-		path := "/security/policies/" + ecosystem
-		r.ServeHTTP(recorder, httptest.NewRequest(http.MethodPut, path, payload))
-
-		if recorder.Code != http.StatusUnprocessableEntity {
-			t.Fatalf("%s auto-block status = %d, want %d; body = %s", ecosystem, recorder.Code, http.StatusUnprocessableEntity, recorder.Body.String())
-		}
-		var body map[string]any
-		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
-			t.Fatal(err)
-		}
-		if body["code"] != "INVALID_POLICY" {
-			t.Fatalf("%s response = %#v, want INVALID_POLICY", ecosystem, body)
-		}
-		if body["message"] != "automatic vulnerability blocking is safety-disabled because OSV affected sets cannot be projected losslessly to Package Rule selectors" {
-			t.Fatalf("%s response = %#v, want lossless OSV projection explanation", ecosystem, body)
-		}
-	}
-	var count int64
-	if err := database.Model(&db.SecurityPolicy{}).Count(&count).Error; err != nil {
-		t.Fatal(err)
-	}
-	if count != 0 {
-		t.Fatalf("rejected policy wrote %d rows", count)
-	}
-}
-
-func TestSecurityPolicyAllowsDisablingLegacyAutomaticBlocking(t *testing.T) {
-	r, database := newSecurityContractRouter(t)
-	legacy := db.SecurityPolicy{
-		Ecosystem:        "pypi",
-		AutoBlockEnabled: true,
-		MinCVSSScore:     9,
-		CreatedBy:        "admin",
-	}
-	if err := database.Create(&legacy).Error; err != nil {
-		t.Fatal(err)
-	}
-
-	recorder := httptest.NewRecorder()
-	payload := bytes.NewBufferString(`{"auto_block_enabled":false,"min_cvss_score":9}`)
-	r.ServeHTTP(recorder, httptest.NewRequest(http.MethodPut, "/security/policies/pypi", payload))
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("disable legacy policy status = %d, body = %s", recorder.Code, recorder.Body.String())
-	}
-	var stored db.SecurityPolicy
-	if err := database.Where("ecosystem = ?", "pypi").Take(&stored).Error; err != nil {
-		t.Fatal(err)
-	}
-	if stored.AutoBlockEnabled {
-		t.Fatal("legacy automatic vulnerability policy remained enabled")
-	}
-}
-
 func assertExactJSONKeys(t *testing.T, body map[string]any, want ...string) {
 	t.Helper()
 	if len(body) != len(want) {
@@ -360,16 +235,11 @@ func TestSecuritySuccessfulResponsesHaveExactSchemas(t *testing.T) {
 	if err := database.Create(&check).Error; err != nil {
 		t.Fatalf("seed vulnerability check: %v", err)
 	}
-	policy := db.SecurityPolicy{Ecosystem: "pypi", AutoBlockEnabled: true, MinCVSSScore: 8, CreatedBy: "admin"}
-	if err := database.Create(&policy).Error; err != nil {
-		t.Fatalf("seed policy: %v", err)
-	}
-
 	dashboardRec := httptest.NewRecorder()
 	r.ServeHTTP(dashboardRec, httptest.NewRequest(http.MethodGet, "/security/dashboard", nil))
 	dashboard := decodeJSONMap(t, dashboardRec)
 	assertExactJSONKeys(t, dashboard,
-		"total_vulnerabilities", "affected_packages", "by_severity", "auto_blocked_count", "last_scan_at", "scan_in_progress",
+		"total_vulnerabilities", "affected_packages", "by_severity", "last_scan_at", "scan_in_progress",
 	)
 	bySeverity, ok := dashboard["by_severity"].(map[string]any)
 	if !ok {
@@ -397,23 +267,6 @@ func TestSecuritySuccessfulResponsesHaveExactSchemas(t *testing.T) {
 		"id", "ecosystem", "package_name", "has_vulnerabilities", "vulnerability_count",
 		"last_fetched_at", "next_fetch_at", "created_at", "updated_at",
 	)
-
-	policiesRec := httptest.NewRecorder()
-	r.ServeHTTP(policiesRec, httptest.NewRequest(http.MethodGet, "/security/policies", nil))
-	if policiesRec.Code != http.StatusOK {
-		t.Fatalf("policy list status = %d, body = %s", policiesRec.Code, policiesRec.Body.String())
-	}
-	var policies []map[string]any
-	if err := json.Unmarshal(policiesRec.Body.Bytes(), &policies); err != nil || len(policies) != 1 {
-		t.Fatalf("decode policies: policies=%#v err=%v", policies, err)
-	}
-	policyKeys := []string{"id", "ecosystem", "auto_block_enabled", "min_cvss_score", "created_by", "created_at", "updated_at"}
-	assertExactJSONKeys(t, policies[0], policyKeys...)
-
-	updateRec := httptest.NewRecorder()
-	updatePayload := bytes.NewBufferString(`{"auto_block_enabled":false,"min_cvss_score":7.5}`)
-	r.ServeHTTP(updateRec, httptest.NewRequest(http.MethodPut, "/security/policies/pypi", updatePayload))
-	assertExactJSONKeys(t, decodeJSONMap(t, updateRec), policyKeys...)
 }
 
 func TestSecurityListEndpointsPropagateDatabaseErrors(t *testing.T) {
@@ -430,7 +283,6 @@ func TestSecurityListEndpointsPropagateDatabaseErrors(t *testing.T) {
 		"/security/vulnerabilities",
 		"/security/packages",
 		"/security/suggestions",
-		"/security/policies",
 	} {
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
@@ -453,7 +305,6 @@ func TestSecurityListsCheckCountAndFetchErrors(t *testing.T) {
 		{name: "packages fetch", path: "/security/packages", table: "vulnerability_checks", occurrence: 2},
 		{name: "suggestions count", path: "/security/suggestions", table: "vulnerabilities", occurrence: 1},
 		{name: "suggestions fetch", path: "/security/suggestions", table: "vulnerabilities", occurrence: 2},
-		{name: "policies fetch", path: "/security/policies", table: "security_policies", occurrence: 1},
 	}
 
 	for _, tt := range tests {
@@ -489,26 +340,6 @@ func TestSecurityDashboardChecksAggregateQueries(t *testing.T) {
 	}
 }
 
-func TestSecurityDashboardDoesNotTreatUsernameAsMachineProvenance(t *testing.T) {
-	r, database := newSecurityContractRouter(t)
-	if err := database.Create(&db.PackageRule{
-		Ecosystem: "pypi", PackageName: "human-owned", Version: "*", Action: "deny",
-		Reason: "manual rule", CreatedBy: "security-scanner",
-	}).Error; err != nil {
-		t.Fatal(err)
-	}
-
-	recorder := httptest.NewRecorder()
-	r.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/security/dashboard", nil))
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
-	}
-	body := decodeJSONMap(t, recorder)
-	if body["auto_blocked_count"] != float64(0) {
-		t.Fatalf("auto_blocked_count = %#v, want 0 while automatic blocking is disabled", body["auto_blocked_count"])
-	}
-}
-
 func TestSecurityVulnerabilityLookupDistinguishesNotFoundFromDatabaseFailure(t *testing.T) {
 	t.Run("database failure", func(t *testing.T) {
 		r, database := newSecurityContractRouter(t)
@@ -526,18 +357,4 @@ func TestSecurityVulnerabilityLookupDistinguishesNotFoundFromDatabaseFailure(t *
 			t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 		}
 	})
-}
-
-func TestSecurityPolicyUpdatePropagatesDatabaseErrors(t *testing.T) {
-	r, database := newSecurityContractRouter(t)
-	policy := db.SecurityPolicy{Ecosystem: "pypi", AutoBlockEnabled: true, MinCVSSScore: 8, CreatedBy: "admin"}
-	if err := database.Create(&policy).Error; err != nil {
-		t.Fatalf("seed policy: %v", err)
-	}
-	injectGORMFailure(t, database, "update", "security_policies", 1)
-
-	rec := httptest.NewRecorder()
-	payload := bytes.NewBufferString(`{"auto_block_enabled":false,"min_cvss_score":7.5}`)
-	r.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/security/policies/pypi", payload))
-	assertDBError(t, rec)
 }

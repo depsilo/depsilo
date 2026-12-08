@@ -205,10 +205,9 @@ type PolicyConfig struct {
 // freeze/snapshot features can own sub-blocks without reshaping the
 // quarantine package's public API.
 type SupplyChainConfig struct {
-	// MinReleaseAgeEnabled is a tri-state migration switch. Nil keeps an
-	// existing explicit threshold table enabled, while an entirely empty
-	// configuration defaults the age gate off. Explicit false always wins.
-	MinReleaseAgeEnabled *bool             `mapstructure:"min_release_age_enabled"`
+	// MinReleaseAgeEnabled turns the minimum release age gate on; it is off
+	// by default.
+	MinReleaseAgeEnabled bool              `mapstructure:"min_release_age_enabled"`
 	MinReleaseAge        map[string]string `mapstructure:"min_release_age"`
 	// ApproximateSources lists ecosystems whose positive thresholds are
 	// accepted with approximate (Last-Modified) provenance. Operators must opt
@@ -371,10 +370,8 @@ type OIDCConfig struct {
 //   - RetentionDays and RollupRetentionDays drive a background sweeper that
 //     deletes rows older than the configured horizon. Expiring rollup days
 //     are folded into the undated access log archive first, so all-time
-//     totals survive the rollup horizon. Both default to 0,
-//     which DISABLES the sweep so an operator who upgrades and immediately
-//     panics doesn't lose history. A later commit raises the defaults to
-//     the spec-recommended 7d/365d once the rollout has soaked.
+//     totals survive the rollup horizon. They default to 7 and 365 days; 0
+//     disables the sweep.
 //   - BatchSize / BatchInterval gate when the recorder flushes its buffer.
 //     Flush triggers on whichever happens first.
 //   - BackfillOnStart drives a one-shot INSERT...SELECT from access_logs

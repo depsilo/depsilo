@@ -359,7 +359,6 @@ func TestExtractNPMTarballVersion(t *testing.T) {
 		{"npm-exact-v1/fixture/-/fixture-1.0.0-beta.1.tgz", "1.0.0-beta.1"},
 		{"npm-exact-v1/@scope/pkg/-/pkg-2.0.0-rc.1.tgz", "2.0.0-rc.1"},
 		{"npm-exact-v1/fixture/-/__depsilo_tarball_v1/objects/abc/fixture-3.1.0-next.2.tgz", "3.1.0-next.2"},
-		{"npm/legacy/-/legacy-1.2.3.tgz", "1.2.3"},
 		// A tarball not named after its package keeps the last-hyphen split.
 		{"npm-exact-v1/fixture/-/renamed-4.0.0.tgz", "4.0.0"},
 		{"npm-exact-v1/fixture", ""},

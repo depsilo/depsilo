@@ -29,7 +29,6 @@ func newScannerTestDB(t *testing.T) *gorm.DB {
 		&db.CacheEntry{},
 		&db.Vulnerability{},
 		&db.VulnerabilityCheck{},
-		&db.SecurityPolicy{},
 		&db.PackageRule{},
 	); err != nil {
 		t.Fatal(err)

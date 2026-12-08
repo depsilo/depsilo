@@ -120,9 +120,8 @@ func NewProvenanceEnv(t testing.TB, upstreamURL, ecosystem string, provenance Pr
 		t.Fatal(err)
 	}
 
-	enabled := true
 	policyConfig := quarantine.Config{
-		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{ecosystem: "168h"},
 	}
 	var bound func(string) bool

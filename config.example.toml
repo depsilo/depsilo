@@ -241,8 +241,8 @@ token_ttl  = "168h"         # 7天
 # write-only in Admin; environment-only credentials are never written to TOML.
 # Browser editing requires explicit source tables, not inline/dotted-key forms.
 
-# On the first start after upgrading, Depsilo imports ordinary ecosystem upstreams
-# into the database and records the active ecosystems. After that seed, Admin and
+# On the first start, Depsilo imports ordinary ecosystem upstreams into the
+# database and records the active ecosystems. After that seed, Admin and
 # the database are authoritative: deleting or editing an upstream is not overwritten
 # by later restarts. Adding upstreams in config for a previously inactive supported
 # ecosystem activates it on the next restart. Docker registries and extra indexes
@@ -639,7 +639,7 @@ contact = ""
 # kept, and the hash chain stays verifiable from the last deleted row. Forward
 # or export anything you must keep longer before it ages out.
 #
-# The audit log is hash-chained (schema v8). Anchoring writes periodic
+# The audit log is hash-chained. Anchoring writes periodic
 # checkpoints of the chain head to an append-only file, so rewriting the whole
 # database becomes detectable: `depsilo audit verify` and the audit page
 # compare the stored chain against these checkpoints. Point the file at a

@@ -26,9 +26,8 @@ func newSnapshotGateChecker(t *testing.T, gate SnapshotGate) (*Checker, func() [
 	t.Helper()
 	database := newLookupDB(t)
 	store := NewStore(database)
-	enabled := true
 	policy, err := NewPolicyWithProvenance(Config{
-		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"npm": "168h"},
 	}, func(string) bool { return true })
 	if err != nil {

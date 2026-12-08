@@ -2,6 +2,8 @@ package db
 
 import (
 	"errors"
+	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -9,8 +11,22 @@ import (
 	"gorm.io/gorm"
 )
 
+func openTestDatabase(t *testing.T) *gorm.DB {
+	t.Helper()
+	database, err := Open("sqlite", filepath.Join(t.TempDir(), "depsilo.db"))
+	if err != nil {
+		t.Fatalf("open SQLite database: %v", err)
+	}
+	sqlDB, err := database.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	return database
+}
+
 func TestApplySchemaMigrationRollsBackSchemaAndLedgerTogether(t *testing.T) {
-	database := openCompileCacheMigrationTestDB(t)
+	database := openTestDatabase(t)
 	if err := database.AutoMigrate(&schemaMigrationRecord{}); err != nil {
 		t.Fatalf("create migration ledger: %v", err)
 	}
@@ -42,56 +58,79 @@ func TestApplySchemaMigrationRollsBackSchemaAndLedgerTogether(t *testing.T) {
 	}
 }
 
-func TestAutoMigrateRecordsAndReusesCurrentSchemaVersion(t *testing.T) {
-	database := openCompileCacheMigrationTestDB(t)
-
-	if err := AutoMigrate(database); err != nil {
-		t.Fatalf("first AutoMigrate: %v", err)
+func TestAutoMigrateCreatesTheBaselineOnceWithItsInitialRecords(t *testing.T) {
+	database := openTestDatabase(t)
+	for range 2 {
+		if err := AutoMigrate(database); err != nil {
+			t.Fatalf("AutoMigrate: %v", err)
+		}
 	}
-	if err := AutoMigrate(database); err != nil {
-		t.Fatalf("repeat AutoMigrate: %v", err)
-	}
-
 	var records []schemaMigrationRecord
 	if err := database.Order("version ASC").Find(&records).Error; err != nil {
 		t.Fatalf("read schema migration records: %v", err)
 	}
-	if len(records) != CurrentSchemaVersion {
-		t.Fatalf("schema migration record count = %d, want %d", len(records), CurrentSchemaVersion)
+	if len(records) != 1 || records[0].Version != baselineVersion || records[0].Name != baselineName {
+		t.Fatalf("schema migration records = %#v", records)
 	}
-	if records[0].Version != 1 || records[0].Name != "baseline" {
-		t.Fatalf("baseline migration record = %#v", records[0])
+	var coverage ControlPlaneState
+	if err := database.First(&coverage, "key = ?", OriginTrafficCoverageKey).Error; err != nil {
+		t.Fatalf("origin traffic coverage: %v", err)
 	}
-	if last := records[len(records)-1]; last.Version != CurrentSchemaVersion || last.Name != schemaMigrations[len(schemaMigrations)-1].name {
-		t.Fatalf("current migration record = %#v", last)
+	if _, err := time.Parse(time.RFC3339, coverage.Value); err != nil {
+		t.Fatalf("origin traffic coverage = %q: %v", coverage.Value, err)
+	}
+}
+
+func TestAutoMigrateRefusesDatabasesFromBeforeTheBaseline(t *testing.T) {
+	for name, seed := range map[string]func(*gorm.DB) error{
+		"pre-ledger tables": func(database *gorm.DB) error {
+			return database.Exec("CREATE TABLE cache_entries (id INTEGER PRIMARY KEY)").Error
+		},
+		"earlier numbered ledger": func(database *gorm.DB) error {
+			if err := database.AutoMigrate(&schemaMigrationRecord{}); err != nil {
+				return err
+			}
+			// The last release before the baseline recorded migrations 1-19.
+			for version, name := range map[int]string{1: "baseline", 2: "user credential version", 19: "free self-hosted product"} {
+				if err := database.Create(&schemaMigrationRecord{Version: version, Name: name, AppliedAt: time.Now().UTC()}).Error; err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			database := openTestDatabase(t)
+			if err := seed(database); err != nil {
+				t.Fatal(err)
+			}
+			if err := AutoMigrate(database); !errors.Is(err, errPreBaselineDatabase) {
+				t.Fatalf("AutoMigrate error = %v, want the pre-baseline refusal", err)
+			}
+			if database.Migrator().HasTable("users") {
+				t.Fatal("a refused database received the baseline schema")
+			}
+		})
 	}
 }
 
 func TestAutoMigrateRejectsDatabaseFromNewerBinary(t *testing.T) {
-	database := openCompileCacheMigrationTestDB(t)
-	if err := database.AutoMigrate(&schemaMigrationRecord{}); err != nil {
-		t.Fatalf("create migration ledger: %v", err)
+	database := openTestDatabase(t)
+	if err := AutoMigrate(database); err != nil {
+		t.Fatal(err)
 	}
-	newer := schemaMigrationRecord{
-		Version:   CurrentSchemaVersion + 1,
-		Name:      "future",
-		AppliedAt: time.Now().UTC(),
-	}
+	newer := schemaMigrationRecord{Version: CurrentSchemaVersion + 1, Name: "future", AppliedAt: time.Now().UTC()}
 	if err := database.Create(&newer).Error; err != nil {
 		t.Fatalf("seed future schema version: %v", err)
 	}
-
 	err := AutoMigrate(database)
-	if err == nil {
-		t.Fatal("AutoMigrate accepted a database created by a newer binary")
-	}
-	if !strings.Contains(err.Error(), "newer than this binary supports") {
-		t.Fatalf("AutoMigrate error = %q, want actionable downgrade refusal", err)
+	if err == nil || !strings.Contains(err.Error(), "newer than this binary supports") {
+		t.Fatalf("AutoMigrate error = %v, want actionable downgrade refusal", err)
 	}
 }
 
 func TestRecordedSchemaVersionReadsTheLedgerWithoutCreatingIt(t *testing.T) {
-	database := openCompileCacheMigrationTestDB(t)
+	database := openTestDatabase(t)
 
 	version, err := RecordedSchemaVersion(database)
 	if err != nil || version != 0 {
@@ -100,7 +139,6 @@ func TestRecordedSchemaVersionReadsTheLedgerWithoutCreatingIt(t *testing.T) {
 	if database.Migrator().HasTable(&schemaMigrationRecord{}) {
 		t.Fatal("reading the schema version created the migration ledger")
 	}
-
 	if err := AutoMigrate(database); err != nil {
 		t.Fatalf("AutoMigrate: %v", err)
 	}
@@ -108,76 +146,119 @@ func TestRecordedSchemaVersionReadsTheLedgerWithoutCreatingIt(t *testing.T) {
 	if err != nil || version != CurrentSchemaVersion {
 		t.Fatalf("RecordedSchemaVersion after AutoMigrate = %d, %v; want %d, nil", version, err, CurrentSchemaVersion)
 	}
+}
 
-	newer := schemaMigrationRecord{Version: CurrentSchemaVersion + 1, Name: "future", AppliedAt: time.Now().UTC()}
-	if err := database.Create(&newer).Error; err != nil {
-		t.Fatalf("seed future schema version: %v", err)
+// The frozen baseline must describe exactly what the domain models declare, so
+// a model field without a numbered migration fails here.
+func TestBaselineMatchesDomainModels(t *testing.T) {
+	migrated := openTestDatabase(t)
+	if err := AutoMigrate(migrated); err != nil {
+		t.Fatalf("apply migrations: %v", err)
 	}
-	version, err = RecordedSchemaVersion(database)
-	if err != nil || version != CurrentSchemaVersion+1 {
-		t.Fatalf("RecordedSchemaVersion with a newer ledger = %d, %v; want %d, nil", version, err, CurrentSchemaVersion+1)
+	domain := openTestDatabase(t)
+	if err := domain.AutoMigrate(currentSchemaModelsForTest()...); err != nil {
+		t.Fatalf("create schema from domain models: %v", err)
+	}
+	if got, want := schemaSnapshot(t, migrated), schemaSnapshot(t, domain); got != want {
+		t.Fatalf("migrations differ from the domain models\nmigrated:\n%s\ndomain:\n%s", got, want)
 	}
 }
 
-func TestAutoMigrateAddsLedgerToLegacyDatabase(t *testing.T) {
-	database := openCompileCacheMigrationTestDB(t)
-	if err := database.AutoMigrate(&legacyCompileCacheEntry{}); err != nil {
-		t.Fatalf("create pre-ledger schema: %v", err)
+func TestSchemaMigrationSequenceIsContiguous(t *testing.T) {
+	if len(schemaMigrations) != CurrentSchemaVersion-baselineVersion+1 {
+		t.Fatalf("migration count = %d, baseline %d, current version = %d", len(schemaMigrations), baselineVersion, CurrentSchemaVersion)
 	}
-	if database.Migrator().HasTable(&schemaMigrationRecord{}) {
-		t.Fatal("legacy fixture unexpectedly has a schema migration ledger")
-	}
-
-	if err := AutoMigrate(database); err != nil {
-		t.Fatalf("upgrade pre-ledger database: %v", err)
-	}
-	var version int
-	if err := database.Model(&schemaMigrationRecord{}).
-		Select("COALESCE(MAX(version), 0)").
-		Scan(&version).Error; err != nil {
-		t.Fatalf("read migrated schema version: %v", err)
-	}
-	if version != CurrentSchemaVersion {
-		t.Fatalf("schema version = %d, want %d", version, CurrentSchemaVersion)
+	for index, migration := range schemaMigrations {
+		if migration.version != baselineVersion+index || migration.name == "" || migration.apply == nil {
+			t.Fatalf("migration %d is incomplete or out of order: %+v", index, migration)
+		}
 	}
 }
 
-func TestAutoMigrateDoesNotAdvanceLedgerWhenBaselineInvariantFails(t *testing.T) {
-	database := openVulnerabilityMigrationTestDB(t)
-	seedLegacyVulnerability(t, database)
-	if err := database.Exec(
-		"CREATE INDEX " + wantVulnerabilityIdentityIndex +
-			" ON vulnerabilities(osv_id, package_name, ecosystem)",
-	).Error; err != nil {
-		t.Fatalf("seed invalid replacement index: %v", err)
+// The releases before the baseline recorded migrations up to 19 and refuse
+// only a version above their own; numbering the baseline below 20 would let
+// one of them apply its migrations to a baseline database.
+func TestBaselineVersionFollowsTheReplacedMigrations(t *testing.T) {
+	if baselineVersion <= 19 {
+		t.Fatalf("baseline version = %d, want above 19", baselineVersion)
 	}
+}
 
-	if err := AutoMigrate(database); err == nil {
-		t.Fatal("AutoMigrate accepted an invalid baseline invariant")
+// schemaSnapshot lists every table and index outside the ledger, ignoring the
+// identifier quoting style SQLite may serialize differently.
+func schemaSnapshot(t *testing.T, database *gorm.DB) string {
+	t.Helper()
+	type schemaObject struct {
+		Type      string
+		Name      string
+		TableName string `gorm:"column:tbl_name"`
+		SQL       string
 	}
-	var records int64
-	if err := database.Model(&schemaMigrationRecord{}).Count(&records).Error; err != nil {
-		t.Fatalf("count failed migration records: %v", err)
+	var objects []schemaObject
+	if err := database.Raw(`
+		SELECT type, name, tbl_name, COALESCE(sql, '') AS sql
+		FROM sqlite_master
+		WHERE type IN ('table', 'index') AND name NOT LIKE 'sqlite_%' AND tbl_name <> 'schema_migrations'`).Scan(&objects).Error; err != nil {
+		t.Fatalf("read SQLite schema: %v", err)
 	}
-	if records != 0 {
-		t.Fatalf("failed baseline recorded %d schema versions, want 0", records)
+	unquote := strings.NewReplacer("`", "", `"`, "")
+	lines := make([]string, 0, len(objects))
+	for _, object := range objects {
+		sql := strings.ReplaceAll(unquote.Replace(strings.Join(strings.Fields(object.SQL), " ")), ", ", ",")
+		lines = append(lines, strings.Join([]string{object.Type, object.Name, object.TableName, sql}, "|"))
 	}
+	sort.Strings(lines)
+	return strings.Join(lines, "\n")
+}
 
-	if err := database.Exec("DROP INDEX " + wantVulnerabilityIdentityIndex).Error; err != nil {
-		t.Fatalf("remove conflicting replacement index: %v", err)
-	}
-	if err := AutoMigrate(database); err != nil {
-		t.Fatalf("retry repaired baseline migration: %v", err)
-	}
-	assertVulnerabilityIdentityIndexes(t, database)
-
-	var version int
-	if err := database.Model(&schemaMigrationRecord{}).
-		Select("COALESCE(MAX(version), 0)").
-		Scan(&version).Error; err != nil {
-		t.Fatalf("read retried schema version: %v", err)
-	}
-	if version != CurrentSchemaVersion {
-		t.Fatalf("retried schema version = %d, want %d", version, CurrentSchemaVersion)
+// currentSchemaModelsForTest is the live domain-model schema.
+func currentSchemaModelsForTest() []any {
+	return []any{
+		&CacheEntry{},
+		&HuggingFaceRefPin{},
+		&HuggingFaceRepositoryRevocation{},
+		&CompileCacheEntry{},
+		&CompileCacheCredential{},
+		&CompileCacheDeletion{},
+		&UpstreamUpdateEvent{},
+		&AccessLog{},
+		&AccessLogFiveMinutely{},
+		&AccessLogHourly{},
+		&AccessLogDaily{},
+		&AccessLogPackageDaily{},
+		&AccessLogArchive{},
+		&AccessLogPackageArchive{},
+		&UpstreamRecord{},
+		&ControlPlaneState{},
+		&User{},
+		&ExternalIdentity{},
+		&IdentitySession{},
+		&APIToken{},
+		&UpstreamLatencyLog{},
+		&AuditLog{},
+		&PackageRule{},
+		&Vulnerability{},
+		&VulnerabilityCheck{},
+		&DismissedVuln{},
+		&Project{},
+		&ProjectPackage{},
+		&WebhookConfig{},
+		&PackageTimestamp{},
+		&ApprovedVersion{},
+		&QuarantineEvent{},
+		&MaliciousPackage{},
+		&MalwareOverride{},
+		&BlocklistSyncState{},
+		&TamperRecord{},
+		&Snapshot{},
+		&SnapshotItem{},
+		&DistributionSet{},
+		&DistributionObject{},
+		&DistributionSetObject{},
+		&DistributionActiveSet{},
+		&DistributionSetProvenance{},
+		&DistributionSetFile{},
+		&AuditExporter{},
+		&DockerImageObservation{},
 	}
 }

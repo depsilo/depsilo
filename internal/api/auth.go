@@ -205,7 +205,7 @@ func (h *AuthHandler) Logout(c *gin.Context) {
 			return
 		}
 	}
-	// Legacy local JWTs retain their existing client-discard semantics.
+	// A local password JWT has no server session: the client discards it.
 	c.JSON(http.StatusOK, contract.LogoutResponse{Message: "logged out"})
 }
 
@@ -335,8 +335,8 @@ func VerifyExistingAdminCredentials(database *gorm.DB, username, password string
 
 // ReconcileSetupState detects a configured document whose loginable
 // administrator is missing. A config file is a publication marker only after
-// setup commits the administrator, but this guard also repairs states created
-// by older releases or by a storage-level failure. Explicit headless
+// setup commits the administrator, but this guard also repairs a state left by
+// a storage-level failure. Explicit headless
 // credentials retain their original bootstrap behavior.
 func ReconcileSetupState(database *gorm.DB, cfg *config.Config) error {
 	if database == nil {

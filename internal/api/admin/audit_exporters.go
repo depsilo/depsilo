@@ -2,7 +2,6 @@ package admin
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -253,12 +252,6 @@ func normalizeAuditExporter(body auditExporterRequest, existing db.AuditExporter
 	return exporter, nil
 }
 
-// retiredAuditEventTokens are package request outcomes. They are request
-// history in the access log, not audit events, so a filter naming them would
-// match nothing new. An exporter stored before the change keeps its filter;
-// those tokens simply stop matching.
-var retiredAuditEventTokens = map[string]bool{"hit": true, "miss": true}
-
 func normalizeEventFilter(events string) (string, error) {
 	seen := map[string]bool{}
 	tokens := make([]string, 0, 4)
@@ -269,9 +262,6 @@ func normalizeEventFilter(events string) (string, error) {
 		}
 		if token == "*" {
 			return "*", nil
-		}
-		if retiredAuditEventTokens[token] {
-			return "", fmt.Errorf("event %q is a package request outcome, recorded in the access log rather than the audit log", token)
 		}
 		seen[token] = true
 		tokens = append(tokens, token)

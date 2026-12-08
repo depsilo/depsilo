@@ -43,10 +43,10 @@ func TestDiscoverUsesCanonicalEcosystemRoutes(t *testing.T) {
 			t.Fatalf("ecosystem[%d] = %#v, want %#v", index, response.Ecosystems[index], want[index])
 		}
 	}
-	if response.Endpoints["public_packages"] != "/api/v1/packages" {
-		t.Fatalf("stable public_packages endpoint = %q", response.Endpoints["public_packages"])
+	if response.Endpoints["packages"] != "/api/v1/packages" {
+		t.Fatalf("packages endpoint = %q", response.Endpoints["packages"])
 	}
-	for _, endpoint := range []string{"mcp", "public_packages", "events_stream"} {
+	for _, endpoint := range []string{"mcp", "packages", "events_stream"} {
 		if !strings.Contains(response.EndpointAuthentication[endpoint], "Bearer") {
 			t.Fatalf("%s authentication = %q, want Bearer guidance", endpoint, response.EndpointAuthentication[endpoint])
 		}

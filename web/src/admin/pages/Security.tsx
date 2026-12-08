@@ -5,7 +5,6 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { useEffect, useState, useRef, type ComponentProps } from 'react'
 import VulnerabilityDetails from '@/admin/security/VulnerabilityDetails'
-import type { AxiosResponse } from 'axios'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
@@ -14,7 +13,6 @@ import { formatDate, formatTime } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
-import { Switch } from '@/components/ui/switch'
 import Icon from '@/components/Icon'
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
@@ -29,16 +27,14 @@ import AdminPage from '@/admin/components/AdminPage'
 import AdminPagination from '@/admin/components/AdminPagination'
 import ConfirmActionDialog from '@/admin/components/ConfirmActionDialog'
 import StaleDataNotice from '@/admin/components/StaleDataNotice'
-import { securityEcosystems, supportsPackageRuleRanges, supportsVulnerabilityAutoBlock } from '@/admin/operatorEcosystems'
+import { securityEcosystems } from '@/admin/operatorEcosystems'
 import { getAdminRouteHref } from '@/admin/routes'
 import { usePrincipal } from '@/hooks/usePrincipal'
 import { getApiError } from '@/lib/apiError'
 import type {
-  SecurityPolicy,
   SecurityQuery,
   SecuritySeverity,
   SecurityVulnerability,
-  UpdateSecurityPolicyRequest,
   CapabilityFact,
 } from '@/lib/adminApi.types'
 
@@ -64,8 +60,6 @@ const SEVERITY_COLOR: Record<string, string> = {
   low: 'var(--sev-low)',
   unknown: 'var(--sev-unknown)',
 }
-
-const POLICY_SAVE_CONCURRENCY = 4
 
 type EcosystemName = ComponentProps<typeof EcosystemIcon>['type']
 
@@ -577,36 +571,14 @@ function SuggestionsTab() {
   )
 }
 
-// ─── Policies Tab ────────────────────────────────────────────────────
+// ─── Import Tab ──────────────────────────────────────────────────────
 
-function PoliciesTab() {
+function ImportTab() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { canWrite } = usePrincipal()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const importInFlightRef = useRef(false)
-
-  const query = useQuery({
-    queryKey: ['admin', 'security', 'policies'],
-    queryFn: ({ signal }) => adminApi.listSecurityPolicies({ signal }),
-    retry: false,
-  })
-  const { data } = query
-
-  const policies = data?.data ?? []
-
-  type EditablePolicy = Pick<SecurityPolicy, 'auto_block_enabled' | 'min_cvss_score'>
-  type PolicySaveState = { isPending: boolean; error: unknown | null }
-  const [localPolicies, setLocalPolicies] = useState<Record<string, EditablePolicy>>({})
-  const [policySaveStates, setPolicySaveStates] = useState<Record<string, PolicySaveState>>({})
-  const [bulkPolicy, setBulkPolicy] = useState<EditablePolicy>({ auto_block_enabled: false, min_cvss_score: 9 })
-  const [showChangedOnly, setShowChangedOnly] = useState(false)
-  const [isBatchSaving, setIsBatchSaving] = useState(false)
-  const [batchConfirmOpen, setBatchConfirmOpen] = useState(false)
-  const [batchSaveError, setBatchSaveError] = useState(false)
-  const policyWritesInFlightRef = useRef<Set<string>>(new Set())
-  const batchSaveInFlightRef = useRef(false)
-  const [policyWriteCount, setPolicyWriteCount] = useState(0)
 
   const importMutation = useMutation({
     mutationFn: (formData: FormData) => adminApi.importVulnerabilities(formData),
@@ -615,150 +587,6 @@ function PoliciesTab() {
     },
     onSettled: () => { importInFlightRef.current = false },
   })
-
-  function getPolicy(ecosystem: string) {
-    if (localPolicies[ecosystem]) return localPolicies[ecosystem]
-    const server = policies.find((policy) => policy.ecosystem === ecosystem)
-    return {
-      auto_block_enabled: server?.auto_block_enabled ?? false,
-      min_cvss_score: server?.min_cvss_score ?? 9.0,
-    }
-  }
-
-  function getServerPolicy(ecosystem: string): EditablePolicy {
-    const server = policies.find((policy) => policy.ecosystem === ecosystem)
-    return {
-      auto_block_enabled: server?.auto_block_enabled ?? false,
-      min_cvss_score: server?.min_cvss_score ?? 9.0,
-    }
-  }
-
-  function isPolicyDirty(ecosystem: string) {
-    const local = localPolicies[ecosystem]
-    if (!local) return false
-    const server = getServerPolicy(ecosystem)
-    return local.auto_block_enabled !== server.auto_block_enabled ||
-      local.min_cvss_score !== server.min_cvss_score
-  }
-
-  function setPolicy(ecosystem: string, patch: Partial<EditablePolicy>) {
-    if (batchSaveInFlightRef.current || policyWritesInFlightRef.current.has(ecosystem)) return
-    const serverPolicy = getServerPolicy(ecosystem)
-    setLocalPolicies((prev) => ({
-      ...prev,
-      [ecosystem]: { ...(prev[ecosystem] ?? serverPolicy), ...patch },
-    }))
-  }
-
-  function beginPolicyWrite(ecosystem: string) {
-    if (batchSaveInFlightRef.current || policyWritesInFlightRef.current.has(ecosystem)) return false
-    policyWritesInFlightRef.current.add(ecosystem)
-    setPolicyWriteCount(policyWritesInFlightRef.current.size)
-    return true
-  }
-
-  function finishPolicyWrite(ecosystem: string) {
-    policyWritesInFlightRef.current.delete(ecosystem)
-    setPolicyWriteCount(policyWritesInFlightRef.current.size)
-  }
-
-  async function persistPolicy(ecosystem: string, policy: UpdateSecurityPolicyRequest) {
-    setPolicySaveStates((current) => ({ ...current, [ecosystem]: { isPending: true, error: null } }))
-    try {
-      const { data: updated } = await adminApi.updateSecurityPolicy(ecosystem, policy)
-      queryClient.setQueryData<AxiosResponse<SecurityPolicy[]>>(
-        ['admin', 'security', 'policies'],
-        (current) => current ? { ...current, data: current.data.some((item) => item.ecosystem === updated.ecosystem)
-          ? current.data.map((item) => item.ecosystem === updated.ecosystem ? updated : item)
-          : [...current.data, updated] } : current,
-      )
-      setLocalPolicies((current) => {
-        const currentDraft = current[ecosystem]
-        if (currentDraft &&
-          (currentDraft.auto_block_enabled !== policy.auto_block_enabled ||
-            currentDraft.min_cvss_score !== policy.min_cvss_score)) {
-          return current
-        }
-        const next = { ...current }
-        delete next[ecosystem]
-        return next
-      })
-      setPolicySaveStates((current) => ({ ...current, [ecosystem]: { isPending: false, error: null } }))
-      return true
-    } catch (error) {
-      setPolicySaveStates((current) => ({ ...current, [ecosystem]: { isPending: false, error } }))
-      return false
-    }
-  }
-
-  async function handleSave(ecosystem: string) {
-    if (!canWrite || !beginPolicyWrite(ecosystem)) return false
-    const policy: UpdateSecurityPolicyRequest = getPolicy(ecosystem)
-    try {
-      return await persistPolicy(ecosystem, policy)
-    } finally {
-      finishPolicyWrite(ecosystem)
-    }
-  }
-
-  function applyBulkPolicy() {
-    if (!canWrite || batchSaveInFlightRef.current || policyWritesInFlightRef.current.size > 0) return
-    setLocalPolicies(Object.fromEntries(
-      ecosystems.map(ecosystem => {
-        const autoBlockSupported = supportsVulnerabilityAutoBlock(ecosystem)
-        return [ecosystem, {
-          auto_block_enabled: autoBlockSupported && bulkPolicy.auto_block_enabled,
-          min_cvss_score: autoBlockSupported
-            ? bulkPolicy.min_cvss_score
-            : getPolicy(ecosystem).min_cvss_score,
-        }]
-      }),
-    ))
-    setShowChangedOnly(true)
-  }
-
-  function resetPolicyChanges() {
-    if (batchSaveInFlightRef.current || policyWritesInFlightRef.current.size > 0) return
-    setLocalPolicies({})
-    setPolicySaveStates({})
-    setShowChangedOnly(false)
-  }
-
-  async function handleSaveAll() {
-    const dirty = ecosystems.filter(isPolicyDirty)
-    if (!canWrite || batchSaveInFlightRef.current ||
-      policyWritesInFlightRef.current.size > 0 || dirty.length === 0) return
-    const snapshots = dirty.map(ecosystem => ({
-      ecosystem,
-      policy: getPolicy(ecosystem) as UpdateSecurityPolicyRequest,
-    }))
-    batchSaveInFlightRef.current = true
-    setIsBatchSaving(true)
-    setBatchSaveError(false)
-    snapshots.forEach(({ ecosystem }) => policyWritesInFlightRef.current.add(ecosystem))
-    setPolicyWriteCount(policyWritesInFlightRef.current.size)
-    try {
-      const results: boolean[] = []
-      for (let index = 0; index < snapshots.length; index += POLICY_SAVE_CONCURRENCY) {
-        const batch = snapshots.slice(index, index + POLICY_SAVE_CONCURRENCY)
-        const batchResults = await Promise.all(batch.map(async ({ ecosystem, policy }) => {
-          try {
-            return await persistPolicy(ecosystem, policy)
-          } finally {
-            finishPolicyWrite(ecosystem)
-          }
-        }))
-        results.push(...batchResults)
-      }
-      if (results.every(Boolean)) setBatchConfirmOpen(false)
-      else setBatchSaveError(true)
-    } finally {
-      batchSaveInFlightRef.current = false
-      policyWritesInFlightRef.current.clear()
-      setPolicyWriteCount(0)
-      setIsBatchSaving(false)
-    }
-  }
 
   function submitImport(file: File) {
     if (!canWrite || importInFlightRef.current) return
@@ -774,306 +602,66 @@ function PoliciesTab() {
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
-  const ecosystems = securityEcosystems.map(ecosystem => ecosystem.id).filter(ecosystem =>
-    policies.some(policy => policy.ecosystem === ecosystem && policy.auto_block_enabled) || localPolicies[ecosystem],
-  )
-  const dirtyEcosystems = ecosystems.filter(isPolicyDirty)
-  const visibleEcosystems = showChangedOnly ? dirtyEcosystems : ecosystems
-  const hasPolicyWrites = policyWriteCount > 0
-  const hasAutoBlockSupport = ecosystems.some(supportsVulnerabilityAutoBlock)
-
-  if (query.isPending) {
-    return (
-      <div aria-busy="true" className="space-y-2">
-        <div aria-hidden="true" className="contents">
-        {[...Array(4)].map((_, i) => (
-          <Skeleton key={i} className="h-12 rounded" style={{ background: 'var(--muted)' }} />
-        ))}
-        </div>
-      </div>
-    )
-  }
-
-  if (query.isError && !data) {
-    const normalized = getApiError(query.error)
-    return <QueryErrorState message={normalized.status === 403 ? t('common.permissionDenied') : normalized.message} onRetry={() => { void query.refetch() }} />
-  }
-
   return (
-    <div className="space-y-12">
-      {data && query.isRefetchError && <StaleDataNotice refreshing={query.isFetching} onRefresh={() => query.refetch()} />}
-      {/* ── Offline import ────────────────────────── */}
-      <section>
-        <SectionHeader title={t('security.offlineImport')} hint={t('security.offlineImportDesc')} />
-        {canWrite && <div
-          data-security-import-dropzone
-          className="rounded-sm p-6 text-center transition-colors duration-150"
-          style={{
-            border: '2px dashed var(--border)',
-            background: 'var(--muted)',
-          }}
-          onDragOver={(e) => { e.preventDefault(); e.stopPropagation() }}
-          onDrop={(e) => {
-            e.preventDefault()
-            e.stopPropagation()
-            const file = e.dataTransfer.files[0]
-            if (file) submitImport(file)
-          }}
-          aria-busy={importMutation.isPending || undefined}
-        >
-          <Button variant="ghost"
-            type="button"
-            className="h-auto min-h-[40px] flex-col whitespace-normal px-4 py-2 text-muted-foreground"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={importMutation.isPending}
-          >
-            <Icon name="upload_file" size="lg" />
-            <span className="mt-2 text-[13px]">
-              {importMutation.isPending ? t('security.importing') : t('security.dropOrClick')}
-            </span>
-          </Button>
-          <label htmlFor="security-vulnerability-import" className="sr-only">
-            {t('security.dropOrClick')}
-          </label>
-          <input
-            id="security-vulnerability-import"
-            ref={fileInputRef}
-            type="file"
-            accept=".json,application/json"
-            disabled={importMutation.isPending}
-            onChange={handleImport}
-            className="sr-only"
-          />
-        </div>}
-        {importMutation.isSuccess && (
-          <div className="mt-2"><Alert variant={"success"}><AlertDescription>
-            <p>{t('security.importSuccess', { count: importMutation.data.data.imported })}</p>
-            <p className="mt-1 text-[12px]">
-              {t('security.importSummary', {
-                received: importMutation.data.data.received,
-                packages: importMutation.data.data.packages,
-                duplicates: importMutation.data.data.duplicates,
-                skipped: importMutation.data.data.skipped,
-              })}
-            </p>
-          </AlertDescription></Alert></div>
-        )}
-        {importMutation.isError && (
-          <div className="mt-2"><Alert variant={"destructive"}><AlertDescription>{getApiError(importMutation.error).message}</AlertDescription></Alert></div>
-        )}
-      </section>
-      {ecosystems.length === 0 && <Alert><AlertDescription>{t('security.noLegacyPolicies')}</AlertDescription></Alert>}
-      {/* Only actionable legacy policies belong in this migration section. */}
-      {ecosystems.length > 0 && <section>
-        <SectionHeader
-          title={t('security.ecosystemPolicies')}
-          hint={t('security.policyHint')}
-        />
-        {canWrite && (
-          <div
-            data-security-policy-bulk
-            className="mb-5 grid min-w-0 gap-4 border-b border-[var(--border)] pb-5 md:grid-cols-[minmax(0,1fr)_minmax(9rem,12rem)_auto] md:items-end"
-          >
-            <div className="min-w-0">
-              <Field orientation="horizontal" disabled={!hasAutoBlockSupport || isBatchSaving || hasPolicyWrites}>
-                <Switch
-                  checked={bulkPolicy.auto_block_enabled}
-                  disabled={!hasAutoBlockSupport || isBatchSaving || hasPolicyWrites}
-                  onCheckedChange={(checked) => setBulkPolicy(current => ({
-                    ...current,
-                    auto_block_enabled: checked,
-                  }))}
-                />
-                <FieldLabel>{t('security.bulkAutoBlock')}</FieldLabel>
-              </Field>
-              <p className="mt-1 text-[12px] leading-5 text-[var(--muted-foreground)]">
-                {t('security.bulkPolicyHint')}
-              </p>
-            </div>
-            <Field disabled={!hasAutoBlockSupport || !bulkPolicy.auto_block_enabled || isBatchSaving || hasPolicyWrites}>
-              <FieldLabel>{t('security.cvssThreshold')}</FieldLabel>
-              <Input className="font-mono"
-                type="number"
-                min={0}
-                max={10}
-                step={0.1}
-                value={bulkPolicy.min_cvss_score}
-                disabled={!hasAutoBlockSupport || !bulkPolicy.auto_block_enabled || isBatchSaving || hasPolicyWrites}
-                onChange={(event) => setBulkPolicy(current => ({
-                  ...current,
-                  min_cvss_score: Number.parseFloat(event.target.value) || 0,
-                }))}
-              />
-            </Field>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={applyBulkPolicy}
-              disabled={isBatchSaving || hasPolicyWrites}
-            >
-              {t('security.applyToAll')}
-            </Button>
-          </div>
-        )}
-        <div className="mb-2 flex min-w-0 flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 flex-wrap items-center gap-3">
-            <span className="text-[12px] text-[var(--muted-foreground)]" aria-live="polite">
-              {t('security.unsavedCount', { count: dirtyEcosystems.length })}
-            </span>
-            <Field orientation="horizontal">
-              <Switch
-                checked={showChangedOnly}
-                onCheckedChange={setShowChangedOnly}
-              />
-              <FieldLabel>{t('security.showChangedOnly')}</FieldLabel>
-            </Field>
-          </div>
-          {canWrite && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={resetPolicyChanges}
-                disabled={dirtyEcosystems.length === 0 || isBatchSaving || hasPolicyWrites}
-              >
-                {t('security.resetChanges')}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                aria-busy={isBatchSaving || undefined}
-                onClick={() => {
-                  if (batchSaveInFlightRef.current || policyWritesInFlightRef.current.size > 0) return
-                  setBatchSaveError(false)
-                  setBatchConfirmOpen(true)
-                }}
-                disabled={dirtyEcosystems.length === 0 || isBatchSaving || hasPolicyWrites}
-              >
-                {isBatchSaving ? t('security.savingAll') : t('security.saveAll')}
-              </Button>
-            </div>
-          )}
-        </div>
-        <div>
-          {visibleEcosystems.length === 0 ? (
-            <Empty style={{ minHeight: 160 }}><EmptyHeader><EmptyMedia variant="icon"><Icon name={"task_alt"} size="sm" /></EmptyMedia><EmptyTitle>{t('security.noChangedPolicies')}</EmptyTitle>{t('security.noChangedPoliciesHint') && <EmptyDescription>{t('security.noChangedPoliciesHint')}</EmptyDescription>}</EmptyHeader></Empty>
-          ) : visibleEcosystems.map((eco, idx) => {
-            const policy = getPolicy(eco)
-            const saveState = policySaveStates[eco]
-            const isSaving = saveState?.isPending ?? false
-            const isDirty = isPolicyDirty(eco)
-            const autoBlockSupported = supportsVulnerabilityAutoBlock(eco)
-            const autoBlockUnavailableHint = supportsPackageRuleRanges(eco)
-              ? 'security.autoBlockUnavailableOSVProjection'
-              : eco === 'apt'
-                ? 'security.autoBlockUnavailableApt'
-                : eco === 'composer'
-                  ? 'security.autoBlockUnavailableComposer'
-                  : eco === 'rubygems'
-                    ? 'security.autoBlockUnavailableNoPackageRules'
-                    : 'security.autoBlockUnavailableExactOnly'
-            return (
-              <div
-                key={eco}
-                data-policy-ecosystem={eco}
-                className="py-3"
-                style={{ borderBottom: idx < visibleEcosystems.length - 1 ? '1px solid var(--border)' : 'none' }}
-              >
-                <div
-                  data-security-policy-layout
-                  className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 sm:grid-cols-[8rem_auto_7rem_minmax(0,1fr)] sm:gap-4"
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <EcosystemIcon type={eco as EcosystemName} size={16} />
-                    <span className="min-w-0 truncate text-[13px] font-[500]" title={ecosystemLabel(eco)} style={{ color: 'var(--foreground)' }}>
-                      {ecosystemLabel(eco)}
-                    </span>
-                    {isDirty && <Badge variant="warning">{t('security.unsaved')}</Badge>}
-                  </div>
-
-                  <div className="justify-self-end text-[var(--muted-foreground)] sm:justify-self-start">
-                    <Field orientation="horizontal" disabled={!canWrite || isSaving || isBatchSaving || (!autoBlockSupported && !policy.auto_block_enabled)}>
-                      <Switch
-                        aria-label={`${ecosystemLabel(eco)} ${t('security.autoBlock')}`}
-                        checked={policy.auto_block_enabled}
-                        disabled={!canWrite || isSaving || isBatchSaving || (!autoBlockSupported && !policy.auto_block_enabled)}
-                        onCheckedChange={(checked) => setPolicy(eco, { auto_block_enabled: checked })}
-                      />
-                      <FieldLabel>{t('security.autoBlock')}</FieldLabel>
-                    </Field>
-                  </div>
-
-                  {/* CVSS threshold */}
-                  <div data-security-policy-score className="min-w-0 sm:w-28">
-                    <Field disabled={!canWrite || isSaving || isBatchSaving || !autoBlockSupported || !policy.auto_block_enabled}>
-                      <FieldLabel>{t('security.cvssThreshold')}</FieldLabel>
-                      <Input
-                        aria-label={`${ecosystemLabel(eco)} ${t('security.cvssThreshold')}`}
-                        type="number"
-                        min={0}
-                        max={10}
-                        step={0.1}
-                        value={policy.min_cvss_score}
-                        disabled={!canWrite || isSaving || isBatchSaving || !autoBlockSupported || !policy.auto_block_enabled}
-                        onChange={(e) => setPolicy(eco, { min_cvss_score: parseFloat(e.target.value) || 0 })}
-                        className={['font-mono', "px-2 py-1 text-center"].join(' ')}
-                      />
-                    </Field>
-                  </div>
-
-                  {canWrite && <div data-security-policy-save className="justify-self-end">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      aria-label={`${ecosystemLabel(eco)} ${t('save')}`}
-                      aria-busy={isSaving || undefined}
-                      disabled={isSaving || isBatchSaving || !isDirty}
-                      onClick={() => { void handleSave(eco) }}
-                    >
-                      {isSaving ? t('saving') : isDirty ? t('save') : t('security.saved')}
-                    </Button>
-                  </div>}
-                </div>
-                {!autoBlockSupported && (
-                  <p className="mt-1 text-[12px] leading-5 text-[var(--muted-foreground)]">
-                    {t(autoBlockUnavailableHint)}
-                  </p>
-                )}
-                {saveState?.error ? <div className="mt-2"><Alert variant={"destructive"}><AlertDescription>{getApiError(saveState.error).message}</AlertDescription></Alert></div> : null}
-              </div>
-            )
-          })}
-        </div>
-      </section>}
-
-      <ConfirmActionDialog
-        open={batchConfirmOpen}
-        title={t('security.reviewChangesTitle')}
-        description={t('security.batchImpact', { count: dirtyEcosystems.length })}
-        details={[
-          {
-            label: t('security.changedEcosystems'),
-            value: dirtyEcosystems.map(ecosystem => ecosystemLabel(ecosystem)).join(', '),
-            mono: true,
-          },
-        ]}
-        cancelLabel={t('cancel')}
-        confirmLabel={t('security.confirmSaveAll')}
-        pendingLabel={t('security.savingAll')}
-        confirmVariant="primary"
-        pending={isBatchSaving}
-        errorMessage={batchSaveError ? t('security.batchSaveFailed') : null}
-        onClose={() => {
-          if (isBatchSaving) return
-          setBatchConfirmOpen(false)
-          setBatchSaveError(false)
+    <section>
+      <SectionHeader title={t('security.offlineImport')} hint={t('security.offlineImportDesc')} />
+      {canWrite && <div
+        data-security-import-dropzone
+        className="rounded-sm p-6 text-center transition-colors duration-150"
+        style={{
+          border: '2px dashed var(--border)',
+          background: 'var(--muted)',
         }}
-        onConfirm={() => { void handleSaveAll() }}
-      />
-
-
-    </div>
+        onDragOver={(e) => { e.preventDefault(); e.stopPropagation() }}
+        onDrop={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          const file = e.dataTransfer.files[0]
+          if (file) submitImport(file)
+        }}
+        aria-busy={importMutation.isPending || undefined}
+      >
+        <Button variant="ghost"
+          type="button"
+          className="h-auto min-h-[40px] flex-col whitespace-normal px-4 py-2 text-muted-foreground"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={importMutation.isPending}
+        >
+          <Icon name="upload_file" size="lg" />
+          <span className="mt-2 text-[13px]">
+            {importMutation.isPending ? t('security.importing') : t('security.dropOrClick')}
+          </span>
+        </Button>
+        <label htmlFor="security-vulnerability-import" className="sr-only">
+          {t('security.dropOrClick')}
+        </label>
+        <input
+          id="security-vulnerability-import"
+          ref={fileInputRef}
+          type="file"
+          accept=".json,application/json"
+          disabled={importMutation.isPending}
+          onChange={handleImport}
+          className="sr-only"
+        />
+      </div>}
+      {importMutation.isSuccess && (
+        <div className="mt-2"><Alert variant={"success"}><AlertDescription>
+          <p>{t('security.importSuccess', { count: importMutation.data.data.imported })}</p>
+          <p className="mt-1 text-[12px]">
+            {t('security.importSummary', {
+              received: importMutation.data.data.received,
+              packages: importMutation.data.data.packages,
+              duplicates: importMutation.data.data.duplicates,
+              skipped: importMutation.data.data.skipped,
+            })}
+          </p>
+        </AlertDescription></Alert></div>
+      )}
+      {importMutation.isError && (
+        <div className="mt-2"><Alert variant={"destructive"}><AlertDescription>{getApiError(importMutation.error).message}</AlertDescription></Alert></div>
+      )}
+    </section>
   )
 }
 
@@ -1084,7 +672,7 @@ export default function Security() {
   const [searchParams, setSearchParams] = useSearchParams()
   const serializedSearchParams = searchParams.toString()
   const requestedTab = searchParams.get('tab')
-  const hasValidTab = ['overview', 'vulnerabilities', 'suggestions', 'policies'].includes(requestedTab ?? '')
+  const hasValidTab = ['overview', 'vulnerabilities', 'suggestions', 'import'].includes(requestedTab ?? '')
   const tab = hasValidTab
     ? requestedTab!
     : 'overview'
@@ -1103,7 +691,7 @@ export default function Security() {
     { key: 'overview', label: t('security.overview'), content: <OverviewTab /> },
     { key: 'vulnerabilities', label: t('security.vulnerabilities'), content: <VulnerabilitiesTab /> },
     { key: 'suggestions', label: t('security.suggestions'), content: <SuggestionsTab /> },
-    { key: 'policies', label: t('security.policies'), content: <PoliciesTab /> },
+    { key: 'import', label: t('security.offlineImport'), content: <ImportTab /> },
   ]
 
   return (

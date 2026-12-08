@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"sort"
 	"strconv"
 	"time"
 
@@ -121,13 +120,11 @@ const latencyIntervalMin = 16
 const publicUpstreamDegradedLatency = time.Second
 
 // allUpstreamLatencySeries runs a single query for ALL upstreams and returns
-// a map of stable upstream identity → 90-point series. Persisted upstreams use
-// their database ID; pre-ID legacy rows remain available under legacy:<name>.
-// This replaces N per-upstream queries without merging same-named records.
+// a map of Upstream ID → 90-point series. Keying by ID keeps same-named
+// Upstreams in different ecosystems apart and survives a rename.
 func (h *StatsHandler) allUpstreamLatencySeries(since time.Time) (contract.StatsLatencySeries, error) {
 	type bucketRow struct {
 		UpstreamID uint
-		Name       string
 		Bucket     int64
 		AvgLat     float64
 		AvgHP      float64
@@ -135,79 +132,49 @@ func (h *StatsHandler) allUpstreamLatencySeries(since time.Time) (contract.Stats
 	}
 
 	var rows []bucketRow
-	query := h.db.Table("upstream_latency_logs AS l").
-		Select(fmt.Sprintf(`l.upstream_id,
-			COALESCE(NULLIF(u.name, ''), l.name) AS name,
-			(CAST(strftime('%%s', l.created_at) AS INTEGER) / %d) * %d AS bucket,
-			AVG(l.latency_ms) AS avg_lat,
-			AVG(CASE WHEN l.healthy = 1 THEN 1.0 ELSE 0.0 END) AS avg_hp,
+	query := h.db.Table("upstream_latency_logs").
+		Select(fmt.Sprintf(`upstream_id,
+			(CAST(strftime('%%s', created_at) AS INTEGER) / %d) * %d AS bucket,
+			AVG(latency_ms) AS avg_lat,
+			AVG(CASE WHEN healthy = 1 THEN 1.0 ELSE 0.0 END) AS avg_hp,
 			COUNT(*) AS requests`,
 			latencyIntervalMin*60, latencyIntervalMin*60)).
-		Joins("LEFT JOIN upstream_records AS u ON u.id = l.upstream_id").
-		Where("datetime(l.created_at) >= datetime(?)", since.UTC()).
-		Group("l.upstream_id, COALESCE(NULLIF(u.name, ''), l.name), bucket").
-		Order("name ASC, l.upstream_id ASC, bucket ASC").
+		Where("upstream_id <> 0 AND datetime(created_at) >= datetime(?)", since.UTC()).
+		Group("upstream_id, bucket").
 		Scan(&rows)
 	if query.Error != nil {
 		return nil, query.Error
 	}
 
 	type bucketKey struct {
-		series string
-		bucket int64
+		upstreamID uint
+		bucket     int64
 	}
-	type bucketAggregate struct {
-		latencyTotal float64
-		healthyTotal float64
-		requests     int64
+	lookup := make(map[bucketKey]bucketRow, len(rows))
+	upstreamIDs := make(map[uint]struct{})
+	for _, row := range rows {
+		lookup[bucketKey{upstreamID: row.UpstreamID, bucket: row.Bucket}] = row
+		upstreamIDs[row.UpstreamID] = struct{}{}
 	}
-	lookup := make(map[bucketKey]*bucketAggregate, len(rows))
-	seriesSet := make(map[string]struct{})
-	for i := range rows {
-		row := &rows[i]
-		seriesKey := upstreamLatencySeriesKey(row.UpstreamID, row.Name)
-		key := bucketKey{series: seriesKey, bucket: row.Bucket}
-		aggregate := lookup[key]
-		if aggregate == nil {
-			aggregate = &bucketAggregate{}
-			lookup[key] = aggregate
-		}
-		aggregate.latencyTotal += row.AvgLat * float64(row.Requests)
-		aggregate.healthyTotal += row.AvgHP * float64(row.Requests)
-		aggregate.requests += row.Requests
-		seriesSet[seriesKey] = struct{}{}
-	}
-	seriesKeys := make([]string, 0, len(seriesSet))
-	for seriesKey := range seriesSet {
-		seriesKeys = append(seriesKeys, seriesKey)
-	}
-	sort.Strings(seriesKeys)
 
 	startBucket := (since.Unix() / int64(latencyIntervalMin*60)) * int64(latencyIntervalMin*60)
 
-	result := make(contract.StatsLatencySeries, len(seriesKeys))
-	for _, seriesKey := range seriesKeys {
+	result := make(contract.StatsLatencySeries, len(upstreamIDs))
+	for upstreamID := range upstreamIDs {
 		points := make([]contract.StatsLatencyPoint, 0, latencyBuckets)
 		for i := 0; i < latencyBuckets; i++ {
 			ts := startBucket + int64(i*latencyIntervalMin*60)
 			p := contract.StatsLatencyPoint{Time: time.Unix(ts, 0).UTC().Format(time.RFC3339), Healthy: true}
-			if aggregate, ok := lookup[bucketKey{series: seriesKey, bucket: ts}]; ok && aggregate.requests > 0 {
-				p.LatencyMs = int64(math.Round(aggregate.latencyTotal / float64(aggregate.requests)))
-				p.Healthy = aggregate.healthyTotal/float64(aggregate.requests) > 0.5
-				p.Requests = aggregate.requests
+			if row, ok := lookup[bucketKey{upstreamID: upstreamID, bucket: ts}]; ok && row.Requests > 0 {
+				p.LatencyMs = int64(math.Round(row.AvgLat))
+				p.Healthy = row.AvgHP > 0.5
+				p.Requests = row.Requests
 			}
 			points = append(points, p)
 		}
-		result[seriesKey] = points
+		result[strconv.FormatUint(uint64(upstreamID), 10)] = points
 	}
 	return result, nil
-}
-
-func upstreamLatencySeriesKey(upstreamID uint, name string) string {
-	if upstreamID != 0 {
-		return strconv.FormatUint(uint64(upstreamID), 10)
-	}
-	return "legacy:" + name
 }
 
 // GetLatencySeries returns all upstream latency series in one response (public, no auth).

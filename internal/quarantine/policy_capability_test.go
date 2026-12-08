@@ -7,10 +7,9 @@ import (
 )
 
 func TestMinimumReleaseAgeBoundEcosystemAcceptsPositiveThreshold(t *testing.T) {
-	enabled := true
 	bound := func(ecosystem string) bool { return ecosystem == "npm" }
 	policy, err := NewPolicyWithProvenance(Config{
-		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"npm": "168h"},
 	}, bound)
 	if err != nil {
@@ -28,7 +27,7 @@ func TestMinimumReleaseAgeBoundEcosystemAcceptsPositiveThreshold(t *testing.T) {
 	}
 
 	_, err = NewPolicyWithProvenance(Config{
-		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"pypi": "72h"},
 	}, bound)
 	if err == nil || !strings.Contains(err.Error(), "pypi") {
@@ -37,8 +36,7 @@ func TestMinimumReleaseAgeBoundEcosystemAcceptsPositiveThreshold(t *testing.T) {
 }
 
 func TestMinimumReleaseAgeCapabilityProfile(t *testing.T) {
-	enabled := true
-	policy, err := NewPolicy(Config{MinReleaseAgeEnabled: &enabled})
+	policy, err := NewPolicy(Config{MinReleaseAgeEnabled: true})
 	if err != nil {
 		t.Fatalf("NewPolicy(enabled): %v", err)
 	}
@@ -58,11 +56,10 @@ func TestMinimumReleaseAgeCapabilityProfile(t *testing.T) {
 }
 
 func TestMinimumReleaseAgeRejectsUnsupportedPositiveThresholdWhenEnabled(t *testing.T) {
-	enabled := true
 	for _, ecosystem := range []string{"npm", "cargo", "composer", "nuget", "pypi", "maven", "huggingface", "unknown-future"} {
 		t.Run(ecosystem, func(t *testing.T) {
 			_, err := NewPolicy(Config{
-				MinReleaseAgeEnabled: &enabled,
+				MinReleaseAgeEnabled: true,
 				MinReleaseAge:        map[string]string{ecosystem: "1d"},
 			})
 			if err == nil {
@@ -83,11 +80,10 @@ func TestMinimumReleaseAgeRejectsUnsupportedPositiveThresholdWhenEnabled(t *test
 }
 
 func TestMinimumReleaseAgeApproximateSourceRequiresAcknowledgement(t *testing.T) {
-	enabled := true
 	for _, ecosystem := range []string{"conda", "cran", "maven", "alpine"} {
 		t.Run(ecosystem, func(t *testing.T) {
 			_, err := NewPolicyWithProvenance(Config{
-				MinReleaseAgeEnabled: &enabled,
+				MinReleaseAgeEnabled: true,
 				MinReleaseAge:        map[string]string{ecosystem: "72h"},
 			}, nil)
 			if err == nil || !strings.Contains(err.Error(), "approximate") {
@@ -95,7 +91,7 @@ func TestMinimumReleaseAgeApproximateSourceRequiresAcknowledgement(t *testing.T)
 			}
 
 			policy, err := NewPolicyWithProvenance(Config{
-				MinReleaseAgeEnabled: &enabled,
+				MinReleaseAgeEnabled: true,
 				MinReleaseAge:        map[string]string{ecosystem: "72h"},
 				ApproximateSources:   []string{ecosystem},
 			}, nil)
@@ -117,13 +113,12 @@ func TestMinimumReleaseAgeApproximateSourceRequiresAcknowledgement(t *testing.T)
 }
 
 func TestMinimumReleaseAgeAcknowledgedUnsupportedEcosystemIsRejected(t *testing.T) {
-	enabled := true
 	// Docker is not approximate-capable: its registries expose no usable
 	// Last-Modified, so listing it in approximate_sources must not make a
 	// positive threshold safe and the error must point at the real alternative.
 	for _, ecosystem := range []string{"docker"} {
 		_, err := NewPolicyWithProvenance(Config{
-			MinReleaseAgeEnabled: &enabled,
+			MinReleaseAgeEnabled: true,
 			MinReleaseAge:        map[string]string{ecosystem: "72h"},
 			ApproximateSources:   []string{ecosystem},
 		}, nil)
@@ -137,7 +132,7 @@ func TestMinimumReleaseAgeAcknowledgedUnsupportedEcosystemIsRejected(t *testing.
 	}
 
 	policy, err := NewPolicyWithProvenance(Config{
-		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"docker": "0"},
 		ApproximateSources:   []string{"docker"},
 	}, nil)
@@ -151,9 +146,8 @@ func TestMinimumReleaseAgeAcknowledgedUnsupportedEcosystemIsRejected(t *testing.
 }
 
 func TestMinimumReleaseAgeObservationSourceRequiresAcknowledgement(t *testing.T) {
-	enabled := true
 	_, err := NewPolicyWithProvenance(Config{
-		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"docker": "72h"},
 	}, nil)
 	if err == nil || !strings.Contains(err.Error(), "first-observation") {
@@ -161,7 +155,7 @@ func TestMinimumReleaseAgeObservationSourceRequiresAcknowledgement(t *testing.T)
 	}
 
 	policy, err := NewPolicyWithProvenance(Config{
-		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"docker": "72h"},
 		ObservationSources:   []string{"docker"},
 	}, nil)
@@ -182,7 +176,7 @@ func TestMinimumReleaseAgeObservationSourceRequiresAcknowledgement(t *testing.T)
 	// Listing an ecosystem whose adapter records no observations must not arm
 	// its threshold.
 	_, err = NewPolicyWithProvenance(Config{
-		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"go": "72h"},
 		ObservationSources:   []string{"go"},
 	}, nil)
@@ -191,14 +185,13 @@ func TestMinimumReleaseAgeObservationSourceRequiresAcknowledgement(t *testing.T)
 	}
 }
 
-func TestMinimumReleaseAgeExplicitDisablePreservesLegacyUnsupportedTable(t *testing.T) {
-	enabled := false
+func TestMinimumReleaseAgeDisabledIgnoresUnsupportedTable(t *testing.T) {
 	policy, err := NewPolicy(Config{
-		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAgeEnabled: false,
 		MinReleaseAge:        map[string]string{"pypi": "3d", "maven": "3d"},
 	})
 	if err != nil {
-		t.Fatalf("NewPolicy(disabled legacy table): %v", err)
+		t.Fatalf("NewPolicy(disabled table): %v", err)
 	}
 	if got := policy.Threshold("pypi"); got != 0 {
 		t.Fatalf("disabled policy threshold = %v, want zero", got)
@@ -206,7 +199,7 @@ func TestMinimumReleaseAgeExplicitDisablePreservesLegacyUnsupportedTable(t *test
 }
 
 func TestMinimumReleaseAgeDefaultNeverEnablesUnknownEcosystem(t *testing.T) {
-	_, err := NewPolicy(Config{MinReleaseAge: map[string]string{"default": "1d"}})
+	_, err := NewPolicy(Config{MinReleaseAgeEnabled: true, MinReleaseAge: map[string]string{"default": "1d"}})
 	if err == nil || !strings.Contains(err.Error(), "source provenance") {
 		t.Fatalf("NewPolicy(default threshold) error = %v, want source-provenance rejection", err)
 	}

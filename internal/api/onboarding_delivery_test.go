@@ -95,35 +95,6 @@ func TestOnboardingDeliveriesUseCompletedArtifactEvidence(t *testing.T) {
 	}
 }
 
-// Request outcomes come from the access log alone. A request row an earlier
-// release chained into the audit log neither appears as a request event nor
-// pairs with its access row, so a session spanning the upgrade counts each
-// request once.
-func TestOnboardingRequestOutcomesComeOnlyFromTheAccessLog(t *testing.T) {
-	startedAt := time.Now().UTC()
-	handler, database := newOnboardingTestHandler(t, startedAt)
-	baseline := onboardingStatusRequest(t, handler, "/onboarding/status")
-	legacy := db.AuditLog{
-		RequestID: "upgraded", Ecosystem: "npm", PackageName: "fixture", Version: "1.0.0",
-		Action: "download", CacheResult: "miss", StatusCode: 200, CreatedAt: startedAt.Add(time.Second),
-	}
-	if err := database.Create(&legacy).Error; err != nil {
-		t.Fatal(err)
-	}
-	pending := onboardingStatusRequest(t, handler, onboardingDeliveryPollURL(baseline))
-	if len(pending.Events) != 0 || len(pending.DeliveryEvents) != 0 {
-		t.Fatalf("audit request row was read as a request outcome: %+v", pending)
-	}
-	access := onboardingDeliveryFixture("upgraded", startedAt.Add(time.Second))
-	if err := database.Create(&access).Error; err != nil {
-		t.Fatal(err)
-	}
-	complete := onboardingStatusRequest(t, handler, onboardingDeliveryPollURL(pending))
-	if len(complete.Events) != 0 || len(complete.DeliveryEvents) != 1 || !complete.DeliveryEvents[0].SuccessfulArtifactDownload {
-		t.Fatalf("access row was not the one request outcome: %+v", complete)
-	}
-}
-
 func TestOnboardingDeliveryRequiresNewRequestStart(t *testing.T) {
 	startedAt := time.Now().UTC()
 	handler, database := newOnboardingTestHandler(t, startedAt)
@@ -204,27 +175,6 @@ func TestOnboardingDeliveryPagesByAccessPrimaryKey(t *testing.T) {
 	}
 }
 
-// A browser session opened before the upgrade holds a version 1 cursor that
-// paired audit and access rows. Its access watermark continues the session.
-func TestOnboardingDeliveryContinuesFromVersionOneCursor(t *testing.T) {
-	startedAt := time.Now().UTC()
-	handler, database := newOnboardingTestHandler(t, startedAt)
-	seen := onboardingDeliveryFixture("seen", startedAt.Add(time.Second))
-	if err := database.Create(&seen).Error; err != nil {
-		t.Fatal(err)
-	}
-	fresh := onboardingDeliveryFixture("fresh", startedAt.Add(time.Second))
-	if err := database.Create(&fresh).Error; err != nil {
-		t.Fatal(err)
-	}
-	legacy := base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf(`{"v":1,"a":7,"x":%d}`, seen.ID)))
-	target := onboardingPollURL(0, startedAt) + "&delivery_after_id=" + url.QueryEscape(legacy)
-	response := onboardingStatusRequest(t, handler, target)
-	if len(response.DeliveryEvents) != 1 || response.DeliveryEvents[0].RequestID != "fresh" {
-		t.Fatalf("version 1 cursor did not continue from its access watermark: %+v", response)
-	}
-}
-
 func TestOnboardingDeliveryRejectsMalformedOrUnboundedCursors(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	handler, _ := newOnboardingTestHandler(t, time.Now())
@@ -232,14 +182,9 @@ func TestOnboardingDeliveryRejectsMalformedOrUnboundedCursors(t *testing.T) {
 	router.GET("/onboarding/status", handler.Status)
 	tokens := []string{"", "not-base64!", strings.Repeat("a", maxOnboardingDeliveryCursorLength+1)}
 	for _, raw := range []string{
-		`{}`, `{"v":3,"x":0}`, `{"v":2,"a":1,"x":0}`, `{"v":2,"x":0,"p":true}`,
-		`{"v":2,"x":9007199254740992}`, `{"v":1,"a":-1,"x":0}`,
-		`{"v":1,"a":0.5,"x":0}`, `{"v":1,"a":9007199254740992,"x":0}`,
-		`{"v":1,"a":0,"x":0,"p":true}`,
-		`{"v":1,"a":4,"x":0,"p":true,"at":3,"xt":1,"la":3,"lx":1}`,
-		`{"v":1,"a":0,"x":0,"p":true,"at":1,"xt":1,"la":2,"lx":1}`,
-		`{"v":1,"a":1,"x":1,"p":true,"at":1,"xt":1,"la":1,"lx":1}`,
-		`{"v":1,"a":0,"x":0,"at":1}`,
+		`{}`, `{"v":3,"x":0}`, `{"v":1,"x":0}`, `{"v":2}`, `{"x":0}`,
+		`{"v":2,"a":1,"x":0}`, `{"v":2,"x":0,"p":true}`, `{"v":2,"x":-1}`,
+		`{"v":2,"x":0.5}`, `{"v":2,"x":9007199254740992}`, `{"v":2,"x":0} trailing`,
 	} {
 		tokens = append(tokens, base64.RawURLEncoding.EncodeToString([]byte(raw)))
 	}

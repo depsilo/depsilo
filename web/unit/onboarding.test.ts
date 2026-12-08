@@ -231,25 +231,15 @@ describe('scoped connection evidence', () => {
     }))).toBe(next)
   })
 
-  it('treats a legacy response as arrival only, never as verified cache delivery', () => {
-    const legacy = { ...baseline, next_delivery_after_id: undefined, delivery_events: undefined }
-    const session = startOnboardingSession(legacy, scope)
-    const next = advanceOnboardingSession(session, {
-      ...legacy,
-      next_after_id: 42,
-      events: [request({ outcome: 'hit' })],
-    })
-    expect(next.deliveryAfterId).toBe('')
-    expect(next.firstRequest?.outcome).toBe('hit')
-    expect(next.successfulDownload).toBeUndefined()
-    expect(next.firstCacheHit).toBeUndefined()
+  it('refuses a baseline without a delivery cursor', () => {
+    expect(() => startOnboardingSession({ ...baseline, next_delivery_after_id: '' }, scope)).toThrow('Invalid client connection baseline')
   })
 
-  it('requires an established delivery baseline before consuming delivery events', () => {
-    const session = startOnboardingSession({ ...baseline, next_delivery_after_id: undefined }, scope)
-    const next = advanceOnboardingSession(session, poll({ delivery_events: [delivery()] }))
+  it('ignores delivery events from a response without a delivery cursor', () => {
+    const session = startOnboardingSession(baseline, scope)
+    const next = advanceOnboardingSession(session, poll({ next_delivery_after_id: '', delivery_events: [delivery()] }))
     expect(next.successfulDownload).toBeUndefined()
-    expect(next.deliveryAfterId).toBe('opaque-next')
+    expect(next.deliveryAfterId).toBe(session.deliveryAfterId)
   })
 })
 
@@ -275,6 +265,7 @@ describe('connection session restoration', () => {
     { afterId: -1 },
     { afterId: 0.5 },
     { deliveryAfterId: 501 },
+    { deliveryAfterId: '' },
     { languageId: 'imaginary' },
     { managerId: 'npm' },
     { ecosystem: 'npm' },

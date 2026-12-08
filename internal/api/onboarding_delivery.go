@@ -25,22 +25,6 @@ type onboardingDeliveryCursor struct {
 	AccessAfter uint `json:"x"`
 }
 
-// legacyOnboardingDeliveryCursor is the version 1 cursor, which paired audit
-// request rows with access rows. A browser session opened before the upgrade
-// continues from its access watermark; a page in progress can replay at most
-// one page of deliveries it already saw, which the browser treats as
-// idempotent.
-type legacyOnboardingDeliveryCursor struct {
-	Version       int  `json:"v"`
-	AuditAfter    uint `json:"a"`
-	AccessAfter   uint `json:"x"`
-	Paging        bool `json:"p,omitempty"`
-	AuditThrough  uint `json:"at,omitempty"`
-	AccessThrough uint `json:"xt,omitempty"`
-	LastAudit     uint `json:"la,omitempty"`
-	LastAccess    uint `json:"lx,omitempty"`
-}
-
 func (cursor onboardingDeliveryCursor) encode() string {
 	body, _ := json.Marshal(cursor)
 	return base64.RawURLEncoding.EncodeToString(body)
@@ -51,41 +35,26 @@ func newOnboardingDeliveryCursor(accessAfter uint) onboardingDeliveryCursor {
 }
 
 func parseOnboardingDeliveryCursor(raw string) (onboardingDeliveryCursor, error) {
-	var cursor legacyOnboardingDeliveryCursor
 	invalid := errors.New("delivery_after_id must be a valid delivery cursor")
 	if raw == "" || len(raw) > maxOnboardingDeliveryCursorLength {
 		return onboardingDeliveryCursor{}, invalid
 	}
 	body, err := base64.RawURLEncoding.DecodeString(raw)
-	if err != nil || json.Unmarshal(body, &cursor) != nil {
+	if err != nil {
 		return onboardingDeliveryCursor{}, invalid
 	}
-	// IDs must fit SQLite's signed integer domain and remain exactly
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(body, &fields) != nil || len(fields) != 2 {
+		return onboardingDeliveryCursor{}, invalid
+	}
+	var cursor onboardingDeliveryCursor
+	if json.Unmarshal(body, &cursor) != nil || cursor.Version != 2 {
+		return onboardingDeliveryCursor{}, invalid
+	}
+	// The ID must fit SQLite's signed integer domain and remain exactly
 	// representable by the browser's existing numeric event IDs.
 	const maxID = 1<<53 - 1
-	for _, id := range []uint{cursor.AuditAfter, cursor.AccessAfter, cursor.AuditThrough, cursor.AccessThrough, cursor.LastAudit, cursor.LastAccess} {
-		if uint64(id) > maxID {
-			return onboardingDeliveryCursor{}, invalid
-		}
-	}
-	switch cursor.Version {
-	case 2:
-		if cursor.AuditAfter != 0 || cursor.Paging || cursor.AuditThrough != 0 || cursor.AccessThrough != 0 ||
-			cursor.LastAudit != 0 || cursor.LastAccess != 0 {
-			return onboardingDeliveryCursor{}, invalid
-		}
-	case 1:
-		if cursor.Paging {
-			if cursor.AuditThrough < cursor.AuditAfter || cursor.AccessThrough < cursor.AccessAfter ||
-				cursor.LastAudit == 0 || cursor.LastAccess == 0 ||
-				cursor.LastAudit > cursor.AuditThrough || cursor.LastAccess > cursor.AccessThrough ||
-				(cursor.LastAudit <= cursor.AuditAfter && cursor.LastAccess <= cursor.AccessAfter) {
-				return onboardingDeliveryCursor{}, invalid
-			}
-		} else if cursor.AuditThrough != 0 || cursor.AccessThrough != 0 || cursor.LastAudit != 0 || cursor.LastAccess != 0 {
-			return onboardingDeliveryCursor{}, invalid
-		}
-	default:
+	if uint64(cursor.AccessAfter) > maxID {
 		return onboardingDeliveryCursor{}, invalid
 	}
 	return newOnboardingDeliveryCursor(cursor.AccessAfter), nil
@@ -103,8 +72,6 @@ func onboardingAccessMaxID(ctx context.Context, database *gorm.DB) (uint, error)
 // request start is the completion time less the latency: a slow request
 // already in flight when onboarding began never looks new. The SQL bound on
 // completion time is the necessary condition; the start test runs here.
-// Request rows an earlier release chained into the audit log are not read,
-// so a session spanning the upgrade never sees one request twice.
 func (h *OnboardingHandler) deliveryPage(ctx context.Context, cursor onboardingDeliveryCursor, startedAt time.Time) ([]contract.OnboardingDeliveryEvent, string, bool, error) {
 	accessMax, err := onboardingAccessMaxID(ctx, h.db)
 	if err != nil {

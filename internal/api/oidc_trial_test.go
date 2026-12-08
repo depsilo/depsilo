@@ -92,15 +92,15 @@ func trialCompletionCookie(t *testing.T, r *gin.Engine, token string) *http.Cook
 func TestOIDCAdminTrialIsIsolatedAndBrowserOwnerBound(t *testing.T) {
 	r, token, h := trialAPI(t)
 	completion := trialCompletionCookie(t, r, token)
-	wrongOrigin := trialRequest(r, "/api/v1/auth/oidc/complete", `{}`, token, "https://foreign.test", completion)
+	wrongOrigin := trialRequest(r, "/api/v1/auth/identity/complete", `{}`, token, "https://foreign.test", completion)
 	if wrongOrigin.Code != 403 {
 		t.Fatal("cross-origin trial completion allowed")
 	}
-	response := trialRequest(r, "/api/v1/auth/oidc/complete", `{}`, token, "http://127.0.0.1:18081", completion)
+	response := trialRequest(r, "/api/v1/auth/identity/complete", `{}`, token, "http://127.0.0.1:18081", completion)
 	if response.Code != 200 || !strings.Contains(response.Body.String(), `"mode":"test"`) || !strings.Contains(response.Body.String(), `"outcome":"failed"`) || !strings.Contains(response.Body.String(), `"authenticated":false`) || strings.Contains(response.Body.String(), `"token"`) {
 		t.Fatalf("trial result: %d %s", response.Code, response.Body)
 	}
-	if replay := trialRequest(r, "/api/v1/auth/oidc/complete", `{}`, token, "http://127.0.0.1:18081", completion); replay.Code != 400 {
+	if replay := trialRequest(r, "/api/v1/auth/identity/complete", `{}`, token, "http://127.0.0.1:18081", completion); replay.Code != 400 {
 		t.Fatal("trial completion replayed")
 	}
 	var users, identities, sessions int64
@@ -157,7 +157,7 @@ func TestFailedTrialCallbackClearsUnrelatedCompletion(t *testing.T) {
 			if response.Code != http.StatusSeeOther || !cleared {
 				t.Fatal("failed trial left an unrelated completion active")
 			}
-			if got := trialRequest(r, "/api/v1/auth/oidc/complete", `{}`, token, "http://127.0.0.1:18081"); got.Code != http.StatusBadRequest || strings.Contains(got.Body.String(), `"token"`) {
+			if got := trialRequest(r, "/api/v1/auth/identity/complete", `{}`, token, "http://127.0.0.1:18081"); got.Code != http.StatusBadRequest || strings.Contains(got.Body.String(), `"token"`) {
 				t.Fatal("failed trial completed an unrelated login")
 			}
 			if got := oidcRequest(r, http.MethodGet, "/api/v1/auth/identities", "", token, ""); got.Code != http.StatusOK {
@@ -192,7 +192,7 @@ func TestOIDCTrialCompletionRequiresSameCurrentLocalAdmin(t *testing.T) {
 			case "demoted":
 				h.db.Model(&owner).Update("role", "readonly")
 			}
-			response := trialRequest(r, "/api/v1/auth/oidc/complete", `{}`, token, "http://127.0.0.1:18081", completion)
+			response := trialRequest(r, "/api/v1/auth/identity/complete", `{}`, token, "http://127.0.0.1:18081", completion)
 			if response.Code != 403 {
 				t.Fatalf("stale/mismatched owner completed trial: %d", response.Code)
 			}
@@ -224,19 +224,19 @@ func TestOIDCDraftEndpointsRejectUnknownAndOversizedInput(t *testing.T) {
 func TestOIDCChoiceEndpointsRequireBrowserProofAndLimitPasswordAttempts(t *testing.T) {
 	r, _, _, _, h := newOIDCAPI(t, true)
 	for _, path := range []string{"resolve", "cancel"} {
-		response := oidcRequest(r, http.MethodPost, "/api/v1/auth/oidc/"+path, `{}`, "", "https://foreign.test")
+		response := oidcRequest(r, http.MethodPost, "/api/v1/auth/identity/"+path, `{}`, "", "https://foreign.test")
 		if response.Code != 403 {
 			t.Fatal("cross-origin choice operation accepted")
 		}
 	}
 	for i := 0; i < 5; i++ {
 		h.ipLimiter = newLoginAttemptLimiter()
-		response := oidcRequest(r, http.MethodPost, "/api/v1/auth/oidc/resolve", `{"action":"link","username":"existing","password":"wrong"}`, "", "http://127.0.0.1:18081")
+		response := oidcRequest(r, http.MethodPost, "/api/v1/auth/identity/resolve", `{"action":"link","username":"existing","password":"wrong"}`, "", "http://127.0.0.1:18081")
 		if response.Code != 400 {
 			t.Fatalf("missing choice: %d", response.Code)
 		}
 	}
-	response := oidcRequest(r, http.MethodPost, "/api/v1/auth/oidc/resolve", `{"action":"link","username":"existing","password":"wrong"}`, "", "http://127.0.0.1:18081")
+	response := oidcRequest(r, http.MethodPost, "/api/v1/auth/identity/resolve", `{"action":"link","username":"existing","password":"wrong"}`, "", "http://127.0.0.1:18081")
 	if response.Code != 429 || response.Header().Get("Retry-After") == "" {
 		t.Fatal("choice password guesses unbounded")
 	}

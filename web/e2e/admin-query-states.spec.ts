@@ -156,7 +156,6 @@ function trendPoints(count: number, requestBase: number, bucketStep: number) {
     const hits = requests - misses
     return {
       bucket: 1783641600 + index * bucketStep,
-      date: '2026-07-10',
       requests,
       hits,
       misses,
@@ -217,7 +216,7 @@ test('Overview trends poll at range-specific intervals', async ({ page }) => {
   await pausePollingClock(page)
   const calls: Record<string, number> = {}
   const point = {
-    bucket: 1783641600, date: '2026-07-10', requests: 12, hits: 10, misses: 2,
+    bucket: 1783641600, requests: 12, hits: 10, misses: 2,
     hit_rate: 0.8333, bytes_served: 1024, bytes_hit: 800, bytes_miss: 224,
     upstream_requests: 2, upstream_bytes: 240, sum_latency_ms: 120, avg_latency_ms: 10, errors: 1,
   }
@@ -537,81 +536,3 @@ test('Blocklist sync exposes a stable held pending state', async ({ page }) => {
   await expect(page.getByRole('button', { name: /立即同步|Sync now/ })).not.toHaveAttribute('aria-busy', 'true')
 })
 
-test('Security legacy-policy disable saves retain per-ecosystem busy, error, and normalized response state', async ({ page }) => {
-  const pypiSuccess = deferred<void>()
-  const cargoFailure = deferred<void>()
-  const cargoSuccess = deferred<void>()
-  let cargoCalls = 0
-  const policy = (ecosystem: string, score: number, enabled = true) => ({
-    id: ecosystem === 'pypi' ? 1 : 2, ecosystem, auto_block_enabled: enabled, min_cvss_score: score,
-    created_by: 'admin', created_at: '2026-07-10T00:00:00Z', updated_at: '2026-07-10T00:00:00Z',
-  })
-  await mockAdminApi(page, {
-    'GET /api/v1/admin/security/policies': [policy('pypi', 8.5), policy('cargo', 7.5)],
-    'PUT /api/v1/admin/security/policies/pypi': async (request: Request) => {
-      expect(request.postDataJSON()).toMatchObject({ auto_block_enabled: false, min_cvss_score: 8.5 })
-      await pypiSuccess.promise
-      // A server-normalized enabled result must remain visible and must not be
-      // mistaken for a successful disable based on the submitted draft.
-      return policy('pypi', 9.7, true)
-    },
-    'PUT /api/v1/admin/security/policies/cargo': async (request: Request) => {
-      expect(request.postDataJSON()).toMatchObject({ auto_block_enabled: false, min_cvss_score: 7.5 })
-      cargoCalls += 1
-      if (cargoCalls === 1) {
-        await cargoFailure.promise
-        return { status: 422, body: { code: 'INVALID_POLICY', message: 'fixture cargo rejected' } }
-      }
-      await cargoSuccess.promise
-      return policy('cargo', 6.4, false)
-    },
-  })
-  await page.goto('/admin/security')
-  await page.getByRole('combobox', { name: /情报视图|Intelligence view/ }).selectOption('policies')
-  const pypiRow = page.locator('[data-policy-ecosystem="pypi"]')
-  const cargoRow = page.locator('[data-policy-ecosystem="cargo"]')
-  const pypiSave = pypiRow.getByRole('button', { name: /PyPI.*保存|PyPI.*Save/ })
-  const cargoSave = cargoRow.getByRole('button', { name: /Cargo.*保存|Cargo.*Save/ })
-  await pypiRow.getByRole('switch').click()
-  await cargoRow.getByRole('switch').click()
-  await expect(pypiRow.getByRole('switch')).not.toBeChecked()
-  await expect(cargoRow.getByRole('switch')).not.toBeChecked()
-  await expect(pypiRow.getByRole('spinbutton')).toBeDisabled()
-  await expect(cargoRow.getByRole('spinbutton')).toBeDisabled()
-  await pypiSave.click()
-  await expect(pypiRow.getByRole('spinbutton')).toBeDisabled()
-  await expect(pypiRow.getByRole('switch')).toBeDisabled()
-  await expect(cargoSave).toBeEnabled()
-  await cargoSave.click()
-  await expect(pypiSave).toHaveAttribute('aria-busy', 'true')
-  await expect(cargoSave).toHaveAttribute('aria-busy', 'true')
-  await expect(pypiSave).toBeDisabled()
-  await expect(cargoSave).toBeDisabled()
-  await expect(cargoRow.getByRole('spinbutton')).toBeDisabled()
-  await expect(cargoRow.getByRole('switch')).toBeDisabled()
-
-  cargoFailure.resolve()
-  await expect(cargoRow.getByRole('alert')).toContainText('fixture cargo rejected')
-  await expect(cargoSave).not.toHaveAttribute('aria-busy', 'true')
-  await expect(pypiSave).toHaveAttribute('aria-busy', 'true')
-
-  await cargoSave.click()
-  await expect(cargoSave).toHaveAttribute('aria-busy', 'true')
-  pypiSuccess.resolve()
-  await expect(pypiRow.getByRole('spinbutton')).toHaveValue('9.7')
-  await expect(pypiRow.getByRole('spinbutton')).toBeDisabled()
-  await expect(pypiRow.getByRole('switch')).toBeEnabled()
-  await expect(pypiRow.getByRole('switch')).toBeChecked()
-  await expect(pypiSave).not.toHaveAttribute('aria-busy', 'true')
-  await expect(pypiSave).toBeDisabled()
-  await expect(cargoSave).toHaveAttribute('aria-busy', 'true')
-
-  cargoSuccess.resolve()
-  // Confirmed disabled policies leave the legacy-action list. The other
-  // policy retains the normalized server result without a stale dirty draft.
-  await expect(cargoRow).toHaveCount(0)
-  await expect(pypiRow.getByRole('spinbutton')).toHaveValue('9.7')
-  await expect(pypiRow.getByRole('switch')).toBeChecked()
-  await expect(pypiSave).toBeDisabled()
-  expect(cargoCalls).toBe(2)
-})

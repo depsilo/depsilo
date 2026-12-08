@@ -47,27 +47,6 @@ func TestUpstreamUpdateHandlerFiltersAndOrdersDeterministically(t *testing.T) {
 	}
 }
 
-func TestUpstreamUpdateHandlerKeepsExplicitOffsetCompatibility(t *testing.T) {
-	database, router := newUpstreamUpdateTestRouter(t)
-	now := time.Now().UTC()
-	events := []db.UpstreamUpdateEvent{
-		{Ecosystem: "pypi", Upstream: "primary", Package: "first", Result: upstreamupdates.ResultUpdated, CreatedAt: now},
-		{Ecosystem: "pypi", Upstream: "primary", Package: "second", Result: upstreamupdates.ResultUpdated, CreatedAt: now.Add(time.Second)},
-		{Ecosystem: "pypi", Upstream: "primary", Package: "third", Result: upstreamupdates.ResultUpdated, CreatedAt: now.Add(2 * time.Second)},
-	}
-	if err := database.Create(&events).Error; err != nil {
-		t.Fatal(err)
-	}
-
-	response := requestUpstreamUpdates(t, router, "/upstream-updates?limit=1&offset=1")
-	if response.Total != 3 || len(response.Items) != 1 || response.Items[0].ID != events[1].ID {
-		t.Fatalf("offset response = %+v", response)
-	}
-	if response.NextCursor != nil {
-		t.Fatalf("legacy offset next_cursor = %q, want null", *response.NextCursor)
-	}
-}
-
 func TestUpstreamUpdateHandlerCursorKeepsASnapshotAcrossPages(t *testing.T) {
 	database, router := newUpstreamUpdateTestRouter(t)
 	now := time.Now().UTC()
@@ -151,7 +130,6 @@ func TestUpstreamUpdateHandlerRejectsInvalidQueries(t *testing.T) {
 	}{
 		{name: "unknown result", path: "/upstream-updates?result=surprise"},
 		{name: "damaged cursor", path: "/upstream-updates?cursor=not-a-history-cursor"},
-		{name: "cursor and offset", path: "/upstream-updates?offset=0&cursor=" + url.QueryEscape(*first.NextCursor)},
 		{name: "cursor filter mismatch", path: "/upstream-updates?result=unchanged&cursor=" + url.QueryEscape(*first.NextCursor)},
 		{name: "oversized filter", path: "/upstream-updates?ecosystem=" + strings.Repeat("e", 33)},
 	}

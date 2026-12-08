@@ -1,25 +1,6 @@
 package security
 
-import (
-	"strings"
-
-	"depsilo/internal/packagepolicy"
-)
-
-// SupportsAutomaticVersionBlocking reports whether scanner-created OSV
-// affected sets have a reviewed, lossless projection into Package Rules.
-// It is intentionally closed for every ecosystem: OSV intervals include
-// prereleases by version ordering and may contain explicit or disjoint affected
-// versions, while Operator-authored comparator semantics can exclude
-// unmentioned prereleases and cannot represent the complete OSV range model.
-func SupportsAutomaticVersionBlocking(ecosystem string) (bool, error) {
-	normalized := strings.ToLower(strings.TrimSpace(ecosystem))
-	_, err := packagepolicy.VersionCapabilityFor(normalized)
-	if err != nil {
-		return false, err
-	}
-	return false, nil
-}
+import "strings"
 
 // SupportsAutomaticVulnerabilityScanning reports whether an adapter-derived
 // cache identity is suitable for an OSV query. APT artifact filenames carry a

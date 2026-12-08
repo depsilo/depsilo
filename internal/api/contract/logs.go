@@ -10,8 +10,7 @@ type EcosystemCount struct {
 	Count int64  `json:"count"`
 }
 
-// AccessLogCacheResult is an access log's cache outcome. Rows written before
-// the outcome was recorded report hit from their legacy hit flag, else unknown.
+// AccessLogCacheResult is an access log's cache outcome.
 type AccessLogCacheResult string
 
 const (

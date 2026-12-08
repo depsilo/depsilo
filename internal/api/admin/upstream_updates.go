@@ -19,9 +19,8 @@ type UpstreamUpdateHandler struct {
 	initErr error
 }
 
-// NewUpstreamUpdateHandler constructs the read-only Operator history handler.
-// The database argument is retained to keep router wiring backward compatible;
-// all persistence behavior lives behind History.
+// NewUpstreamUpdateHandler constructs the read-only Operator history handler
+// over database; all persistence behavior lives behind History.
 func NewUpstreamUpdateHandler(database *gorm.DB) *UpstreamUpdateHandler {
 	history, err := upstreamupdates.NewHistory(database)
 	return &UpstreamUpdateHandler{history: history, initErr: err}
@@ -52,10 +51,6 @@ func (h *UpstreamUpdateHandler) List(c *gin.Context) {
 		Result:     strings.TrimSpace(c.Query("result")),
 		Since:      window.Start,
 		Until:      window.End,
-	}
-	if _, present := c.GetQuery("offset"); present {
-		offset := parseIntParam(c, "offset", 0, 0, 100000)
-		query.LegacyOffset = &offset
 	}
 
 	page, err := h.history.List(c.Request.Context(), query)
@@ -92,7 +87,7 @@ func (h *UpstreamUpdateHandler) List(c *gin.Context) {
 				ID: event.ID, CacheEntryID: event.CacheEntryID, Ecosystem: event.Ecosystem, Upstream: event.Upstream,
 				Package: event.Package, Result: contract.UpstreamUpdateResult(event.Result), Detail: event.Detail,
 				LatencyMs: event.LatencyMs, OccurrenceCount: event.OccurrenceCount, FirstSeenAt: event.FirstSeenAt,
-				LastSeenAt: event.LastSeenAt, CreatedAt: event.CreatedAt,
+				LastSeenAt: event.LastSeenAt,
 			}
 		}),
 		Total:      page.Total,

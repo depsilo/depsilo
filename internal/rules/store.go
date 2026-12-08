@@ -49,8 +49,8 @@ func NewStore(database *gorm.DB) *Store {
 }
 
 // List returns all package rules ordered by absolute creation instant, newest
-// first. julianday handles legacy SQLite rows whose timestamps contain local
-// offsets; ID is the stable insertion-order tie-breaker for equal instants.
+// first. julianday compares instants whatever zone offset a stored timestamp
+// carries; ID is the stable insertion-order tie-breaker for equal instants.
 func (s *Store) List() ([]db.PackageRule, error) {
 	if s == nil || s.db == nil {
 		return nil, fmt.Errorf("%w: rule database is nil", ErrRuleStoreUnavailable)

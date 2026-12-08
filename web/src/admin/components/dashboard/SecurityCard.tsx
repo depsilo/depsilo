@@ -57,8 +57,7 @@ export default function SecurityCard({ security, suggestionsTotal, capabilities,
                 </ul>
               )}
               <dl className="dash-kv is-top">
-                <div><dt>{t('overview.pendingSuggestions')}</dt><dd>{suggestionsTotal === undefined ? '—' : count(suggestionsTotal)}</dd></div>
-                <div><dt>{t('overview.autoBlocked')}</dt><dd>{count(data.auto_blocked_count)}</dd></div>
+                <div className="is-wide"><dt>{t('overview.pendingSuggestions')}</dt><dd>{suggestionsTotal === undefined ? '—' : count(suggestionsTotal)}</dd></div>
                 <div className="is-wide">
                   <dt>{t('overview.lastScan')}</dt>
                   <dd>{data.scan_in_progress ? t('overview.scanRunning') : data.last_scan_at ? formatTime(data.last_scan_at, 'auto') : t('overview.neverScanned')}</dd>

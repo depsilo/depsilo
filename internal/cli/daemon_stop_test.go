@@ -19,54 +19,6 @@ func TestDaemonStopHelperProcess(t *testing.T) {
 	select {}
 }
 
-func TestRunStopNeverTrustsLegacyPIDFileFromWorkingDirectory(t *testing.T) {
-	home := t.TempDir()
-	workingDirectory := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-
-	cmd := exec.Command(os.Args[0], "-test.run=^TestDaemonStopHelperProcess$")
-	cmd.Env = append(os.Environ(), daemonStopHelperEnv+"=1")
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start unrelated helper: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	})
-
-	pidFile := filepath.Join(workingDirectory, ".server.pid")
-	if err := os.WriteFile(pidFile, []byte(strconv.Itoa(cmd.Process.Pid)+"\n"), 0o600); err != nil {
-		t.Fatalf("write legacy CWD PID file: %v", err)
-	}
-	originalWorkingDirectory, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("get working directory: %v", err)
-	}
-	if err := os.Chdir(workingDirectory); err != nil {
-		t.Fatalf("change working directory: %v", err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(originalWorkingDirectory) })
-
-	originalRequestDaemonShutdown := requestDaemonShutdown
-	t.Cleanup(func() { requestDaemonShutdown = originalRequestDaemonShutdown })
-	shutdownRequested := false
-	requestDaemonShutdown = func(*os.Process, daemonRecord) error {
-		shutdownRequested = true
-		return errors.New("test must not signal an unrelated process")
-	}
-
-	if exitCode := runStop(nil); exitCode != 1 {
-		t.Fatalf("runStop() exit code = %d, want 1", exitCode)
-	}
-	if shutdownRequested {
-		t.Fatal("runStop trusted .server.pid from the working directory")
-	}
-	if !processExists(cmd.Process.Pid) {
-		t.Fatal("runStop terminated the unrelated process from .server.pid")
-	}
-}
-
 func TestRunStopKeepsPIDWhenGracefulShutdownRequestFails(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -105,12 +57,12 @@ func TestRunStopKeepsPIDWhenGracefulShutdownRequestFails(t *testing.T) {
 	if exitCode := runStop(nil); exitCode != 1 {
 		t.Fatalf("runStop() exit code = %d, want 1", exitCode)
 	}
-	gotPID, err := readPID(pidFile)
+	retained, err := readDaemonRecord(pidFile)
 	if err != nil {
 		t.Fatalf("read retained PID file: %v", err)
 	}
-	if gotPID != wantPID {
-		t.Fatalf("retained PID = %d, want %d", gotPID, wantPID)
+	if retained.PID != wantPID {
+		t.Fatalf("retained PID = %d, want %d", retained.PID, wantPID)
 	}
 }
 
@@ -164,7 +116,7 @@ func TestRunStopRefusesReusedPIDWithDifferentProcessIdentity(t *testing.T) {
 	}
 }
 
-func TestRunStopRejectsLegacyBarePIDRecord(t *testing.T) {
+func TestRunStopRejectsBarePIDRecord(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -174,7 +126,7 @@ func TestRunStopRejectsLegacyBarePIDRecord(t *testing.T) {
 	}
 	pidFile := filepath.Join(pidDir, "depsilo.pid")
 	if err := os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600); err != nil {
-		t.Fatalf("write legacy PID-only record: %v", err)
+		t.Fatalf("write PID-only record: %v", err)
 	}
 
 	originalRequestDaemonShutdown := requestDaemonShutdown

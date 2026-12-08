@@ -12,9 +12,9 @@ func TestBackfill_PopulatesRollupsFromAccessLogs(t *testing.T) {
 	d := newTestDB(t)
 
 	at := mustParse(t, "2026-06-25T10:30:00Z")
-	d.Create(&db.AccessLog{AdapterType: "pypi", PackageName: "numpy", Hit: true, Upstream: "tuna", BytesSent: 100, CreatedAt: at})
-	d.Create(&db.AccessLog{AdapterType: "pypi", PackageName: "numpy", Hit: true, Upstream: "tuna", BytesSent: 200, CreatedAt: at})
-	d.Create(&db.AccessLog{AdapterType: "npm", PackageName: "react", Hit: false, BytesSent: 50, StatusCode: 502, CreatedAt: at})
+	d.Create(&db.AccessLog{CacheResult: "hit", AdapterType: "pypi", PackageName: "numpy", Hit: true, Upstream: "tuna", BytesSent: 100, CreatedAt: at})
+	d.Create(&db.AccessLog{CacheResult: "hit", AdapterType: "pypi", PackageName: "numpy", Hit: true, Upstream: "tuna", BytesSent: 200, CreatedAt: at})
+	d.Create(&db.AccessLog{CacheResult: "miss", AdapterType: "npm", PackageName: "react", Hit: false, BytesSent: 50, StatusCode: 502, CreatedAt: at})
 
 	if err := BackfillIfEmpty(context.Background(), d); err != nil {
 		t.Fatalf("BackfillIfEmpty: %v", err)
@@ -54,7 +54,7 @@ func TestBackfill_SkipsWhenHourlyAlreadyHasData(t *testing.T) {
 	d := newTestDB(t)
 	d.Create(&db.AccessLogHourly{Date: "2026-06-25", Hour: 5, AdapterType: "pypi", RequestCount: 999})
 	// Plus orphan raw row that would otherwise be backfilled.
-	d.Create(&db.AccessLog{AdapterType: "pypi", CreatedAt: time.Now().UTC()})
+	d.Create(&db.AccessLog{CacheResult: "miss", AdapterType: "pypi", CreatedAt: time.Now().UTC()})
 
 	if err := BackfillIfEmpty(context.Background(), d); err != nil {
 		t.Fatalf("BackfillIfEmpty: %v", err)
@@ -78,7 +78,7 @@ func TestBackfill_SkipsAccessLogsWithEmptyPackageName(t *testing.T) {
 	// package_daily, otherwise they monopolize top_packages.
 	d := newTestDB(t)
 	at := mustParse(t, "2026-06-25T10:00:00Z")
-	d.Create(&db.AccessLog{AdapterType: "pypi", PackageName: "", Hit: true, CreatedAt: at})
+	d.Create(&db.AccessLog{CacheResult: "hit", AdapterType: "pypi", PackageName: "", Hit: true, CreatedAt: at})
 
 	if err := BackfillIfEmpty(context.Background(), d); err != nil {
 		t.Fatalf("BackfillIfEmpty: %v", err)
@@ -102,6 +102,7 @@ func TestBackfillFiveMinutely_BackfillsSevenDaysAndRunsOnce(t *testing.T) {
 	recentAt := now.Add(-time.Hour)
 
 	if err := d.Create(&db.AccessLog{
+		CacheResult: "hit",
 		AdapterType: "pypi",
 		Hit:         true,
 		BytesSent:   123,
@@ -112,6 +113,7 @@ func TestBackfillFiveMinutely_BackfillsSevenDaysAndRunsOnce(t *testing.T) {
 		t.Fatalf("create recent access log: %v", err)
 	}
 	if err := d.Create(&db.AccessLog{
+		CacheResult: "miss",
 		AdapterType: "npm",
 		CreatedAt:   now.Add(-8 * 24 * time.Hour),
 	}).Error; err != nil {
@@ -146,7 +148,7 @@ func TestBackfillFiveMinutely_BackfillsSevenDaysAndRunsOnce(t *testing.T) {
 		Update("request_count", 99).Error; err != nil {
 		t.Fatalf("mutate five-minute row: %v", err)
 	}
-	if err := d.Create(&db.AccessLog{AdapterType: "cargo", CreatedAt: now.Add(-30 * time.Minute)}).Error; err != nil {
+	if err := d.Create(&db.AccessLog{CacheResult: "miss", AdapterType: "cargo", CreatedAt: now.Add(-30 * time.Minute)}).Error; err != nil {
 		t.Fatalf("create access log after marker: %v", err)
 	}
 
@@ -169,6 +171,7 @@ func TestInvalidateFiveMinuteBackfill_AllowsLaterRebuildToIncludeRawOnlyInterval
 	initialAt := now.Add(-2 * time.Hour)
 
 	if err := d.Create(&db.AccessLog{
+		CacheResult: "hit",
 		AdapterType: "pypi",
 		Hit:         true,
 		Upstream:    "cache",
@@ -206,10 +209,12 @@ func TestInvalidateFiveMinuteBackfill_AllowsLaterRebuildToIncludeRawOnlyInterval
 	rawOnlyAt := now.Add(-30 * time.Minute).Truncate(5 * time.Minute).Add(10 * time.Second)
 	rawOnlyRows := []db.AccessLog{
 		{
+			CacheResult: "miss",
 			AdapterType: "npm", Hit: false, Upstream: "registry",
 			BytesSent: 120, LatencyMs: 30, StatusCode: 503, CreatedAt: rawOnlyAt,
 		},
 		{
+			CacheResult: "miss",
 			AdapterType: "npm", Hit: false, Upstream: "registry",
 			BytesSent: 80, LatencyMs: 70, StatusCode: 404, CreatedAt: rawOnlyAt.Add(20 * time.Second),
 		},
@@ -244,46 +249,6 @@ func TestInvalidateFiveMinuteBackfill_AllowsLaterRebuildToIncludeRawOnlyInterval
 	}
 }
 
-func TestBackfillFiveMinutely_MergesLegacyNullAndEmptyUpstreams(t *testing.T) {
-	d := newTestDB(t)
-	now := mustParse(t, "2026-07-12T12:34:56Z")
-	createdAt := now.Add(-time.Hour)
-
-	if err := d.Exec(`
-INSERT INTO access_logs
-  (adapter_type, hit, upstream, bytes_sent, latency_ms, status_code, created_at)
-VALUES
-  (?, ?, NULL, ?, ?, ?, ?),
-  (?, ?, '', ?, ?, ?, ?)`,
-		"pypi", true, 100, 10, 503, createdAt,
-		"pypi", true, 200, 20, 200, createdAt,
-	).Error; err != nil {
-		t.Fatalf("create legacy access logs: %v", err)
-	}
-
-	if err := BackfillFiveMinutely(context.Background(), d, now); err != nil {
-		t.Fatalf("BackfillFiveMinutely: %v", err)
-	}
-
-	var rows []db.AccessLogFiveMinutely
-	if err := d.Find(&rows).Error; err != nil {
-		t.Fatalf("query five-minute rows: %v", err)
-	}
-	if len(rows) != 1 {
-		t.Fatalf("five-minute rows = %d, want 1: %+v", len(rows), rows)
-	}
-	row := rows[0]
-	if row.Upstream != "" || row.RequestCount != 2 || row.TotalBytes != 300 ||
-		row.SumLatencyMs != 30 || row.ErrorCount != 1 {
-		t.Fatalf("merged five-minute row = %+v", row)
-	}
-
-	var marker db.ControlPlaneState
-	if err := d.First(&marker, "key = ?", FiveMinuteBackfillMarker).Error; err != nil {
-		t.Fatalf("query committed marker: %v", err)
-	}
-}
-
 func TestBackfillFiveMinutely_MarkerFailureRollsBackRows(t *testing.T) {
 	now := mustParse(t, "2026-07-12T12:34:56Z")
 	triggerSQL := `
@@ -310,7 +275,7 @@ END`
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			d := newTestDB(t)
-			if err := d.Create(&db.AccessLog{AdapterType: "pypi", CreatedAt: now.Add(-time.Hour)}).Error; err != nil {
+			if err := d.Create(&db.AccessLog{CacheResult: "miss", AdapterType: "pypi", CreatedAt: now.Add(-time.Hour)}).Error; err != nil {
 				t.Fatalf("create access log: %v", err)
 			}
 			if tt.existing != nil {

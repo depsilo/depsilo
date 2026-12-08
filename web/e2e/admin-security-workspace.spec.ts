@@ -1,6 +1,5 @@
 import type { Request } from '@playwright/test'
 
-import { securityEcosystems, supportsVulnerabilityAutoBlock } from '../src/admin/operatorEcosystems'
 import type { SecurityVulnerability } from '../src/lib/adminApi.types'
 import { expect, mockAdminApi, test } from './fixtures/admin-api'
 
@@ -36,7 +35,7 @@ test('Security uses stable Operator page chrome with one page heading across vie
   await expect(adminPage.locator('[data-admin-page-title]')).toHaveText(/漏洞情报|Vulnerability Intelligence/)
   await expect(page.locator('[data-admin-topbar]')).toHaveCount(0)
 
-  for (const view of ['vulnerabilities', 'suggestions', 'policies']) {
+  for (const view of ['vulnerabilities', 'suggestions', 'import']) {
     await page.getByRole('combobox', { name: /情报视图|Intelligence view/ }).selectOption(view)
     await expect(adminPage).toHaveCount(1)
     await expect(page.locator('h1:visible')).toHaveCount(1)
@@ -114,9 +113,9 @@ test('Security views are deep-linkable, preserve back navigation, and canonicali
   const view = page.getByRole('combobox', { name: /情报视图|Intelligence view/ })
   await expect(view).toHaveValue('suggestions')
 
-  await view.selectOption('policies')
-  await expect(page).toHaveURL(/\/admin\/security\?tab=policies$/)
-  await expect(view).toHaveValue('policies')
+  await view.selectOption('import')
+  await expect(page).toHaveURL(/\/admin\/security\?tab=import$/)
+  await expect(view).toHaveValue('import')
 
   await page.goBack()
   await expect(page).toHaveURL(/\/admin\/security\?tab=suggestions$/)
@@ -171,172 +170,12 @@ test('Security suggestions direct blocking to manual rules and preserve a failed
   expect(requestCount).toBe(2)
 })
 
-test('Security policies support a shared draft, changed-only review, and one batch save', async ({ page }) => {
-  const policyRequests: Array<{ ecosystem: string; autoBlock: boolean; threshold: number }> = []
-  let activeRequests = 0
-  let maxConcurrentRequests = 0
-  let releaseRequests!: () => void
-  const requestsReleased = new Promise<void>((resolve) => { releaseRequests = resolve })
-  const legacyPolicies = securityEcosystems.map((ecosystem, index) => ({
-    id: index + 1,
-    ecosystem: ecosystem.id,
-    auto_block_enabled: true,
-    min_cvss_score: 8.5,
-    created_by: 'admin',
-    created_at: '2026-07-10T00:00:00Z',
-    updated_at: '2026-07-10T00:00:00Z',
-  }))
-  const policyOverrides = Object.fromEntries(securityEcosystems.map(ecosystem => [
-    `PUT /api/v1/admin/security/policies/${ecosystem.id}`,
-    async (request: Request) => {
-      const body = request.postDataJSON() as { auto_block_enabled: boolean; min_cvss_score: number }
-      policyRequests.push({
-        ecosystem: ecosystem.id,
-        autoBlock: body.auto_block_enabled,
-        threshold: body.min_cvss_score,
-      })
-      const requestId = policyRequests.length
-      activeRequests += 1
-      maxConcurrentRequests = Math.max(maxConcurrentRequests, activeRequests)
-      try {
-        await requestsReleased
-        return {
-          id: requestId,
-          ecosystem: ecosystem.id,
-          auto_block_enabled: body.auto_block_enabled,
-          min_cvss_score: body.min_cvss_score,
-          created_by: 'admin',
-          created_at: '2026-07-10T00:00:00Z',
-          updated_at: '2026-07-10T00:00:00Z',
-        }
-      } finally {
-        activeRequests -= 1
-      }
-    },
-  ]))
-  await mockAdminApi(page, {
-    'GET /api/v1/admin/security/policies': legacyPolicies,
-    ...policyOverrides,
-  })
-  await page.goto('/admin/security?tab=policies')
-
-  const bulk = page.locator('[data-security-policy-bulk]')
-  await expect(bulk.getByRole('switch', { name: /共享自动拦截基线|Shared auto-block baseline/ })).toBeDisabled()
-  await expect(bulk.getByLabel(/CVSS 阈值|CVSS threshold/)).toBeDisabled()
-  await expect(bulk).toContainText(/所有生态的自动拦截都已安全停用|safety-disabled for every ecosystem/)
-  await bulk.getByRole('button', { name: /应用草稿到全部|Apply draft to all/ }).click()
-
-  await expect(page.getByText(/10 项未保存变更|10 unsaved changes/)).toBeVisible()
-  await expect(page.locator('[data-policy-ecosystem]')).toHaveCount(10)
-  await page.getByRole('button', { name: /保存全部变更|Save all changes/ }).click()
-  const dialog = page.getByRole('dialog', { name: /要保存安全策略变更吗|Save security policy changes/ })
-  await expect(dialog).toContainText(/关闭 10 个生态|disable legacy automatic policies for 10/)
-  await dialog.getByRole('button', { name: /保存策略变更|Save policy changes/ }).click()
-
-  await expect.poll(() => policyRequests.length).toBeGreaterThan(0)
-  await page.waitForTimeout(100)
-  expect(policyRequests.length).toBeLessThanOrEqual(4)
-  expect(maxConcurrentRequests).toBeLessThanOrEqual(4)
-  releaseRequests()
-
-  await expect.poll(() => policyRequests).toHaveLength(10)
-  expect(maxConcurrentRequests).toBeLessThanOrEqual(4)
-  expect(policyRequests.every(request =>
-    request.autoBlock === supportsVulnerabilityAutoBlock(request.ecosystem) && request.threshold === 8.5,
-  )).toBe(true)
-  await expect(page.getByText(/没有需要关闭的旧版策略|No legacy policies need disabling/)).toBeVisible()
-})
-
-test('Security permits disabling but not re-enabling a legacy exact-only auto-block policy', async ({ page }) => {
-  let savedAutoBlock: boolean | undefined
-  const legacyGoPolicy = {
-    id: 1,
-    ecosystem: 'go',
-    auto_block_enabled: true,
-    min_cvss_score: 8.5,
-    created_by: 'admin',
-    created_at: '2026-07-10T00:00:00Z',
-    updated_at: '2026-07-10T00:00:00Z',
-  }
-  await mockAdminApi(page, {
-    'GET /api/v1/admin/security/policies': [legacyGoPolicy],
-    'PUT /api/v1/admin/security/policies/go': (request: Request) => {
-      const body = request.postDataJSON() as { auto_block_enabled: boolean; min_cvss_score: number }
-      savedAutoBlock = body.auto_block_enabled
-      return { ...legacyGoPolicy, auto_block_enabled: body.auto_block_enabled }
-    },
-  })
-  await page.goto('/admin/security?tab=policies')
-
-  const goPolicy = page.locator('[data-policy-ecosystem="go"]')
-  const autoBlock = goPolicy.getByRole('switch')
-  await expect(autoBlock).toBeChecked()
-  await expect(autoBlock).toBeEnabled()
-  await autoBlock.click()
-  await expect(autoBlock).not.toBeChecked()
-  await expect(autoBlock).toBeDisabled()
-
-  await goPolicy.getByRole('button', { name: /Go.*保存|Go.*Save/ }).click()
-  await expect.poll(() => savedAutoBlock).toBe(false)
-  await expect(goPolicy).toHaveCount(0)
-  await expect(page.getByText(/没有需要关闭的旧版策略|No legacy policies need disabling/)).toBeVisible()
-})
-
-test('Security disables conflicting bulk policy actions while a row save is pending', async ({ page }) => {
-  let markSaveStarted!: () => void
-  let releaseSave!: () => void
-  const saveStarted = new Promise<void>((resolve) => { markSaveStarted = resolve })
-  const saveReleased = new Promise<void>((resolve) => { releaseSave = resolve })
-  const legacyPypiPolicy = {
-    id: 1,
-    ecosystem: 'pypi',
-    auto_block_enabled: true,
-    min_cvss_score: 8.5,
-    created_by: 'admin',
-    created_at: '2026-07-10T00:00:00Z',
-    updated_at: '2026-07-10T00:00:00Z',
-  }
-  await mockAdminApi(page, {
-    'GET /api/v1/admin/security/policies': [legacyPypiPolicy],
-    'PUT /api/v1/admin/security/policies/pypi': async (request: Request) => {
-      const body = request.postDataJSON() as { auto_block_enabled: boolean; min_cvss_score: number }
-      markSaveStarted()
-      await saveReleased
-      return {
-        id: 1,
-        ecosystem: 'pypi',
-        auto_block_enabled: body.auto_block_enabled,
-        min_cvss_score: body.min_cvss_score,
-        created_by: 'admin',
-        created_at: '2026-07-10T00:00:00Z',
-        updated_at: '2026-07-10T00:00:00Z',
-      }
-    },
-  })
-  await page.goto('/admin/security?tab=policies')
-
-  const pypiPolicy = page.locator('[data-policy-ecosystem="pypi"]')
-  await pypiPolicy.getByRole('switch', { name: /PyPI.*自动拦截|PyPI.*Auto-block/ }).click()
-  await pypiPolicy.getByRole('button', { name: /PyPI.*保存|PyPI.*Save/ }).click()
-  await saveStarted
-
-  const bulk = page.locator('[data-security-policy-bulk]')
-  await expect(bulk.getByRole('switch', { name: /共享自动拦截基线|Shared auto-block baseline/ })).toBeDisabled()
-  await expect(bulk.getByRole('button', { name: /应用草稿到全部|Apply draft to all/ })).toBeDisabled()
-  await expect(page.getByRole('button', { name: /重置变更|Reset changes/ })).toBeDisabled()
-  await expect(page.getByRole('button', { name: /保存全部变更|Save all changes/ })).toBeDisabled()
-
-  releaseSave()
-  await expect(pypiPolicy).toHaveCount(0)
-})
-
 test('Security reports an API scan already in progress as a busy disabled action', async ({ page }) => {
   await mockAdminApi(page, {
     'GET /api/v1/admin/security/dashboard': {
       total_vulnerabilities: 1,
       affected_packages: 1,
       by_severity: { critical: 1, high: 0, medium: 0, low: 0 },
-      auto_blocked_count: 0,
       last_scan_at: '2026-07-10T00:00:00Z',
       scan_in_progress: true,
     },

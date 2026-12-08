@@ -30,10 +30,8 @@ const (
 var onboardingAuditActions = []string{"metadata", "download"}
 
 // onboardingPolicyBlockResult selects the one package request outcome the
-// audit log still records. Hit, miss, and error outcomes are request history
-// in the access log and arrive as delivery events; request rows an earlier
-// release chained into the audit log are excluded, so a session spanning the
-// upgrade never reports one request from both logs.
+// audit log records. Hit, miss, and error outcomes are request history in the
+// access log and arrive as delivery events.
 const onboardingPolicyBlockResult = "blocked"
 
 // OnboardingHandler exposes the small instance-local state and event cursor

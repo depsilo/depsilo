@@ -139,8 +139,8 @@ func sanitizeResponseMetadata(headers http.Header) http.Header {
 				break
 			}
 			// net/http rejects response splitting too, but reject it at the
-			// persistence boundary so a manually-edited legacy row cannot replay
-			// an unsafe value through a future adapter.
+			// persistence boundary so a manually-edited row cannot replay an
+			// unsafe value through a future adapter.
 			if len(value) > maxResponseMetadataValueBytes || strings.ContainsAny(value, "\r\n") {
 				continue
 			}
@@ -245,9 +245,8 @@ func decodeResponseMetadata(encoded string) http.Header {
 	if encoded == "" {
 		return make(http.Header)
 	}
-	// Legacy rows predate the bounded encoder. Reject an oversized cell before
-	// JSON parsing so manually-edited or corrupt metadata cannot create
-	// unbounded decode work.
+	// Reject an oversized cell before JSON parsing so manually-edited or
+	// corrupt metadata cannot create unbounded decode work.
 	if len(encoded) > maxEncodedResponseMetadataBytes {
 		return make(http.Header)
 	}

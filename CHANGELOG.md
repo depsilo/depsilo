@@ -15,8 +15,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   `POST /import?activate=true`). A project in any active set is answered only
   from the active sets, for every client of the instance; other projects are
   proxied as before. Activated sets are exempt from the minimum release age;
-  the blocklist, snapshot-only mode and package rules still apply. Database
-  schema 18 adds the serving view.
+  the blocklist, snapshot-only mode and package rules still apply.
 - `depsilo distribution prepare --requirements FILE --python X.Y` builds a
   dependency set from a requirements file: it runs `pip download` for wheels
   only in a digest-pinned linux/amd64 Python container against this
@@ -31,9 +30,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   advisory sync and metadata updates do not start. `/health` reports
   `offline`, and `depsilo status` shows the mode.
 - `[audit] retention_days` (default `90`; `0` keeps rows forever) deletes the
-  oldest audit rows hourly. **An upgraded instance loses audit history older
-  than 90 days on the first sweep unless this is set to `0` first.** Rows an
-  enabled SIEM exporter has not delivered yet are never deleted. The hash chain
+  oldest audit rows hourly. Rows an enabled SIEM exporter has not delivered
+  yet are never deleted. The hash chain
   stays verifiable from a recorded base: the Admin audit page,
   `GET /api/v1/admin/audit/integrity` (`base_id`, `base_hash`,
   `base_created_at`, `anchors.pruned`) and `depsilo audit verify` show how far
@@ -41,22 +39,24 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   broken.
 
 ### Changed
+- The discover document's `endpoints.public_packages` and
+  `endpoint_authentication.public_packages` are now `packages`.
+- A configuration file without `config_version` is read as the current
+  schema; `config_version` must be at least 1.
+- `supply_chain.min_release_age_enabled = true` is required to enable the
+  minimum release age gate; a threshold table alone no longer enables it.
 - Every feature is free without limits
   ([ADR-0010](docs/adr/0010-free-self-hosted-product.md)): any number of
   projects can be created and transfer bundle exports are not metered. There is
   no Pro tier, license key or trial. The `[license]` section and
   `DEPSILO_LICENSE_KEY` are no longer recognized; a configuration file that
-  still contains the section fails to load until it is removed. Database
-  schema 19 drops the stored license key, the trial record and the export
-  ledger.
+  still contains the section fails to load until it is removed.
 - Package request outcomes (cache hit, miss, upstream error, refused request)
   are no longer written to the hash-chained audit log or forwarded to SIEM
   exporters; that history lives in the access log. The audit log keeps policy
   blocks and governance actions. The dashboard's recent downloads and the
   client connection check read the access log. The audit page no longer
-  offers Hit/Miss filters, and new SIEM exporter filters reject `hit` and
-  `miss`; a stored filter keeps them, but they no longer match. Request rows
-  already in the audit log stay until audit retention removes them.
+  offers Hit/Miss filters.
 - Every package route answers an upstream 404 or 410 with 404 `NOT_FOUND` or
   410 `GONE`. npm, Cargo, Composer, NuGet and PyPI used to answer both with
   502, and the transparent routes (apt, Alpine, conda, CRAN, Maven, RubyGems,
@@ -130,9 +130,26 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 - The advisory import response no longer has `rules_created`; it was always
   `0`, because importing advisories never creates package rules.
 - `compose.v090-compat.yaml` and the deployment guide's procedure for
-  migrating the Compose layout shipped in v0.9.0. Upgrade such an install to
-  0.15.0 first with that release's guide, or start from a fresh state
-  volume.
+  migrating the Compose layout shipped in v0.9.0.
+- Upgrading in place from 0.15.0 or an earlier release. The database schema
+  restarts from a single baseline, and Depsilo refuses to start on a database
+  an earlier release created: start from an empty state directory or volume.
+  The code that repaired data written by earlier releases is gone with it, as
+  is the previous-release upgrade contract (`make test-previous-release-upgrade`)
+  from release qualification.
+- Security policies: `GET` and `PUT /api/v1/admin/security/policies`, the
+  Security page's Policies view (the page now has an Offline import view at
+  `?tab=import`), and `auto_blocked_count` in the security dashboard.
+  Automatic vulnerability blocking was already safety-disabled, so the
+  policies had no effect.
+- The `/api/v1/auth/oidc/complete`, `resolve` and `cancel` aliases (use
+  `/api/v1/auth/identity/...`), the `type` filter alias of the access log and
+  cache lists (use `adapter_type`), `offset` paging and the `created_at` field
+  of upstream update history (use the cursor and `first_seen_at`), the `date`
+  label of Overview trend points (use `bucket`), and `admin_license` and
+  `admin_trial` in the discover document.
+- The audit integrity report's `unchained_rows` and `first_chained_id`: every
+  audit row is chained, and an unchained row is reported as a break.
 
 ## [0.15.0] - 2026-11-19
 

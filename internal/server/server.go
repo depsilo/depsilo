@@ -214,9 +214,6 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		return nil, fmt.Errorf("ensure initial administrator: %w", err)
 	}
 
-	// Backfill PackageName for existing cache entries
-	backfillPackageNames(database)
-
 	// Access log rollup pipeline: one-shot backfill from access_logs into
 	// the rollup tables (no-op if already populated), then start the
 	// async batched recorder so future requests stream through it. Raw-only
@@ -329,17 +326,6 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	if err != nil {
 		return nil, fmt.Errorf("configure cache retention: %w", err)
 	}
-	retiredReclaim, err := cacheRetention.ReclaimRetired(serverCtx, db.RetiredHuggingFaceAdapterType)
-	if err != nil {
-		return nil, fmt.Errorf("reclaim retired Hugging Face cache entries before startup: %w", err)
-	}
-	if retiredReclaim.Removed > 0 {
-		zap.L().Info("reclaimed retired Hugging Face cache entries before startup",
-			zap.Int("removed", retiredReclaim.Removed),
-			zap.Int64("reclaimed_bytes", retiredReclaim.ReclaimedBytes),
-		)
-	}
-
 	compilerCache, err := openCompileCacheRuntime(serverCtx, cfg.Storage, cfg.CompileCache, database)
 	if err != nil {
 		return nil, err
@@ -413,9 +399,8 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	}
 
 	// Supply-chain quarantine (T1 Task 1 — minimum release age). The age
-	// gate defaults off for an empty config; explicit legacy threshold tables
-	// remain enabled unless the operator sets the new switch false. Failure to
-	// build the checker (e.g. an unsupported mode) is a startup error.
+	// gate is off unless min_release_age_enabled is set. Failure to build the
+	// checker (e.g. an unsupported mode) is a startup error.
 	//
 	// npm, PyPI, and Composer are source-bound: their adapters carry an
 	// authenticated publish time together with the artifact reference. Every

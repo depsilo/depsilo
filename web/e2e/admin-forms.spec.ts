@@ -101,43 +101,6 @@ test('select keeps a visible keyboard focus ring and native theme scheme', async
   await expect.poll(() => select.evaluate(element => getComputedStyle(element).colorScheme)).toBe('dark')
 })
 
-test('security policy controls name legacy ecosystems and omit inactive policies', async ({ page }) => {
-  await setUiPreferences(page, 'light', 'zh')
-  await mockAdminApi(page, {
-    'GET /api/v1/admin/security/policies': [{
-      id: 1,
-      ecosystem: 'pypi',
-      auto_block_enabled: true,
-      min_cvss_score: 8.5,
-      created_by: 'admin',
-      created_at: '2026-07-10T00:00:00Z',
-      updated_at: '2026-07-10T00:00:00Z',
-    }],
-  })
-  await page.goto('/admin/security')
-  await page.getByRole('combobox', { name: /情报视图|Intelligence view/ }).selectOption('policies')
-
-  const pypiSwitch = page.getByRole('switch', { name: 'PYPI 自动拦截' })
-  const npmPolicy = page.locator('[data-policy-ecosystem="npm"]')
-  const goPolicy = page.locator('[data-policy-ecosystem="go"]')
-  const aptPolicy = page.locator('[data-policy-ecosystem="apt"]')
-  await expect(pypiSwitch).toBeVisible()
-  await expect(pypiSwitch).toBeChecked()
-  await expect(pypiSwitch).toBeEnabled()
-  await expect(page.locator('[data-policy-ecosystem="pypi"]')).toContainText(/完整 OSV 受影响集合|complete OSV affected sets/)
-  await expect(npmPolicy).toHaveCount(0)
-  await expect(goPolicy).toHaveCount(0)
-  await expect(aptPolicy).toHaveCount(0)
-  await expect(page.getByRole('spinbutton', { name: 'PYPI CVSS 阈值' })).toBeVisible()
-  await expect(page.getByRole('spinbutton', { name: 'NPM CVSS 阈值' })).toHaveCount(0)
-
-  await pypiSwitch.focus()
-  const before = await pypiSwitch.getAttribute('aria-checked')
-  await page.keyboard.press('Space')
-  expect(await pypiSwitch.getAttribute('aria-checked')).not.toBe(before)
-  await expect(pypiSwitch).toBeDisabled()
-})
-
 test('dynamic rule and cache forms expose named controls and pass axe', async ({ page }) => {
   await setUiPreferences(page, 'light', 'zh')
   await mockAdminApi(page, {

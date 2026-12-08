@@ -86,9 +86,8 @@ func TestComposerDistUsesSourceBoundPublishTime(t *testing.T) {
 	router := gin.New()
 	handler.Register(router.Group("/composer"))
 
-	enabled := true
 	policy, err := quarantine.NewPolicyWithProvenance(quarantine.Config{
-		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"composer": "168h"},
 	}, func(ecosystem string) bool { return ecosystem == "composer" })
 	if err != nil {

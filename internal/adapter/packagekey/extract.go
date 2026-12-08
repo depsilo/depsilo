@@ -11,10 +11,8 @@ import (
 	"depsilo/internal/gomoduleidentity"
 )
 
-// NPMExactIdentityCachePrefix is a one-way cache namespace revision. Before
-// v0.9.1 npm keys case-folded package identities, so reusing the old "npm/"
-// namespace could serve an uppercase package's bytes for a lowercase package
-// after an in-place upgrade.
+// NPMExactIdentityCachePrefix namespaces npm cache keys, which keep the exact
+// case of the package name: npm package identities are case-sensitive.
 const NPMExactIdentityCachePrefix = "npm-exact-v1/"
 
 // ExtractName returns a human-readable package name from a cache key,
@@ -53,15 +51,8 @@ func ExtractName(adapterType, key string) string {
 		// the front of the cache key is not a package name.
 		return ""
 	case "npm":
-		trimmed := key
-		switch {
-		case strings.HasPrefix(key, NPMExactIdentityCachePrefix):
-			trimmed = strings.TrimPrefix(key, NPMExactIdentityCachePrefix)
-		case strings.HasPrefix(key, "npm/"):
-			// Legacy cache rows remain readable to admin/retention tooling, but
-			// adapters never generate this ambiguous namespace again.
-			trimmed = strings.TrimPrefix(key, "npm/")
-		default:
+		trimmed, ok := strings.CutPrefix(key, NPMExactIdentityCachePrefix)
+		if !ok {
 			return ""
 		}
 		if strings.HasPrefix(trimmed, "@") {

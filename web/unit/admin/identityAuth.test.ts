@@ -3,16 +3,19 @@ import { canManageCredentials } from '../../src/lib/principalPermissions'
 import type { Principal } from '../../src/lib/adminApi.types'
 import { identityAuthorizationURL } from '../../src/lib/identityAuth'
 
-const local: Principal = { id: 1, username: 'admin', enabled: true, role: 'admin', auth_method: 'jwt', token_permissions: null, can_write: true }
+const local: Principal = {
+  id: 1, username: 'admin', enabled: true, role: 'admin', auth_method: 'jwt', token_permissions: null, can_write: true,
+  permission_source: 'local', login_method: 'password', can_manage_credentials: true,
+}
 
 describe('credential-management authority', () => {
-  it('preserves legacy local sessions and respects an explicit denial', () => {
+  it('allows local password sessions and respects an explicit denial', () => {
     expect(canManageCredentials(undefined)).toBe(false)
     expect(canManageCredentials(local)).toBe(true)
     expect(canManageCredentials({ ...local, can_manage_credentials: false })).toBe(false)
     expect(canManageCredentials({ ...local, can_write: false })).toBe(false)
   })
-  it.each(['oidc', 'ldap'] as const)('fails closed for %s accounts and sessions even without new authority fields', protocol => {
+  it.each(['oidc', 'ldap'] as const)('fails closed for %s accounts and sessions', protocol => {
     expect(canManageCredentials({ ...local, permission_source: protocol })).toBe(false)
     expect(canManageCredentials({ ...local, permission_source: 'local', login_method: protocol })).toBe(false)
     expect(canManageCredentials({ ...local, permission_source: protocol, can_manage_credentials: true })).toBe(false)

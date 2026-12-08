@@ -214,9 +214,8 @@ func TestProvenanceIndexFlowFeedsUploadTimeToArtifactGate(t *testing.T) {
 	}
 	router := gin.New()
 	handler.Register(router.Group("/pypi"))
-	enabled := true
 	policy, err := quarantine.NewPolicyWithProvenance(quarantine.Config{
-		MinReleaseAgeEnabled: &enabled,
+		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"pypi": "168h"},
 	}, func(ecosystem string) bool { return ecosystem == "pypi" })
 	if err != nil {

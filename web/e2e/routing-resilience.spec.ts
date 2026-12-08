@@ -107,7 +107,7 @@ test('setup-required status owns an Admin deep link before auth or page data can
     }
   })
   await mockAdminApi(page, {
-    'GET /api/v1/setup/status': { needs_setup: true, token_required: true },
+    'GET /api/v1/setup/status': { needs_setup: true, token_required: true, listen_port: 23333, token_command: 'depsilo setup token', config_exists: false },
     'GET /api/v1/auth/me': () => {
       authRequests += 1
       return adminApiDefaults['GET /api/v1/auth/me']
