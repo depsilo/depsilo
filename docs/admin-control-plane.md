@@ -12,7 +12,7 @@ role is `admin` and a token whose permission is `readwrite`.
 | Settings | `config.toml` | Log level applies immediately; Cache/Auth changes require restart |
 | Ordinary active Upstreams | Database | Registry atomically updates the next proxy request |
 | Docker registries and extra indexes | `config.toml` | Restart-managed; absent from Admin Upstream CRUD. Admin may only initialize an empty Docker configuration with the Docker Hub default |
-| Users, tokens, package rules, Webhooks, security scan policies | Database | Existing handler-specific runtime behavior |
+| Users, tokens, package rules, Webhooks | Database | Existing handler-specific runtime behavior |
 | Authentication sources, per-source OIDC group mapping and session lifetime | `config.toml` / environment | Restart-managed; System management can patch file-owned fields with local credential authority; client secret is write-only |
 | External login bindings, session revocation, local enabled state | Database | Checked on authenticated requests; provider group decisions refresh at login |
 | Minimum-release-age thresholds, blocklist/tamper settings | `config.toml` | Loaded at startup; restart to change |
@@ -94,16 +94,16 @@ instance's complete lifetime and no completed artifact download has been
 observed. `used` records a completed artifact GET with a successful HTTP
 status and a nonempty response body; metadata, HEAD, policy blocks, failed
 transfers and internal maintenance requests do not establish this evidence.
-`unknown` covers older installations and gaps in observation. The optional
-frontend contract also treats an older server without `usage` as unknown.
+`unknown` covers gaps in observation. The optional frontend contract also
+treats an older server without `usage` as unknown.
 
 Usage evidence survives request-log and cache retention. A
 `first_successful_request_at` timestamp is reported only when the first
 successful download is known across the instance's lifetime; otherwise it is
-null, including an older instance's first newly observed download. An unclean
-shutdown before durable evidence is recorded invalidates the claim that the
-instance was never used. A later completed download can still establish
-`used`. These facts are recorded separately from the lossy access-log queue.
+null. An unclean shutdown before durable evidence is recorded invalidates the
+claim that the instance was never used. A later completed download can still
+establish `used`. These facts are recorded separately from the lossy
+access-log queue.
 
 Dashboard aggregates and authenticated `GET /api/v1/now` return HTTP 500 with
 `code: DB_ERROR` when a required query fails. A successful query with no rows
@@ -169,10 +169,8 @@ creation does not inherit first-run administrator existence checks.
 JWTs carry the user's persistent credential version. A password change, role change, or
 enabled-state change increments that version in the same transaction as the mutation, so
 every older JWT is rejected immediately and cannot become valid again after re-enabling a
-user. Schema version 2 initializes existing users at credential version 1; pre-upgrade
-JWTs have no matching claim and are invalidated once. API tokens are intentionally not
-bound to the JWT credential version and continue to use their own expiry and permissions
-plus the owner's current enabled state and role.
+user. API tokens are intentionally not bound to the JWT credential version and continue to
+use their own expiry and permissions plus the owner's current enabled state and role.
 
 ## External Operator identities
 
@@ -190,12 +188,12 @@ records the authority split.
 `GET /api/v1/auth/oidc/:provider_id/callback`. Omitting `provider_id` fails with
 `PROVIDER_REQUIRED`, even when only one source is enabled; a disabled or unknown
 source never falls through to another source. The callback redirects to
-the Admin completion page without a JWT in the URL; `POST /api/v1/auth/oidc/complete` consumes a
+the Admin completion page without a JWT in the URL; `POST /api/v1/auth/identity/complete` consumes a
 single-use, browser-bound completion cookie to return a login token, binding
 result, isolated test result, or an explicit first-account choice. Unknown
-identities have no durable account/session yet. `POST /api/v1/auth/oidc/resolve`
+identities have no durable account/session yet. `POST /api/v1/auth/identity/resolve`
 accepts `action: "create"` or `action: "link"` plus a local username/password;
-`POST /api/v1/auth/oidc/cancel` discards that short-lived choice. Password failures
+`POST /api/v1/auth/identity/cancel` discards that short-lived choice. Password failures
 use the existing shared admission limits. A linked result is an OIDC session,
 not a password session. Provider tokens never enter the browser application. Browser-bound
 transactions and callbacks are source-specific; all enabled callback URLs must
@@ -276,8 +274,8 @@ session and cannot extend its absolute deadline (default 30 minutes, maximum
 JWT logout retains the existing client-discard behavior. Provider removal or
 configuration changes revoke that source's incompatible sessions at startup;
 unchanged sources retain their valid sessions. Source removal preserves stored
-identity ownership. The existing schema version 12 and global exact
-`(issuer,subject)` uniqueness are retained; multiple sources add no migration.
+identity ownership. An exact `(issuer,subject)` pair is unique across all
+sources.
 
 Remote directory changes are not continuously polled. A newly authenticated
 identity that no longer matches an admission group has its existing external
@@ -288,8 +286,7 @@ logout contract is implied.
 ## Contract compatibility
 
 `GET /api/v1/admin/security/vulnerabilities` filters by package name with
-`package`. Security policy responses and writes use `auto_block_enabled` and
-`min_cvss_score`, with the score constrained to `0..10`.
+`package`.
 
 `GET /api/v1/admin/audit-logs` and `GET /api/v1/admin/audit-logs/export` filter
 by package name with `package`. `GET /api/v1/admin/logs/export` accepts the
@@ -331,7 +328,7 @@ Admin draft.
 
 ## Upstreams
 
-The first upgraded start imports ordinary configured upstreams and records the active
+The first start imports ordinary configured upstreams and records the active
 ecosystems. After that seed, the database is authoritative for active ecosystems; restart
 does not restore a row deleted through Admin. Adding config upstreams for a previously
 inactive supported ecosystem activates and imports that ecosystem on the next restart.
@@ -341,11 +338,6 @@ routes serve before first-run setup. Those rows are marked as built-in: the firs
 with a config file deletes them and their probe history and imports the config as on a
 fresh database, so the setup form's choice replaces the defaults instead of merging with
 them. A database that already holds Upstreams keeps them and gains no defaults.
-Versioned endpoint repairs are the narrow exception: an upgrade may rewrite an exact
-legacy built-in adapter/name/URL triple once, while preserving its ID, proxy, priority,
-and probe settings. Custom URLs are never matched, and later Admin edits remain
-authoritative. Because probe history belongs to the old target, a matched row starts a
-new health history after the rewrite.
 
 Active probe workers check once when they start and then continue on their configured
 interval. Request selection always prefers the highest-priority healthy Upstream.
@@ -435,8 +427,7 @@ without a delivery cursor reads only policy blocks. The delivery cursor is
 opaque; clients must preserve it verbatim. A delivery event's `created_at` is
 its request start (completion less latency), so a response to a request that
 began before the observation cannot complete it, and its `version` is derived
-from the cache key, empty for a refused or failed response. Audit request rows
-written before package requests left the audit log are not read. This is an
+from the cache key, empty for a refused or failed response. This is an
 observation of related requests, not a unique client identity.
 
 A successful download requires a GET artifact response, 2xx status, positive
@@ -496,6 +487,6 @@ with OIDC. Source IDs and protocols remain immutable.
 
 Directory credential requests require same-origin JSON over HTTPS, allowing
 loopback HTTP only for development. Returned errors do not contain credentials
-or raw directory failures. Choice endpoints have protocol-neutral aliases at
-`/api/v1/auth/identity/{complete,resolve,cancel}`; existing OIDC routes remain.
+or raw directory failures. Both protocols use the choice endpoints
+`/api/v1/auth/identity/{complete,resolve,cancel}`.
 The existing personal unlink route applies to both protocols.

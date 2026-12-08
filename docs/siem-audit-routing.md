@@ -15,9 +15,7 @@ lifecycle, audit exporter changes, …).
 Ordinary package request outcomes (cache hit, miss, upstream error, refused
 request) are not audit events. They are request history in the access log
 (`access_logs`, kept for `access_log.retention_days`, plus rollups) and are
-neither chained nor forwarded. Request rows an earlier release wrote to the
-audit log stay in the chain until they age out; a new exporter starts at the
-current head and does not replay them.
+neither chained nor forwarded.
 
 Alert-style events (malware block, quarantine, tamper, upstream down) keep
 their own webhook channel; a `generic` webhook already posts those payloads to
@@ -67,9 +65,6 @@ and returns, and the forwarder owns delivery.
 - `download`, `metadata` — the request class of a policy block
 - `blocked` — a policy block; `success`, `error` — a governance action's
   result
-- `hit` and `miss` are refused: they name package request outcomes, which
-  the access log records. An exporter saved before that change keeps its
-  filter, and those tokens no longer match new rows
 - governance actions such as `snapshot_create`, `snapshot_delete`,
   `snapshot_import`, `snapshot_use`, `exporter_test`
 - `user.cli_reset` — a local account's password was set with
@@ -87,10 +82,9 @@ The audit log is hash-chained so a downstream SIEM can prove that what it
 received is what Depsilo wrote, and an operator can prove that what is stored
 now matches.
 
-- Every row written since schema v8 carries `prev_hash` (the previous row's
-  hash, `""` for the first chained row) and `hash`. `prev_hash` has a unique
-  index, so two concurrent writers cannot fork the chain: the loser retries
-  against the new head.
+- Every row carries `prev_hash` (the previous row's hash, `""` for the first
+  row) and `hash`. `prev_hash` has a unique index, so two concurrent writers
+  cannot fork the chain: the loser retries against the new head.
 - The hash formula is versioned and reproducible:
 
   ```
@@ -108,16 +102,15 @@ now matches.
   and the database-assigned `id` is deliberately excluded: the chain binds
   content and order through `prev_hash`, and re-ordering, duplicating, or
   editing a row breaks the link at the next hash.
-- Rows written before schema v8 have a NULL `prev_hash` and an empty `hash`.
-  Verification reports them as a pre-chain prefix instead of pretending they
-  are covered.
+- A row with an empty `hash` is not chained, and verification reports it as
+  the broken row.
 
 Verification entry points:
 
 | Surface | Usage |
 | --- | --- |
-| Admin UI | The audit page shows the verification result (verified head, pre-chain rows, the retention base, or the exact broken row) with a re-verify button. |
-| Admin API | `GET /api/v1/admin/audit/integrity` returns the report (`ok`, `chained_rows`, `unchained_rows`, `first_chained_id`, `base_id`, `base_hash`, `base_created_at`, `head_id`, `head_hash`, `broken_at_id`, `reason`). |
+| Admin UI | The audit page shows the verification result (verified head, the retention base, or the exact broken row) with a re-verify button. |
+| Admin API | `GET /api/v1/admin/audit/integrity` returns the report (`ok`, `chained_rows`, `base_id`, `base_hash`, `base_created_at`, `head_id`, `head_hash`, `broken_at_id`, `reason`). |
 | CLI | `depsilo audit verify [--json]` recomputes the chain directly against the SQLite file, usable offline or after a restore. Exit code 1 means the chain is broken. |
 
 Fully switched-on SIEM consumers can also verify continuously: the forwarded

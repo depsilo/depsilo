@@ -194,8 +194,8 @@ a download URL does not contain a complete version. Depsilo does not guess that
 a missing epoch is zero.
 
 Until an index-derived `Filename` to `Version` mapping is available, APT proxy
-downloads reliably enforce package-wide rules only. Creation, update, and
-migration therefore reject both exact-version and range selectors for APT.
+downloads reliably enforce package-wide rules only. Creation and update
+therefore reject both exact-version and range selectors for APT.
 Use a package-wide APT deny rule when enforcement is required.
 
 Automatic APT OSV scanning is also safety-disabled. Debian advisories use the
@@ -323,8 +323,8 @@ pnpm install above; its Dockerfile names the client versions.
 Composer package routes establish the normalized `vendor/package` identity,
 so package-wide rules remain enforceable. Dist URLs are not authoritative for
 the operator-visible version: they may contain `version_normalized`, or a
-reference fallback when no version token is present. Creation, update, and
-migration therefore reject every Composer version selector.
+reference fallback when no version token is present. Creation and update
+therefore reject every Composer version selector.
 
 Automatic OSV scans use the same strict identity boundary. A per-package p2
 metadata route must be exactly `p2/<vendor>/<package>.json` (or the Composer
@@ -332,9 +332,7 @@ metadata route must be exactly `p2/<vendor>/<package>.json` (or the Composer
 coordinate segments plus a non-empty artifact reference and type. Global
 `packages.json`, incomplete coordinates such as `p2/not-a-package`, indexes,
 and arbitrary passthrough paths are cacheable but never receive a package name
-or a clean OSV receipt. Existing rows from a release that guessed a p2 name
-must be re-derived from these shapes or cleared during the next schema
-migration before Composer scanning resumes.
+or a clean OSV receipt.
 
 ### PyPI
 
@@ -361,9 +359,7 @@ or PEP 625 sdist can also trigger a scan, but legacy sdists, `.zip` archives,
 alternate formats, malformed filenames, and sidecars receive an empty cached
 package identity. They therefore neither enqueue an immediate scan nor
 participate in a periodic cache scan, and can never produce a guessed clean
-check. Schema v3 recomputes PyPI cache identities from their keys, clears these
-ambiguous legacy artifact identities, and invalidates all old PyPI vulnerability
-checks before trusted rows are scanned again.
+check.
 
 ### RubyGems and Helm
 
@@ -379,9 +375,7 @@ does not synthesize a quarantine identity from those ambiguous artifact
 filenames. Reliable enforcement requires index or gemspec-derived provenance.
 For the same reason, automatic RubyGems vulnerability scans are safety-disabled:
 neither an artifact-triggered background scan nor a periodic cache scan records
-a filename-derived identity as clean. Existing pre-v3 RubyGems vulnerability
-checks, advisories, dismissals, and project-package identities are invalidated
-during the schema-v3 upgrade; cached gem bytes remain available.
+a filename-derived identity as clean.
 Minimum release age is a separate seam and does not rely on filename guessing:
 it requires exactly one authoritative compact-index match across every hyphen
 split, resolves `created_at` and the checksum from that entry, and fails closed
@@ -486,102 +480,7 @@ response keeps policy degradation informational (the service can remain ready)
 and includes `policy.status` plus `policy.using_stale_snapshot` when the
 policy provider is present.
 
-## Upgrading existing databases
-
-Schema v3 deliberately does not guess what a legacy package-specific or
-version-specific selector meant. The old evaluator case-folded every package
-name and exact version and discarded ecosystem qualifiers in ordered
-comparisons, so those rows have no uniquely recoverable dialect-v1 meaning.
-Only rules whose package and version are both `*` and whose ecosystem still
-supports Package Rules are eligible for automatic migration, together with a
-fully global `* / * / *` rule. Every legacy row with a concrete package or
-version selector must be reviewed and deleted under the previous release.
-This includes v0.9.1 auto-block rows: `created_by = security-scanner`, the
-generated reason text, and an advisory association are not collision-free
-machine provenance because `security-scanner` was also a valid human username.
-The migration therefore never deletes a Package Rule based on those fields.
-Ecosystem-wide RubyGems, Helm, Docker, and other now-unavailable ecosystem rows
-must also be deleted; migration will not silently reinterpret them as global
-rules.
-
-After validating the remaining `* / *` rows, the migration disables stored
-automatic-block policies and backfills normalized values in one transaction.
-If it finds any package/version-specific row or another invalid field such as
-an unsupported action, the data changes and schema-version record are rolled
-back together. Startup reports every offending rule ID. A schema-v2 database
-remains at schema v2, so the previous release can still open it.
-
-Before upgrading:
-
-1. Back up the SQLite database and record the intent of every existing package
-   rule.
-2. While still running the previous Depsilo release, review and delete every
-   rule whose package or version is not `*`, including v0.9.1 automatic-block
-   rows shown as created by `security-scanner`. Also delete every
-   ecosystem-wide rule for an ecosystem no longer listed in the
-   supported-selector table. Do not edit it into a supposedly equivalent
-   legacy selector.
-3. Stop the previous release, upgrade, and let schema v3 migrate the remaining
-   ecosystem-wide or global rules.
-4. Recreate the reviewed package/version-specific rules through the current
-   Admin UI or API. The new dialect may reject an old spelling or selector that
-   cannot be enforced safely.
-
-Do not manually populate the normalized columns. Creates and updates prepare
-the raw and normalized values atomically under the current dialect revision.
-
-Schema v3 also canonicalizes permanent quarantine approvals with the selected
-ecosystem dialect and collapses equivalent aliases to the newest operator
-decision. An invalid legacy approval aborts the migration atomically with its
-row ID; revoke that record under the prior release instead of guessing its
-meaning. Schema v3 re-derives PyPI, Go, Cargo, CRAN, and Maven cache package
-identities from authoritative keys and clears identities on metadata or
-ambiguous keys. npm rows from the old case-folded cache namespace cannot seed a
-scan. APT cache package identities are cleared because a binary filename does
-not prove Debian's source-package identity; NuGet cache identities are cleared
-because the transport spelling cannot recover registry casing.
-
-Legacy vulnerability tables do not record whether an advisory came from an
-automatic fetch or an operator import. Schema v3 therefore invalidates every
-stored advisory, check, dismissal, and project-package row for npm, PyPI, APT,
-Go, Cargo, Maven, NuGet, CRAN, RubyGems, and Composer rather than risk
-attaching a trusted decision to the wrong package. Composer cache identities
-are re-derived from the strict p2/dist route shapes and ambiguous rows are
-cleared. Re-import reviewed advisory files after the upgrade; trusted cache
-identities will be scanned again. Cached package objects remain available.
-Hugging Face cache metadata and ref pins are invalidated so legacy case aliases
-cannot retain stale private bytes.
-
-### npm identity data
-
-Schema v3 also makes npm identity exact-case end to end. New npm metadata and
-artifact cache keys use the `npm-exact-v1/` namespace, so cache entries written
-under the old case-folded namespace are never read by the npm adapter and can
-age out through normal retention.
-
-Depsilo also deliberately does not reuse v0.9 npm metadata or artifact cache
-entries. Those entries contain unsigned internal tarball URLs and no proof of
-which selected Upstream supplied the packument, exact target, or digest
-declarations. Reinterpreting them would reintroduce cross-source selection and
-cache-collision risks. After upgrading, the Upstream must therefore be online
-for Depsilo to fetch fresh metadata, prepare source-bound references, and emit
-new signed URLs; artifacts are then fetched into the new provenance-bound
-cache namespace. Previously emitted unsigned URLs return `404`. If the
-original source recorded by a new signed URL is no longer configured or
-available, the request fails closed rather than falling back to another source.
-
-The original spelling cannot be recovered from existing npm malware data.
-During the same transaction, schema v3 deletes legacy npm malicious-package
-rows and npm malware overrides. It also removes rows and overrides for datasets
-that are no longer enforced end to end. Recoverable Cargo, Composer, NuGet, Go,
-and Maven rows are dialect-normalized and deduplicated; malformed version data
-for an otherwise valid identity remains an all-version block until resync. The
-migration clears the blocklist's last-success marker, records the retained row
-count, and requests a full source resync. Review and recreate any required npm
-override after confirming the package's exact spelling; overrides are not
-reconstructed automatically.
-
-## Vulnerability auto-block policies
+## Automatic vulnerability blocking
 
 Automatic vulnerability blocking is safety-disabled for every ecosystem. An
 OSV affected set is the union of its ordered ranges and explicitly listed
@@ -597,7 +496,5 @@ cannot represent losslessly.
 The scanner continues to retain advisory and vulnerability-check data, but it
 does not create Package Rules from that data. Use any reviewed manual selector
 permitted by the capability table, including single comparators for PyPI,
-Cargo, and npm. If an older database contains an enabled automatic-block
-policy, the Admin UI permits only turning it off. Re-enabling requires a
-separate OSV interval policy seam rather than reusing Operator-authored
-dependency comparator semantics.
+Cargo, and npm. Re-enabling requires a separate OSV interval policy seam
+rather than reusing Operator-authored dependency comparator semantics.

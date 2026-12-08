@@ -168,7 +168,7 @@ CLI backup **只包含 `config.toml` 和 SQLite 数据库**，不包含本地/S3
 恢复数据库中的缓存元数据不等于恢复制品字节；缓存需单独备份或重新回源。
 backup v2 使用 SQLite `VACUUM INTO` 在线生成一致快照，会包含仍在 WAL 中的已提交事务；
 manifest 记录格式版本、文件大小和 SHA-256。创建备份时无需停止 server。
-restore 只接受完成校验的 v2 归档；旧 v1 归档应先在隔离环境中恢复并重新备份。
+restore 只接受完成校验的 v2 归档。
 恢复以持久 journal 执行，进程在切换中途退出后，下一次 server 启动或 restore
 会自动收敛到完整旧状态或完整新状态。Unix 上数据库目录必须由 Depsilo 服务账号
 持有且不可被 group/other 写入（建议 `0750` 或 `0700`）；共享卷请在启动前完成

@@ -215,16 +215,14 @@ initial administrator password, prints it once in the startup output and the
 log, and keeps it valid until it is changed.
 
 Root-run offline commands deliberately leave existing entries with their
-owner. A `.depsilo-locks` directory or lock file that an earlier binary run
-as root created, or that a root command left when it was killed before
-changing the owner, stays owned by root, and the service then fails to start
-until the operator runs `chown -R` on it for the service account. An
-interrupted restore left by an earlier binary run as root is completed
-without changing its owners, and a killed root backup inside the state
-directory leaves a root-owned `.depsilo-backup-work-*` directory. Inside the
-state directory, an archive goes to whoever owns the directory that
-receives it, so an archive written into a subdirectory that belongs to a
-third account gives that account the signing key it holds.
+owner. A `.depsilo-locks` directory or lock file that a root command left when
+it was killed before changing the owner stays owned by root, and the service
+then fails to start until the operator runs `chown -R` on it for the service
+account. A killed root backup inside the state directory leaves a root-owned
+`.depsilo-backup-work-*` directory. Inside the state directory, an archive
+goes to whoever owns the directory that receives it, so an archive written
+into a subdirectory that belongs to a third account gives that account the
+signing key it holds.
 
 A Docker `502` still names the host of the hop that failed. That host can
 reveal a bucket (`<bucket>.s3.<region>.amazonaws.com`) or an internal
@@ -368,12 +366,11 @@ chain; only policy blocks and governance actions are audit rows.
 Audit rows are written by the policy gates and by governance handlers; SIEM
 forwarding is at-least-once with a visible cursor, lag, and last error, so a
 stalled or silently broken feed is detectable from Admin. Rows are
-hash-chained (schema v8): the chain is recomputed by the audit page, the
+hash-chained: the chain is recomputed by the audit page, the
 `GET /api/v1/admin/audit/integrity` endpoint, and the offline
 `depsilo audit verify` CLI, and every edited, deleted, reordered, or unchained
-row is reported with its id. Rows written before the chain keep a NULL
-`prev_hash` and are reported as a pre-chain prefix. Audit retention
-(`[audit] retention_days`, default 90) deletes only the oldest prefix, never
+row is reported with its id. Audit retention (`[audit] retention_days`,
+default 90) deletes only the oldest prefix, never
 ahead of an enabled exporter's cursor or past a link that does not verify,
 and records the last deleted row as the chain base the retained chain must
 link to.

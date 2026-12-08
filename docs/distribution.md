@@ -181,13 +181,10 @@ unreferenced owned content and abandoned local staging files; content referenced
 by any remaining draft is retained. It can be retried after an interruption.
 Neither action deletes package-cache or compiler-cache entries.
 
-The catalog is in the instance SQLite database (schema 13, with import
-provenance added in schema 14); object bytes are in
-the dedicated directory/bucket. Back up both while writes are stopped. The
+The catalog is in the instance SQLite database; object bytes are in the
+dedicated directory/bucket. Back up both while writes are stopped. The
 existing `depsilo backup` includes database metadata but **does not include these
 retained object bytes**. Restore the matching content separately, then verify.
-Do not run an older binary against the migrated database; rollback requires its
-matching pre-upgrade database and configuration backup.
 
 Process interruption is covered by atomic object publication and transactional
 catalog updates. This does not promise filesystem durability across power loss.

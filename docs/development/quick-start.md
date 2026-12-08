@@ -9,7 +9,7 @@ diverge.
 - Go 1.27.4 or newer, as pinned by `go.mod`.
 - Node.js 22.23.2 or newer and npm 10 or newer.
 - GNU Make.
-- Docker for container, S3 storage-contract, upgrade, and real-client tests;
+- Docker for container, S3 storage-contract, and real-client tests;
   ordinary local development does not need it.
 
 Install locked dependencies:

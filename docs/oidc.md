@@ -254,7 +254,7 @@ rejected so a later provider login cannot silently recreate a disabled account.
   provider-wide sign-out; another browser session can remain signed in there.
   Existing local password JWTs retain their client-discard logout semantics.
 
-## Recovery and upgrades
+## Recovery
 
 If the provider fails, use the local password login and inspect the provider's
 configuration and availability. Depsilo does not make provider network calls
@@ -268,15 +268,8 @@ adopt them. A local account may explicitly unbind an unavailable identity and
 then bind again using its password. Provider-managed account merging or
 authority migration is outside this version's supported workflows.
 
-The original OIDC integration introduced schema version 12 for login identities,
-external sessions, and the Permission Source field. Multiple sources reuse
-those tables and require no further schema migration. Existing source ID `oidc`,
-local account IDs, password hashes, API tokens, and credential versions are
-preserved. Downgrading across the original schema-12 migration requires the old
-binary and compatible pre-migration configuration/database backups. Older
-single-source binaries do not understand `auth.sources`; any rollback also
-requires compatible configuration. Do not delete identity rows or reset
-credentials as a substitute for the normal recovery flow.
+Do not delete identity rows or reset credentials as a substitute for the
+normal recovery flow.
 
 Backups contain persisted identity/session state and the saved configuration.
 An OIDC secret supplied only through the environment is not materialized into
@@ -299,8 +292,8 @@ still invalidates its sessions at startup. The editor's `sessions_will_reset`
 flag describes the saved effective change after environment precedence; a new
 unsaved security edit is shown conservatively until saved.
 
-Sessions recorded under any other configuration fingerprint, including one from
-the original fingerprint algorithm, are revoked at startup.
+Sessions recorded under any other configuration fingerprint are revoked at
+startup.
 
 For directory username/password authentication, add an independent
 [LDAP / LDAPS source](ldap.md) rather than configuring it as OIDC.

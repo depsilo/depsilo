@@ -18,7 +18,7 @@ do. The release that puts this policy in force says so in its release notes.
 | Health, readiness, and metrics | `/health`, `/live`, `/ready`, `/metrics` | this file |
 | Compiler-cache HTTP APIs | `/ccache/v1`, `/sccache/v1` | this file |
 | Configuration file | `config_version` + the schema in `config.example.toml` | this file |
-| Database schema | numbered migration ledger | this file |
+| Database schema | numbered migration ledger from the 2026-12 baseline | this file |
 | Exported documents | format identifiers ending in `/vN` (`depsilo/snapshot/v1`, `depsilo/cra-technical-file/v1`) | this file |
 | Webhook payloads, Prometheus metrics, CLI output | additive fields | this file |
 | Package-proxy routes (`/pypi`, `/npm`, `/maven`, `/v2`, …) | the upstream client protocol | the package manager, not Depsilo |
@@ -209,8 +209,8 @@ consequence.
 - `config_version` records the schema generation of the document and is
   pinned in memory at load. A document with a version **newer** than the
   binary supports is rejected at startup instead of being partially
-  interpreted; an older or unversioned document is migrated in memory to the
-  current generation.
+  interpreted. A document without `config_version` is read as the current
+  generation; a stated value must be at least 1.
 - Unknown keys are rejected at startup with the offending key named, so a
   typo or a key from a newer binary fails loudly instead of silently doing
   nothing.
@@ -346,7 +346,7 @@ consequence.
 - Existing local password JWTs without an external session claim retain their
   local authentication behavior when the account is enabled, has a password,
   and its credential version and role still match. External accounts and
-  external sessions cannot use that legacy path.
+  external sessions cannot use that path.
 - External sessions have a separate absolute expiry and revocation record; refresh
   never converts them into local sessions or extends the provider admission
   window. Existing locally owned API tokens keep their role/expiry behavior;
@@ -354,7 +354,7 @@ consequence.
   Startup invalidation is source-scoped: changing, disabling, or removing one
   source does not revoke valid sessions for unchanged sources. Display-name-only
   changes preserve sessions. Sessions that carry any other configuration
-  fingerprint, including one from an earlier fingerprint algorithm, are revoked.
+  fingerprint are revoked.
 - Linking and unlinking are explicit account operations and do not merge
   usernames or emails. Local accounts may bind one identity per source and
   unlink each separately. Provider-managed accounts cannot add another source;
@@ -364,34 +364,23 @@ consequence.
 
 ## Database and backups
 
-- Schema changes are numbered, one-way migrations applied exactly once and
-  recorded in `schema_migrations`. A database written by a newer binary is
-  rejected at startup instead of being mutated by an older binary.
-- Schema version 12 adds external login identities, sessions, and a local
-  default for account Permission Source. Existing account IDs, password hashes,
-  credential versions, and API-token rows are preserved. Multiple OIDC and LDAP sources
-  reuse version 12 tables and the global `(issuer,subject)` unique key, without
-  an additional database migration. Downgrading across
-  this boundary requires the pre-upgrade SQLite backup as well as the older
-  binary/image.
-- Schema version 17 adds the access log archive (`access_log_archive`,
-  `access_log_package_archive`). Rollup retention folds an expiring day into
-  it before deleting the day, so all-time Overview totals survive the rollup
-  horizon. Days deleted before this version are not recovered. A version 16
-  binary refuses the upgraded database; downgrading requires the pre-upgrade
-  backup.
+- There is no upgrade path from releases before the 2026-12 schema baseline
+  (0.15.0 and earlier); database compatibility promises start at that
+  baseline. A new database is created at schema version 20, recorded as
+  `baseline 2026-12` in `schema_migrations`; the number follows the 19
+  migrations it replaced, so an earlier release refuses it as written by a
+  newer binary. Startup refuses a database that an earlier release created,
+  with an error that asks to start from an empty state directory.
+- Schema changes after the baseline are numbered, one-way migrations applied
+  exactly once on top of it and recorded in `schema_migrations`. A database
+  written by a newer binary is rejected at startup instead of being mutated by
+  an older binary.
 - Audit retention (`audit.retention_days`, default 90 days; `0` keeps rows
-  forever) deletes the oldest `audit_logs` rows without a schema change. An
-  upgraded instance whose audit history is older than the horizon loses that
-  history on the first sweep after startup; set `retention_days = 0` before
-  upgrading to keep it, or take a backup first. The chain base of the last
+  forever) deletes the oldest `audit_logs` rows. The chain base of the last
   deleted row is stored in `control_plane_states` (`audit_chain_base`) and is
   part of the database backup; restoring a backup restores the rows and the
-  base together. An older binary ignores the base: its `audit verify` reports
-  a pruned database as broken at the first retained row, and on a fully
-  pruned table it restarts the chain from the genesis hash. Ids still never
-  repeat (`audit_logs` uses `AUTOINCREMENT`), so exporter cursors keep
-  working; the supported downgrade is still the backup restore below.
+  base together. Ids never repeat (`audit_logs` uses `AUTOINCREMENT`), so
+  exporter cursors keep working.
 - The supported downgrade path is restoring a backup taken before the
   upgrade with `depsilo restore`; migrations are not reversed in place.
 - `depsilo backup` writes a checksummed `depsilo-backup` archive containing
@@ -403,8 +392,9 @@ consequence.
   key as `auth.jwt_secret` in the restored configuration, so restoring to a new
   directory does not require a separate secret-file copy. An unreadable,
   missing, or corrupt managed key fails backup rather than generating a
-  replacement key or publishing an incomplete archive. Explicit legacy inline
-  keys remain supported when archiving older state.
+  replacement key or publishing an incomplete archive. Without
+  `DEPSILO_AUTH_JWT_SECRET`, a configuration that sets `auth.jwt_secret`
+  itself is archived byte-for-byte.
   Cached artifact bytes are deliberately excluded; copy the storage directory
   or bucket out-of-band if you need them.
   OIDC client secrets supplied only through the service environment are not
@@ -490,10 +480,8 @@ consequence.
 
 ## Current deprecations
 
-No removal has an announced `Sunset` date. The legacy Admin query aliases
-`q` (vulnerabilities) and `search` (audit logs) still work when `package` is
-absent. The next formally announced deprecation is added here with its
-announcement release and `Sunset` date.
+No removal has an announced `Sunset` date. The next formally announced
+deprecation is added here with its announcement release and `Sunset` date.
 
 ## Enforcement
 
@@ -504,18 +492,15 @@ The mechanically checkable parts of this policy are covered by tests:
 - `internal/config/loader_test.go` covers unknown-key rejection,
   newer-`config_version` rejection, and that `config.example.toml` loads at
   the current version.
-- `internal/db/schema_v1_test.go` covers the contiguous migration ledger and
-  the fresh/upgraded schema convergence.
+- `internal/db/schema_migration_test.go` covers the contiguous migration
+  ledger, the baseline matching the domain models, and the refusal of a
+  database created before the baseline or written by a newer binary.
 - `internal/snapshot` and `internal/sbom` tests assert their exported format
   identifiers keep the `/vN` suffix.
 
 
 LDAP source settings are nested under `[auth.sources.<id>.ldap]`; see
-[LDAP configuration](ldap.md). Existing OIDC paths, source IDs and source
-configuration remain compatible. The shared browser account-choice endpoints
-also have `/api/v1/auth/identity/{complete,resolve,cancel}` aliases. LDAP adds
+[LDAP configuration](ldap.md). OIDC and LDAP share the browser account-choice
+endpoints `/api/v1/auth/identity/{complete,resolve,cancel}`. LDAP adds
 `ldap` to `permission_source`, `login_method` and provider protocol values.
-Presentation-only source renames retain external sessions after restart. On the
-first upgrade from the old full-config OIDC fingerprint, only an exact current
-configuration match preserves sessions; changing configuration during that
-upgrade remains fail-closed. This refinement and LDAP reuse schema version 12.
+Presentation-only source renames retain external sessions after restart.

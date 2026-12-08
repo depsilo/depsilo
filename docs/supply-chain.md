@@ -96,9 +96,9 @@ and Docker registries that omit the required digest. The age policy supports
 blocklist or snapshot mode. First-observation age is not release age, and an
 upstream `Last-Modified` header is not proof of the publisher's release time.
 
-Existing configurations with an explicit threshold table and no enable switch
-retain their legacy enabled interpretation. Set the switch explicitly when
-changing policy. See the [provenance implementation record](specs/2026-10-06-min-release-age-provenance.md#implementation-status)
+A threshold table alone never enables the gate:
+`supply_chain.min_release_age_enabled` defaults to `false`. See the
+[provenance implementation record](specs/2026-10-06-min-release-age-provenance.md#implementation-status)
 for the binding details and rollout evidence.
 
 ## Composer fallback
@@ -120,7 +120,7 @@ winning rule without changing policy.
 OSV vulnerability scanning has its own [identity coverage](package-rules.md#automatic-osv-scan-identities).
 It is distinct from the malicious-package blocklist. Automatic conversion of
 OSV affected intervals into allow/deny selectors is
-[safety-disabled](package-rules.md#vulnerability-auto-block-policies), because
+[safety-disabled](package-rules.md#automatic-vulnerability-blocking), because
 the supported selector grammar cannot represent those intervals losslessly.
 
 Findings are matched by package, not by the cached version: a listed advisory
@@ -134,9 +134,7 @@ entries, stay `unknown`. Severity suggestions list scored advisories only.
 The periodic scan lists advisory IDs through OSV's batch endpoint and fetches a
 package's complete records only when the listing names an advisory that is
 new, changed, or stored by an older parser. A failed fetch keeps the stored
-records and retries on the next scan. Releases before this behavior stored
-every advisory as `unknown` and could replace stored details with bare IDs;
-upgrading marks every package for a fresh scan.
+records and retries on the next scan.
 
 ## Snapshots and tamper detection
 

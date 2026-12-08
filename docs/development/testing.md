@@ -24,7 +24,6 @@ the changed interface.
 | Compiler clients | `make test-compiler-cache` | Client-dependent | Installed ccache and sccache against a running service |
 | Qualified compiler clients | `make test-compiler-cache-qualified` | No upstream network after client install | Bootstrap a service and credential, then prove ccache and sccache miss/write/remote-hit behavior |
 | S3 storage contract | `make test-s3` | Local Docker | Signed known/unknown-length streaming, metadata, listing, deletion, and failed multipart cleanup against pinned RustFS |
-| Previous-release upgrade | `make test-previous-release-upgrade` | Docker and registry access | Run the previous published release's image by digest with its checksummed Compose named-volume layout, complete first-run setup, and create a session, an API token, a second user, and a Package Rule, activate the trial and edit an Upstream; then start the candidate on the same volume and require unchanged config, no reopened setup, working credentials, the rule, the trial, the edited Upstream, an intact audit chain, private state files owned by the service user, a clean startup log, and the candidate's schema version. Refuses a shallow checkout. Fails when the pinned baseline is older than the newest release in the candidate's history |
 | Development scripts | `make verify-scripts` | No | Make workflows, paired Vite/backend lifecycle, and development proxy coverage |
 
 A fresh checkout or worktree has no `web/dist/`, and four packages embed it:
@@ -80,10 +79,9 @@ same variable.
 
 Release qualification is a dispatch of the real-client workflow with
 `release_qualification=true` on the commit to tag; it adds Docker OCI,
-compiler-cache, S3, and the upgrade from the previous published release to
-the 14 package clients. The tag-triggered release workflow requires that run
-and a passed CI run for the same commit, and runs neither again. The weekly
-run keeps the package-client matrix only.
+compiler-cache, and S3 to the 14 package clients. The tag-triggered release
+workflow requires that run and a passed CI run for the same commit, and runs
+neither again. The weekly run keeps the package-client matrix only.
 
 In CI the clients run with `make test-e2e E2E_ORIGIN_FIRST=1`, which gives
 the server a copy of `config.example.toml` whose upstreams are tried in
@@ -104,7 +102,7 @@ mirrors that GitHub's runners reach slowly. Locally `make test-e2e` uses
 | Pure frontend model/manifest | focused Vitest file | `make check` |
 | Portal/Admin interaction | focused Playwright file | `make check`; full `make verify` for shared shell/primitives |
 | Embedded frontend or release delivery | `make test-ui-production` | `make test-ui-production` plus release checks |
-| Storage backend or schema compatibility | focused storage/migration test | `make test-s3` and `make test-previous-release-upgrade` |
+| Storage backend or schema compatibility | focused storage/migration test | `make test-s3`; `make verify` for a schema change |
 | i18n or UI copy | `make lint-i18n`; the spec that asserts the old text | `make check` |
 | Makefile, installer, dev or release scripts | relevant `scripts/test-*.sh` | `make verify-scripts` or `make verify` |
 | Dependency versions or release inputs | focused build | `make security` plus release checks |

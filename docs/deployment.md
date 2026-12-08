@@ -43,8 +43,8 @@ For a long-lived deployment, replace `latest` with a full `X.Y.Z` release tag
 or immutable image digest. GHCR is the canonical registry; Docker Hub is a
 mirror. See [release verification](release-verification.md) for signed release
 artifacts and image verification. The named volume preserves configuration,
-SQLite, and local caches across container recreation. For host-mounted state
-or an older deployment, use the corresponding [state procedure](#default-paths).
+SQLite, and local caches across container recreation. For host-mounted state,
+use the corresponding [state procedure](#default-paths).
 
 ## Docker Compose
 
@@ -209,15 +209,6 @@ normally live at `~/.local/share/depsilo/depsilo.pid` and
 `~/.local/share/depsilo/depsilo.log`, separate from the application state root.
 Each new daemon start replaces the previous log. For a custom port, select the
 matching URL when running [health checks](#health-checks).
-
-### Upgrade a v0.9.0 daemon
-
-Before replacing a v0.9.0 binary running in daemon mode, stop it with the
-v0.9.0 binary. Starting with v0.9.1, daemon control requires a process-identity
-record and deliberately refuses the older PID-only file. If the binary has
-already been replaced, first verify that the recorded process has ended, then
-remove `~/.local/share/depsilo/depsilo.pid` manually before starting the new
-binary.
 
 ## Tray application
 
@@ -902,14 +893,12 @@ Helm downloads that chart from its origin directly: one that is not a plain
 another host, `http` under an `https` Upstream, or a URL with a query,
 fragment or user information), one written as an escaped quoted string or in a
 flow list spanning several lines, a line over 64 KiB, and every URL of an index
-in JSON form. An index cached by an earlier version keeps its absolute URLs
-until it is next refreshed from the Upstream (`[cache] ttl_index`). A Helm
-pool may join different repositories, as the default one does; the cached
-index is then the one the member that last refreshed it serves, and a chart
-download that one member answers with 404 is asked of the other members, so a
-chart listed by an index filled during a failover still downloads after the
-first member recovers. When two such repositories hold a chart archive of the
-same file name, the first member that has it serves it.
+in JSON form. A Helm pool may join different repositories, as the default one
+does; the cached index is then the one the member that last refreshed it
+serves, and a chart download that one member answers with 404 is asked of the
+other members, so a chart listed by an index filled during a failover still
+downloads after the first member recovers. When two such repositories hold a
+chart archive of the same file name, the first member that has it serves it.
 
 **NuGet resources.** Depsilo writes its own address into the service index for
 every resource whose URL is under the URL of the Upstream that served the
@@ -1131,32 +1120,6 @@ state that the fixed service identity cannot reopen after an upgrade.
 On SELinux hosts, apply the host's normal container labeling policy to the bind
 directory. On rootless Docker, prefer the named-volume template because the
 daemon's UID mapping can differ from the numeric UID shown inside the image.
-
-### Other older named-volume layouts
-
-For an older deployment that actually mounted a named volume at
-`/root/.depsilo`, resolve the volume from the old container, validate it, stop
-that container, and migrate ownership once. Docker and Compose use different
-naming conventions and `docker run -v` silently creates a new empty volume
-when the name is wrong. The container path remains unchanged, so absolute paths
-in the existing configuration remain valid:
-
-```bash
-old_container="${OLD_DEPSILO_CONTAINER:-depsilo}"
-state_volume="$(docker inspect "$old_container" --format \
-  '{{range .Mounts}}{{if and (eq .Type "volume") (eq .Destination "/root/.depsilo")}}{{.Name}}{{end}}{{end}}')"
-test -n "$state_volume"
-docker volume inspect "$state_volume" >/dev/null
-docker stop "$old_container"
-docker run --rm --user 0:0 --entrypoint /bin/chown \
-  --mount "type=volume,src=$state_volume,dst=/root/.depsilo" \
-  ghcr.io/depsilo/depsilo:0.9.1 \
-  -R 10001:10001 /root/.depsilo
-```
-
-An empty `state_volume` means this is not that layout; stop and inspect the
-deployment instead of continuing. Do not use this generic procedure for the
-v0.9.0 Compose bind layout described above.
 
 ## Overrides
 
@@ -1995,9 +1958,9 @@ anything and prints an error that ends with:
 give new entry "<path>" to uid <uid>, gid <gid>, the owner of directory "<directory>": <cause>
 ```
 
-An older version run as root, or a root command killed at the wrong moment,
-can leave the lock directory `.depsilo-locks` beside the database owned by
-root. Depsilo does not repair it, and the service stops at startup with
+A root command killed at the wrong moment can leave the lock directory
+`.depsilo-locks` beside the database owned by root. Depsilo does not repair
+it, and the service stops at startup with
 `Permission denied: chmod <database directory>/.depsilo-locks`. Give it back
 to the service account. For the binary, run
 `sudo chown -R <service user>:<service group> <database directory>/.depsilo-locks`.
@@ -2177,10 +2140,20 @@ To go back to the older version, stop Depsilo, install the older binary or
 image, and [restore](#back-up-and-restore) the backup from step 1. Changes
 made after that backup are lost.
 
-A v0.9.0 daemon needs [its own procedure](#upgrade-a-v090-daemon) before
-this one applies.
-An older deployment on a named volume may need
-[Other older named-volume layouts](#other-older-named-volume-layouts) first.
+**Releases before the schema baseline.** There is no upgrade path from 0.15.0
+or an earlier release: the database schema restarts from a baseline dated
+2026-12, and a database an earlier release created is refused. Depsilo stops
+at startup, and the error contains:
+
+```text
+this database was created by a Depsilo release before the current schema baseline, and its upgrade path was removed; start from an empty state directory
+```
+
+Start the new version on an empty state directory or volume and complete
+first-run setup again. A backup that an earlier release took holds such a
+database, so restoring it is refused the same way. The baseline is schema
+version 20, above every version an earlier release knows, so 0.15.0 and
+earlier refuse the new state as written by a newer binary.
 
 ## Uninstall
 
