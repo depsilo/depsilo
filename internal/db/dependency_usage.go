@@ -89,7 +89,7 @@ func ReadDependencyUsage(ctx context.Context, database *gorm.DB) (DependencyUsag
 // but the next start will then report unknown instead of never-used.
 func BeginDependencyUsage(ctx context.Context, database *gorm.DB) (DependencyUsage, error) {
 	usage := DependencyUsage{State: DependencyUnknown}
-	err := withDurableUsageTransaction(ctx, database, func(tx *gorm.DB) error {
+	err := durableUsageTransaction(ctx, database, func(tx *gorm.DB) error {
 		record, err := readDependencyUsageRecord(tx)
 		if err != nil {
 			return err
@@ -113,7 +113,7 @@ func BeginDependencyUsage(ctx context.Context, database *gorm.DB) (DependencyUsa
 // SaveDependencyUsage retains positive evidence monotonically. clean is only
 // true after the recorder has stopped accepting events and drained its work.
 func SaveDependencyUsage(ctx context.Context, database *gorm.DB, usage DependencyUsage, clean bool) error {
-	return withDurableUsageTransaction(ctx, database, func(tx *gorm.DB) error {
+	return durableUsageTransaction(ctx, database, func(tx *gorm.DB) error {
 		stored, err := readDependencyUsageRecord(tx)
 		if err != nil {
 			return err
@@ -134,50 +134,17 @@ func SaveDependencyUsage(ctx context.Context, database *gorm.DB, usage Dependenc
 	})
 }
 
-// withDurableUsageTransaction reads and rewrites the usage record in one
-// durable transaction. The transaction is deferred, so a commit by another
-// connection between its read and its write fails it at once with
-// SQLITE_BUSY_SNAPSHOT, which busy_timeout cannot wait out. Rerunning it
-// re-reads the record against the newer snapshot.
-func withDurableUsageTransaction(ctx context.Context, database *gorm.DB, update func(*gorm.DB) error) error {
-	return RerunOnBusy(ctx, func() error { return durableUsageTransaction(ctx, database, update) })
-}
-
-// busyTransactionAttempts bounds reruns of a transaction that lost its read
-// snapshot to a concurrent commit.
-const busyTransactionAttempts = 5
-
-// RerunOnBusy runs a whole read-then-write transaction again while it fails
-// with SQLITE_BUSY. A deferred transaction that read before another
-// connection committed gets SQLITE_BUSY_SNAPSHOT on its first write, which
-// busy_timeout cannot wait out; only a rerun against a fresh snapshot
-// helps. run must roll back on failure, so every attempt starts clean.
-func RerunOnBusy(ctx context.Context, run func() error) error {
-	var err error
-	for attempt := range busyTransactionAttempts {
-		if err = run(); err == nil || !IsSQLiteBusy(err) {
-			return err
-		}
-		timer := time.NewTimer(time.Duration(attempt+1) * 5 * time.Millisecond)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return err
-		case <-timer.C:
-		}
-	}
-	return err
-}
-
 // IsSQLiteBusy reports whether err is SQLITE_BUSY or one of its extended
-// codes. A deferred transaction that read before another connection committed
-// gets SQLITE_BUSY_SNAPSHOT on its first write; busy_timeout cannot wait that
-// out, and only rerunning the whole transaction against a fresh snapshot helps.
+// codes: another connection held the write lock for longer than busy_timeout.
 func IsSQLiteBusy(err error) bool {
 	var sqliteError interface{ Code() int }
 	return errors.As(err, &sqliteError) && sqliteError.Code()&0xff == 5
 }
 
+// durableUsageTransaction reads and rewrites the usage record in one durable
+// transaction, which begins IMMEDIATE like every write transaction (see
+// sqliteConnectionDSN), so another writer cannot commit between the read and
+// the write.
 func durableUsageTransaction(ctx context.Context, database *gorm.DB, update func(*gorm.DB) error) (err error) {
 	tx, release, err := BeginDurableTransaction(ctx, database)
 	if err != nil {

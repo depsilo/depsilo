@@ -87,7 +87,7 @@ func (h *AuthenticationSourceImpactHandler) Get(c *gin.Context) {
 				Where("users.permission_source IN ?", []string{"local", "oidc", "ldap", ""}).Count(&result.ActiveSessionCount).Error
 		}
 		return nil
-	})
+	}, db.ReadOnlyTx())
 	if err != nil {
 		writeImpactUnavailable(c)
 		return

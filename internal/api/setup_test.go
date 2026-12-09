@@ -872,44 +872,36 @@ func TestSetupFaultBoundariesAlwaysRestartIntoRecoveryOrLogin(t *testing.T) {
 	}
 }
 
-// competeWithSetupWrites makes another connection commit right before each of
-// the setup transaction's first limit inserts. The setup transaction has
-// already read by then, so SQLite invalidates its WAL snapshot and fails the
-// insert at once with SQLITE_BUSY, which busy_timeout cannot wait out. This is
-// what a background writer such as the first blocklist sync does to a scripted
-// setup. The returned counter reports how many conflicts were injected.
-func competeWithSetupWrites(t *testing.T, handler *SetupHandler, cfg *config.Config, limit int) *int {
+// sqliteBusyError is what SQLite returns when another connection held the
+// write lock for longer than busy_timeout.
+type sqliteBusyError struct{}
+
+func (sqliteBusyError) Error() string { return "database is locked (5) (SQLITE_BUSY)" }
+
+func (sqliteBusyError) Code() int { return 5 }
+
+// failSetupWritesWithBusy fails the first insert of the setup transaction's
+// next limit attempts the way a background writer does that holds the write
+// lock longer than busy_timeout, such as the first blocklist sync replacing an
+// ecosystem's rows. The returned counter reports how many attempts failed.
+func failSetupWritesWithBusy(t *testing.T, handler *SetupHandler, limit int) *int {
 	t.Helper()
-	writer, err := db.Open(cfg.Database.Driver, cfg.Database.DSN)
-	if err != nil {
-		t.Fatalf("open competing writer: %v", err)
-	}
-	t.Cleanup(func() {
-		if sqlDatabase, dbErr := writer.DB(); dbErr == nil {
-			_ = sqlDatabase.Close()
-		}
-	})
-	if err := handler.db.Exec("CREATE TABLE competing_writes (value INTEGER)").Error; err != nil {
-		t.Fatal(err)
-	}
-	conflicts := 0
-	if err := handler.db.Callback().Create().Before("gorm:create").Register("test:commit_competing_writer", func(tx *gorm.DB) {
-		if conflicts >= limit {
+	failures := 0
+	if err := handler.db.Callback().Create().Before("gorm:create").Register("test:busy_setup_write", func(tx *gorm.DB) {
+		if failures >= limit {
 			return
 		}
-		conflicts++
-		if err := writer.Exec("INSERT INTO competing_writes VALUES (1)").Error; err != nil {
-			tx.AddError(err)
-		}
+		failures++
+		tx.AddError(sqliteBusyError{})
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return &conflicts
+	return &failures
 }
 
-func TestSetupCompleteRetriesWhenAnotherWriterMakesTheDatabaseBusy(t *testing.T) {
+func TestSetupCompleteRetriesWhileTheDatabaseIsBusy(t *testing.T) {
 	handler, cfg, root, restarts := newPersistentSetupTestHandler(t)
-	conflicts := competeWithSetupWrites(t, handler, cfg, 2)
+	conflicts := failSetupWritesWithBusy(t, handler, 2)
 
 	recorder := setupRequest(handler, "203.0.113.10:4321", cfg.BootstrapToken, validSetupRequest(t, root))
 	if recorder.Code != http.StatusOK {
@@ -934,12 +926,11 @@ func TestSetupCompleteRetriesWhenAnotherWriterMakesTheDatabaseBusy(t *testing.T)
 }
 
 // A scripted setup sent right after the first start meets the first blocklist
-// sync, which commits batch after batch for tens of seconds. Setup keeps
-// running its transaction again for as long as that takes, not a fixed small
-// number of times.
+// sync. Setup keeps trying its transaction for as long as the busy budget
+// allows, not a fixed small number of times.
 func TestSetupCompleteOutlastsALongRunOfBusyAttempts(t *testing.T) {
 	handler, cfg, root, restarts := newPersistentSetupTestHandler(t)
-	conflicts := competeWithSetupWrites(t, handler, cfg, 8)
+	conflicts := failSetupWritesWithBusy(t, handler, 8)
 
 	recorder := setupRequest(handler, "203.0.113.10:4321", cfg.BootstrapToken, validSetupRequest(t, root))
 	if recorder.Code != http.StatusOK {
@@ -953,7 +944,7 @@ func TestSetupCompleteOutlastsALongRunOfBusyAttempts(t *testing.T) {
 func TestSetupCompleteGivesUpOnAPersistentlyBusyDatabase(t *testing.T) {
 	handler, cfg, root, restarts := newPersistentSetupTestHandler(t)
 	handler.busyBudget = 400 * time.Millisecond
-	conflicts := competeWithSetupWrites(t, handler, cfg, 1_000_000)
+	conflicts := failSetupWritesWithBusy(t, handler, 1_000_000)
 
 	started := time.Now()
 	recorder := setupRequest(handler, "203.0.113.10:4321", cfg.BootstrapToken, validSetupRequest(t, root))

@@ -39,6 +39,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   broken.
 
 ### Changed
+- SQLite connections begin write transactions with `BEGIN IMMEDIATE`
+  (`_txlock=immediate`). A `database.dsn` that sets another `_txlock` is
+  refused at startup.
 - The discover document's `endpoints.public_packages` and
   `endpoint_authentication.public_packages` are now `packages`.
 - A configuration file without `config_version` is read as the current
@@ -93,19 +96,20 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   with no data yet, and capability facts report each ecosystem's own freshness.
 
 ### Fixed
-- Audit records are no longer lost while another write to the database is in
-  progress. Appending to the hash chain gave up after about 20 ms when another
-  writer held the database, and the audit logger then dropped its whole batch
-  of up to 100 policy blocks; an audit retention batch failed the same way.
-  Both now take the write lock before they read and wait for other writers
-  for up to the 5-second busy timeout.
+- Writes no longer fail or get lost while another write to the database is in
+  progress. A transaction that read before it wrote could not wait for the
+  write lock: SQLite failed it at once, and only some paths retried for a few
+  milliseconds. Audit records were lost (the audit logger dropped its whole
+  batch of up to 100 policy blocks), a finished blocklist sync could lose its
+  record, so the status reported no successful sync until the next run, by
+  default six hours later, and audit retention, dependency-set activation,
+  Upstream changes and dependency-usage evidence could fail. Every write
+  transaction now takes the write lock when it begins and waits for other
+  writers for up to the 5-second busy timeout; read-only snapshots, such as
+  audit verification, take no lock.
 - The Portal's Helm guide no longer says to add one Helm Upstream per chart
   repository. `/helm/` serves one repository; further Helm Upstreams are
   fallbacks for it, and their indexes are not merged (#4).
-- A blocklist sync that finished while another write was committing no
-  longer loses its record. The status kept reporting no successful sync until
-  the next run, by default six hours later; the record is now written again on
-  a fresh database snapshot.
 - A cache refresh that receives its body slowly from the Upstream no longer
   blocks other readers of the same key. A request past the stale-serving
   budget gets the stale copy at once, and a hit on a key being rewritten gets

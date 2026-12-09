@@ -179,14 +179,13 @@ func sleepContext(ctx context.Context, delay time.Duration) error {
 // pruneBatch deletes at most one batch and reports whether the next batch may
 // also be deletable. A link that does not verify stops pruning after the
 // intact rows before it, so the break stays visible to VerifyChain. The batch
-// takes the write lock before it reads (db.ImmediateTransaction), so it waits
-// for a concurrent append instead of failing, and no row can be appended
-// between its reads and its delete.
+// begins IMMEDIATE (see db.Open), so it waits for a concurrent append instead
+// of failing, and no row can be appended between its reads and its delete.
 func (r *Retention) pruneBatch(ctx context.Context, cutoff time.Time, batch int) (int64, bool, error) {
 	var deleted int64
 	more := false
 	var broken error
-	err := db.ImmediateTransaction(ctx, r.db, func(tx *gorm.DB) error {
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		deleted, more, broken = 0, false, nil
 		base, hasBase, err := LoadChainBase(ctx, tx)
 		if err != nil {

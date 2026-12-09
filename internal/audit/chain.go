@@ -72,19 +72,18 @@ func ComputeAuditHash(prevHash string, row db.AuditLog) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// AppendAuditRows chains and inserts rows in one transaction. From a root
-// handle the transaction takes SQLite's write lock before it reads the chain
-// head (db.ImmediateTransaction): an append waits for other writers instead of
-// failing, and no other append can take the same head, so the chain never
-// forks. Inside an existing transaction the rows go in a savepoint of it, and
-// that transaction decides the locking.
+// AppendAuditRows chains and inserts rows in one transaction. The transaction
+// begins IMMEDIATE (see db.Open), so it takes the write lock before it reads
+// the chain head: an append waits for other writers instead of failing, and no
+// other append can take the same head, so the chain never forks. Inside an
+// existing transaction the rows go in a savepoint of it.
 func AppendAuditRows(ctx context.Context, database *gorm.DB, rows []db.AuditLog) error {
 	if database == nil || len(rows) == 0 {
 		return nil
 	}
 	// The caller's rows stay untouched: chaining sets their ids and hashes.
 	pending := append([]db.AuditLog(nil), rows...)
-	return db.ImmediateTransaction(ctx, database, func(tx *gorm.DB) error {
+	return database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		prev, nextID, err := chainHead(tx)
 		if err != nil {
 			return err
@@ -167,7 +166,7 @@ func VerifyChain(ctx context.Context, database *gorm.DB, batchSize int) (ChainRe
 	// between would look like a break.
 	err := database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return verifyChainSnapshot(ctx, tx, batchSize, &report)
-	})
+	}, db.ReadOnlyTx())
 	return report, err
 }
 

@@ -92,7 +92,7 @@ func (s *Store) List() ([]db.PackageRule, error) {
 			return fmt.Errorf("%w: %d row(s) have invalid SQLite storage types", ErrRuleDataIntegrity, invalid)
 		}
 		return tx.Order("julianday(created_at) DESC").Order("id DESC").Find(&rules).Error
-	})
+	}, db.ReadOnlyTx())
 	if err == nil {
 		return rules, nil
 	}

@@ -27,6 +27,9 @@ func TestSQLiteConnectionDSNPreservesExistingOptions(t *testing.T) {
 	if query.Get("cache") != "shared" {
 		t.Fatalf("cache=%q want=shared", query.Get("cache"))
 	}
+	if query.Get("_txlock") != "immediate" {
+		t.Fatalf("_txlock=%q want=immediate", query.Get("_txlock"))
+	}
 	wantPragmas := map[string]bool{
 		"foreign_keys(1)":     false,
 		"busy_timeout(5000)":  false,

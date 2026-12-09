@@ -414,7 +414,7 @@ func VerifyAnchors(ctx context.Context, database *gorm.DB, path string) (AnchorR
 	// look missing.
 	err = database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return verifyAnchorsSnapshot(ctx, tx, checkpoints, &report)
-	})
+	}, db.ReadOnlyTx())
 	return report, err
 }
 

@@ -30,6 +30,11 @@ The runtime flow is documented in `docs/development/architecture.md`.
   registries and extra indexes remain config-authoritative.
 - SQLite and process-local coordination imply one active instance per state
   directory/database.
+- SQLite write transactions begin IMMEDIATE (the DSN in
+  `internal/db/repository.go` sets `_txlock=immediate`): a transaction holds
+  the write lock from BEGIN to COMMIT while `busy_timeout` queues every other
+  writer. Keep each to database work through its own `tx`, and run it once. A
+  transaction that only reads begins with `db.ReadOnlyTx()`.
 - New background work must be owned by the server runtime and stop on context
   cancellation.
 

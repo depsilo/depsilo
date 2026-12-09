@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log"
@@ -19,13 +20,23 @@ import (
 
 const sqliteMaxOpenConnections = 4
 
-// sqliteConnectionDSN carries connection-scoped pragmas in the DSN so the
+// sqliteConnectionDSN carries connection-scoped options in the DSN so the
 // driver applies them to every database/sql connection, not only the first
 // connection used by an explicit PRAGMA statement.
+//
+// _txlock=immediate begins every transaction that is not read-only with BEGIN
+// IMMEDIATE, which takes the write lock before the transaction's first read.
+// A deferred transaction that has read cannot wait for that lock: SQLite does
+// not call the busy handler when it upgrades a read transaction, so its first
+// write fails at once with SQLITE_BUSY while another connection writes, or
+// with SQLITE_BUSY_SNAPSHOT after another connection committed. Beginning
+// IMMEDIATE lets busy_timeout queue writers, and nothing can commit between a
+// transaction's reads and its writes. A read-only transaction (ReadOnlyTx)
+// still begins deferred and takes no write lock.
 func sqliteConnectionDSN(dsn string) string {
-	pragmas := []string{
-		"busy_timeout(5000)",
-		"synchronous(NORMAL)",
+	options := []string{"_txlock=immediate"}
+	for _, pragma := range []string{"busy_timeout(5000)", "synchronous(NORMAL)"} {
+		options = append(options, "_pragma="+url.QueryEscape(pragma))
 	}
 	separator := "?"
 	if strings.HasSuffix(dsn, "?") || strings.HasSuffix(dsn, "&") {
@@ -33,12 +44,34 @@ func sqliteConnectionDSN(dsn string) string {
 	} else if strings.Contains(dsn, "?") {
 		separator = "&"
 	}
-	encoded := make([]string, 0, len(pragmas))
-	for _, pragma := range pragmas {
-		encoded = append(encoded, "_pragma="+url.QueryEscape(pragma))
-	}
-	return dsn + separator + strings.Join(encoded, "&")
+	return dsn + separator + strings.Join(options, "&")
 }
+
+// validateSQLiteTransactionLock refuses a DSN that chooses another transaction
+// lock mode: the driver uses the first _txlock, and the database layer relies
+// on write transactions beginning IMMEDIATE.
+func validateSQLiteTransactionLock(dsn string) error {
+	queryStart := strings.IndexByte(dsn, '?')
+	if queryStart < 0 {
+		return nil
+	}
+	query, err := url.ParseQuery(dsn[queryStart+1:])
+	if err != nil {
+		return nil
+	}
+	for _, mode := range query["_txlock"] {
+		if !strings.EqualFold(mode, "immediate") {
+			return fmt.Errorf("database DSN sets _txlock=%s; Depsilo begins every write transaction IMMEDIATE, so remove the option", mode)
+		}
+	}
+	return nil
+}
+
+// ReadOnlyTx is the option for a transaction that only reads, such as a
+// consistent snapshot across several queries. It begins deferred and takes no
+// write lock; any other transaction begins IMMEDIATE and would hold back every
+// writer for as long as the reads take.
+func ReadOnlyTx() *sql.TxOptions { return &sql.TxOptions{ReadOnly: true} }
 
 func sqliteConnectionLimit(dsn string) int {
 	normalized := strings.ToLower(dsn)
@@ -134,6 +167,9 @@ func Open(driver, dsn string) (*gorm.DB, error) {
 	switch driver {
 	case "sqlite":
 		// Ensure parent directory exists
+		if err := validateSQLiteTransactionLock(dsn); err != nil {
+			return nil, err
+		}
 		if dir := sqliteDatabaseDirectory(dsn); dir != "" && dir != "." {
 			if err := os.MkdirAll(dir, 0755); err != nil {
 				return nil, fmt.Errorf("create database directory: %w", err)

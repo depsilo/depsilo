@@ -31,12 +31,13 @@ const BootstrapTokenHeader = "X-Depsilo-Bootstrap-Token"
 
 const maxSetupRequestBodyBytes int64 = 1 << 20
 
-// setupBusyBudget bounds how long setup keeps running the administrator
-// transaction again while SQLite reports the database busy. The first
-// blocklist sync writes in batches for tens of seconds right after the first
-// start, which is when a script sends its setup request; the budget outlasts
-// that while staying below the minute the documentation tells clients to
-// allow. A single attempt may also wait for the connection's busy_timeout.
+// setupBusyBudget bounds how long setup keeps trying the administrator
+// transaction while SQLite reports the database busy. One attempt waits for
+// the write lock up to busy_timeout; the first blocklist sync, which runs right
+// after the first start when a script sends its setup request, replaces a
+// whole ecosystem's rows in one transaction and can hold the lock longer. The
+// budget outlasts that while staying below the minute the documentation tells
+// clients to allow.
 const setupBusyBudget = 45 * time.Second
 
 // setupBusyMaxDelay caps the pause between two attempts; the pause grows by
@@ -436,12 +437,11 @@ func adminCreateFailure(message string) *setupFailure {
 }
 
 // commitAdministrator makes the administrator durable. Background writers
-// share the database while setup is pending (the first blocklist sync writes
-// for tens of seconds), and a commit of theirs between this transaction's read
-// and its first write fails it with SQLITE_BUSY however long busy_timeout is.
-// Nothing is durable before the commit and every failed attempt is rolled
-// back, so the whole transaction is simply run again on a fresh snapshot
-// until it commits or the busy budget is spent.
+// share the database while setup is pending, and one of them can hold the
+// write lock longer than busy_timeout, which fails an attempt with
+// SQLITE_BUSY. Nothing is durable before the commit and every failed attempt
+// is rolled back, so the transaction is simply tried again until it commits or
+// the busy budget is spent.
 func (h *SetupHandler) commitAdministrator(ctx context.Context, req config.SetupRequest) *setupFailure {
 	budget := h.busyBudget
 	if budget <= 0 {

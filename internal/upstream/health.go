@@ -184,7 +184,13 @@ func persistProbe(ctx context.Context, database *gorm.DB, u *Upstream, result Pr
 	if database == nil {
 		return nil
 	}
-	health := u.HealthSnapshot()
+	return persistProbeHealth(ctx, database, u, u.HealthSnapshot(), result)
+}
+
+// persistProbeHealth persists a health snapshot taken before its transaction
+// began; a manual check may have committed a newer one in between, which the
+// conditional update in persistHealthSnapshot keeps.
+func persistProbeHealth(ctx context.Context, database *gorm.DB, u *Upstream, health HealthSnapshot, result ProbeResult) error {
 	return database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := persistHealthSnapshot(tx, u, health); err != nil {
 			return err
