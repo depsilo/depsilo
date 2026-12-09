@@ -67,7 +67,8 @@ duplicating endpoint tables in new documentation.
 | Minimum-release-age thresholds, blocklist/tamper settings | `config.toml` | Loaded at startup; restart to change |
 | Package objects | Local filesystem or S3 | Coordinated by cache metadata in SQLite |
 | Compiler cache objects | Separate local/S3 area | Separate capacity and credentials |
-| Dependency-set drafts | SQLite catalog + dedicated local directory/S3 bucket | Explicit upload, verification, signed bundle export/import, deletion, and reclamation; no package serving |
+| Dependency sets | SQLite catalog + dedicated local directory/S3 bucket | Explicit upload or `prepare`, verification, signed bundle export/import, deletion, and reclamation; activating or deactivating a set changes what `/pypi/simple/` serves to subsequent requests |
+| Isolated mode (`[offline]`) | `config.toml` | Loaded at startup; restart to change |
 | Transfer signing key, trusted transfer keys | `config.toml` | Loaded at startup; restart to change |
 
 See [Admin control plane](../admin-control-plane.md) before changing the
@@ -94,10 +95,11 @@ Admin and every other browser route to Portal.
 - General artifact hosting is future intent, not permission to overload proxy
   interfaces. Record the new seam and migration contract in an ADR first.
 - [ADR-0008](../adr/0008-dependency-cache-and-distribution.md) owns the current
-  cache/distribution direction. Offline package serving, disconnected
-  installation, and incremental delivery are planned. The opt-in
-  [preparation catalog](../distribution.md) retains and verifies declared
-  content and exports and imports signed full transfer bundles. Imported sets
-  are not activated, and no offline package routes exist. Existing snapshot
-  and backup formats do not transfer artifact bytes. ADR-0006's relay and
-  ADR-0007's identity decisions remain in force.
+  cache/distribution direction. The opt-in
+  [dependency-set catalog](../distribution.md) retains and verifies declared
+  content, exports and imports signed full transfer bundles, and serves
+  activated Python sets to pip on `/pypi/simple/`, also in the isolated
+  `[offline]` mode. Incremental delivery and automated disconnected
+  native-client runs are planned. Existing snapshot and backup formats do not
+  transfer artifact bytes. ADR-0006's relay and ADR-0007's identity decisions
+  remain in force.

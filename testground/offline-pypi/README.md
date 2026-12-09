@@ -1,9 +1,9 @@
 # Python offline acceptance fixture
 
-This is a native-client acceptance tool for the planned offline distribution
-feature. **Depsilo artifact export/import and offline activation are not shipped
-by this fixture.** It accepts an already prepared target and never creates,
-reconfigures, disconnects, or deletes that target.
+This is a native-client acceptance tool for
+[offline delivery](../../docs/distribution.md). It does not prepare, import or
+activate a dependency set: it accepts an already prepared target and never
+creates, reconfigures, disconnects, or deletes that target.
 
 The fixed profile is Linux/amd64, CPython 3.11.15 and pip 24.0 from the immutable
 image in `profile.json`. The image digest is shared with `docker-pypi/Dockerfile`;
@@ -29,9 +29,10 @@ docker pull --platform linux/amd64 \
 Prepare a dedicated target container with all fixture dependencies, connected
 only to a Docker bridge created with `docker network create --internal`. No
 other containers may be attached when the runner starts. The target's local
-index must advertise only artifact URLs on the same origin. A future imported
-dependency set should supply that index; warming an ordinary proxy cache does
-not prove durable offline delivery.
+index must advertise only artifact URLs on the same origin. An imported and
+activated dependency set on an instance in
+[isolated mode](../../docs/distribution.md#isolated-mode) supplies that index;
+warming an ordinary proxy cache does not prove durable offline delivery.
 
 ```bash
 python3 testground/offline-pypi/run.py \

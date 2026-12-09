@@ -63,15 +63,17 @@ lifetime. Those gates return `403 LOCAL_CREDENTIALS_REQUIRED` when absent.
 
 System management (Users, Identity authentication, and Settings) is an
 administrator-only browser workspace. Existing operational read API contracts
-are unchanged. `GET /api/v1/admin/authentication` additionally requires an
-effective `admin` role, including for an administrator's read-only API token.
-`PUT` also requires write and local credential-management capabilities.
-The authentication response distinguishes `configured` and `effective` values,
-`pending_restart`, environment `overrides`, and `config_writable`. Its client
-secret field is only a boolean indicating whether a secret is set. Updates
-are partial, serialized with other file edits, and require restart; omitting
-`client_secret` preserves it, and environment values are never copied into
-the file. An explicit secret replacement restricts file permissions to its owner.
+are unchanged. Identity authentication is configured per source through
+`/api/v1/admin/authentication/sources` (see
+[External Operator identities](#external-operator-identities)). Reading it
+requires an effective `admin` role, including for an administrator's read-only
+API token; writes also require write and local credential-management
+capabilities. Each source distinguishes `configured` and `effective` values,
+`pending_restart`, environment `overrides`, and `config_writable`; secrets are
+reported only as booleans (`client_secret_set`, `bind_password_set`). Updates
+are partial, serialized with other file edits, and require restart; omitting a
+secret preserves it, and environment values are never copied into the file. A
+write that stores a secret restricts file permissions to its owner.
 Personal login bindings remain under the authenticated user's Account security.
 
 ## Docker first connection

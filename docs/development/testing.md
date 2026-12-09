@@ -178,8 +178,11 @@ owns disposable nodes and verifies direct/peer traffic with native clients;
 it does not reset existing services. Its script contracts run in `verify-scripts`.
 The [Python offline acceptance fixture](../../testground/offline-pypi/README.md)
 also has offline guard tests in that gate. Its disconnected native install
-requires a separately prepared isolated target and is not part of `make verify`;
-set activation and offline package serving remain planned.
+requires a separately prepared isolated target and is not part of `make verify`.
+Set activation, serving on `/pypi/simple/` and the `[offline]` mode are covered
+by Go tests (`internal/distribution/serving_test.go`,
+`internal/adapter/pypi/local_test.go`, `internal/server/offline_mode_test.go`);
+no disconnected native-client run is automated yet.
 
 For changes to local hot reload, run the focused lifecycle and route contracts
 before the aggregate script gate:
