@@ -68,7 +68,7 @@ func (l *Logger) Start(ctx context.Context) {
 
 func (l *Logger) flush(batch []db.AuditLog) {
 	// The chain appender inserts the same batch, assigning prev_hash/hash in
-	// order; transient snapshot and chain-head conflicts retry the append.
+	// order. It waits for other writers to release the write lock.
 	if err := AppendAuditRows(context.Background(), l.database, batch); err != nil {
 		zap.L().Error("failed to write audit logs", zap.Int("count", len(batch)), zap.Error(err))
 	}

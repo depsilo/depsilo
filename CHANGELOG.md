@@ -93,6 +93,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   with no data yet, and capability facts report each ecosystem's own freshness.
 
 ### Fixed
+- Audit records are no longer lost while another write to the database is in
+  progress. Appending to the hash chain gave up after about 20 ms when another
+  writer held the database, and the audit logger then dropped its whole batch
+  of up to 100 policy blocks; an audit retention batch failed the same way.
+  Both now take the write lock before they read and wait for other writers
+  for up to the 5-second busy timeout.
 - The Portal's Helm guide no longer says to add one Helm Upstream per chart
   repository. `/helm/` serves one repository; further Helm Upstreams are
   fallbacks for it, and their indexes are not merged (#4).

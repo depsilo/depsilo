@@ -25,9 +25,6 @@ const (
 	// retentionBatchPause leaves the write lock free between batches so a
 	// large first sweep does not starve audit appends.
 	retentionBatchPause = 20 * time.Millisecond
-	// retentionBatchAttempts bounds reruns of a batch that lost its read
-	// snapshot to a concurrent audit append.
-	retentionBatchAttempts = 4
 )
 
 // ChainBase is the last audit row deleted by retention. The chain resumes
@@ -151,7 +148,7 @@ func (r *Retention) PruneBefore(ctx context.Context, cutoff time.Time) (int64, e
 	}
 	var total int64
 	for {
-		deleted, more, err := r.pruneBatchWithRetry(ctx, cutoff, batch)
+		deleted, more, err := r.pruneBatch(ctx, cutoff, batch)
 		total += deleted
 		if err != nil {
 			return total, err
@@ -161,21 +158,6 @@ func (r *Retention) PruneBefore(ctx context.Context, cutoff time.Time) (int64, e
 		}
 		if err := sleepContext(ctx, r.pause); err != nil {
 			return total, err
-		}
-	}
-}
-
-func (r *Retention) pruneBatchWithRetry(ctx context.Context, cutoff time.Time, batch int) (int64, bool, error) {
-	for attempt := 1; ; attempt++ {
-		if err := ctx.Err(); err != nil {
-			return 0, false, err
-		}
-		deleted, more, err := r.pruneBatch(ctx, cutoff, batch)
-		if err == nil || !db.IsSQLiteBusy(err) || attempt == retentionBatchAttempts {
-			return deleted, more, err
-		}
-		if err := sleepContext(ctx, time.Duration(attempt)*5*time.Millisecond); err != nil {
-			return 0, false, err
 		}
 	}
 }
@@ -196,12 +178,15 @@ func sleepContext(ctx context.Context, delay time.Duration) error {
 
 // pruneBatch deletes at most one batch and reports whether the next batch may
 // also be deletable. A link that does not verify stops pruning after the
-// intact rows before it, so the break stays visible to VerifyChain.
+// intact rows before it, so the break stays visible to VerifyChain. The batch
+// takes the write lock before it reads (db.ImmediateTransaction), so it waits
+// for a concurrent append instead of failing, and no row can be appended
+// between its reads and its delete.
 func (r *Retention) pruneBatch(ctx context.Context, cutoff time.Time, batch int) (int64, bool, error) {
 	var deleted int64
 	more := false
 	var broken error
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := db.ImmediateTransaction(ctx, r.db, func(tx *gorm.DB) error {
 		deleted, more, broken = 0, false, nil
 		base, hasBase, err := LoadChainBase(ctx, tx)
 		if err != nil {

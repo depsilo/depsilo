@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -73,52 +72,41 @@ func ComputeAuditHash(prevHash string, row db.AuditLog) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// AppendAuditRows chains and inserts rows in one transaction. Callers may pass
-// a root handle or an existing transaction; nested transactions use
-// savepoints. A concurrent writer that wins the chain head makes the unique
-// prev_hash index fail, and the append retries against the new head instead of
-// forking the chain. Root transactions also restart when a concurrent SQLite
-// commit invalidates their read snapshot.
+// AppendAuditRows chains and inserts rows in one transaction. From a root
+// handle the transaction takes SQLite's write lock before it reads the chain
+// head (db.ImmediateTransaction): an append waits for other writers instead of
+// failing, and no other append can take the same head, so the chain never
+// forks. Inside an existing transaction the rows go in a savepoint of it, and
+// that transaction decides the locking.
 func AppendAuditRows(ctx context.Context, database *gorm.DB, rows []db.AuditLog) error {
 	if database == nil || len(rows) == 0 {
 		return nil
 	}
-	var lastErr error
-	for attempt := 0; attempt < 4; attempt++ {
-		pending := append([]db.AuditLog(nil), rows...)
-		err := database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			prev, nextID, err := chainHead(tx)
-			if err != nil {
-				return err
-			}
-			for index := range pending {
-				if nextID != 0 {
-					// Every row was pruned. AUTOINCREMENT already keeps new
-					// ids above the deleted ones; the explicit id also holds
-					// when the sqlite_sequence entry is missing, so exporter
-					// cursors and anchors never see a reused id.
-					pending[index].ID = nextID + uint(index)
-				}
-				// Each row needs its own prev value: sharing one variable would
-				// make every row in the batch point at the final hash and break
-				// the unique prev_hash index.
-				previous := prev
-				pending[index].PrevHash = &previous
-				pending[index].Hash = ComputeAuditHash(prev, pending[index])
-				prev = pending[index].Hash
-			}
-			return tx.Create(&pending).Error
-		})
-		if err == nil {
-			return nil
-		}
-		lastErr = err
-		if !isChainAppendConflict(err) {
+	// The caller's rows stay untouched: chaining sets their ids and hashes.
+	pending := append([]db.AuditLog(nil), rows...)
+	return db.ImmediateTransaction(ctx, database, func(tx *gorm.DB) error {
+		prev, nextID, err := chainHead(tx)
+		if err != nil {
 			return err
 		}
-		time.Sleep(time.Duration(attempt+1) * 2 * time.Millisecond)
-	}
-	return fmt.Errorf("append audit rows after chain retries: %w", lastErr)
+		for index := range pending {
+			if nextID != 0 {
+				// Every row was pruned. AUTOINCREMENT already keeps new ids
+				// above the deleted ones; the explicit id also holds when the
+				// sqlite_sequence entry is missing, so exporter cursors and
+				// anchors never see a reused id.
+				pending[index].ID = nextID + uint(index)
+			}
+			// Each row needs its own prev value: sharing one variable would
+			// make every row in the batch point at the final hash and break
+			// the unique prev_hash index.
+			previous := prev
+			pending[index].PrevHash = &previous
+			pending[index].Hash = ComputeAuditHash(prev, pending[index])
+			prev = pending[index].Hash
+		}
+		return tx.Create(&pending).Error
+	})
 }
 
 // chainHead returns the hash the next row links to. When retention pruned
@@ -141,22 +129,6 @@ func chainHead(tx *gorm.DB) (string, uint, error) {
 		return "", 0, nil
 	}
 	return base.Hash, base.ID + 1, nil
-}
-
-func isChainAppendConflict(err error) bool {
-	if err == nil {
-		return false
-	}
-	// A concurrent writer can invalidate the WAL snapshot between chainHead
-	// and Create. Busy timeouts cannot repair SQLITE_BUSY_SNAPSHOT: rerun the
-	// whole transaction, including its chain-head read, after rollback.
-	var sqliteError interface{ Code() int }
-	if errors.As(err, &sqliteError) && sqliteError.Code()&0xff == 5 {
-		return true
-	}
-	message := strings.ToLower(err.Error())
-	return strings.Contains(message, "unique") &&
-		(strings.Contains(message, "prev_hash") || strings.Contains(message, "audit_logs.id"))
 }
 
 // ChainReport describes one verification pass. BaseID/BaseHash identify the

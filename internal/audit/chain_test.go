@@ -171,55 +171,66 @@ func TestComputeAuditHashIsStableAcrossLocations(t *testing.T) {
 	}
 }
 
-func TestAppendAuditRowsRetriesStaleSQLiteSnapshot(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "snapshot.db")
-	database, err := db.Open("sqlite", path)
+// holdWriteLock takes SQLite's write lock on a connection of its own, as a
+// concurrent writer does, until the returned function commits.
+func holdWriteLock(t *testing.T, database *gorm.DB) func() {
+	t.Helper()
+	sqlDB, err := database.DB()
 	if err != nil {
 		t.Fatal(err)
 	}
-	writer, err := db.Open("sqlite", path)
+	holder, err := sqlDB.Conn(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, handle := range []*gorm.DB{database, writer} {
-		sqlDB, err := handle.DB()
-		if err != nil {
+	if _, err := holder.ExecContext(context.Background(), "BEGIN IMMEDIATE"); err != nil {
+		_ = holder.Close()
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		if _, err := holder.ExecContext(context.Background(), "COMMIT"); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = sqlDB.Close() })
-	}
-	if err := database.AutoMigrate(&db.AuditLog{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := database.Exec("CREATE TABLE competing_writes (value INTEGER)").Error; err != nil {
-		t.Fatal(err)
-	}
-	// A commit after chainHead's read invalidates the deferred transaction's
-	// WAL snapshot. This is the same pattern as concurrent cache/access writes.
-	committed := false
-	if err := database.Callback().Create().Before("gorm:create").Register("test:commit_competing_writer", func(tx *gorm.DB) {
-		if committed {
-			return
+		if err := holder.Close(); err != nil {
+			t.Fatal(err)
 		}
-		committed = true
-		if err := writer.Exec("INSERT INTO competing_writes VALUES (1)").Error; err != nil {
-			tx.AddError(err)
-		}
-	}); err != nil {
+	}
+}
+
+// awaitAfterHold checks that run is still waiting after another writer held
+// the lock far longer than any retry would cover, then releases the lock and
+// returns run's result.
+func awaitAfterHold(t *testing.T, release func(), run func() error) error {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- run() }()
+	select {
+	case err := <-done:
+		release()
+		t.Fatalf("finished while another writer held the lock: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	release()
+	return <-done
+}
+
+// An append reads the chain head before it inserts. It waits for a writer that
+// holds the lock instead of failing, and the chain stays linear.
+func TestAppendAuditRowsWaitsForAConcurrentWriter(t *testing.T) {
+	database := newChainTestDB(t)
+	if err := AppendAuditRows(context.Background(), database, []db.AuditLog{sampleAuditRow("first")}); err != nil {
 		t.Fatal(err)
 	}
-	if err := AppendAuditRows(context.Background(), database, []db.AuditLog{sampleAuditRow("torch")}); err != nil {
-		t.Fatalf("append after concurrent commit: %v", err)
-	}
-	var count int64
-	if err := database.Model(&db.AuditLog{}).Count(&count).Error; err != nil {
-		t.Fatal(err)
-	}
-	if count != 1 {
-		t.Fatalf("stored %d audit rows, want 1", count)
+	release := holdWriteLock(t, database)
+	err := awaitAfterHold(t, release, func() error {
+		return AppendAuditRows(context.Background(), database, []db.AuditLog{sampleAuditRow("second")})
+	})
+	if err != nil {
+		t.Fatalf("append after the writer released the lock: %v", err)
 	}
 	report, err := VerifyChain(context.Background(), database, 100)
-	if err != nil || !report.OK || report.ChainedRows != 1 {
+	if err != nil || !report.OK || report.ChainedRows != 2 {
 		t.Fatalf("chain report = %+v, error = %v", report, err)
 	}
 }

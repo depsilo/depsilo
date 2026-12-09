@@ -83,8 +83,9 @@ received is what Depsilo wrote, and an operator can prove that what is stored
 now matches.
 
 - Every row carries `prev_hash` (the previous row's hash, `""` for the first
-  row) and `hash`. `prev_hash` has a unique index, so two concurrent writers
-  cannot fork the chain: the loser retries against the new head.
+  row) and `hash`. An append takes the database's write lock before it reads
+  the chain head, so concurrent appends queue behind each other, and
+  `prev_hash` has a unique index, so the chain cannot fork.
 - The hash formula is versioned and reproducible:
 
   ```

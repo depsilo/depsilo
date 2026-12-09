@@ -378,19 +378,25 @@ func TestPruneConcurrentWithAppendsKeepsTheChainVerifiable(t *testing.T) {
 		writers.Wait()
 		close(done)
 	}()
+	// Sweeps and appends wait for each other's write lock; neither fails.
+	var pruneErr error
 	for pruning := true; pruning; {
 		select {
 		case <-done:
 			pruning = false
 		default:
 		}
-		// A sweep that loses a write race fails and is retried next time.
-		_, _ = retention.PruneBefore(context.Background(), retentionCutoff)
+		if _, err := retention.PruneBefore(context.Background(), retentionCutoff); err != nil && pruneErr == nil {
+			pruneErr = err
+		}
 		time.Sleep(2 * time.Millisecond)
 	}
 	close(errs)
 	for err := range errs {
 		t.Fatalf("concurrent append: %v", err)
+	}
+	if pruneErr != nil {
+		t.Fatalf("concurrent prune: %v", pruneErr)
 	}
 	if err := AppendAuditRows(context.Background(), database, []db.AuditLog{sampleAuditRow("tail")}); err != nil {
 		t.Fatal(err)
@@ -401,6 +407,28 @@ func TestPruneConcurrentWithAppendsKeepsTheChainVerifiable(t *testing.T) {
 	}
 	if report.BaseID == 0 || report.HeadID <= report.BaseID {
 		t.Fatalf("base/head after concurrent pruning = %+v", report)
+	}
+}
+
+// A sweep reads the oldest rows before it deletes them. It waits for a writer
+// that holds the lock instead of failing.
+func TestPruneWaitsForAConcurrentWriter(t *testing.T) {
+	database := newChainTestDB(t)
+	old := retentionCutoff.Add(-time.Hour)
+	rows := appendRows(t, database, agedAuditRow("a", old), sampleAuditRow("b"))
+	release := holdWriteLock(t, database)
+	var deleted int64
+	err := awaitAfterHold(t, release, func() error {
+		var err error
+		deleted, err = NewRetention(database, 90).PruneBefore(context.Background(), retentionCutoff)
+		return err
+	})
+	if err != nil || deleted != 1 {
+		t.Fatalf("prune after the writer released the lock: deleted=%d err=%v", deleted, err)
+	}
+	report, err := VerifyChain(context.Background(), database, 100)
+	if err != nil || !report.OK || report.BaseID != rows[0].ID {
+		t.Fatalf("chain report = %+v, error = %v", report, err)
 	}
 }
 
