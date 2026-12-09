@@ -161,7 +161,6 @@ max_size_gb = 1
 ttl_index = "1h"
 ttl_blob = "24h"
 [auth]
-enabled = false
 jwt_secret = "{secrets.token_hex(32)}"
 [supply_chain]
 min_release_age_enabled = false

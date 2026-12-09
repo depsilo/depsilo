@@ -55,7 +55,6 @@ path = %q
 rollup_enabled = false
 backfill_on_start = false
 [auth]
-enabled = true
 jwt_secret = "usage-startup-test-secret-with-sufficient-length"
 token_ttl = "1h"
 `, databasePath, filepath.Join(directory, "cache"))

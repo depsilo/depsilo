@@ -164,7 +164,6 @@ func writeConfig(path string, req SetupRequest, writer atomicFileWriter) error {
 
 	// Auth section
 	b.WriteString("[auth]\n")
-	b.WriteString("enabled = true\n")
 	if !req.Auth.Managed {
 		b.WriteString(fmt.Sprintf("jwt_secret = %q\n", jwtSecret))
 	}

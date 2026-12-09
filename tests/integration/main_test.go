@@ -114,7 +114,6 @@ enabled = true
 token = "%s"
 
 [auth]
-enabled = false
 jwt_secret = "integration-artifact-signing-secret-0123456789abcdef"
 
 [supply_chain]

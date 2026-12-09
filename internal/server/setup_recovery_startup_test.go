@@ -55,7 +55,6 @@ enabled = false
 enabled = false
 
 [auth]
-enabled = true
 jwt_secret = "startup-recovery-test-secret-with-sufficient-length"
 token_ttl = "1h"
 `, databasePath, storagePath)

@@ -145,7 +145,6 @@ enabled = false
 enabled = false
 
 [auth]
-enabled = true
 jwt_secret = "change-me-in-production"
 token_ttl = "1h"
 %s`, filepath.Join(dir, "server.db"), filepath.Join(dir, "cache"), test.npmConfig)

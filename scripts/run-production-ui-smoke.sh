@@ -65,7 +65,6 @@ printf '%s\n' \
     'enabled = false' \
     '' \
     '[auth]' \
-    'enabled = true' \
     'token_ttl = "1h"' >"$CONFIG"
 
 DEPSILO_AUTH_JWT_SECRET=production-ui-smoke-only-0123456789abcdef0123456789abcdef \

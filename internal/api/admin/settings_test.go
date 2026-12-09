@@ -37,7 +37,6 @@ ttl_index = "5m"
 ttl_blob = "72h"
 lru_threshold = 90
 [auth]
-enabled = true
 jwt_secret = "test-secret"
 token_ttl = "168h"
 [custom]
@@ -161,22 +160,6 @@ func TestSettingsGetReturnsCompleteConfiguredEffectiveContract(t *testing.T) {
 	assertSettingPaths(t, response.PendingRestart, []contract.EditableSettingPath{contract.EditableSettingPathCacheTTLBlob})
 	if response.Sources == nil || response.Overrides == nil || response.Editable == nil || len(response.Sources) != 11 || len(response.Editable) != 6 || !response.ConfigWritable {
 		t.Fatalf("metadata = %+v", response)
-	}
-
-	var top map[string]json.RawMessage
-	if err := json.Unmarshal(recorder.Body.Bytes(), &top); err != nil {
-		t.Fatal(err)
-	}
-	var configured map[string]json.RawMessage
-	if err := json.Unmarshal(top["configured"], &configured); err != nil {
-		t.Fatal(err)
-	}
-	var auth map[string]json.RawMessage
-	if err := json.Unmarshal(configured["auth"], &auth); err != nil {
-		t.Fatal(err)
-	}
-	if _, exists := auth["enabled"]; exists {
-		t.Fatalf("auth.enabled leaked in %s", configured["auth"])
 	}
 }
 

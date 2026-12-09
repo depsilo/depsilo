@@ -38,7 +38,6 @@ ttl_blob = "72h"
 lru_threshold = 90
 
 [auth]
-enabled = true
 jwt_secret = "test-secret"
 token_ttl = "168h"
 

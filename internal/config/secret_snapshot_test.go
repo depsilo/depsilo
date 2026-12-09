@@ -9,10 +9,10 @@ import (
 
 func TestSigningKeySnapshotPreservesSupportedConfigForms(t *testing.T) {
 	for _, document := range []string{
-		"config_version = 1\n# header\n[auth]\nenabled = true\n[custom]\nkeep = 'unchanged' # comment\n",
-		"auth = {enabled = true}\n[custom]\nkeep = 'unchanged' # comment\n",
+		"config_version = 1\n# header\n[auth]\ntoken_ttl = '168h'\n[custom]\nkeep = 'unchanged' # comment\n",
+		"auth = {token_ttl = '168h'}\n[custom]\nkeep = 'unchanged' # comment\n",
 		"auth = {}\n[custom]\nkeep = 'unchanged' # comment\n",
-		"auth.enabled = true\n[custom]\nkeep = 'unchanged' # comment\n",
+		"auth.token_ttl = '168h'\n[custom]\nkeep = 'unchanged' # comment\n",
 		"[custom]\nkeep = 'unchanged' # comment\n",
 	} {
 		t.Run(document, func(t *testing.T) {

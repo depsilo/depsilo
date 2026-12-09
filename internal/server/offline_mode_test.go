@@ -170,7 +170,6 @@ mirror_url = %[4]q
 sync_interval = "1m"
 
 [auth]
-enabled = true
 jwt_secret = "integration-test-secret-with-sufficient-length"
 token_ttl = "1h"
 `, databasePath, filepath.Join(dir, "cache"), retained.Storage.Path, internet.URL) + upstreams

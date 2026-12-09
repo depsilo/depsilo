@@ -59,7 +59,6 @@ type = "local"
 path = "$state_dir/cache"
 
 [auth]
-enabled = true
 token_ttl = "1h"
 
 [compile_cache]

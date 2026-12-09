@@ -54,7 +54,6 @@ ttl_blob = "1h"
 lru_threshold = 90
 
 [auth]
-enabled = false
 jwt_secret = "integration-artifact-signing-secret-0123456789abcdef"
 
 [supply_chain]

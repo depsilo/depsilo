@@ -150,6 +150,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   `admin_trial` in the discover document.
 - The audit integrity report's `unchained_rows` and `first_chained_id`: every
   audit row is chained, and an unchained row is reported as a break.
+- `auth.enabled`, which never switched authentication off. Setup no longer
+  writes it, and a configuration file that still contains it fails to load
+  until the line is removed.
 
 ## [0.15.0] - 2026-11-19
 

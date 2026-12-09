@@ -606,7 +606,6 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("distribution.storage.path", "./data/distribution")
 	v.SetDefault("upstream_updates.enabled", true)
 	v.SetDefault("upstream_updates.check_interval", "1h")
-	v.SetDefault("auth.enabled", true)
 	v.SetDefault("auth.jwt_secret", "change-me-in-production")
 	v.SetDefault("auth.token_ttl", "168h")
 	v.SetDefault("policy.on_load_error", defaultPolicyOnLoadError)

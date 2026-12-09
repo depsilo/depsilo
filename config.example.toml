@@ -196,7 +196,6 @@ retention_days        = 7      # raw access_logs sweep horizon (0 = never sweep)
 rollup_retention_days = 365    # dated rollup horizon; older days become archive totals (0 = never sweep)
 
 [auth]
-enabled    = true
 # Omit jwt_secret for automatic instance-key management. On a new instance,
 # serve generates data/secrets/jwt.key relative to this config file's directory
 # and reuses it on restart. Persist and back up that file with the database.

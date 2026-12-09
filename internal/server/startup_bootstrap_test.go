@@ -55,7 +55,6 @@ enabled = false
 [supply_chain.tamper_detection]
 enabled = false
 [auth]
-enabled = true
 jwt_secret = "startup-token-test-signing-secret-with-sufficient-length"
 token_ttl = "1h"
 `, filepath.Join(directory, "server.db"), filepath.Join(directory, "cache"))

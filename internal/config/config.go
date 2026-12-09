@@ -329,7 +329,6 @@ type CompileCacheConfig struct {
 }
 
 type AuthConfig struct {
-	Enabled   bool                                  `mapstructure:"enabled"`
 	JWTSecret string                                `mapstructure:"jwt_secret"`
 	TokenTTL  time.Duration                         `mapstructure:"token_ttl"`
 	Sources   map[string]AuthenticationSourceConfig `mapstructure:"sources"`

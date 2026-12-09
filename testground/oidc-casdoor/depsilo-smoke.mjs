@@ -51,7 +51,6 @@ dsn = ${JSON.stringify(join(run, 'depsilo.db'))}
 type = "local"
 path = ${JSON.stringify(join(run, 'cache'))}
 [auth]
-enabled = true
 token_ttl = "168h"
 [auth.sources.casdoor]
 protocol = "oidc"

@@ -120,7 +120,7 @@ func TestDockerBootstrapRejectsCustomOrReadOnlyWithoutWrite(t *testing.T) {
 		}
 	}
 	path := filepath.Join(t.TempDir(), "config.toml")
-	if err := os.WriteFile(path, []byte("[auth]\nenabled = true\n"), 0o444); err != nil {
+	if err := os.WriteFile(path, []byte("[auth]\ntoken_ttl = \"168h\"\n"), 0o444); err != nil {
 		t.Fatal(err)
 	}
 	store := NewStore(path, &Config{}, zap.NewAtomicLevel())
