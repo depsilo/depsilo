@@ -14,15 +14,24 @@ import (
 	"depsilo/internal/packagepolicy"
 )
 
-// Store owns the three blocklist tables. Safe for concurrent use —
-// every method is a straight GORM call.
+// Store owns the three blocklist tables. Safe for concurrent use, except
+// that ReplaceEcosystem calls must not overlap; the Syncer runs one sync at a
+// time.
 type Store struct {
 	db  *gorm.DB
 	now func() time.Time // injectable for tests
+	// replaceBatch and replacePause pace ReplaceEcosystem.
+	replaceBatch int
+	replacePause time.Duration
 }
 
 func NewStore(database *gorm.DB) *Store {
-	return &Store{db: database, now: func() time.Time { return time.Now().UTC() }}
+	return &Store{
+		db:           database,
+		now:          func() time.Time { return time.Now().UTC() },
+		replaceBatch: replaceBatchRows,
+		replacePause: replaceBatchPause,
+	}
 }
 
 // Match describes why a version was flagged. Returned to the checker
@@ -246,22 +255,6 @@ func (s *Store) ListOverrides(ctx context.Context) ([]db.MalwareOverride, error)
 	var out []db.MalwareOverride
 	err := s.db.WithContext(ctx).Order("expires_at DESC").Find(&out).Error
 	return out, err
-}
-
-// ReplaceEcosystem swaps the full imported row set for one ecosystem
-// inside a transaction — the dataset is authoritative, so removals
-// upstream (retracted advisories) must disappear locally too.
-func (s *Store) ReplaceEcosystem(ctx context.Context, ecosystem string, rows []db.MaliciousPackage) error {
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("ecosystem = ?", ecosystem).
-			Delete(&db.MaliciousPackage{}).Error; err != nil {
-			return err
-		}
-		if len(rows) == 0 {
-			return nil
-		}
-		return tx.CreateInBatches(rows, 200).Error
-	})
 }
 
 // HasEntries reports whether any advisory rows exist for the package —

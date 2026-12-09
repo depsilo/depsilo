@@ -33,11 +33,11 @@ const maxSetupRequestBodyBytes int64 = 1 << 20
 
 // setupBusyBudget bounds how long setup keeps trying the administrator
 // transaction while SQLite reports the database busy. One attempt waits for
-// the write lock up to busy_timeout; the first blocklist sync, which runs right
-// after the first start when a script sends its setup request, replaces a
-// whole ecosystem's rows in one transaction and can hold the lock longer. The
-// budget outlasts that while staying below the minute the documentation tells
-// clients to allow.
+// the write lock up to busy_timeout, which background writers stay well
+// within. A script sends its setup request right after the first start, while
+// they are busiest, and cannot tell a busy database from a failed setup, so
+// setup keeps trying for longer, staying below the minute the documentation
+// tells clients to allow.
 const setupBusyBudget = 45 * time.Second
 
 // setupBusyMaxDelay caps the pause between two attempts; the pause grows by
@@ -437,11 +437,10 @@ func adminCreateFailure(message string) *setupFailure {
 }
 
 // commitAdministrator makes the administrator durable. Background writers
-// share the database while setup is pending, and one of them can hold the
-// write lock longer than busy_timeout, which fails an attempt with
-// SQLITE_BUSY. Nothing is durable before the commit and every failed attempt
-// is rolled back, so the transaction is simply tried again until it commits or
-// the busy budget is spent.
+// share the database while setup is pending; if they keep it busy past
+// busy_timeout, an attempt fails with SQLITE_BUSY. Nothing is durable before
+// the commit and every failed attempt is rolled back, so the transaction is
+// simply tried again until it commits or the busy budget is spent.
 func (h *SetupHandler) commitAdministrator(ctx context.Context, req config.SetupRequest) *setupFailure {
 	budget := h.busyBudget
 	if budget <= 0 {

@@ -881,9 +881,8 @@ func (sqliteBusyError) Error() string { return "database is locked (5) (SQLITE_B
 func (sqliteBusyError) Code() int { return 5 }
 
 // failSetupWritesWithBusy fails the first insert of the setup transaction's
-// next limit attempts the way a background writer does that holds the write
-// lock longer than busy_timeout, such as the first blocklist sync replacing an
-// ecosystem's rows. The returned counter reports how many attempts failed.
+// next limit attempts as background writers do that keep the database busy
+// past busy_timeout. The returned counter reports how many attempts failed.
 func failSetupWritesWithBusy(t *testing.T, handler *SetupHandler, limit int) *int {
 	t.Helper()
 	failures := 0
@@ -925,9 +924,8 @@ func TestSetupCompleteRetriesWhileTheDatabaseIsBusy(t *testing.T) {
 	}
 }
 
-// A scripted setup sent right after the first start meets the first blocklist
-// sync. Setup keeps trying its transaction for as long as the busy budget
-// allows, not a fixed small number of times.
+// Setup keeps trying its transaction for as long as the busy budget allows,
+// not a fixed small number of times.
 func TestSetupCompleteOutlastsALongRunOfBusyAttempts(t *testing.T) {
 	handler, cfg, root, restarts := newPersistentSetupTestHandler(t)
 	conflicts := failSetupWritesWithBusy(t, handler, 8)

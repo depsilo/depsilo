@@ -252,11 +252,12 @@ func (s *Syncer) SyncOnce(ctx context.Context) (SyncResult, error) {
 			result.Failed[eco] = fmt.Errorf("archive contained zero MAL advisories but the store holds %d — refusing to wipe (check mirror_url)", existing[eco])
 			continue
 		}
-		if err := s.store.ReplaceEcosystem(ctx, eco, rows); err != nil {
+		stored, err := s.store.ReplaceEcosystem(ctx, eco, rows)
+		if err != nil {
 			result.Failed[eco] = fmt.Errorf("store: %w", err)
 			continue
 		}
-		result.Refreshed[eco] = int64(len(rows))
+		result.Refreshed[eco] = stored
 	}
 	return result, result.Err()
 }

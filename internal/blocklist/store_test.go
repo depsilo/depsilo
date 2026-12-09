@@ -44,7 +44,7 @@ func TestStore_NPMPackageIdentityIsCaseSensitive(t *testing.T) {
 		{SourceID: "MAL-EXPRESS-LOWER", Ecosystem: "npm", Package: "express", Versions: ""},
 		{SourceID: "MAL-JSONSTREAM", Ecosystem: "npm", Package: "JSONStream", Versions: ""},
 	}
-	if err := s.ReplaceEcosystem(ctx, "npm", rows); err != nil {
+	if _, err := s.ReplaceEcosystem(ctx, "npm", rows); err != nil {
 		t.Fatal(err)
 	}
 
@@ -82,7 +82,7 @@ func TestStore_Check(t *testing.T) {
 		{SourceID: "MAL-2026-0001", Ecosystem: "npm", Package: "evil-pkg", Versions: ""}, // all versions
 		{SourceID: "MAL-2026-0002", Ecosystem: "npm", Package: "sometimes-evil", Versions: `["1.2.3","1.2.4"]`},
 	}
-	if err := s.ReplaceEcosystem(ctx, "npm", rows); err != nil {
+	if _, err := s.ReplaceEcosystem(ctx, "npm", rows); err != nil {
 		t.Fatal(err)
 	}
 
@@ -118,7 +118,7 @@ func TestStore_Check(t *testing.T) {
 	})
 
 	t.Run("replace removes retracted advisories", func(t *testing.T) {
-		if err := s.ReplaceEcosystem(ctx, "npm", rows[1:]); err != nil {
+		if _, err := s.ReplaceEcosystem(ctx, "npm", rows[1:]); err != nil {
 			t.Fatal(err)
 		}
 		if m, _, _ := s.Check(ctx, "npm", "evil-pkg", "1.0.0"); m != nil {
@@ -131,7 +131,7 @@ func TestStore_Overrides(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
 
-	if err := s.ReplaceEcosystem(ctx, "pypi", []db.MaliciousPackage{
+	if _, err := s.ReplaceEcosystem(ctx, "pypi", []db.MaliciousPackage{
 		{SourceID: "MAL-2026-0003", Ecosystem: "pypi", Package: "false-positive", Versions: ""},
 	}); err != nil {
 		t.Fatal(err)
@@ -194,7 +194,7 @@ func TestStore_Overrides(t *testing.T) {
 func TestStore_PackageWideOverride(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
-	if err := s.ReplaceEcosystem(ctx, "npm", []db.MaliciousPackage{
+	if _, err := s.ReplaceEcosystem(ctx, "npm", []db.MaliciousPackage{
 		{SourceID: "MAL-2026-0004", Ecosystem: "npm", Package: "wide", Versions: ""},
 	}); err != nil {
 		t.Fatal(err)
@@ -211,17 +211,17 @@ func TestStore_CanonicalizationRegressions(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
 
-	if err := s.ReplaceEcosystem(ctx, "nuget", []db.MaliciousPackage{
+	if _, err := s.ReplaceEcosystem(ctx, "nuget", []db.MaliciousPackage{
 		{SourceID: "MAL-2026-0005", Ecosystem: "nuget", Package: "evil.client", Versions: `["1.0","2.0.0-Alpha"]`},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ReplaceEcosystem(ctx, "go", []db.MaliciousPackage{
+	if _, err := s.ReplaceEcosystem(ctx, "go", []db.MaliciousPackage{
 		{SourceID: "MAL-2026-0006", Ecosystem: "go", Package: "github.com/evil/module", Versions: `["1.2.3"]`},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ReplaceEcosystem(ctx, "pypi", []db.MaliciousPackage{
+	if _, err := s.ReplaceEcosystem(ctx, "pypi", []db.MaliciousPackage{
 		{SourceID: "MAL-2026-0007", Ecosystem: "pypi", Package: "evil-py", Versions: ""},
 	}); err != nil {
 		t.Fatal(err)
@@ -272,7 +272,7 @@ func TestStore_ExplicitVersionsUseDialectEquality(t *testing.T) {
 			Package:   fixture.pkg,
 			Versions:  `["` + fixture.stored + `"]`,
 		}
-		if err := s.ReplaceEcosystem(ctx, fixture.ecosystem, []db.MaliciousPackage{row}); err != nil {
+		if _, err := s.ReplaceEcosystem(ctx, fixture.ecosystem, []db.MaliciousPackage{row}); err != nil {
 			t.Fatal(err)
 		}
 		t.Run(fixture.ecosystem, func(t *testing.T) {
@@ -287,7 +287,7 @@ func TestStore_ExplicitVersionsUseDialectEquality(t *testing.T) {
 func TestStore_OverrideUsesDialectVersionIdentity(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
-	if err := s.ReplaceEcosystem(ctx, "nuget", []db.MaliciousPackage{{
+	if _, err := s.ReplaceEcosystem(ctx, "nuget", []db.MaliciousPackage{{
 		SourceID: "MAL-NUGET", Ecosystem: "nuget", Package: "example.client", Versions: `["1.0"]`,
 	}}); err != nil {
 		t.Fatal(err)
@@ -304,7 +304,7 @@ func TestStore_OverrideUsesDialectVersionIdentity(t *testing.T) {
 func TestStore_InvalidExplicitVersionIsObservable(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
-	if err := s.ReplaceEcosystem(ctx, "nuget", []db.MaliciousPackage{{
+	if _, err := s.ReplaceEcosystem(ctx, "nuget", []db.MaliciousPackage{{
 		SourceID: "MAL-CORRUPT", Ecosystem: "nuget", Package: "bad.client", Versions: `["1..0"]`,
 	}}); err != nil {
 		t.Fatal(err)

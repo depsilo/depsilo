@@ -107,6 +107,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   transaction now takes the write lock when it begins and waits for other
   writers for up to the 5-second busy timeout; read-only snapshots, such as
   audit verification, take no lock.
+- A blocklist sync writes only the advisories that changed, a few hundred
+  rows per transaction, instead of rewriting each ecosystem's rows in one
+  transaction. The first import of a large ecosystem no longer holds the
+  database for seconds, so other writes no longer time out while it runs, and
+  a lookup during a sync sees each package entirely before or after it. An
+  advisory that lists one package twice no longer fails its ecosystem's sync.
 - The Portal's Helm guide no longer says to add one Helm Upstream per chart
   repository. `/helm/` serves one repository; further Helm Upstreams are
   fallbacks for it, and their indexes are not merged (#4).
