@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-# ─── 变量 ─────────────────────────────────────
+# ─── Variables ────────────────────────────────
 APP        := depsilo
 BIN_DIR    := bin
 BIN        := $(BIN_DIR)/$(APP)
@@ -47,7 +47,7 @@ GO_RACE_PKGS := \
 	./internal/upstream/... \
 	./internal/upstreamupdates/...
 
-# ─── 版本注入 ─────────────────────────────────
+# ─── Version injection ────────────────────────
 # Match only semver-style tags (v0.2.3) to avoid descriptive tags like
 # "portal-redesign-complete" polluting the version pill. Strip leading "v"
 # so backend serves clean "0.2.3" — frontend formatVersion() re-prepends
@@ -64,40 +64,40 @@ GO_BUILD   := CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "$(LDFLA
 GO_DEV_TOOL := go tool -modfile=tools/go.mod
 API_CONTRACT_TS := web/src/lib/generated/apiContract.ts
 
-# ─── 初始化与构建 ─────────────────────────────
+# ─── Setup and build ──────────────────────────
 .PHONY: setup setup-ui version prepare-go frontend build build-dev-server tray app-macos install-linux uninstall-linux autostart-linux unautostart-linux
 
-setup:                          ## 安装 Go 与前端开发依赖
+setup:                          ## Install the Go and frontend development dependencies
 	go mod download
 	npm --prefix $(WEB_DIR) ci
 
-setup-ui: setup                 ## 安装依赖及 Playwright Chromium
+setup-ui: setup                 ## Install the dependencies and Playwright Chromium
 	cd $(WEB_DIR) && npx --no-install playwright install chromium
 
-version:                        ## 显示将注入二进制的构建信息
+version:                        ## Print the build metadata injected into binaries
 	@printf 'version=%s\ncommit=%s\nbuild_date=%s\n' "$(VERSION)" "$(COMMIT)" "$(BUILD_DATE)"
 
 # Go embeds web/dist. Keep backend-only checks usable on a fresh clone without
 # forcing a complete frontend build; `frontend` replaces this tiny placeholder.
-prepare-go:                     # 内部：确保 Go embed 目录存在
+prepare-go:                     # internal: create the Go embed directory if missing
 	@bash scripts/prepare-go-embed.sh "$(WEB_DIST)"
 
-frontend:                       # 内部：构建前端
+frontend:                       # internal: build the frontend
 	$(NPM_RUN) build
 
 $(BIN_DIR):
 	mkdir -p $@
 
-build: frontend | $(BIN_DIR)    ## 构建前端 + 编译后端
+build: frontend | $(BIN_DIR)    ## Build the frontend and the depsilo binary
 	$(GO_BUILD) -o $(BIN) ./cmd/depsilo
 
-build-dev-server: prepare-go | $(BIN_DIR)  # 内部：为 Vite 热更新仅编译后端
+build-dev-server: prepare-go | $(BIN_DIR)  # internal: build only the backend, for Vite hot reload
 	$(GO_BUILD) -o $(BIN) ./cmd/depsilo
 
-tray: frontend | $(BIN_DIR)     ## 构建桌面托盘应用
+tray: frontend | $(BIN_DIR)     ## Build the desktop tray app
 	go build -trimpath -buildvcs=false -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/$(APP)-tray ./cmd/depsilo-tray
 
-app-macos: tray                 ## 打 macOS .app bundle（必须在 macOS 上跑）
+app-macos: tray                 ## Package the macOS .app bundle (run on macOS)
 	@bash scripts/build-macos-app.sh "$(VERSION)"
 
 LINUX_ACTION_install-linux    := install
@@ -105,24 +105,24 @@ LINUX_ACTION_uninstall-linux  := uninstall
 LINUX_ACTION_autostart-linux  := autostart-enable
 LINUX_ACTION_unautostart-linux := autostart-disable
 
-install-linux: tray             ## Linux：安装桌面应用
-uninstall-linux:                # 兼容：卸载 Linux 桌面应用
-autostart-linux:                ## Linux：开启开机自启
-unautostart-linux:              # 兼容：关闭开机自启
+install-linux: tray             ## Linux: install the desktop app
+uninstall-linux:                # compat: uninstall the Linux desktop app
+autostart-linux:                ## Linux: start the desktop app at login
+unautostart-linux:              # compat: stop starting the desktop app at login
 install-linux uninstall-linux autostart-linux unautostart-linux:
 	@bash scripts/install-linux.sh $(LINUX_ACTION_$@)
 
-# ─── 运行 ─────────────────────────────────────
+# ─── Run ──────────────────────────────────────
 .PHONY: run dev dev-ui stop logs
 
-run: build                      ## 编译并前台运行（自动复用本地开发 JWT）
+run: build                      ## Build and run in the foreground (reuses the local dev JWT)
 	@DEPSILO_DEV_JWT_FILE="$(DEV_JWT_SECRET)" bash scripts/run-dev.sh "./$(BIN)" "$(CONFIG)"
 
-dev: build stop                 ## 编译并后台运行（dev 模式）
+dev: build stop                 ## Build and run in the background (dev mode)
 	@DEPSILO_DEV_JWT_FILE="$(DEV_JWT_SECRET)" bash scripts/dev-service.sh start \
 		"./$(BIN)" "$(CONFIG)" "$(PID_FILE)" "$(DEV_LOG)" "$(DEV_URL)" --port "$(PORT)"
 
-dev-ui: build-dev-server        ## 同时运行后端与 Vite 热更新（Ctrl-C 一并停止）
+dev-ui: build-dev-server        ## Run the backend with Vite hot reload (Ctrl-C stops both)
 	@bash scripts/dev-service.sh stop "./$(BIN)" "$(PID_FILE)"
 	@DEPSILO_DEV_JWT_FILE="$(DEV_JWT_SECRET)" bash scripts/dev-service.sh start \
 		"./$(BIN)" "$(CONFIG)" "$(PID_FILE)" "$(DEV_LOG)" "$(DEV_URL)" --port "$(PORT)"
@@ -131,13 +131,13 @@ dev-ui: build-dev-server        ## 同时运行后端与 Vite 热更新（Ctrl-C
 		"$(VITE_BIN)" "$(WEB_DIR)" --config "$(WEB_DIR)/vite.config.ts" \
 		--host "$(UI_HOST)" --port "$(UI_PORT)" --strictPort
 
-stop:                           ## 停止后台 dev 服务
+stop:                           ## Stop the background dev service
 	@bash scripts/dev-service.sh stop "./$(BIN)" "$(PID_FILE)"
 
-logs:                           ## 查看 dev 模式日志
+logs:                           ## Follow the dev service log
 	@bash scripts/dev-service.sh logs "$(DEV_LOG)"
 
-# ─── CLI 管理 ────────────────────────────────
+# ─── CLI shortcuts ────────────────────────────
 .PHONY: cli-status cli-activate cli-warmup cli-flush cli-stop
 
 CLI_ARGS_cli-status   := status
@@ -156,7 +156,7 @@ cli-status cli-activate cli-warmup cli-flush cli-stop:
 # spot-checking what ships with a release, or for buyers asking "what's
 # in the binary?" without waiting for the next release. Requires syft
 # (https://github.com/anchore/syft) — installs are one-line.
-sbom:                           # 维护者：生成 SBOM (CycloneDX + SPDX)
+sbom:                           # maintainer: generate SBOMs (CycloneDX and SPDX)
 	@command -v syft >/dev/null 2>&1 || { echo "syft not installed. Install: curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin"; exit 1; }
 	@mkdir -p dist/sbom
 	@VERSION="$(VERSION)"; \
@@ -166,34 +166,34 @@ sbom:                           # 维护者：生成 SBOM (CycloneDX + SPDX)
 		echo "wrote dist/sbom/depsilo-$$VERSION-source.cdx.json"; \
 		echo "wrote dist/sbom/depsilo-$$VERSION-source.spdx.json"
 
-# ─── 测试 ─────────────────────────────────────
+# ─── Tests ────────────────────────────────────
 .PHONY: test test-full test-race test-integration test-ui test-ui-production test-compiler-cache test-compiler-cache-qualified test-s3
 
-test: prepare-go                ## 快速 Go 测试（使用缓存，跳过慢速压力边界）
+test: prepare-go                ## Fast Go tests (cached, skips slow stress cases)
 	go test -short $(GO_TEST_PKGS)
 
-test-full: prepare-go           ## 完整 Go 测试（全包、非 race、不使用结果缓存）
+test-full: prepare-go           ## Full Go tests (every package, no race detector, uncached)
 	go test -count=1 $(GO_TEST_PKGS)
 
-test-race: prepare-go           ## 对并发与生命周期高风险包运行 race detector
+test-race: prepare-go           ## Race detector on the concurrency and lifecycle packages
 	go test -race -count=1 $(GO_RACE_PKGS)
 
-test-integration: prepare-go    ## 运行集成测试（启动服务 + mock 上游）
+test-integration: prepare-go    ## Integration tests (local service and mock upstream)
 	go test ./tests/integration/... -count=1 -timeout 300s -tags integration
 
-test-ui:                        ## 快速浏览器冒烟测试（首次需安装 Playwright Chromium）
+test-ui:                        ## Browser smoke tests (needs Playwright Chromium: make setup-ui)
 	$(NPM_RUN) test:ui:smoke
 
-test-ui-production: build       ## 用 Go 嵌入的生产前端运行最小浏览器冒烟测试
+test-ui-production: build       ## Browser smoke test of the frontend embedded in the binary
 	$(NPM_RUN) test:ui:production
 
-test-compiler-cache:              ## 用官方 ccache + sccache 验证已运行的编译缓存
+test-compiler-cache:              ## Check a running compiler cache with ccache and sccache
 	@bash scripts/test-compiler-cache.sh
 
-test-compiler-cache-qualified: build-dev-server  # 发布：自举服务与凭据后运行官方编译缓存客户端
+test-compiler-cache-qualified: build-dev-server  # release: bootstrap a service and credential, then run ccache and sccache
 	@bash scripts/test-compiler-cache-qualified.sh
 
-test-s3:                         ## 用固定 RustFS 验证 S3 存储契约
+test-s3:                         ## Check the S3 storage contract against pinned RustFS
 	@bash scripts/test-s3.sh
 
 # ─── Docker E2E ──────────────────────────────
@@ -221,7 +221,7 @@ override E2E_LOG             := $(E2E_STATE_DIR)/.dev.log
 
 .PHONY: test-e2e-server $(TEST_DOCKER_ALL_TARGETS) test-docker-docker test-e2e test-clean
 
-test-e2e-server: build-dev-server  # 内部：仅启动真实客户端测试所需的后端
+test-e2e-server: build-dev-server  # internal: start only the backend the real-client tests need
 	@set -eu; \
 		bash scripts/e2e-state.sh guard "$(E2E_STATE_DIR)"; \
 		bash scripts/dev-service.sh stop "./$(BIN)" "$(E2E_PID_FILE)"; \
@@ -242,7 +242,7 @@ $(TEST_DOCKER_ALL_TARGETS): test-docker-%: test-e2e-server
 	docker build $(DOCKER_E2E_BUILD_FLAGS) --build-arg DEPSILO_URL=$(DEPSILO_URL) \
 		-t depsilo-test-$* $(TEST_DIR)/docker-$*
 
-test-docker-docker: test-e2e-server  # opt-in：Docker Registry dind E2E
+test-docker-docker: test-e2e-server  # opt-in: Docker Registry dind E2E
 	@echo "=== [docker] two clean dind clients via Docker Hub mirror ==="
 	docker build $(DOCKER_E2E_BUILD_FLAGS) --build-arg DEPSILO_URL=$(DEPSILO_URL) \
 		-t depsilo-test-docker $(TEST_DIR)/docker-docker
@@ -265,10 +265,10 @@ test-docker-docker: test-e2e-server  # opt-in：Docker Registry dind E2E
 		test "$$second_hits" -gt "$$first_hits" || explain 'second clean Docker client did not hit Depsilo cache'; \
 		echo "Docker proxy verified: requests $$before -> $$first, hits $$first_hits -> $$second_hits"
 
-test-e2e: $(TEST_DOCKER_ALL_TARGETS)  ## 运行 14 个真实客户端 E2E
+test-e2e: $(TEST_DOCKER_ALL_TARGETS)  ## Run the 14 real-client E2E tests
 	@echo ">>> ALL 14 ECOSYSTEMS PASSED"
 
-test-clean:                     ## 清理端到端测试环境
+test-clean:                     ## Remove the real-client E2E state and images
 	@bash scripts/e2e-state.sh guard "$(E2E_STATE_DIR)"
 	@bash scripts/dev-service.sh stop "./$(BIN)" "$(E2E_PID_FILE)"
 	@bash scripts/e2e-state.sh clean "$(E2E_STATE_DIR)"
@@ -283,12 +283,12 @@ COMPOSE      ?= docker compose
 
 .PHONY: docker-build docker-run docker-stop docker-logs docker-shell docker-status docker-compose-up docker-compose-down docker-test
 
-docker-build:                   ## 本地构建 Docker 镜像
+docker-build:                   ## Build the Docker image locally
 	docker build -t $(DOCKER_IMAGE):$(DOCKER_TAG) .
 	@echo ">>> built $(DOCKER_IMAGE):$(DOCKER_TAG)"
 	@docker images $(DOCKER_IMAGE):$(DOCKER_TAG) --format "    Size: {{.Size}}"
 
-docker-run: docker-stop         ## 运行本地容器
+docker-run: docker-stop         ## Run the local container
 	@mkdir -p data
 	@test -f "$(CONFIG)" || { echo "missing $(CONFIG); create it before docker-run" >&2; exit 1; }
 	@secret="$${DEPSILO_AUTH_JWT_SECRET:-}"; \
@@ -316,28 +316,28 @@ docker-run: docker-stop         ## 运行本地容器
 			{ echo ">>> FAILED — docker logs $(DOCKER_NAME)"; docker logs --tail 20 $(DOCKER_NAME); exit 1; }; \
 	fi
 
-docker-stop:                    ## 停止并删除本地容器
+docker-stop:                    ## Stop and remove the local container
 	@docker rm -f $(DOCKER_NAME) 2>/dev/null || true
 
-docker-logs:                    # 兼容：查看容器日志
+docker-logs:                    # compat: follow the container log
 	docker logs -f $(DOCKER_NAME)
 
-docker-shell:                   # 兼容：进入容器 shell
+docker-shell:                   # compat: open a shell in the container
 	docker exec -it $(DOCKER_NAME) sh
 
-docker-status:                  # 兼容：查看容器状态
+docker-status:                  # compat: show the container status
 	@docker ps -f name=$(DOCKER_NAME) --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}\t{{.Size}}"
 	@echo ""
 	@curl -sf http://localhost:$(PORT)/health 2>/dev/null | python3 -m json.tool 2>/dev/null || echo "health: unreachable"
 
-docker-compose-up:              # 兼容：使用 Docker Compose 启动
+docker-compose-up:              # compat: start with Docker Compose
 	PORT=$(PORT) $(COMPOSE) up -d
 	@echo ">>> running at http://localhost:$(PORT)"
 
-docker-compose-down:            # 兼容：停止 Docker Compose
+docker-compose-down:            # compat: stop Docker Compose
 	$(COMPOSE) down
 
-docker-test: docker-build docker-run  # 兼容：构建、启动并冒烟测试
+docker-test: docker-build docker-run  # compat: build, start and smoke-test the container
 	@echo ""
 	@echo "=== Smoke Test ==="
 	@echo -n "  health:   " && curl -sf http://localhost:$(PORT)/health | python3 -c "import sys,json;d=json.load(sys.stdin);print(d.get('status','FAIL'))" 2>/dev/null || echo "FAIL"
@@ -350,33 +350,33 @@ docker-test: docker-build docker-run  # 兼容：构建、启动并冒烟测试
 	@echo ">>> Done. Container still running. Use 'make docker-stop' to stop."
 
 
-# ─── 发布 ─────────────────────────────────────
+# ─── Release ──────────────────────────────────
 .PHONY: release-dry-run release-check
 
-release-dry-run: frontend        ## 本地模拟 goreleaser 发布（不推送）
+release-dry-run: frontend        ## Simulate a goreleaser release locally (publishes nothing)
 	goreleaser release --snapshot --clean --skip=publish
 
-release-check:                   ## 检查 goreleaser 配置是否正确
+release-check:                   ## Check the goreleaser configuration
 	goreleaser check
 
-# ─── 清理 ─────────────────────────────────────
+# ─── Clean, lint and verify ───────────────────
 .PHONY: clean clean-all generate lint lint-go lint-web lint-i18n check verify verify-modules verify-build verify-web verify-ui security verify-scripts help
 
-clean: stop docker-stop         ## 清理构建产物（保留运行数据与开发 JWT）
+clean: stop docker-stop         ## Remove build output (keeps runtime data and the dev JWT)
 	rm -rf $(BIN_DIR) $(DIST_DIR) $(WEB_DIST) $(DEV_LOG) $(PID_FILE)
 	@echo ">>> clean done"
 
-clean-all: clean                ## 额外删除本地运行数据与开发 JWT（不可恢复）
+clean-all: clean                ## Also delete local runtime data and the dev JWT (irreversible)
 	rm -rf data $(DEV_JWT_SECRET) $(DEV_JWT_SECRET).tmp.*
 	@echo ">>> local runtime data removed"
 
-lint: lint-go lint-web lint-i18n  ## Go/前端/i18n 静态检查
+lint: lint-go lint-web lint-i18n  ## Go, frontend and i18n static checks
 
-generate:                       ## 重新生成前端 API 类型与设置向导默认上游
+generate:                       ## Regenerate the frontend API types and setup wizard upstreams
 	$(GO_DEV_TOOL) tygo generate
 	DEPSILO_UPDATE_GENERATED=1 go test ./internal/ecosystem -run TestSetupWizardDefaultsAreGeneratedFromTheCatalog -count=1
 
-lint-go: prepare-go             # 内部：检查 gofmt、go vet、staticcheck、不可达函数与生成的 API 类型
+lint-go: prepare-go             # internal: gofmt, go vet, staticcheck, unreachable functions, generated API types
 	@unformatted="$$(git ls-files --cached --others --exclude-standard -z -- '*.go' | \
 		xargs -0 sh -c 'for file do [ ! -f "$$file" ] || gofmt -l "$$file"; done' sh)"; \
 		test -z "$$unformatted" || { echo "gofmt required:"; echo "$$unformatted"; exit 1; }
@@ -389,35 +389,35 @@ lint-go: prepare-go             # 内部：检查 gofmt、go vet、staticcheck�
 		$(GO_DEV_TOOL) tygo generate || exit 1; cmp -s "$$before" $(API_CONTRACT_TS) || \
 		{ echo "$(API_CONTRACT_TS) was stale and has been regenerated; review and commit it"; exit 1; }
 
-lint-web:                       # 内部：检查前端 ESLint 与未使用的文件、导出和依赖
+lint-web:                       # internal: frontend ESLint and unused files, exports and dependencies
 	$(NPM_RUN) lint
 	$(NPM_RUN) lint:dead
 
-lint-i18n:                      ## 检查 zh.ts/en.ts 与 t() 调用是否一致
+lint-i18n:                      ## Check that zh.ts, en.ts and the t() calls agree
 	@python3 scripts/i18n-audit.py
 
-verify-web:                     # 内部：前端类型、浏览器契约与生产构建
+verify-web:                     # internal: frontend types, browser contracts and production build
 	$(NPM_RUN) type-check:e2e
 	$(NPM_RUN) test:unit
 	$(NPM_RUN) build
 	$(NPM_RUN) check:bundle
 
-verify-modules:                 # 内部：校验 Go 模块完整性与 tidy 状态
+verify-modules:                 # internal: verify Go module integrity and tidiness
 	go mod verify
 	go mod tidy -diff
 	cd tools && go mod verify && go mod tidy -diff
 
-verify-build: prepare-go        # 内部：编译正式 CLI 入口
+verify-build: prepare-go        # internal: compile the release CLI entry
 	@output="$$(mktemp)"; trap 'rm -f "$$output"' 0; $(GO_BUILD) -o "$$output" ./cmd/depsilo
 
-verify-ui:                      # 内部：运行完整 Playwright 浏览器测试
+verify-ui:                      # internal: run the full Playwright browser suite
 	$(NPM_RUN) test:ui
 
-security: prepare-go            ## 扫描 Go 与全部前端依赖漏洞（需要联网）
+security: prepare-go            ## Scan Go and all frontend dependencies for vulnerabilities (needs network)
 	go run golang.org/x/vuln/cmd/govulncheck@v1.6.0 $(GO_PROD_PKGS)
 	python3 scripts/npm-audit-gate.py --web-dir $(WEB_DIR)
 
-verify-scripts:                 # 内部：安装、开发与发布脚本回归测试
+verify-scripts:                 # internal: installer, development and release script tests
 	for script in install.sh scripts/*.sh; do bash -n "$$script" || exit 1; done
 	bash scripts/test-exit-guard.sh
 	bash scripts/test-install-checksum.sh
@@ -436,15 +436,15 @@ verify-scripts:                 # 内部：安装、开发与发布脚本回归�
 	python3 scripts/test-npm-audit-gate.py
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s testground/offline-pypi -p 'test_*.py'
 
-check: lint test verify-web verify-build test-ui  ## 日常提交前快速检查
+check: lint test verify-web verify-build test-ui  ## Normal local check before committing
 
-verify: lint verify-modules test-full test-race test-integration verify-web verify-build verify-ui test-ui-production verify-scripts  ## 完整离线验证
+verify: lint verify-modules test-full test-race test-integration verify-web verify-build verify-ui test-ui-production verify-scripts  ## Complete offline verification before pushing
 
 # These aggregate targets share web/dist between Vite and Go's embed package.
 # Keep their prerequisites serialized even when a caller passes `make -j`.
 .NOTPARALLEL: check verify
 
-# ─── 帮助 ─────────────────────────────────────
-help:                           ## 显示帮助
+# ─── Help ─────────────────────────────────────
+help:                           ## Show this help
 	@grep -E '^[a-zA-Z0-9_-]+:.*##' $(MAKEFILE_LIST) | \
 		awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-21s\033[0m %s\n", $$1, $$2}'

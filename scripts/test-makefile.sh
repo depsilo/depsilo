@@ -306,6 +306,16 @@ if [[ "$syntax_gate_output" == *'bash scripts/test-'* ]]; then
     fail "verify-scripts ran its tests after a script failed the syntax check: $syntax_gate_output"
 fi
 
+# A bare "make" prints the help, so its target descriptions are the first
+# text a new contributor reads; keep them English. In the C locale,
+# [:print:] and [:cntrl:] together cover every ASCII byte.
+help_output=$(make -s -C "$ROOT" help)
+[[ "$(make -s -C "$ROOT")" == "$help_output" ]] || fail "help is no longer the default target"
+assert_contains "$help_output" 'verify'
+if non_ascii=$(LC_ALL=C grep '[^[:print:][:cntrl:]]' <<<"$help_output"); then
+    fail "make help prints non-ASCII descriptions: $non_ascii"
+fi
+
 metadata=$(make -s -C "$ROOT" version \
     VERSION=1.2.3 COMMIT=abc123 BUILD_DATE=2026-01-01T00:00:00Z)
 [[ "$metadata" == $'version=1.2.3\ncommit=abc123\nbuild_date=2026-01-01T00:00:00Z' ]] \
