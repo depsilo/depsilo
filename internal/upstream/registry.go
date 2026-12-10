@@ -7,8 +7,12 @@ import (
 	"sync"
 	"time"
 
-	"depsilo/internal/db"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
+
+	"depsilo/internal/config"
+	"depsilo/internal/db"
+	"depsilo/internal/ecosystem"
 )
 
 var (
@@ -39,7 +43,18 @@ type RuntimeUpstream struct {
 	// egress or a cascade parent.
 	ProxySource string
 	// LastFailure explains the newest failed probe, nil after a passing one.
-	LastFailure          *Failure
+	LastFailure *Failure
+	// Repos lists the APT repositories the Upstream serves; empty serves all.
+	Repos []string
+	// ForwardCredentials trusts the Upstream with client credentials.
+	ForwardCredentials bool
+	// Builtin marks a row Depsilo keeps equal to the release's built-in.
+	Builtin bool
+	// Official marks the official source of a built-in, by URL.
+	Official bool
+	// InUse is true for the member that leads its ecosystem's order and for
+	// members that served traffic within the last hour; others are standby.
+	InUse                bool
 	CreatedAt, UpdatedAt time.Time
 }
 
@@ -97,6 +112,7 @@ func NewRegistryWithOptions(database *gorm.DB, active []string, options PoolOpti
 		if len(records) == 0 {
 			return nil, fmt.Errorf("active ecosystem %s has no upstreams", ecosystem)
 		}
+		warnThirdPartyCredentialForwarding(records)
 		pool, err := NewPoolFromRecordsWithOptions(records, options)
 		if err != nil {
 			return nil, fmt.Errorf("build %s pool: %w", ecosystem, err)
@@ -259,7 +275,7 @@ func (r *Registry) WorkerRunning(id uint) bool {
 	return ok
 }
 
-func (r *Registry) runtimeUpstream(u *Upstream) RuntimeUpstream {
+func (r *Registry) runtimeUpstream(u *Upstream, inUse map[uint]bool) RuntimeUpstream {
 	health := u.HealthSnapshot()
 	return RuntimeUpstream{
 		ID: u.ID, AdapterType: u.AdapterType, Name: u.Name, URL: u.URL, Proxy: u.Proxy,
@@ -268,25 +284,46 @@ func (r *Registry) runtimeUpstream(u *Upstream) RuntimeUpstream {
 		SuccessRate: health.SuccessRate, LastCheckedAt: health.LastCheckedAt,
 		HasObservations: health.HasObservations, RuntimeSampleCount: health.RuntimeSampleCount,
 		WorkerRunning: r.WorkerRunning(u.ID), ProxySource: u.proxySource, LastFailure: health.LastFailure,
+		Repos: append([]string(nil), u.Repos...), ForwardCredentials: u.ForwardCredentials, Builtin: u.Builtin,
+		Official: ecosystem.IsOfficialURL(u.AdapterType, u.URL), InUse: inUse[u.ID],
 		CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt,
 	}
 }
 
 func (r *Registry) List() []RuntimeUpstream {
 	out := make([]RuntimeUpstream, 0)
-	for _, ecosystem := range r.active {
-		for _, u := range r.pools[ecosystem].Snapshot() {
-			out = append(out, r.runtimeUpstream(u))
+	now := time.Now()
+	for _, name := range r.active {
+		pool := r.pools[name]
+		inUse := pool.InUse(now)
+		for _, u := range pool.Snapshot() {
+			out = append(out, r.runtimeUpstream(u, inUse))
 		}
 	}
 	return out
 }
 
 func (r *Registry) Get(id uint) (RuntimeUpstream, error) {
-	for _, ecosystem := range r.active {
-		if u, ok := r.pools[ecosystem].Find(id); ok {
-			return r.runtimeUpstream(u), nil
+	for _, name := range r.active {
+		pool := r.pools[name]
+		if u, ok := pool.Find(id); ok {
+			return r.runtimeUpstream(u, pool.InUse(time.Now())), nil
 		}
 	}
 	return RuntimeUpstream{}, ErrNotFound
+}
+
+// warnThirdPartyCredentialForwarding names, at every start, each Upstream
+// that receives client credentials although it is not the official Hugging
+// Face Hub: its operator sees every client's token.
+func warnThirdPartyCredentialForwarding(records []db.UpstreamRecord) {
+	for _, record := range records {
+		if config.ForwardsCredentialsToThirdParty(record.AdapterType, record.URL, record.ForwardCredentials) {
+			zap.L().Warn("upstream receives client tokens although it is not https://huggingface.co; whoever runs it sees every client's Hugging Face token",
+				zap.String("ecosystem", record.AdapterType),
+				zap.String("upstream", record.Name),
+				zap.String("host", safeURLOrigin(record.URL)),
+			)
+		}
+	}
 }

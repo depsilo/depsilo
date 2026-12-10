@@ -36,8 +36,10 @@ type ecosystemDef struct {
 	name      string
 	route     string
 	upstreams []config.UpstreamConfig
-	explicit  bool
-	factory   adapterFactory
+	// builtin is [<ecosystem>] builtin_upstreams.
+	builtin  bool
+	explicit bool
+	factory  adapterFactory
 }
 
 type adapterBinding struct {
@@ -102,6 +104,7 @@ func standardEcosystemDefinitions(cfg *config.Config, npmTarballSigningKey []byt
 			name:      definition.Name,
 			route:     definition.Route,
 			upstreams: binding.upstreams(cfg),
+			builtin:   cfg.BuiltinUpstreams(definition.Name),
 			explicit:  cfg.ExplicitUpstreamEcosystems[definition.Name],
 			factory:   binding.factory,
 		})
@@ -116,24 +119,20 @@ func seedSources(definitions []ecosystemDef) []upstream.SeedSource {
 	sources := make([]upstream.SeedSource, 0, len(definitions))
 	for _, definition := range definitions {
 		if definition.explicit {
-			sources = append(sources, upstream.SeedSource{Ecosystem: definition.name, Upstreams: definition.upstreams})
+			sources = append(sources, upstream.SeedSource{Ecosystem: definition.name, Upstreams: definition.upstreams, Builtin: definition.builtin})
 		}
 	}
 	return sources
 }
 
-// builtInSeedSources returns the setup wizard's default Upstreams, which an
-// instance without a config file serves from.
+// builtInSeedSources returns the built-in Upstreams of every setup ecosystem,
+// which an instance without a config file serves from. An ecosystem without
+// built-ins (Helm) is not served before setup.
 func builtInSeedSources() []upstream.SeedSource {
 	definitions := ecosystem.SetupDefinitions()
 	sources := make([]upstream.SeedSource, 0, len(definitions))
 	for _, definition := range definitions {
-		defaults := ecosystem.DefaultUpstreams(definition.Name)
-		upstreams := make([]config.UpstreamConfig, 0, len(defaults))
-		for _, item := range defaults {
-			upstreams = append(upstreams, config.UpstreamConfig{Name: item.Name, URL: item.URL, Priority: item.Priority})
-		}
-		sources = append(sources, upstream.SeedSource{Ecosystem: definition.Name, Upstreams: upstreams})
+		sources = append(sources, upstream.SeedSource{Ecosystem: definition.Name, Builtin: true})
 	}
 	return sources
 }

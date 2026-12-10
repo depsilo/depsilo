@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -809,14 +810,27 @@ func TestRegisterActiveAdaptersInjectsPyPIProvenanceKey(t *testing.T) {
 	}
 }
 
+// Before setup every setup ecosystem with built-in Upstreams is served,
+// Hugging Face included; Helm ships none and stays off until an operator
+// adds a chart repository.
 func TestBuiltInSeedSourcesActivateEverySetupEcosystemBeforeSetup(t *testing.T) {
-	result, err := upstream.ReconcileBootstrap(serverTestDB(t), nil, builtInSeedSources())
+	database := serverTestDB(t)
+	result, err := upstream.ReconcileBootstrap(database, nil, builtInSeedSources())
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := make([]string, 0)
 	for _, definition := range ecosystem.SetupDefinitions() {
-		want = append(want, definition.Name)
+		if len(ecosystem.DefaultUpstreams(definition.Name)) > 0 {
+			want = append(want, definition.Name)
+		}
+	}
+	if slices.Contains(want, "helm") || !slices.Contains(want, "huggingface") {
+		t.Fatalf("setup ecosystems with built-ins = %v", want)
+	}
+	var unmanaged int64
+	if err := database.Model(&db.UpstreamRecord{}).Where("builtin = ?", false).Count(&unmanaged).Error; err != nil || unmanaged != 0 {
+		t.Fatalf("pre-setup rows that Depsilo does not manage = %d, %v", unmanaged, err)
 	}
 	if !reflect.DeepEqual(result.ActiveEcosystems, want) {
 		t.Fatalf("active=%v want=%v", result.ActiveEcosystems, want)

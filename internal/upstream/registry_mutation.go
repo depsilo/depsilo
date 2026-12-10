@@ -8,9 +8,11 @@ import (
 	"strings"
 	"time"
 
-	"depsilo/internal/db"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
+
+	"depsilo/internal/config"
+	"depsilo/internal/db"
 )
 
 type MutationInput struct {
@@ -19,6 +21,11 @@ type MutationInput struct {
 	Via                      string
 	Priority                 int
 	ProbeMode, ProbeInterval string
+	// Repos lists the APT repositories the Upstream serves; empty serves all.
+	Repos []string
+	// ForwardCredentials trusts a Hugging Face Upstream with client tokens;
+	// nil derives it from the URL (true only for https://huggingface.co).
+	ForwardCredentials *bool
 }
 
 type preparedMutation struct {
@@ -87,7 +94,30 @@ func validateMutation(input MutationInput) (MutationInput, error) {
 		return input, fmt.Errorf("%w: probe_interval must be a positive Go duration", ErrInvalidUpstream)
 	}
 	input.ProbeInterval = interval.String()
+	if input.Repos, err = config.NormalizeUpstreamRepos(input.AdapterType, input.Repos); err != nil {
+		return input, fmt.Errorf("%w: %v", ErrInvalidUpstream, err)
+	}
+	forward, err := config.ResolveForwardCredentials(input.AdapterType, input.URL, input.ForwardCredentials)
+	if err != nil {
+		return input, fmt.Errorf("%w: %v", ErrInvalidUpstream, err)
+	}
+	input.ForwardCredentials = &forward
 	return input, nil
+}
+
+// forwardsCredentials is the validated effective trust of an input.
+func (input MutationInput) forwardsCredentials() bool {
+	return input.ForwardCredentials != nil && *input.ForwardCredentials
+}
+
+func warnMutationCredentialForwarding(input MutationInput) {
+	if config.ForwardsCredentialsToThirdParty(input.AdapterType, input.URL, input.forwardsCredentials()) {
+		zap.L().Warn("upstream now receives client tokens although it is not https://huggingface.co; whoever runs it sees every client's Hugging Face token",
+			zap.String("ecosystem", input.AdapterType),
+			zap.String("upstream", input.Name),
+			zap.String("host", safeURLOrigin(input.URL)),
+		)
+	}
 }
 
 func (r *Registry) runTransaction(ctx context.Context, apply func(*gorm.DB) error) (err error) {
@@ -157,16 +187,18 @@ func (r *Registry) Create(ctx context.Context, input MutationInput) (RuntimeUpst
 			return 0, ErrConflict
 		}
 		record := db.UpstreamRecord{
-			AdapterType:   input.AdapterType,
-			Name:          input.Name,
-			URL:           input.URL,
-			Proxy:         input.Proxy,
-			Priority:      input.Priority,
-			ProbeMode:     input.ProbeMode,
-			ProbeInterval: input.ProbeInterval,
-			Via:           input.Via,
-			Healthy:       true,
-			SuccessRate:   1,
+			AdapterType:        input.AdapterType,
+			Name:               input.Name,
+			URL:                input.URL,
+			Proxy:              input.Proxy,
+			Priority:           input.Priority,
+			ProbeMode:          input.ProbeMode,
+			ProbeInterval:      input.ProbeInterval,
+			Via:                input.Via,
+			Repos:              EncodeRepos(input.Repos),
+			ForwardCredentials: input.forwardsCredentials(),
+			Healthy:            true,
+			SuccessRate:        1,
 		}
 		if err := tx.Create(&record).Error; err != nil {
 			return 0, err
@@ -179,6 +211,7 @@ func (r *Registry) Create(ctx context.Context, input MutationInput) (RuntimeUpst
 	if err := r.publish(input.AdapterType, prepared); err != nil {
 		return RuntimeUpstream{}, err
 	}
+	warnMutationCredentialForwarding(input)
 	return r.Get(prepared.resultID)
 }
 
@@ -219,14 +252,24 @@ func (r *Registry) Update(ctx context.Context, id uint, input MutationInput) (Ru
 		if count != 0 {
 			return 0, ErrConflict
 		}
+		repos := EncodeRepos(input.Repos)
+		// A built-in row stays managed while the operator only changes how
+		// Depsilo reaches it (proxy, via, probes). Changing where it points
+		// or what it is trusted with makes it an operator row.
+		builtin := record.Builtin && record.Name == input.Name && record.URL == input.URL &&
+			record.Priority == input.Priority && normalizedReposColumn(record.Repos) == repos &&
+			record.ForwardCredentials == input.forwardsCredentials()
 		err := tx.Model(&record).Updates(map[string]any{
-			"name":           input.Name,
-			"url":            input.URL,
-			"proxy":          input.Proxy,
-			"priority":       input.Priority,
-			"probe_mode":     input.ProbeMode,
-			"probe_interval": input.ProbeInterval,
-			"via":            input.Via,
+			"name":                input.Name,
+			"url":                 input.URL,
+			"proxy":               input.Proxy,
+			"priority":            input.Priority,
+			"probe_mode":          input.ProbeMode,
+			"probe_interval":      input.ProbeInterval,
+			"via":                 input.Via,
+			"repos":               repos,
+			"forward_credentials": input.forwardsCredentials(),
+			"builtin":             builtin,
 		}).Error
 		if err != nil {
 			return 0, err
@@ -238,6 +281,9 @@ func (r *Registry) Update(ctx context.Context, id uint, input MutationInput) (Ru
 	}
 	if err := r.publish(current.AdapterType, prepared); err != nil {
 		return RuntimeUpstream{}, err
+	}
+	if !current.ForwardCredentials || current.URL != input.URL {
+		warnMutationCredentialForwarding(input)
 	}
 	return r.Get(id)
 }
@@ -278,6 +324,18 @@ func (r *Registry) Delete(ctx context.Context, id uint) (RuntimeUpstream, error)
 		if result.RowsAffected == 0 {
 			return 0, ErrNotFound
 		}
+		if record.Builtin {
+			// A deleted built-in stays removed: no later start or release
+			// adds it again until the operator restores the built-ins.
+			removed, err := loadBuiltinTombstones(tx)
+			if err != nil {
+				return 0, err
+			}
+			removed[tombstone(record.AdapterType, record.Name)] = true
+			if err := saveBuiltinTombstones(tx, removed); err != nil {
+				return 0, err
+			}
+		}
 		return id, nil
 	})
 	if err != nil {
@@ -287,6 +345,51 @@ func (r *Registry) Delete(ctx context.Context, id uint) (RuntimeUpstream, error)
 		return RuntimeUpstream{}, err
 	}
 	return current, nil
+}
+
+// RestoreBuiltin re-adds the running release's built-in Upstreams that an
+// ecosystem lacks, skipping names an operator row already uses, and clears
+// the ecosystem's removed built-ins so later releases keep them current.
+// It returns the ecosystem's Upstreams.
+func (r *Registry) RestoreBuiltin(ctx context.Context, ecosystemName string) ([]RuntimeUpstream, error) {
+	lock := r.mutationLocks[ecosystemName]
+	if lock == nil {
+		return nil, ErrEcosystemNotActive
+	}
+	if len(builtinDefaults(ecosystemName)) == 0 {
+		return nil, fmt.Errorf("%w: %s has no built-in upstreams", ErrInvalidUpstream, ecosystemName)
+	}
+	lock.Lock()
+	defer lock.Unlock()
+	prepared, err := r.prepareAndCommit(ctx, ecosystemName, func(tx *gorm.DB) (uint, error) {
+		removed, err := loadBuiltinTombstones(tx)
+		if err != nil {
+			return 0, err
+		}
+		for entry := range removed {
+			if strings.HasPrefix(entry, ecosystemName+"/") {
+				delete(removed, entry)
+			}
+		}
+		if err := saveBuiltinTombstones(tx, removed); err != nil {
+			return 0, err
+		}
+		_, err = insertBuiltinRows(tx, ecosystemName)
+		return 0, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := r.publish(ecosystemName, prepared); err != nil {
+		return nil, err
+	}
+	out := make([]RuntimeUpstream, 0)
+	for _, upstream := range r.List() {
+		if upstream.AdapterType == ecosystemName {
+			out = append(out, upstream)
+		}
+	}
+	return out, nil
 }
 
 func (r *Registry) Check(ctx context.Context, id uint) (RuntimeUpstream, ProbeResult, error) {
@@ -410,23 +513,7 @@ func snapshotMatches(snapshot *poolSnapshot, records []db.UpstreamRecord) bool {
 		return false
 	}
 	for i, record := range records {
-		mode := record.ProbeMode
-		if mode == "" {
-			mode = "active"
-		}
-		intervalText := record.ProbeInterval
-		if intervalText == "" {
-			intervalText = DefaultProbeInterval.String()
-		}
-		interval, err := time.ParseDuration(intervalText)
-		if err != nil || interval <= 0 {
-			return false
-		}
-		current := snapshot.upstreams[i]
-		if current.ID != record.ID || current.AdapterType != record.AdapterType ||
-			current.Name != record.Name || current.URL != record.URL || current.Proxy != record.Proxy ||
-			current.Priority != record.Priority || current.ProbeMode != mode || current.ProbeInterval != interval ||
-			current.Via != record.Via {
+		if !snapshot.upstreams[i].sameConfig(record) {
 			return false
 		}
 	}

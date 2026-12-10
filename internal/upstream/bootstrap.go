@@ -5,14 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+
 	"depsilo/internal/config"
 	"depsilo/internal/db"
 	"depsilo/internal/ecosystem"
-	"gorm.io/gorm"
 )
 
 const (
@@ -23,6 +26,10 @@ const (
 	// operator chose. Its only value is seedOriginBuiltIn.
 	seedOriginKey     = "upstreams_seed_origin_v1"
 	seedOriginBuiltIn = "builtin"
+	// builtinRemovedKey holds a JSON array of "<ecosystem>/<name>" for the
+	// built-in Upstreams an operator deleted, so no start adds them again.
+	// Restoring an ecosystem's built-ins clears its entries.
+	builtinRemovedKey = "upstreams_builtin_removed_v1"
 )
 
 var supportedEcosystems = standardUpstreamNames()
@@ -32,7 +39,14 @@ var bootstrapMu sync.Mutex
 type SeedSource struct {
 	Ecosystem string
 	Upstreams []config.UpstreamConfig
+	// Builtin seeds the ecosystem's built-in Upstreams as rows that Depsilo
+	// keeps equal to the running release (builtin_upstreams = true).
+	Builtin bool
 }
+
+// builtinDefaults returns the running release's built-in Upstreams. Tests
+// replace it to stand for another release.
+var builtinDefaults = ecosystem.DefaultUpstreams
 
 type BootstrapResult struct {
 	ActiveEcosystems []string
@@ -112,11 +126,11 @@ func ReconcileBootstrap(database *gorm.DB, sources []SeedSource, builtIn []SeedS
 		} else {
 			for _, ecosystem := range supportedEcosystems {
 				src, configured := explicit[ecosystem]
-				if configured && len(src.Upstreams) > 0 {
+				if configured && src.serves() {
 					active = append(active, ecosystem)
 				}
 				if configured {
-					if err := insertMissingConfigRows(tx, src); err != nil {
+					if err := importSeedSource(tx, src); err != nil {
 						return err
 					}
 				}
@@ -130,10 +144,10 @@ func ReconcileBootstrap(database *gorm.DB, sources []SeedSource, builtIn []SeedS
 			}
 			for _, ecosystem := range supportedEcosystems {
 				src, configured := explicit[ecosystem]
-				if !configured || activeSet[ecosystem] || len(src.Upstreams) == 0 {
+				if !configured || activeSet[ecosystem] || !src.serves() {
 					continue
 				}
-				if err := insertMissingConfigRows(tx, src); err != nil {
+				if err := importSeedSource(tx, src); err != nil {
 					return err
 				}
 				activeSet[ecosystem] = true
@@ -143,6 +157,12 @@ func ReconcileBootstrap(database *gorm.DB, sources []SeedSource, builtIn []SeedS
 				if activeSet[ecosystem] {
 					active = append(active, ecosystem)
 				}
+			}
+		}
+		// Rows Depsilo manages follow the running release's built-ins.
+		for _, ecosystem := range active {
+			if err := reconcileBuiltinRows(tx, ecosystem); err != nil {
+				return err
 			}
 		}
 		for _, ecosystem := range active {
@@ -203,7 +223,7 @@ func releaseBuiltInSeed(tx *gorm.DB) error {
 	if err := tx.Where("adapter_type IN ?", supportedEcosystems).Delete(&db.UpstreamRecord{}).Error; err != nil {
 		return fmt.Errorf("remove built-in upstreams: %w", err)
 	}
-	if err := tx.Where("key IN ?", []string{SeedMarkerKey, ActiveEcosystemsKey, seedOriginKey}).Delete(&db.ControlPlaneState{}).Error; err != nil {
+	if err := tx.Where("key IN ?", []string{SeedMarkerKey, ActiveEcosystemsKey, seedOriginKey, builtinRemovedKey}).Delete(&db.ControlPlaneState{}).Error; err != nil {
 		return fmt.Errorf("clear built-in seed state: %w", err)
 	}
 	return nil
@@ -222,10 +242,10 @@ func indexSeedSources(sources []SeedSource) (map[string]SeedSource, error) {
 		if _, exists := out[src.Ecosystem]; exists {
 			return nil, fmt.Errorf("duplicate seed ecosystem %q", src.Ecosystem)
 		}
-		normalized := SeedSource{Ecosystem: src.Ecosystem, Upstreams: make([]config.UpstreamConfig, 0, len(src.Upstreams))}
+		normalized := SeedSource{Ecosystem: src.Ecosystem, Upstreams: make([]config.UpstreamConfig, 0, len(src.Upstreams)), Builtin: src.Builtin}
 		names := make(map[string]bool, len(src.Upstreams))
 		for _, item := range src.Upstreams {
-			item, err := normalizeSeedUpstream(item)
+			item, err := normalizeSeedUpstream(src.Ecosystem, item)
 			if err != nil {
 				return nil, fmt.Errorf("invalid seed %s: %w", src.Ecosystem, err)
 			}
@@ -240,7 +260,7 @@ func indexSeedSources(sources []SeedSource) (map[string]SeedSource, error) {
 	return out, nil
 }
 
-func normalizeSeedUpstream(item config.UpstreamConfig) (config.UpstreamConfig, error) {
+func normalizeSeedUpstream(ecosystemName string, item config.UpstreamConfig) (config.UpstreamConfig, error) {
 	item.Name = strings.TrimSpace(item.Name)
 	item.URL = strings.TrimSpace(item.URL)
 	item.Proxy = strings.TrimSpace(item.Proxy)
@@ -272,6 +292,14 @@ func normalizeSeedUpstream(item config.UpstreamConfig) (config.UpstreamConfig, e
 		return item, errors.New("probe_interval must be a positive Go duration")
 	}
 	item.ProbeInterval = interval.String()
+	if item.Repos, err = config.NormalizeUpstreamRepos(ecosystemName, item.Repos); err != nil {
+		return item, err
+	}
+	forward, err := config.ResolveForwardCredentials(ecosystemName, item.URL, item.ForwardCredentials)
+	if err != nil {
+		return item, err
+	}
+	item.ForwardCredentials = &forward
 	return item, nil
 }
 
@@ -311,6 +339,25 @@ func canonicalActive(stored []string) ([]string, error) {
 	return active, nil
 }
 
+// serves reports whether a configured source makes its ecosystem active: it
+// lists Upstreams, or asks for built-ins that the release has.
+func (src SeedSource) serves() bool {
+	return len(src.Upstreams) > 0 || src.Builtin && len(builtinDefaults(src.Ecosystem)) > 0
+}
+
+// importSeedSource inserts a configured source: its explicit rows as
+// operator rows, then, with Builtin, the built-ins that are not taken.
+func importSeedSource(tx *gorm.DB, src SeedSource) error {
+	if err := insertMissingConfigRows(tx, src); err != nil {
+		return err
+	}
+	if src.Builtin {
+		_, err := insertBuiltinRows(tx, src.Ecosystem)
+		return err
+	}
+	return nil
+}
+
 func insertMissingConfigRows(tx *gorm.DB, src SeedSource) error {
 	for _, item := range src.Upstreams {
 		var count int64
@@ -321,22 +368,176 @@ func insertMissingConfigRows(tx *gorm.DB, src SeedSource) error {
 			continue
 		}
 		record := db.UpstreamRecord{
-			AdapterType:   src.Ecosystem,
-			Name:          item.Name,
-			URL:           item.URL,
-			Proxy:         item.Proxy,
-			Priority:      item.Priority,
-			ProbeMode:     item.ProbeMode,
-			ProbeInterval: item.ProbeInterval,
-			Via:           item.Via,
-			Healthy:       true,
-			SuccessRate:   1,
+			AdapterType:        src.Ecosystem,
+			Name:               item.Name,
+			URL:                item.URL,
+			Proxy:              item.Proxy,
+			Priority:           item.Priority,
+			ProbeMode:          item.ProbeMode,
+			ProbeInterval:      item.ProbeInterval,
+			Via:                item.Via,
+			Repos:              EncodeRepos(item.Repos),
+			ForwardCredentials: item.ForwardCredentials != nil && *item.ForwardCredentials,
+			Healthy:            true,
+			SuccessRate:        1,
 		}
 		if err := tx.Create(&record).Error; err != nil {
 			return fmt.Errorf("seed %s/%s: %w", src.Ecosystem, item.Name, err)
 		}
 	}
 	return nil
+}
+
+// builtinRecord is a built-in Upstream as a managed row.
+func builtinRecord(ecosystemName string, builtIn ecosystem.DefaultUpstream) db.UpstreamRecord {
+	return db.UpstreamRecord{
+		AdapterType:        ecosystemName,
+		Name:               builtIn.Name,
+		URL:                builtIn.URL,
+		Priority:           builtIn.Priority,
+		ProbeMode:          "active",
+		ProbeInterval:      DefaultProbeInterval.String(),
+		Repos:              EncodeRepos(builtIn.Repos),
+		ForwardCredentials: builtIn.ForwardCredentials,
+		Builtin:            true,
+		Healthy:            true,
+		SuccessRate:        1,
+	}
+}
+
+// insertBuiltinRows adds the ecosystem's built-ins that are neither
+// tombstoned nor named like an existing row, and returns how many it added.
+func insertBuiltinRows(tx *gorm.DB, ecosystemName string) (int, error) {
+	removed, err := loadBuiltinTombstones(tx)
+	if err != nil {
+		return 0, err
+	}
+	inserted := 0
+	for _, builtIn := range builtinDefaults(ecosystemName) {
+		if removed[tombstone(ecosystemName, builtIn.Name)] {
+			continue
+		}
+		var count int64
+		if err := tx.Model(&db.UpstreamRecord{}).Where("adapter_type = ? AND name = ?", ecosystemName, builtIn.Name).Count(&count).Error; err != nil {
+			return 0, err
+		}
+		if count != 0 {
+			zap.L().Warn("built-in upstream not added: an upstream already has its name",
+				zap.String("ecosystem", ecosystemName), zap.String("upstream", builtIn.Name))
+			continue
+		}
+		record := builtinRecord(ecosystemName, builtIn)
+		if err := tx.Create(&record).Error; err != nil {
+			return 0, fmt.Errorf("seed built-in %s/%s: %w", ecosystemName, builtIn.Name, err)
+		}
+		inserted++
+	}
+	return inserted, nil
+}
+
+// reconcileBuiltinRows brings an ecosystem's managed rows in line with the
+// running release: it updates where each points, adds built-ins this release
+// introduced, and deletes built-ins it retired, after the inserts and never
+// the ecosystem's last row, which is detached instead. Operator rows, and
+// the proxy, via and probe settings of managed rows, are never touched. An
+// ecosystem without managed rows is left alone.
+func reconcileBuiltinRows(tx *gorm.DB, ecosystemName string) error {
+	var managed []db.UpstreamRecord
+	if err := tx.Where("adapter_type = ? AND builtin = ?", ecosystemName, true).Order("id").Find(&managed).Error; err != nil {
+		return fmt.Errorf("load built-in %s upstreams: %w", ecosystemName, err)
+	}
+	if len(managed) == 0 {
+		return nil
+	}
+	current := make(map[string]ecosystem.DefaultUpstream)
+	for _, builtIn := range builtinDefaults(ecosystemName) {
+		current[builtIn.Name] = builtIn
+	}
+	var retired []db.UpstreamRecord
+	for _, row := range managed {
+		builtIn, kept := current[row.Name]
+		if !kept {
+			retired = append(retired, row)
+			continue
+		}
+		want := builtinRecord(ecosystemName, builtIn)
+		if row.URL == want.URL && row.Priority == want.Priority && normalizedReposColumn(row.Repos) == want.Repos && row.ForwardCredentials == want.ForwardCredentials {
+			continue
+		}
+		if err := tx.Model(&db.UpstreamRecord{}).Where("id = ?", row.ID).Updates(map[string]any{
+			"url": want.URL, "priority": want.Priority, "repos": want.Repos, "forward_credentials": want.ForwardCredentials,
+		}).Error; err != nil {
+			return fmt.Errorf("update built-in %s/%s: %w", ecosystemName, row.Name, err)
+		}
+		zap.L().Info("built-in upstream follows this release",
+			zap.String("ecosystem", ecosystemName), zap.String("upstream", row.Name), zap.String("url", safeURLOrigin(want.URL)))
+	}
+	inserted, err := insertBuiltinRows(tx, ecosystemName)
+	if err != nil {
+		return err
+	}
+	if inserted > 0 {
+		zap.L().Info("this release added built-in upstreams", zap.String("ecosystem", ecosystemName), zap.Int("count", inserted))
+	}
+	for _, row := range retired {
+		var count int64
+		if err := tx.Model(&db.UpstreamRecord{}).Where("adapter_type = ?", ecosystemName).Count(&count).Error; err != nil {
+			return err
+		}
+		if count <= 1 {
+			if err := tx.Model(&db.UpstreamRecord{}).Where("id = ?", row.ID).Update("builtin", false).Error; err != nil {
+				return fmt.Errorf("detach built-in %s/%s: %w", ecosystemName, row.Name, err)
+			}
+			zap.L().Warn("this release retired a built-in upstream; it is the ecosystem's last upstream, so it stays as an operator upstream",
+				zap.String("ecosystem", ecosystemName), zap.String("upstream", row.Name))
+			continue
+		}
+		if err := tx.Delete(&db.UpstreamRecord{}, row.ID).Error; err != nil {
+			return fmt.Errorf("remove retired built-in %s/%s: %w", ecosystemName, row.Name, err)
+		}
+		zap.L().Info("this release retired a built-in upstream", zap.String("ecosystem", ecosystemName), zap.String("upstream", row.Name))
+	}
+	return nil
+}
+
+func tombstone(ecosystemName, name string) string {
+	return ecosystemName + "/" + name
+}
+
+func loadBuiltinTombstones(tx *gorm.DB) (map[string]bool, error) {
+	var state db.ControlPlaneState
+	err := tx.First(&state, "key = ?", builtinRemovedKey).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return map[string]bool{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load removed built-in upstreams: %w", err)
+	}
+	var entries []string
+	if err := json.Unmarshal([]byte(state.Value), &entries); err != nil {
+		return nil, fmt.Errorf("decode removed built-in upstreams: %w", err)
+	}
+	removed := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		removed[entry] = true
+	}
+	return removed, nil
+}
+
+func saveBuiltinTombstones(tx *gorm.DB, removed map[string]bool) error {
+	if len(removed) == 0 {
+		return tx.Where("key = ?", builtinRemovedKey).Delete(&db.ControlPlaneState{}).Error
+	}
+	entries := make([]string, 0, len(removed))
+	for entry := range removed {
+		entries = append(entries, entry)
+	}
+	sort.Strings(entries)
+	encoded, err := json.Marshal(entries)
+	if err != nil {
+		return err
+	}
+	return tx.Save(&db.ControlPlaneState{Key: builtinRemovedKey, Value: string(encoded)}).Error
 }
 
 func standardUpstreamNames() []string {

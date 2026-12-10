@@ -1,0 +1,337 @@
+package upstream
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+
+	"gorm.io/gorm"
+
+	"depsilo/internal/config"
+	dbmodel "depsilo/internal/db"
+	"depsilo/internal/ecosystem"
+)
+
+// withBuiltinDefaults makes the running release's built-ins defaults for the
+// rest of the test.
+func withBuiltinDefaults(t *testing.T, defaults map[string][]ecosystem.DefaultUpstream) {
+	t.Helper()
+	previous := builtinDefaults
+	builtinDefaults = func(name string) []ecosystem.DefaultUpstream {
+		return append([]ecosystem.DefaultUpstream(nil), defaults[name]...)
+	}
+	t.Cleanup(func() { builtinDefaults = previous })
+}
+
+func rows(t *testing.T, database *gorm.DB, ecosystemName string) map[string]dbmodel.UpstreamRecord {
+	t.Helper()
+	var records []dbmodel.UpstreamRecord
+	if err := database.Where("adapter_type = ?", ecosystemName).Find(&records).Error; err != nil {
+		t.Fatal(err)
+	}
+	out := make(map[string]dbmodel.UpstreamRecord, len(records))
+	for _, record := range records {
+		out[record.Name] = record
+	}
+	return out
+}
+
+func TestBuiltinUpstreamsSeedManagedRowsBesideExplicitOnes(t *testing.T) {
+	withBuiltinDefaults(t, map[string][]ecosystem.DefaultUpstream{"pypi": {
+		{Name: "tuna", URL: "https://tuna.example", Priority: 10},
+		{Name: "official", URL: "https://pypi.example", Priority: 10, Official: true},
+	}})
+	database := bootstrapDB(t)
+	got, err := ReconcileBootstrap(database, []SeedSource{{
+		Ecosystem: "pypi", Builtin: true,
+		Upstreams: []config.UpstreamConfig{{Name: "campus", URL: "https://campus.example", Priority: 5}},
+	}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.ActiveEcosystems, []string{"pypi"}) {
+		t.Fatalf("active = %v", got.ActiveEcosystems)
+	}
+	stored := rows(t, database, "pypi")
+	if len(stored) != 3 || !stored["tuna"].Builtin || !stored["official"].Builtin || stored["campus"].Builtin {
+		t.Fatalf("rows = %+v, want two managed built-ins and one operator row", stored)
+	}
+	if stored["tuna"].Priority != 10 || stored["tuna"].ProbeMode != "active" {
+		t.Fatalf("built-in row = %+v", stored["tuna"])
+	}
+}
+
+func TestBuiltinOnlySourceWithoutBuiltinsServesNothing(t *testing.T) {
+	withBuiltinDefaults(t, map[string][]ecosystem.DefaultUpstream{})
+	database := bootstrapDB(t)
+	got, err := ReconcileBootstrap(database, []SeedSource{{Ecosystem: "helm", Builtin: true}}, nil)
+	if err != nil || len(got.ActiveEcosystems) != 0 {
+		t.Fatalf("active = %v, %v; want none", got.ActiveEcosystems, err)
+	}
+}
+
+func TestManagedRowsFollowTheRunningRelease(t *testing.T) {
+	withBuiltinDefaults(t, map[string][]ecosystem.DefaultUpstream{
+		"apt": {
+			{Name: "mirror", URL: "https://mirror.example", Priority: 10},
+			{Name: "retired", URL: "https://retired.example", Priority: 10},
+			{Name: "debian", URL: "https://deb.example", Priority: 10, Repos: []string{"debian"}},
+		},
+		"npm": {{Name: "only", URL: "https://only.example", Priority: 10}},
+	})
+	database := bootstrapDB(t)
+	sources := []SeedSource{
+		{Ecosystem: "apt", Builtin: true, Upstreams: []config.UpstreamConfig{{Name: "campus", URL: "https://campus.example", Priority: 1}}},
+		{Ecosystem: "npm", Builtin: true},
+	}
+	if _, err := ReconcileBootstrap(database, sources, nil); err != nil {
+		t.Fatal(err)
+	}
+	// The operator routes the mirror through a proxy, which keeps it managed.
+	if err := database.Model(&dbmodel.UpstreamRecord{}).Where("adapter_type = ? AND name = ?", "apt", "mirror").
+		Updates(map[string]any{"proxy": "http://proxy.example:3128", "via": "parent"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	before := rows(t, database, "apt")
+
+	// The next release moves the mirror, scopes debian wider, retires one
+	// built-in, adds another, and retires npm's only built-in.
+	withBuiltinDefaults(t, map[string][]ecosystem.DefaultUpstream{
+		"apt": {
+			{Name: "mirror", URL: "https://mirror.example/new", Priority: 10},
+			{Name: "debian", URL: "https://deb.example", Priority: 10, Repos: []string{"debian", "debian-security"}},
+			{Name: "ubuntu", URL: "https://ubuntu.example", Priority: 10, Repos: []string{"ubuntu"}},
+		},
+		"npm": {{Name: "replacement", URL: "https://replacement.example", Priority: 10}},
+	})
+	if _, err := ReconcileBootstrap(database, sources, nil); err != nil {
+		t.Fatal(err)
+	}
+	after := rows(t, database, "apt")
+	if _, ok := after["retired"]; ok {
+		t.Fatal("a retired built-in was kept")
+	}
+	if got := after["mirror"]; got.URL != "https://mirror.example/new" || got.Proxy != "http://proxy.example:3128" || got.Via != "parent" || !got.Builtin {
+		t.Fatalf("mirror = %+v, want the new URL with the operator's proxy and via kept", got)
+	}
+	if got := after["debian"]; got.Repos != `["debian","debian-security"]` {
+		t.Fatalf("debian repos = %q", got.Repos)
+	}
+	if got := after["ubuntu"]; !got.Builtin || got.Repos != `["ubuntu"]` {
+		t.Fatalf("new built-in = %+v", got)
+	}
+	if !reflect.DeepEqual(after["campus"], before["campus"]) {
+		t.Fatalf("an operator row changed:\nbefore %+v\nafter  %+v", before["campus"], after["campus"])
+	}
+	// npm's retired built-in was deleted after its replacement was added.
+	npm := rows(t, database, "npm")
+	if len(npm) != 1 || !npm["replacement"].Builtin {
+		t.Fatalf("npm rows = %+v, want only the replacement", npm)
+	}
+
+	// A release that retires the last row keeps it as an operator row.
+	withBuiltinDefaults(t, map[string][]ecosystem.DefaultUpstream{"apt": currentAPTBuiltins(after)})
+	if _, err := ReconcileBootstrap(database, sources, nil); err != nil {
+		t.Fatal(err)
+	}
+	if npm := rows(t, database, "npm"); len(npm) != 1 || npm["replacement"].Builtin {
+		t.Fatalf("npm rows = %+v, want the last row detached and kept", npm)
+	}
+}
+
+// currentAPTBuiltins keeps apt's built-ins as the previous release left them.
+func currentAPTBuiltins(current map[string]dbmodel.UpstreamRecord) []ecosystem.DefaultUpstream {
+	return []ecosystem.DefaultUpstream{
+		{Name: "mirror", URL: current["mirror"].URL, Priority: 10},
+		{Name: "debian", URL: "https://deb.example", Priority: 10, Repos: []string{"debian", "debian-security"}},
+		{Name: "ubuntu", URL: "https://ubuntu.example", Priority: 10, Repos: []string{"ubuntu"}},
+	}
+}
+
+func TestDeletedBuiltinsStayRemovedUntilRestored(t *testing.T) {
+	withBuiltinDefaults(t, map[string][]ecosystem.DefaultUpstream{"pypi": {
+		{Name: "tuna", URL: "https://tuna.example", Priority: 10},
+		{Name: "official", URL: "https://pypi.example", Priority: 10},
+	}})
+	database := bootstrapDB(t)
+	sources := []SeedSource{{Ecosystem: "pypi", Builtin: true}}
+	if _, err := ReconcileBootstrap(database, sources, nil); err != nil {
+		t.Fatal(err)
+	}
+	registry, err := NewRegistry(database, []string{"pypi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	tuna := rows(t, database, "pypi")["tuna"]
+	if _, err := registry.Delete(ctx, tuna.ID); err != nil {
+		t.Fatal(err)
+	}
+	var state dbmodel.ControlPlaneState
+	if err := database.First(&state, "key = ?", builtinRemovedKey).Error; err != nil || state.Value != `["pypi/tuna"]` {
+		t.Fatalf("tombstone = %q, %v", state.Value, err)
+	}
+	if _, err := ReconcileBootstrap(database, sources, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := rows(t, database, "pypi")["tuna"]; ok {
+		t.Fatal("a restart re-added a deleted built-in")
+	}
+
+	// An operator row took the name meanwhile; restore skips it.
+	if _, err := registry.Create(ctx, MutationInput{AdapterType: "pypi", Name: "tuna", URL: "https://own.example", Priority: 1, ProbeMode: "passive", ProbeInterval: "30m"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Where("adapter_type = ? AND name = ?", "pypi", "official").Delete(&dbmodel.UpstreamRecord{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	restored, err := registry.RestoreBuiltin(ctx, "pypi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := rows(t, database, "pypi")
+	if len(restored) != 2 || !stored["official"].Builtin || stored["tuna"].Builtin || stored["tuna"].URL != "https://own.example" {
+		t.Fatalf("after restore rows = %+v (returned %d)", stored, len(restored))
+	}
+	if err := database.First(&state, "key = ?", builtinRemovedKey).Error; !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("restore kept the tombstones: %q, %v", state.Value, err)
+	}
+
+	if _, err := registry.RestoreBuiltin(ctx, "npm"); !errors.Is(err, ErrEcosystemNotActive) {
+		t.Fatalf("restore of an inactive ecosystem = %v", err)
+	}
+}
+
+func TestRestoreBuiltinRefusesAnEcosystemWithoutBuiltins(t *testing.T) {
+	withBuiltinDefaults(t, map[string][]ecosystem.DefaultUpstream{})
+	_, registry := registryFixture(t, "helm", 1)
+	if _, err := registry.RestoreBuiltin(context.Background(), "helm"); !errors.Is(err, ErrInvalidUpstream) {
+		t.Fatalf("restore without built-ins = %v, want ErrInvalidUpstream", err)
+	}
+}
+
+func TestEditingWhereABuiltinPointsDetachesIt(t *testing.T) {
+	withBuiltinDefaults(t, map[string][]ecosystem.DefaultUpstream{"huggingface": {
+		{Name: "hf-mirror", URL: "https://hf-mirror.example", Priority: 10},
+		{Name: "official", URL: "https://huggingface.co", Priority: 10, ForwardCredentials: true},
+	}})
+	database := bootstrapDB(t)
+	if _, err := ReconcileBootstrap(database, []SeedSource{{Ecosystem: "huggingface", Builtin: true}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	registry, err := NewRegistry(database, []string{"huggingface"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	mirror := rows(t, database, "huggingface")["hf-mirror"]
+	input := MutationInput{AdapterType: "huggingface", Name: "hf-mirror", URL: mirror.URL, Priority: 10, ProbeMode: "active", ProbeInterval: "1h", Proxy: "http://proxy.example:3128"}
+	updated, err := registry.Update(ctx, mirror.ID, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !updated.Builtin {
+		t.Fatal("a proxy and probe edit detached the built-in")
+	}
+	for name, change := range map[string]func(*MutationInput){
+		"url":                 func(in *MutationInput) { in.URL = "https://other-mirror.example" },
+		"priority":            func(in *MutationInput) { in.Priority = 5 },
+		"forward_credentials": func(in *MutationInput) { yes := true; in.ForwardCredentials = &yes },
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := database.Model(&dbmodel.UpstreamRecord{}).Where("id = ?", mirror.ID).Updates(map[string]any{"builtin": true, "url": mirror.URL, "priority": 10, "forward_credentials": false}).Error; err != nil {
+				t.Fatal(err)
+			}
+			edited := input
+			change(&edited)
+			updated, err := registry.Update(ctx, mirror.ID, edited)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if updated.Builtin {
+				t.Fatalf("a %s edit kept the row managed", name)
+			}
+		})
+	}
+	official := rows(t, database, "huggingface")["official"]
+	if !official.ForwardCredentials {
+		t.Fatal("the official built-in does not receive client credentials")
+	}
+	got, err := registry.Get(official.ID)
+	if err != nil || !got.ForwardCredentials || !got.Builtin {
+		t.Fatalf("runtime official = %+v, %v", got, err)
+	}
+}
+
+func TestSeedAndMutationValidateScopesAndCredentialTrust(t *testing.T) {
+	database := bootstrapDB(t)
+	yes := true
+	for _, test := range []struct {
+		name   string
+		source SeedSource
+		want   string
+	}{
+		{"repos outside APT", SeedSource{Ecosystem: "pypi", Upstreams: []config.UpstreamConfig{{Name: "m", URL: "https://m.example", Priority: 1, Repos: []string{"debian"}}}}, "repos is accepted only on APT"},
+		{"credentials outside Hugging Face", SeedSource{Ecosystem: "npm", Upstreams: []config.UpstreamConfig{{Name: "m", URL: "https://m.example", Priority: 1, ForwardCredentials: &yes}}}, "forward_credentials is accepted only on Hugging Face"},
+		{"credentials over http", SeedSource{Ecosystem: "huggingface", Upstreams: []config.UpstreamConfig{{Name: "m", URL: "http://hf.example", Priority: 1, ForwardCredentials: &yes}}}, "needs an https URL"},
+	} {
+		if _, err := ReconcileBootstrap(database, []SeedSource{test.source}, nil); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%s: bootstrap error = %v, want %q", test.name, err, test.want)
+		}
+	}
+
+	if _, err := ReconcileBootstrap(database, []SeedSource{{Ecosystem: "huggingface", Upstreams: []config.UpstreamConfig{
+		{Name: "hub", URL: "https://huggingface.co", Priority: 1},
+		{Name: "mirror", URL: "https://hf-mirror.example", Priority: 1},
+	}}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	stored := rows(t, database, "huggingface")
+	if !stored["hub"].ForwardCredentials || stored["mirror"].ForwardCredentials {
+		t.Fatalf("derived forward_credentials: hub %v, mirror %v", stored["hub"].ForwardCredentials, stored["mirror"].ForwardCredentials)
+	}
+
+	registry, err := NewRegistry(database, []string{"huggingface"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range []MutationInput{
+		{AdapterType: "huggingface", Name: "plain", URL: "http://hf.internal.example", Priority: 1, ProbeMode: "active", ProbeInterval: "30m", ForwardCredentials: &yes},
+		{AdapterType: "huggingface", Name: "scoped", URL: "https://hf.example", Priority: 1, ProbeMode: "active", ProbeInterval: "30m", Repos: []string{"debian"}},
+	} {
+		if _, err := registry.Create(context.Background(), input); !errors.Is(err, ErrInvalidUpstream) {
+			t.Errorf("Create(%s) = %v, want ErrInvalidUpstream", input.Name, err)
+		}
+	}
+	created, err := registry.Create(context.Background(), MutationInput{AdapterType: "huggingface", Name: "loopback", URL: "http://127.0.0.1:8080", Priority: 1, ProbeMode: "active", ProbeInterval: "30m", ForwardCredentials: &yes})
+	if err != nil || !created.ForwardCredentials {
+		t.Fatalf("loopback http with forward_credentials = %+v, %v", created, err)
+	}
+}
+
+func TestSetupReplacesThePreSetupBuiltinsAndTheirTombstones(t *testing.T) {
+	withBuiltinDefaults(t, map[string][]ecosystem.DefaultUpstream{"pypi": {
+		{Name: "tuna", URL: "https://tuna.example", Priority: 10},
+		{Name: "official", URL: "https://pypi.example", Priority: 10},
+	}})
+	database := bootstrapDB(t)
+	preSetup := []SeedSource{{Ecosystem: "pypi", Builtin: true}}
+	if _, err := ReconcileBootstrap(database, nil, preSetup); err != nil {
+		t.Fatal(err)
+	}
+	if stored := rows(t, database, "pypi"); len(stored) != 2 || !stored["tuna"].Builtin {
+		t.Fatalf("pre-setup rows = %+v", stored)
+	}
+	if err := database.Save(&dbmodel.ControlPlaneState{Key: builtinRemovedKey, Value: `["pypi/official"]`}).Error; err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReconcileBootstrap(database, []SeedSource{{Ecosystem: "pypi", Builtin: true}}, nil)
+	if err != nil || !reflect.DeepEqual(got.ActiveEcosystems, []string{"pypi"}) {
+		t.Fatalf("after setup active = %v, %v", got.ActiveEcosystems, err)
+	}
+	if stored := rows(t, database, "pypi"); len(stored) != 2 || !stored["official"].Builtin {
+		t.Fatalf("after setup rows = %+v, want both built-ins again", stored)
+	}
+}

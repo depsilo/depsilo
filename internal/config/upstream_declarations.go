@@ -137,6 +137,17 @@ func validateUpstreamDeclarations(cfg *Config) error {
 	return nil
 }
 
+// BuiltinUpstreams reports [<ecosystem>] builtin_upstreams for a standard
+// ecosystem.
+func (cfg *Config) BuiltinUpstreams(ecosystemName string) bool {
+	for _, owner := range standardAdapterConfigs(cfg) {
+		if owner.ecosystem == ecosystemName {
+			return owner.adapter.BuiltinUpstreams
+		}
+	}
+	return false
+}
+
 type standardAdapterConfig struct {
 	ecosystem string
 	adapter   *AdapterConfig
