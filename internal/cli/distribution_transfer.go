@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -23,20 +24,25 @@ func transferClient(client *http.Client) *http.Client {
 }
 
 func distributionKeygen(jsonMode bool, outPath string) int {
+	// config.toml must name the key by an absolute path: the server resolves
+	// a relative one against its own working directory, not this one.
+	if absolute, err := filepath.Abs(outPath); err == nil {
+		outPath = absolute
+	}
 	pemBytes, public, err := distribution.GenerateSigningKey()
 	if err != nil {
 		return distributionCLIError(jsonMode, errors.New("cannot generate a transfer signing key"))
 	}
 	file, err := os.OpenFile(outPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return distributionCLIError(jsonMode, errors.New("cannot create the key file; it must not already exist"))
+		return distributionCLIError(jsonMode, keyFileCreateError(outPath, err))
 	}
 	_, writeErr := file.Write(pemBytes)
 	syncErr := file.Sync()
 	closeErr := file.Close()
-	if writeErr != nil || syncErr != nil || closeErr != nil {
+	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
 		_ = os.Remove(outPath)
-		return distributionCLIError(jsonMode, errors.New("cannot write the key file"))
+		return distributionCLIError(jsonMode, fmt.Errorf("cannot write the key file %s: %v; the partial file was removed", outPath, fileErrorCause(err)))
 	}
 	publicKey, keyID := distribution.FormatPublicKey(public), distribution.KeyID(public)
 	if jsonMode {
@@ -48,6 +54,34 @@ func distributionKeygen(jsonMode bool, outPath string) int {
 	fmt.Printf("Importing instance config.toml (restart required):\n  [distribution]\n  trusted_transfer_keys = [%q]\n\n", publicKey)
 	fmt.Printf("Key ID: %s\n", keyID)
 	return 0
+}
+
+// keyFileCreateError says why the key file could not be created. keygen
+// creates no directories and never replaces a file, so the usual causes are
+// an existing file, a missing directory and a directory this user cannot
+// write; any other cause is reported as the system states it.
+func keyFileCreateError(path string, err error) error {
+	directory := filepath.Dir(path)
+	switch {
+	case errors.Is(err, fs.ErrExist):
+		return fmt.Errorf("cannot create the key file %s: it already exists, and keygen never replaces a key; choose a new path", path)
+	case errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("cannot create the key file %s: the directory %s does not exist; create it first or choose an existing directory", path, directory)
+	case errors.Is(err, fs.ErrPermission):
+		return fmt.Errorf("cannot create the key file %s: permission denied; this user cannot create files in %s", path, directory)
+	default:
+		return fmt.Errorf("cannot create the key file %s: %v", path, fileErrorCause(err))
+	}
+}
+
+// fileErrorCause drops the path an *fs.PathError repeats, keeping the
+// system's own description such as "read-only file system".
+func fileErrorCause(err error) error {
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		return pathErr.Err
+	}
+	return err
 }
 
 // exportDistribution saves the bundle beside its destination and publishes it

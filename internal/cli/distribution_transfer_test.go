@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -139,6 +140,64 @@ func TestDistributionCLITransfersBundleBetweenInstances(t *testing.T) {
 	})
 	if code == 0 || !strings.Contains(out, "imported, but") || !strings.Contains(out, id) {
 		t.Fatalf("import --activate of an unservable set code=%d output=%s", code, out)
+	}
+}
+
+// keygen creates only the file, never a directory, and never replaces a key.
+// Each refusal names its own cause instead of one message for all of them.
+func TestDistributionKeygenReportsWhyTheKeyFileCannotBeCreated(t *testing.T) {
+	dir := t.TempDir()
+	existing := filepath.Join(dir, "existing.pem")
+	if err := os.WriteFile(existing, []byte("kept"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]struct{ path, want string }{
+		"existing file":     {existing, existing + ": it already exists, and keygen never replaces a key"},
+		"missing directory": {filepath.Join(dir, "missing", "key.pem"), "the directory " + filepath.Join(dir, "missing") + " does not exist"},
+		"parent is a file":  {filepath.Join(existing, "key.pem"), "cannot create the key file " + filepath.Join(existing, "key.pem") + ": "},
+	}
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		locked := filepath.Join(dir, "locked")
+		if err := os.Mkdir(locked, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		cases["unwritable directory"] = struct{ path, want string }{filepath.Join(locked, "key.pem"),
+			"permission denied; this user cannot create files in " + locked}
+	}
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			output, code := captureCLIStdout(t, func() int {
+				return Run("distribution", []string{"keygen", "--out", test.path, "--json"})
+			})
+			var report struct {
+				Error string `json:"error"`
+			}
+			if code != 1 || json.Unmarshal([]byte(output), &report) != nil || !strings.Contains(report.Error, test.want) {
+				t.Fatalf("keygen --out %s: code=%d output=%s, want an error containing %q", test.path, code, output, test.want)
+			}
+			if strings.Contains(report.Error, "must not already exist") && name != "existing file" {
+				t.Fatalf("keygen blamed an existing file: %s", report.Error)
+			}
+		})
+	}
+	if kept, err := os.ReadFile(existing); err != nil || string(kept) != "kept" {
+		t.Fatalf("keygen changed the existing file: %q %v", kept, err)
+	}
+
+	// The server resolves a relative transfer_signing_key_file against its
+	// own working directory, so keygen reports the absolute path.
+	t.Chdir(dir)
+	output, code := captureCLIStdout(t, func() int {
+		return Run("distribution", []string{"keygen", "--out", "transfer.pem", "--json"})
+	})
+	var generated map[string]string
+	if code != 0 || json.Unmarshal([]byte(output), &generated) != nil {
+		t.Fatalf("keygen with a relative path: code=%d output=%s", code, output)
+	}
+	if path := generated["private_key_file"]; !filepath.IsAbs(path) || filepath.Base(path) != "transfer.pem" {
+		t.Fatalf("private_key_file = %q, want the absolute path of transfer.pem", path)
+	} else if _, err := os.Stat(path); err != nil {
+		t.Fatalf("the reported key file does not exist: %v", err)
 	}
 }
 
