@@ -1,5 +1,10 @@
 # Wails Desktop Shell
 
+**Status:** Not built: no release shipped a Wails desktop app. The menu-bar
+app in `cmd/depsilo-tray` (since 0.7.0) replaced this design, and 0.7.1
+removed an experimental entry point behind the `desktop` build tag, which had
+no frontend bindings, together with its release jobs.
+
 ## Overview
 
 Wrap the existing Depsilo server in a Wails v2 desktop application. The same codebase produces two binaries via Go build tags: a headless server (default, no GUI dependencies) and a desktop app with a native window showing the Web UI. No system tray in this phase.

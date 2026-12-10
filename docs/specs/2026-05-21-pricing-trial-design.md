@@ -1,7 +1,9 @@
 # Pricing surface + 14-day self-serve trial — Design
 
+**Status:** Superseded by ADR-0010 ([docs/adr/0010-free-self-hosted-product.md](../adr/0010-free-self-hosted-product.md)); not implemented in current releases.
+
 **Date:** 2026-05-21
-**Status:** Approved design, ready for implementation plan
+**Status when written:** Approved design, ready for implementation plan
 **Historical source:** 2026-05-20 feature backlog (available in Git history), Tier A1 + A2
 **Scope:** `depsilo/` + `depsilo-landingpage/` (two repos)
 
