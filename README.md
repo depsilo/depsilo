@@ -218,7 +218,7 @@ See [product scope](PRODUCT.md) for the full capability boundaries.
 | If you need | Consider | Where Depsilo differs |
 | --- | --- | --- |
 | Private packages next to proxied ones, many formats, HA | Nexus Repository, Artifactory | Depsilo proxies only, with no publishing and no HA, and runs as one container or binary with SQLite and no configuration file |
-| A private npm registry | Verdaccio | Depsilo has no publishing, and covers 14 package ecosystems plus Docker and Hugging Face in one service |
+| A private npm registry | Verdaccio | Depsilo has no publishing, and covers 13 package ecosystems plus Docker images and Hugging Face models in one service |
 | A private Python index with uploads | devpi | Depsilo has no uploads; it caches PyPI and the PyTorch indexes and delivers prepared Python sets to isolated networks |
 | A Go module proxy | Athens | Depsilo caches Go modules next to the other ecosystems and relays the checksum database |
 | An APT cache | apt-cacher-ng | Depsilo caches APT next to the other ecosystems |
