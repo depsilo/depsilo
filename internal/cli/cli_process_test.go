@@ -1013,10 +1013,16 @@ func TestBinaryDispatchesEveryCommandNamedInHelp(t *testing.T) {
 		[]string{"reset-password", "admin"},
 		[]string{"activate", "--shell", "fish"},
 	)
-	for _, subcommand := range []string{"stage", "list", "prune", "usage", "inspect", "verify", "delete", "export", "import", "keygen"} {
+	for _, subcommand := range []string{"prepare", "stage", "list", "prune", "inspect", "verify", "delete",
+		"activate", "deactivate", "active", "export", "import", "keygen"} {
 		invocations = append(invocations, []string{"distribution", subcommand})
 	}
-	invocations = append(invocations, []string{"distribution", "keygen", "--out", "transfer.key"})
+	invocations = append(invocations,
+		[]string{"distribution", "keygen", "--out", "transfer.key"},
+		[]string{"distribution", "prepare", "--requirements", "requirements.txt", "--python", "3.11"},
+		[]string{"distribution", "activate", strings.Repeat("a", 64)},
+		[]string{"distribution", "deactivate", "web"},
+	)
 	for _, invocation := range invocations {
 		for _, flag := range []string{"--help", "-h"} {
 			args := append(append([]string(nil), invocation...), flag)
@@ -1038,6 +1044,12 @@ func TestBinaryDispatchesEveryCommandNamedInHelp(t *testing.T) {
 					}
 				} else if !strings.Contains(stdout, "Usage:") || !strings.Contains(stdout, "depsilo "+name) {
 					t.Fatalf("depsilo %v did not print the usage of %q on standard output; stdout=%s", args, name, stdout)
+				}
+				// prepare has a usage of its own, which the distribution
+				// usage refers to.
+				if len(args) > 1 && args[0] == "distribution" && args[1] == "prepare" &&
+					(!strings.Contains(stdout, "Resolves FILE with native pip") || strings.Contains(stdout, "see distribution prepare --help")) {
+					t.Fatalf("depsilo %v did not print the prepare usage; stdout=%s", args, stdout)
 				}
 				if got := receivedRequests(); len(got) != 0 {
 					t.Fatalf("depsilo %v sent requests while printing help: %v", args, got)

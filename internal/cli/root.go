@@ -19,6 +19,10 @@ type command struct {
 	// usage prints what "depsilo <name> --help" shows, on standard output.
 	// Nil means the command's entry in the "Commands:" block of helpText.
 	usage func()
+	// subcommandUsage holds the usage of each subcommand that has a text of
+	// its own, printed for "depsilo <name> <subcommand> --help" instead of
+	// usage.
+	subcommandUsage map[string]func()
 }
 
 // commands is the only list of top-level commands. Main and Run both dispatch
@@ -42,7 +46,8 @@ var commands = []command{
 	{name: "backup", run: runBackup, usage: entryUsage("backup", backupUsageDetails)},
 	{name: "restore", run: runRestore, usage: entryUsage("restore", restoreUsageDetails)},
 	{name: "reset-password", run: runResetPassword, usage: func() { fmt.Print(resetPasswordUsage) }},
-	{name: "distribution", run: runDistribution, usage: printDistributionHelp},
+	{name: "distribution", run: runDistribution, usage: printDistributionHelp,
+		subcommandUsage: map[string]func(){"prepare": printDistributionPrepareHelp}},
 	{name: "audit", run: runAudit, usage: entryUsage("audit", auditUsageDetails)},
 	{name: "cascade", run: runCascade, usage: printCascadeHelp},
 	{name: "help", aliases: []string{"--help", "-h"}, run: runHelp, usage: PrintHelp},
@@ -77,12 +82,30 @@ func helpRequested(args []string) bool {
 	return false
 }
 
+// helpSubcommand returns the first argument before a "--" terminator that is
+// not a flag: the subcommand that help was asked for, if the command has any.
+func helpSubcommand(args []string) string {
+	for _, arg := range args {
+		if arg == "--" {
+			return ""
+		}
+		if !strings.HasPrefix(arg, "-") {
+			return arg
+		}
+	}
+	return ""
+}
+
 // dispatch is the only place a command's handler is called from. Asking for
 // help is answered here, before the handler runs, so no command can send a
-// request, touch a file or signal a process on its way to printing usage.
+// request, touch a file or signal a process on its way to printing usage. A
+// subcommand with a usage of its own answers with that one.
 func dispatch(c command, args []string) int {
 	if helpRequested(args) {
 		usage := c.usage
+		if subcommand, ok := c.subcommandUsage[helpSubcommand(args)]; ok {
+			usage = subcommand
+		}
 		if usage == nil {
 			usage = entryUsage(c.name, "")
 		}

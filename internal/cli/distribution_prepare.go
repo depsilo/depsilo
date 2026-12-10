@@ -80,9 +80,6 @@ func runDistributionPrepare(jsonMode bool, args []string) int {
 	opts := prepareOptions{serverURL: getServerURL(), name: "python", stage: true}
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
-		case "--help", "-h":
-			printDistributionPrepareHelp()
-			return 0
 		case "--no-stage":
 			opts.stage = false
 		case "--requirements", "-r", "--python", "--image", "--name", "--revision", "--out", "--url":

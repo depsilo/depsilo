@@ -99,6 +99,47 @@ func TestDispatchAnswersHelpBeforeTheHandlerRuns(t *testing.T) {
 	}
 }
 
+// "distribution prepare --help" once printed the distribution usage, which
+// says "see distribution prepare --help": the advice went in a circle and the
+// prepare usage was never shown. A subcommand with a usage of its own answers
+// with it; every other subcommand gets the command's usage.
+func TestDispatchAnswersSubcommandHelpWithItsOwnUsage(t *testing.T) {
+	ran := false
+	c := command{
+		name:            "distribution",
+		run:             func([]string) int { ran = true; return 7 },
+		usage:           func() { fmt.Println("distribution usage") },
+		subcommandUsage: map[string]func(){"prepare": func() { fmt.Println("prepare usage") }},
+	}
+	for _, test := range []struct {
+		args []string
+		want string
+	}{
+		{args: []string{"prepare", "--help"}, want: "prepare usage\n"},
+		{args: []string{"prepare", "--requirements", "r.txt", "-h"}, want: "prepare usage\n"},
+		{args: []string{"--json", "prepare", "-h"}, want: "prepare usage\n"},
+		{args: []string{"--help", "prepare"}, want: "prepare usage\n"},
+		{args: []string{"stage", "--help"}, want: "distribution usage\n"},
+		{args: []string{"--help"}, want: "distribution usage\n"},
+	} {
+		output, exitCode := captureCLIStdout(t, func() int { return dispatch(c, test.args) })
+		if ran || exitCode != 0 || output != test.want {
+			t.Errorf("dispatch %q: ran=%v exit=%d output=%q, want %q", test.args, ran, exitCode, output, test.want)
+		}
+	}
+
+	// The real table routes "distribution prepare --help" to the prepare usage.
+	distribution, ok := lookupCommand("distribution")
+	if !ok {
+		t.Fatal("no distribution command")
+	}
+	output, exitCode := captureCLIStdout(t, func() int { return dispatch(distribution, []string{"prepare", "--help"}) })
+	if exitCode != 0 || !strings.Contains(output, "Resolves FILE with native pip") ||
+		strings.Contains(output, "see distribution prepare --help") {
+		t.Fatalf("distribution prepare --help: exit=%d output=%q", exitCode, output)
+	}
+}
+
 // The --json line of the help once named three commands while eleven accepted
 // the flag. The expected list is kept by hand: it was read off the handlers
 // that call stripJSONFlag, and changes when one gains or loses the flag.
