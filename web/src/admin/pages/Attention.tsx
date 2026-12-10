@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 
 import AdminPage from '@/admin/components/AdminPage'
+import PublicClientsNotice from '@/admin/components/PublicClientsNotice'
 import { getAdminRouteHref } from '@/admin/routes'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -18,6 +19,7 @@ import { adminApi } from '@/lib/api'
 import { cacheAttentionPercent, lruThresholdInForce } from '@/lib/dashboardOverview'
 import type { DashboardResponse, SecuritySuggestionPage } from '@/lib/adminApi.types'
 import { isAdminEcosystem } from '@/lib/adminApi.types'
+import { publicClientsNeedAttention } from '@/lib/overviewCockpit'
 import { formatTime } from '@/lib/utils'
 import { upstreamStatus } from '@/lib/upstreamStatus'
 
@@ -129,6 +131,8 @@ export default function Attention() {
   const cacheUsagePercent = dashboard?.cache_usage_percent
   const cacheLRUThresholdPercent = dashboard?.cache_lru_threshold_percent
   const cacheNeedsAttention = cacheUsagePercent !== undefined && cacheUsagePercent > cacheAttentionPercent(cacheLRUThresholdPercent)
+  const publicClients = dashboard?.public_clients
+  const publicClientsPending = publicClientsNeedAttention(publicClients)
   const isQueueLoading = dashboardQuery.isPending || suggestionsQuery.isPending || upstreamsQuery.isPending
   const queueInitialFailure =
     (dashboardQuery.isError && !dashboardQuery.data) ||
@@ -136,7 +140,7 @@ export default function Attention() {
   const queueRefreshFailure = dashboardQuery.isRefetchError || suggestionsQuery.isRefetchError || upstreamsQuery.isRefetchError
   const quarantineInitialFailure = quarantineQuery.isError && !quarantineQuery.data
   const quarantineRefreshFailure = quarantineQuery.isRefetchError
-  const queueIsEmpty = unhealthyUpstreams.length === 0 && suggestionCount === 0 && !cacheNeedsAttention
+  const queueIsEmpty = unhealthyUpstreams.length === 0 && suggestionCount === 0 && !cacheNeedsAttention && !publicClientsPending
   const quarantineEvents = quarantineQuery.data?.items.slice(0, 5) ?? []
 
   function refreshQueue() {
@@ -211,6 +215,22 @@ export default function Attention() {
                       href={`${getAdminRouteHref('upstreams')}?status=attention`}
                       action={t('attention.reviewUpstreams')}
                     />
+                  )}
+                  {publicClientsPending && (
+                    <li className="flex min-w-0 items-start gap-3 py-4 first:pt-0" data-attention-queue="public-clients">
+                      <span
+                        aria-hidden
+                        className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md"
+                        style={{ background: 'var(--warn-fill)', color: 'var(--warn-text)' }}
+                      >
+                        <Icon name="public" size="sm" />
+                      </span>
+                      <div className="min-w-0">
+                        <h3 className="text-[13px] font-[600] text-[var(--foreground)]">{t('publicClients.title')}</h3>
+                        <p className="mt-1 max-w-2xl text-[12px] leading-5 text-[var(--muted-foreground)]">{t('publicClients.detail')}</p>
+                        <PublicClientsNotice networks={publicClients.networks} other={publicClients.other} />
+                      </div>
+                    </li>
                   )}
                   {suggestionCount > 0 && (
                     <QueueItem

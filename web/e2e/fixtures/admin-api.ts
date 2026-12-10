@@ -22,6 +22,7 @@ import type {
   OnboardingStatusResponse,
   PolicyStatus,
   ProjectListResponse,
+  PublicClients,
   RecentDownloadsResponse,
   RuleListResponse,
   RuleTestResponse,
@@ -191,7 +192,9 @@ const existingAdminApiDefaults: Record<string, JsonValue> = {
     top_packages: {},
     cache_usage_percent: 12,
     cache_lru_threshold_percent: 90,
+    public_clients: { networks: [], other: null, acknowledgement: null },
   },
+  'GET /api/v1/admin/public-clients': { networks: [], other: null, acknowledgement: null } satisfies PublicClients,
   'GET /api/v1/admin/runtime': {
     sampled_at: '2026-10-03T00:00:05Z',
     interval_seconds: 5,

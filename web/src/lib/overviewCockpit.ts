@@ -8,6 +8,9 @@ import type {
   CapabilityFact,
   DashboardRange,
   DashboardTrendPoint,
+  PublicClientNetwork,
+  PublicClientOther,
+  PublicClients,
   SecurityDashboard,
   UpstreamFailure,
 } from './adminApi.types'
@@ -203,22 +206,35 @@ export type AttentionItem =
     usableSiblings: number
   }
   | { kind: 'security'; key: 'security'; tone: 'info'; suggestions: number; affectedPackages: number | null; critical: number }
+  | { kind: 'public-clients'; key: 'public-clients'; tone: 'warning'; networks: PublicClientNetwork[]; other: PublicClientOther | null }
 
 const TONE_ORDER: Record<AttentionTone, number> = { danger: 0, warning: 1, info: 2 }
+
+/**
+ * Whether clients from public networks reached the instance since it started
+ * while no administrator has acknowledged that it is meant to be reachable.
+ * A server that does not report them needs nothing.
+ */
+export function publicClientsNeedAttention(publicClients: PublicClients | undefined): publicClients is PublicClients {
+  return Boolean(publicClients && !publicClients.acknowledgement
+    && (publicClients.networks.length > 0 || publicClients.other))
+}
 
 /**
  * What an operator should look at, most urgent first. Upstream problems are
  * listed one by one, because whether clients are affected depends on what else
  * the same ecosystem can fall back to. Open security suggestions are work to
- * do, not a fault, so they never change the service status.
+ * do, not a fault, so they never change the service status; neither do
+ * clients from public networks, which an acknowledgement settles.
  */
 export function buildAttentionItems(args: {
   status: ServiceStatusModel
   upstreams?: AdminUpstream[]
   suggestionsTotal?: number
   security?: SecurityDashboard
+  publicClients?: PublicClients
 }): AttentionItem[] {
-  const { status, upstreams, suggestionsTotal, security } = args
+  const { status, upstreams, suggestionsTotal, security, publicClients } = args
   const items: AttentionItem[] = []
 
   for (const problem of status.problems) {
@@ -249,6 +265,16 @@ export function buildAttentionItems(args: {
       down,
       failure: down ? listed?.last_failure ?? null : null,
       usableSiblings,
+    })
+  }
+
+  if (publicClientsNeedAttention(publicClients)) {
+    items.push({
+      kind: 'public-clients',
+      key: 'public-clients',
+      tone: 'warning',
+      networks: publicClients.networks,
+      other: publicClients.other,
     })
   }
 

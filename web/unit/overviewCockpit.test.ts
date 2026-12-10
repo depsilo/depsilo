@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import type { AdminUpstream, CapabilityFact, DashboardTrendPoint, DashboardUpstream } from '../src/lib/adminApi.types'
+import type {
+  AdminUpstream,
+  CapabilityFact,
+  DashboardTrendPoint,
+  DashboardUpstream,
+  PublicClientNetwork,
+  PublicClientOther,
+  PublicClients,
+} from '../src/lib/adminApi.types'
 import { buildUpstreamHealth, deriveServiceStatus } from '../src/lib/dashboardOverview'
 import {
   activitySpan,
@@ -11,6 +19,7 @@ import {
   isUtcDaySeries,
   knownTrendStep,
   niceAxisMax,
+  publicClientsNeedAttention,
   rebucketActivity,
   summarizeProtections,
 } from '../src/lib/overviewCockpit'
@@ -263,6 +272,45 @@ describe('buildAttentionItems', () => {
   it('keeps the degraded signal when no upstream accounts for it', () => {
     const items = buildAttentionItems({ status: status([upstream(1, 'apt')], { nowStatus: 'degraded' }) })
     expect(items.map(item => item.key)).toEqual(['degraded'])
+  })
+
+  describe('clients from public networks', () => {
+    const network: PublicClientNetwork = {
+      network: '203.0.113.0/24',
+      first_seen_at: '2026-12-11T08:00:01Z',
+      last_seen_at: '2026-12-11T08:15:30Z',
+      requests: 12,
+      routes: ['package', 'portal'],
+    }
+    const other: PublicClientOther = { first_seen_at: '2026-12-11T09:00:00Z', last_seen_at: '2026-12-11T09:01:00Z', requests: 3, routes: ['api'] }
+    const seen: PublicClients = { networks: [network], other: null, acknowledgement: null }
+
+    it('lists them as a warning after availability problems and before security suggestions, without changing health', () => {
+      const health = status([upstream(1, 'apt', { healthy: false }), upstream(2, 'go', { avg_latency_ms: 1500 })])
+      const items = buildAttentionItems({ status: health, suggestionsTotal: 2, publicClients: seen })
+      expect(items.map(item => [item.key, item.tone])).toEqual([
+        ['upstream:1', 'danger'], ['upstream:2', 'warning'], ['public-clients', 'warning'], ['security', 'info'],
+      ])
+      expect(items.find(item => item.kind === 'public-clients')).toEqual({
+        kind: 'public-clients', key: 'public-clients', tone: 'warning', networks: [network], other: null,
+      })
+      expect(status([upstream(1, 'apt')]).health).toBe('healthy')
+      expect(buildAttentionItems({ status: status([upstream(1, 'apt')]), publicClients: seen }).map(item => item.key)).toEqual(['public-clients'])
+    })
+
+    it('counts requests beyond the listed networks', () => {
+      const overflowOnly: PublicClients = { networks: [], other, acknowledgement: null }
+      expect(publicClientsNeedAttention(overflowOnly)).toBe(true)
+      expect(buildAttentionItems({ status: status([]), publicClients: overflowOnly })).toMatchObject([{ kind: 'public-clients', networks: [], other }])
+    })
+
+    it('leaves them out once acknowledged, when none were seen, and for a server that does not report them', () => {
+      const acknowledged: PublicClients = { ...seen, acknowledgement: { by: 'ops', at: '2026-12-11T08:20:00Z' } }
+      for (const publicClients of [acknowledged, { networks: [], other: null, acknowledgement: null }, undefined]) {
+        expect(publicClientsNeedAttention(publicClients)).toBe(false)
+        expect(buildAttentionItems({ status: status([]), publicClients })).toEqual([])
+      }
+    })
   })
 })
 

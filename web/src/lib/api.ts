@@ -83,6 +83,7 @@ import type {
   ProjectPackageQuery,
   ProjectPackagesResponse,
   ProjectSBOMQuery,
+  PublicClients,
   QuarantineApprovalListResponse,
   QuarantineApproveResponse,
   QuarantineEventListResponse,
@@ -209,6 +210,11 @@ export const adminApi = {
     api.get<DashboardTrendsResponse>('/admin/dashboard/trends', { ...options, params: { range: range_ } }),
   getDashboardBreakdown: (range: DashboardRange, options: ApiGetOptions = {}) =>
     api.get<DashboardBreakdownResponse>('/admin/dashboard/breakdown', { ...options, params: { range } }),
+
+  // Clients from public networks, and the acknowledgement that the exposure is intended
+  getPublicClients: (options: ApiGetOptions = {}) => api.get<PublicClients>('/admin/public-clients', options),
+  acknowledgePublicClients: () => api.post<PublicClients>('/admin/public-clients/acknowledgement'),
+  withdrawPublicClientsAcknowledgement: () => api.delete<PublicClients>('/admin/public-clients/acknowledgement'),
 
   // Cache
   listCache: (params: CacheQuery, options: ApiGetOptions = {}) => api.get<CacheListResponse>('/admin/cache', { ...options, params }),

@@ -461,6 +461,7 @@ export default function Dashboard() {
               suggestionsTotal={suggestionsQuery.data}
               suggestionsKnown={suggestionsQuery.data !== undefined}
               security={securityQuery.data}
+              publicClients={healthSnapshot?.data.public_clients}
               onOpenStatus={() => setShowProblems(true)}
             />
           </div>

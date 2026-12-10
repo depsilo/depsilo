@@ -341,14 +341,16 @@
 
 /* ---- attention, security, runtime ------------------------------------ */
 .dash-attn { margin: 4px 0 0; padding: 0; list-style: none; }
-.dash-attn li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 0 8px; padding: 7px 12px 4px; border-top: 1px solid var(--dash-border); }
+/* Child combinators: an item's own content, such as a list of networks, keeps its styles. */
+.dash-attn > li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 0 8px; padding: 7px 12px 4px; border-top: 1px solid var(--dash-border); }
 /* The action sits under the text, so a narrow card never squeezes the sentence into a column. */
-.dash-attn li > .dash-more,
-.dash-attn li > .dash-note-action { grid-column: 2; justify-self: start; padding-left: 0; }
-.dash-attn li > .dash-tone { margin-top: 1px; }
-.dash-attn p { margin: 0; }
-.dash-attn strong { display: block; font-weight: 600; }
-.dash-attn p span { display: block; color: var(--dash-muted); font-size: 12px; }
+.dash-attn > li > .dash-more,
+.dash-attn > li > .dash-note-action { grid-column: 2; justify-self: start; padding-left: 0; }
+.dash-attn > li > .public-clients { grid-column: 2; }
+.dash-attn > li > .dash-tone { margin-top: 1px; }
+.dash-attn > li > p { margin: 0; }
+.dash-attn > li > p > strong { display: block; font-weight: 600; }
+.dash-attn > li > p > span { display: block; color: var(--dash-muted); font-size: 12px; }
 .dash-checks { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: auto 0 0; padding: 7px 12px 9px; border-top: 1px solid var(--dash-border); color: var(--dash-ink-2); font-size: 12px; list-style: none; }
 .dash-checks li { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .dash-checks b { font-weight: 600; font-variant-numeric: tabular-nums; }

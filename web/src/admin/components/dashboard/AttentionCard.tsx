@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import PublicClientsNotice from '@/admin/components/PublicClientsNotice'
 import { getAdminRouteHref } from '@/admin/routes'
 import { useFailureSummary } from '@/admin/upstreams/failureCopy'
-import type { AdminUpstream, ReadinessResponse, SecurityDashboard } from '@/lib/adminApi.types'
+import type { AdminUpstream, PublicClients, ReadinessResponse, SecurityDashboard } from '@/lib/adminApi.types'
 import type { ServiceProblemCode, ServiceStatusModel } from '@/lib/dashboardOverview'
 import { buildAttentionItems, type AttentionItem } from '@/lib/overviewCockpit'
 
@@ -22,6 +23,8 @@ interface AttentionCardProps {
   /** Whether the open-suggestion count has loaded; until then "nothing to do" cannot be claimed. */
   suggestionsKnown: boolean
   security?: SecurityDashboard
+  /** Clients from public networks, from the same status payload as the Upstream health. */
+  publicClients?: PublicClients
   onOpenStatus: () => void
 }
 
@@ -55,12 +58,12 @@ function readinessTone(value: 'ready' | 'unavailable' | undefined): CockpitTone 
  * signal behind the service status is known and clear.
  */
 export default function AttentionCard({
-  status, pending, readiness, upstreamsAvailable, policyStale, upstreamList, suggestionsTotal, suggestionsKnown, security, onOpenStatus,
+  status, pending, readiness, upstreamsAvailable, policyStale, upstreamList, suggestionsTotal, suggestionsKnown, security, publicClients, onOpenStatus,
 }: AttentionCardProps) {
   const { t } = useTranslation()
   const locale = useNumberLocale()
   const failureSummary = useFailureSummary()
-  const items = pending ? [] : buildAttentionItems({ status, upstreams: upstreamList, suggestionsTotal, security })
+  const items = pending ? [] : buildAttentionItems({ status, upstreams: upstreamList, suggestionsTotal, security, publicClients })
 
   const render = (item: AttentionItem): { title: string; detail: string; action: ReactNode } => {
     if (item.kind === 'upstream') {
@@ -78,6 +81,13 @@ export default function AttentionCard({
         title: t(item.down ? 'overview.attentionUpstreamDown' : 'overview.attentionUpstreamSlow', { name: item.upstream.name, ecosystem }),
         detail,
         action: <MoreLink to={`${getAdminRouteHref('upstreams')}?status=attention`}>{t('overview.attentionViewUpstream')}</MoreLink>,
+      }
+    }
+    if (item.kind === 'public-clients') {
+      return {
+        title: t('publicClients.title'),
+        detail: t('publicClients.detail'),
+        action: <PublicClientsNotice networks={item.networks} other={item.other} />,
       }
     }
     if (item.kind === 'security') {

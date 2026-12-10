@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import AdminPage from '@/admin/components/AdminPage'
+import PublicClientsSettings from '@/admin/components/PublicClientsSettings'
 import StaleDataNotice from '@/admin/components/StaleDataNotice'
 import WebhookTab from '@/admin/components/WebhookTab'
 import { Button } from '@/components/ui/button'
@@ -32,7 +33,7 @@ import type {
   UpdateAdminSettingsResponse,
 } from '@/lib/adminApi.types'
 
-type TabKey = 'basic' | 'cache' | 'storage' | 'auth' | 'webhooks'
+type TabKey = 'basic' | 'cache' | 'storage' | 'auth' | 'publicAccess' | 'webhooks'
 
 interface SettingsDraft {
   logLevel: AdminSettingsSnapshot['server']['log_level']
@@ -63,8 +64,10 @@ const draftPaths: Record<keyof SettingsDraft, EditableSettingPath> = {
   logLevel: 'server.log_level', maxSizeGB: 'cache.max_size_gb', metadataTTL: 'cache.metadata_ttl',
   lruThreshold: 'cache.lru_threshold', tokenTTL: 'auth.token_ttl',
 }
-const tabIcons = { basic: 'tune', cache: 'cached', storage: 'database', auth: 'shield', webhooks: 'notifications' } as const
-const tabLabels: Record<TabKey, string> = { basic: 'settings.basic', cache: 'settings.cachePolicy', storage: 'settings.storageBackend', auth: 'settings.authSecurity', webhooks: 'settings.webhooks' }
+const tabIcons = { basic: 'tune', cache: 'cached', storage: 'database', auth: 'shield', publicAccess: 'public', webhooks: 'notifications' } as const
+const tabLabels: Record<TabKey, string> = { basic: 'settings.basic', cache: 'settings.cachePolicy', storage: 'settings.storageBackend', auth: 'settings.authSecurity', publicAccess: 'publicClients.tab', webhooks: 'settings.webhooks' }
+/** Tabs whose state lives in the database, so they stay usable when config.toml cannot be read. */
+const databaseTabs: readonly TabKey[] = ['publicAccess', 'webhooks']
 
 function restoreDraft(key: string, configured: SettingsDraft): SettingsDraft | null {
   try {
@@ -244,13 +247,17 @@ export default function Settings() {
     <AdminPage description={t('settings.subtitle')}>
       <Tabs value={activeTab} onValueChange={value => setActiveTab(value as TabKey)} orientation={desktopTabs ? 'vertical' : 'horizontal'} className="data-[orientation=vertical]:grid data-[orientation=vertical]:grid-cols-[180px_minmax(0,1fr)] data-[orientation=vertical]:items-start data-[orientation=vertical]:gap-6">
         <TabsList aria-label={t('settings.tabsLabel')} activateOnFocus className="data-[orientation=vertical]:w-full">
-          {(Object.keys(tabLabels) as TabKey[]).map(key => <TabsTrigger key={key} value={key}><Icon name={tabIcons[key]} size="sm" />{t(tabLabels[key])}{dirty && key !== 'webhooks' && key !== 'storage' ? ' ·' : ''}</TabsTrigger>)}
+          {(Object.keys(tabLabels) as TabKey[]).map(key => <TabsTrigger key={key} value={key}><Icon name={tabIcons[key]} size="sm" />{t(tabLabels[key])}{dirty && !databaseTabs.includes(key) && key !== 'storage' ? ' ·' : ''}</TabsTrigger>)}
         </TabsList>
         <TabsContent value={activeTab}>{children}</TabsContent>
       </Tabs>
     </AdminPage>
   )
-  // Notification settings are database-owned and stay usable when config.toml cannot be read.
+  // The public-access acknowledgement and notification settings are database-owned.
+  if (activeTab === 'publicAccess') return isolatedSection(<>
+    {dirty && <p className="mb-4 text-[13px] text-[var(--muted-foreground)]">{t('settings.draftRetained')}</p>}
+    <PublicClientsSettings />
+  </>)
   if (activeTab === 'webhooks') return isolatedSection(<>
     {!canWrite && <Alert variant="warning" className="mb-4"><AlertDescription>{t('settings.readOnlyPrincipal')}</AlertDescription></Alert>}
     {dirty && <p className="mb-4 text-[13px] text-[var(--muted-foreground)]">{t('settings.draftRetained')}</p>}
@@ -474,6 +481,12 @@ export default function Settings() {
           {(fieldError('tokenTTL')) ? <FieldError match>{fieldError('tokenTTL')}</FieldError> : (fieldHint('auth.token_ttl', t('settings.sessionHint'))) ? <FieldDescription>{fieldHint('auth.token_ttl', t('settings.sessionHint'))}</FieldDescription> : null}
         </Field>
       ))),
+    },
+    {
+      key: 'publicAccess',
+      label: t('publicClients.tab'),
+      icon: <Icon name="public" size="sm" />,
+      content: <div className="min-w-0 pt-5 md:pt-0"><PublicClientsSettings /></div>,
     },
     {
       key: 'webhooks',
