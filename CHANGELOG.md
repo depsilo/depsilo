@@ -99,6 +99,21 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   config.toml, wherever Depsilo starts. Before setup, when `DEPSILO_CONFIG`
   names a file that does not exist yet, first-run state goes beside that file
   instead of under `~/.depsilo`.
+- `GET /api/v1/stats` adds `ecosystems` (the package ecosystems whose routes
+  answer from this instance), `service.offline`, and per Upstream
+  `has_observations`, which stays `false` until a probe or a request has
+  measured the Upstream. The Portal's Quick Start marks ecosystems this
+  instance does not serve as not enabled and says how an administrator
+  enables them (Enable Docker Hub, a Hugging Face upstream, or an upstream in
+  config.toml) instead of showing commands that would fail; Conda is judged
+  by its own route.
+- The Portal and the integration prompt configure uv with `--default-index`
+  and `UV_DEFAULT_INDEX`, which replace the deprecated `--index-url` and
+  `UV_INDEX_URL`.
+- The integration prompt and the MCP server describe Depsilo as a self-hosted
+  dependency cache and distribution service, and list the policies an install
+  can meet as they ship, instead of calling it a supply-chain enforcement
+  layer.
 
 ### Fixed
 - Writes no longer fail or get lost while another write to the database is in
@@ -162,6 +177,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 - `depsilo distribution export` refuses, before writing anything, a destination
   with too little free space and FAT32 media for a bundle of 4 GiB or more, and
   a write that fails reports its cause.
+- In isolated mode every package route says why it cannot serve: an
+  ecosystem without Upstreams, the Docker registry and Hugging Face answered
+  a plain `404` instead of `503 OFFLINE_NO_UPSTREAM`. Discovery, the agent
+  prompt, `depsilo init-agent` and the MCP tools describe what an isolated
+  instance serves, PyPI from its activated dependency sets; they reported no
+  ecosystem when no Upstream was configured, or listed routes that answer
+  `503`. `/api/v1/stats` no longer reports the Upstreams of an isolated
+  instance as healthy, `depsilo doctor` reports the mode instead of
+  "all upstreams healthy", `depsilo status` and the tray list them as not
+  checked, and the Portal shows an isolated-mode tag and offers only Python.
 - `depsilo restore` refuses, before replacing anything, a backup whose database
   predates the schema baseline, was migrated by a newer release, or holds no
   Depsilo schema. The startup error for a database from before the baseline
