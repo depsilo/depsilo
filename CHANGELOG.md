@@ -30,6 +30,17 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 - A state directory created by an unreleased development build before 0.16.0
   is refused the same way: its database records an earlier baseline whose
   tables differ. Start such an instance on an empty state directory too.
+- A relative path in `config.toml` or in a `DEPSILO_*` variable now resolves
+  against the directory that holds `config.toml`, the state directory, not
+  against the working directory of the process. This covers `database.dsn` in
+  each of its forms, `storage.path`, `compile_cache.storage.path`,
+  `distribution.storage.path`, `distribution.transfer_signing_key_file`,
+  `audit.checkpoint_file` and `compliance.signing_key_file`. If a hand-written
+  file's relative paths were meant for another working directory, they now point
+  to places beside the file; give those settings absolute paths. Space around a
+  path is no longer part of it. Paths given to a command on the command line,
+  such as `depsilo backup --out`, still resolve against the working directory.
+  See [Default paths](docs/deployment.md#default-paths).
 - From this release on, the [compatibility policy](docs/compatibility.md) is
   in force: later releases upgrade the database in place, and configuration
   and API changes are announced a release ahead.
@@ -294,6 +305,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   /api/v1/admin/blocklist/sync accepts {ecosystem, full} and coalesces repeated
   requests instead of answering 409 SYNC_RUNNING. It answers 409 OFFLINE in
   isolated mode and 409 NOT_SERVED for an ecosystem the instance does not serve.
+- Setup writes the database and the package cache relative to `config.toml`
+  (`data/depsilo.db`, `data/cache`). `depsilo restore` points `database.dsn` at
+  the restored database relative to the restored file. A state directory can
+  therefore be moved, or restored into another directory or onto another
+  machine, without editing. Admin → Settings shows the package cache path
+  resolved against the state directory.
 
 ### Fixed
 - Writes no longer fail or get lost while another write to the database is in
@@ -399,6 +416,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   stops startup with the key named.
 - An unproven PyPI legacy archive or RubyGems gem is no longer refused merely
   because the blocklist is enabled, including before any data was imported.
+- With relative paths in `config.toml`, the official container image no longer
+  exits with `Permission denied: mkdir /app/data`, and an instance started by a
+  service manager no longer puts its state under `/`. Admin settings changes and
+  `depsilo restore` now check `config.toml` against its own directory, not the
+  process's working directory. Before, a package cache at an absolute path could
+  make them refuse a dependency-set store left at its default.
+- `DEPSILO_DISTRIBUTION_TRANSFER_SIGNING_KEY_FILE` and
+  `DEPSILO_COMPLIANCE_SIGNING_KEY_FILE` take effect on their own; before, they
+  worked only when `config.toml` already named the key.
 
 ### Security
 - The embedded web interface uses react-router 8.5.3 and i18next 26.7.2,
@@ -479,6 +505,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   objects that never expire.
 - Extra-index PyPI artifact URLs signed with token formats v1 and v2 are
   refused; format v3 carries the sha256 the index declared.
+- The startup line `Relative paths in config.toml resolve against the working
+  directory, ...` has been removed, because relative paths no longer resolve
+  there.
 
 ## [0.15.0] - 2026-11-19
 
