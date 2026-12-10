@@ -293,26 +293,43 @@ set.
 ### Keys and trust
 
 Transfer signing uses a dedicated Ed25519 key, separate from Admin login, JWT,
-URL-signing, and SBOM compliance keys. Generate one on a trusted machine:
+URL-signing, and SBOM compliance keys. Generate it on the exporting
+(connected) instance, as the user Depsilo runs as, into the state directory
+beside `config.toml`, so the private key never travels:
 
 ```bash
-depsilo distribution keygen --out /etc/depsilo/transfer-signing-key.pem
+depsilo distribution keygen --out ~/.depsilo/transfer-signing-key.pem
+```
+
+In the official container image, generate it inside the container:
+
+```bash
+docker exec depsilo depsilo distribution keygen --out /root/.depsilo/transfer-signing-key.pem
 ```
 
 The command refuses to replace an existing file, writes it with mode `0600`,
-and prints the public key (`ed25519:<base64>`) and its key ID (the SHA-256 of
-the raw public key). Configure each instance and restart; in a container, see
+and prints the public key (`ed25519:<base64>`), its key ID (the SHA-256 of
+the raw public key), and the lines for each instance's `config.toml`. Add
+them to the `[distribution]` table, which also holds `enabled = true`, and
+restart; in a container, see
 [Editing config.toml in a container](deployment.md#editing-configtoml-in-a-container):
 
 ```toml
-# Exporting (connected) instance
+# Exporting (connected) instance, in the official container image
 [distribution]
-transfer_signing_key_file = "/etc/depsilo/transfer-signing-key.pem"
+enabled = true
+transfer_signing_key_file = "/root/.depsilo/transfer-signing-key.pem"
 
 # Importing (isolated) instance
 [distribution]
+enabled = true
 trusted_transfer_keys = ["ed25519:..."]
 ```
+
+For a binary installation, `transfer_signing_key_file` is the absolute path
+that the command printed, such as `/home/depsilo/.depsilo/transfer-signing-key.pem`;
+`config.toml` does not expand `~`. `depsilo backup` does not include the key
+file: keep a private copy of it with the backups.
 
 Trust is restart-managed configuration. Startup fails on a malformed or
 duplicate trusted key or an unreadable signing key. The key ID inside a bundle
