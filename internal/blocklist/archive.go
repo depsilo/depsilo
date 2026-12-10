@@ -833,7 +833,7 @@ func inflate(r io.Reader, keep bool, name string) ([]byte, int64, error) {
 	reader := flate.NewReader(r)
 	defer reader.Close()
 	var output bytes.Buffer
-	var sink io.Writer = io.Discard
+	sink := io.Discard
 	var source io.Reader = reader
 	if keep {
 		sink, source = &output, io.LimitReader(reader, memberMaxBytes+1)
