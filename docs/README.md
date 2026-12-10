@@ -29,7 +29,7 @@ says otherwise.
 
 | Task | Guide |
 | --- | --- |
-| Check service health and diagnose failures | [Diagnostics](deployment.md#health-checks) · [Self-test checklist](self-test-checklist.md) (in Chinese) |
+| Check service health and diagnose failures | [Diagnostics](deployment.md#health-checks) · [Self-test checklist](self-test-checklist.md) |
 | Back up and restore an instance | [Back up and restore](deployment.md#back-up-and-restore) |
 | Recover a lost administrator password | [Administrator access](deployment.md#administrator-access) |
 | Understand Admin APIs and configuration ownership | [Admin control plane](admin-control-plane.md) |
