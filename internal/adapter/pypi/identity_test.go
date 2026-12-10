@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,15 +16,35 @@ import (
 	"depsilo/internal/adapter"
 	"depsilo/internal/adapter/adaptertest"
 	"depsilo/internal/config"
+	"depsilo/internal/quarantine"
 	"depsilo/internal/upstream"
 )
 
 // recordingArtifactChecker captures the identity the adapter passes to the
-// quarantine gate and can be switched into "block" mode.
+// quarantine gate, and the readings of an unprovable artifact, and can be
+// switched into "block" mode.
 type recordingArtifactChecker struct {
-	calls     []artifactIdentity
-	ecosystem []string
-	block     bool
+	calls      []artifactIdentity
+	ecosystem  []string
+	unprovable [][]adapter.PackageIdentity
+	block      bool
+}
+
+func (checker *recordingArtifactChecker) CheckUnprovable(
+	_ context.Context,
+	ecosystem string,
+	candidates []adapter.PackageIdentity,
+	_ string,
+) adapter.QuarantineDecision {
+	checker.unprovable = append(checker.unprovable, candidates)
+	checker.ecosystem = append(checker.ecosystem, ecosystem)
+	if checker.block && len(candidates) > 0 {
+		return adapter.QuarantineDecision{
+			Allowed: false, Code: "MALICIOUS_BLOCKED", Reason: "blocked by test dataset",
+			Package: candidates[0].Package, Version: candidates[0].Version,
+		}
+	}
+	return adapter.QuarantineDecision{Allowed: true}
 }
 
 func (checker *recordingArtifactChecker) Check(
@@ -157,35 +178,162 @@ func TestPypiLegacyArtifactResolvesIdentityFromHTMLIndex(t *testing.T) {
 	}
 }
 
-func TestPypiAmbiguousLegacyFilenameIsRefused(t *testing.T) {
+// An ambiguous legacy filename is declared by two candidate projects, so its
+// index proves no identity. Under the known-malicious dataset alone it is
+// checked by every reading of its filename and served unless one is refused.
+func TestPypiAmbiguousLegacyFilenameIsCheckedByEveryReading(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	upstreamServer, _ := pypiIdentityFixture(t)
 	handler, scoped, checker := newIdentityTestHandler(t, upstreamServer.URL)
 	handler.SetBlocklistCovered(true)
 
-	response := requestPypiFile(t, scoped, "packages/ab/cd/acme-demo-1.0.0-2.zip")
-	if response.Code != http.StatusUnavailableForLegalReasons ||
-		!strings.Contains(response.Body.String(), `"code":"QUARANTINED"`) {
+	const path = "packages/ab/cd/acme-demo-1.0.0-2.zip"
+	response := requestPypiFile(t, scoped, path)
+	if response.Code != http.StatusOK || response.Body.String() != "pypi-bytes:acme-demo-1.0.0-2.zip" {
 		t.Fatalf("ambiguous status=%d body=%s", response.Code, response.Body.String())
 	}
 	if len(checker.calls) != 0 {
 		t.Fatalf("gate identities = %+v, want none", checker.calls)
 	}
+	want := []adapter.PackageIdentity{
+		{Package: "acme-demo", Version: "1.0.0.post2"},
+		{Package: "acme-demo", Version: "1.0.0"},
+		{Package: "acme-demo-1-0-0", Version: "2"},
+	}
+	if len(checker.unprovable) != 1 || !slices.Equal(checker.unprovable[0], want) {
+		t.Fatalf("unprovable readings = %+v, want %+v", checker.unprovable, want)
+	}
+
+	checker.block = true
+	blocked := requestPypiFile(t, scoped, path)
+	if blocked.Code != http.StatusUnavailableForLegalReasons ||
+		!strings.Contains(blocked.Body.String(), `"code":"MALICIOUS_BLOCKED"`) ||
+		!strings.Contains(blocked.Body.String(), `"package":"acme-demo"`) {
+		t.Fatalf("blocked ambiguous status=%d body=%s", blocked.Code, blocked.Body.String())
+	}
 }
 
-func TestPypiUndeclaredLegacyFilenameIsRefused(t *testing.T) {
+func TestPypiUndeclaredLegacyFilenameIsServedUnderTheDatasetAlone(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	upstreamServer, _ := pypiIdentityFixture(t)
 	handler, scoped, checker := newIdentityTestHandler(t, upstreamServer.URL)
 	handler.SetBlocklistCovered(true)
 
 	response := requestPypiFile(t, scoped, "packages/ab/cd/rogue-1.0.0.zip")
-	if response.Code != http.StatusUnavailableForLegalReasons ||
-		!strings.Contains(response.Body.String(), "identity is unavailable") {
+	if response.Code != http.StatusOK || response.Body.String() != "pypi-bytes:rogue-1.0.0.zip" {
 		t.Fatalf("undeclared status=%d body=%s", response.Code, response.Body.String())
 	}
 	if len(checker.calls) != 0 {
 		t.Fatalf("gate identities = %+v, want none", checker.calls)
+	}
+	if len(checker.unprovable) != 1 || !slices.Equal(checker.unprovable[0], []adapter.PackageIdentity{{Package: "rogue", Version: "1.0.0"}}) {
+		t.Fatalf("unprovable readings = %+v", checker.unprovable)
+	}
+}
+
+// pypiDataset stands in for the synced known-malicious dataset.
+type pypiDataset map[artifactIdentity]string
+
+func (dataset pypiDataset) Check(_ context.Context, ecosystem, pkg, version string) (*quarantine.BlocklistMatch, bool, error) {
+	if ecosystem != "pypi" {
+		return nil, false, nil
+	}
+	if sourceID, ok := dataset[artifactIdentity{pkg: pkg, version: version}]; ok {
+		return &quarantine.BlocklistMatch{SourceID: sourceID, Summary: "test malware"}, false, nil
+	}
+	return nil, false, nil
+}
+
+// newUnreachableIndexHandler serves /pypi with the dataset covering PyPI, the
+// real checker with no release age, and an upstream whose package index is
+// down while its files still download.
+func newUnreachableIndexHandler(t *testing.T, dataset pypiDataset) (*Handler, http.Handler) {
+	t.Helper()
+	upstreamServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/packages/") {
+			_, _ = io.WriteString(w, "pypi-bytes:"+lastPathSegment(r.URL.Path))
+			return
+		}
+		http.Error(w, "index unavailable", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(upstreamServer.Close)
+	manager, database, _ := adaptertest.NewManager(t)
+	pool, err := upstream.NewPool([]config.UpstreamConfig{{
+		Name: "mock", URL: upstreamServer.URL, Priority: 1, ProbeMode: "passive",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{MetadataTTL: time.Hour}, database)
+	handler.SetBlocklistCovered(true)
+	router := gin.New()
+	handler.Register(router.Group("/pypi"))
+
+	policy, err := quarantine.NewPolicy(quarantine.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := quarantine.NewStore(database)
+	checker, err := quarantine.NewChecker(policy, quarantine.NewLookup(store, nil), store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checker.SetBlocklist(dataset)
+	return handler, adapter.NewRequestScope(nil, nil, quarantine.Wrap(checker), nil).Wrap(router)
+}
+
+// A legacy archive whose package index is unreachable cannot prove its
+// identity. The dataset alone serves it unless a reading of its filename is
+// known-malicious; a release-age gate keeps refusing it.
+func TestPypiUnprovableLegacyArtifact(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const path = "packages/ab/cd/Acme-Demo-1.0.0.tar.gz.metadata"
+
+	_, empty := newUnreachableIndexHandler(t, pypiDataset{})
+	if response := requestPypiFile(t, empty, path); response.Code != http.StatusOK ||
+		response.Body.String() != "pypi-bytes:Acme-Demo-1.0.0.tar.gz.metadata" {
+		t.Fatalf("empty dataset status=%d body=%s", response.Code, response.Body.String())
+	}
+
+	_, malicious := newUnreachableIndexHandler(t, pypiDataset{{pkg: "acme-demo", version: "1.0.0"}: "MAL-2026-0007"})
+	blocked := requestPypiFile(t, malicious, path)
+	if blocked.Code != http.StatusUnavailableForLegalReasons ||
+		!strings.Contains(blocked.Body.String(), `"code":"MALICIOUS_BLOCKED"`) ||
+		!strings.Contains(blocked.Body.String(), `"package":"acme-demo"`) ||
+		!strings.Contains(blocked.Body.String(), `"version":"1.0.0"`) ||
+		!strings.Contains(blocked.Body.String(), "MAL-2026-0007") {
+		t.Fatalf("malicious reading status=%d body=%s", blocked.Code, blocked.Body.String())
+	}
+
+	aged, ageGated := newUnreachableIndexHandler(t, pypiDataset{})
+	if err := aged.SetArtifactSigningKey([]byte(strings.Repeat("k", 32)), true); err != nil {
+		t.Fatal(err)
+	}
+	refused := requestPypiFile(t, ageGated, path)
+	if refused.Code != http.StatusUnavailableForLegalReasons ||
+		!strings.Contains(refused.Body.String(), `"code":"QUARANTINED"`) ||
+		!strings.Contains(refused.Body.String(), "minimum-release-age gate") {
+		t.Fatalf("release-age status=%d body=%s", refused.Code, refused.Body.String())
+	}
+}
+
+func TestLegacyIdentityCandidates(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		filename string
+		want     []adapter.PackageIdentity
+	}{
+		{"Foo_Bar-1.0.tar.gz", []adapter.PackageIdentity{{Package: "foo-bar", Version: "1.0"}}},
+		{"foo-bar-1.0.zip", []adapter.PackageIdentity{{Package: "foo-bar", Version: "1.0"}}},
+		// An egg's release is the segment before its Python tag.
+		{"foo-1.0-py2.7.egg", []adapter.PackageIdentity{{Package: "foo", Version: "1.0"}}},
+		{"foo-1.0rc1.tar.bz2", []adapter.PackageIdentity{{Package: "foo", Version: "1.0rc1"}}},
+		{"foo.tar.gz", nil},
+		{"foo-1.0-py3-none-any.whl", nil},
+	} {
+		if got := legacyIdentityCandidates(tc.filename); !slices.Equal(got, tc.want) {
+			t.Errorf("legacyIdentityCandidates(%q) = %+v, want %+v", tc.filename, got, tc.want)
+		}
 	}
 }
 

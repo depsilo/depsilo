@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	"go.uber.org/zap"
 	"gorm.io/gorm"
 
 	"depsilo/internal/adapter"
@@ -20,13 +19,17 @@ type Handler struct {
 	selector upstream.Selector
 	proxy    *adapter.TransparentProxy
 	cfg      config.CacheConfig
-	// identityRequired enables compact-index identity resolution for .gem
-	// downloads. The composition root sets it when a positive rubygems
-	// threshold is active or when the known-malicious dataset covers
-	// RubyGems; publish-time provenance is attached whenever the index
-	// provides it.
-	identityRequired bool
-	provenanceMemo   *rubygemsProvenanceMemo
+	// provenanceRequired and blocklistCovered each enable compact-index
+	// identity resolution for .gem downloads; publish-time provenance is
+	// attached whenever the index provides it. The composition root sets
+	// provenanceRequired for a positive rubygems release-age threshold, which
+	// refuses a gem whose identity the index cannot prove, and
+	// blocklistCovered when the known-malicious dataset covers RubyGems,
+	// which alone refuses such a gem only for a known-malicious reading of
+	// its filename or a snapshot exclusion.
+	provenanceRequired bool
+	blocklistCovered   bool
+	provenanceMemo     *rubygemsProvenanceMemo
 }
 
 func New(cacheMgr *cache.Manager, selector upstream.Selector, cfg config.CacheConfig, database *gorm.DB) *Handler {
@@ -46,10 +49,19 @@ func New(cacheMgr *cache.Manager, selector upstream.Selector, cfg config.CacheCo
 
 func (h *Handler) Type() string { return "rubygems" }
 
-// SetProvenanceRequired enables compact-index identity resolution (and
-// publish-time provenance when the index provides it) for .gem downloads.
+// SetProvenanceRequired enables compact-index identity resolution and
+// publish-time provenance for .gem downloads, for the minimum-release-age
+// gate: a gem whose identity the index cannot prove is refused.
 func (h *Handler) SetProvenanceRequired(required bool) {
-	h.identityRequired = required
+	h.provenanceRequired = required
+}
+
+// SetBlocklistCovered records that the synced known-malicious dataset covers
+// RubyGems, so .gem downloads are resolved through the compact index and
+// checked against the blocklist; one the index cannot prove is checked by
+// every reading of its filename.
+func (h *Handler) SetBlocklistCovered(covered bool) {
+	h.blocklistCovered = covered
 }
 
 func (h *Handler) Register(rg *gin.RouterGroup) {
@@ -69,38 +81,40 @@ func (h *Handler) handleRequest(c *gin.Context) {
 	// A .gem download only carries the combined name-version[-platform]
 	// filename. When the known-malicious dataset or the release-age gate
 	// covers RubyGems, the compact index resolves the exact identity (and its
-	// created_at/checksum); an unresolvable artifact fails closed instead of
-	// being served without identity or provenance.
-	if h.identityRequired && strings.HasPrefix(path, "gems/") && strings.HasSuffix(path, ".gem") {
+	// created_at/checksum). When it cannot, the release-age gate refuses the
+	// gem; otherwise it is served unless a reading of its filename is
+	// known-malicious or snapshot-only mode excludes every reading.
+	if (h.provenanceRequired || h.blocklistCovered) && strings.HasPrefix(path, "gems/") && strings.HasSuffix(path, ".gem") {
 		fullName := strings.TrimSuffix(strings.TrimPrefix(path, "gems/"), ".gem")
-		resolution, err := h.publishedProvenance(c.Request.Context(), fullName)
-		if err != nil {
-			zap.L().Warn("rubygems artifact provenance unavailable; refusing to serve",
-				zap.String("artifact", fullName),
-				zap.Error(err),
-			)
-		}
+		resolution, _ := h.publishedProvenance(c.Request.Context(), fullName)
 		if resolution.gem == "" || resolution.version == "" {
-			c.JSON(http.StatusUnavailableForLegalReasons, gin.H{
-				"code":    "QUARANTINED",
-				"message": "rubygems artifact identity is unavailable; refusing to serve while the known-malicious dataset or the minimum-release-age gate covers RubyGems",
-			})
-			return
-		}
-		provenance := adapter.QuarantineProvenance{}
-		if resolution.ok {
-			provenance = adapter.QuarantineProvenance{
-				SourceID:  rubygemsArtifactSourceID(resolution.gem, resolution.version, resolution.cksum),
-				PublishAt: resolution.published,
+			if h.provenanceRequired {
+				c.JSON(http.StatusUnavailableForLegalReasons, gin.H{
+					"code":    "QUARANTINED",
+					"message": "rubygems artifact identity is unavailable; refusing to serve while the minimum-release-age gate covers RubyGems",
+				})
+				return
 			}
-		}
-		// The compact index declares the gem's SHA-256: the cache verifies
-		// the download against it, and refills a stored copy it contradicts.
-		if declared, ok := digest.ParseHex(digest.SHA256, resolution.cksum); ok {
-			expect = append(expect, declared)
-		}
-		if blocked := adapter.QuarantineGateWithProvenance(c, "rubygems", resolution.gem, resolution.version, provenance); blocked {
-			return
+			if adapter.UnprovableIdentityGate(c, "rubygems", gemIdentityCandidates(fullName)) {
+				return
+			}
+		} else {
+			provenance := adapter.QuarantineProvenance{}
+			if resolution.ok {
+				provenance = adapter.QuarantineProvenance{
+					SourceID:  rubygemsArtifactSourceID(resolution.gem, resolution.version, resolution.cksum),
+					PublishAt: resolution.published,
+				}
+			}
+			// The compact index declares the gem's SHA-256: the cache
+			// verifies the download against it, and refills a stored copy it
+			// contradicts.
+			if declared, ok := digest.ParseHex(digest.SHA256, resolution.cksum); ok {
+				expect = append(expect, declared)
+			}
+			if blocked := adapter.QuarantineGateWithProvenance(c, "rubygems", resolution.gem, resolution.version, provenance); blocked {
+				return
+			}
 		}
 	}
 

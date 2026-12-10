@@ -397,30 +397,31 @@ func (h *Handler) handleFileDownload(c *gin.Context) {
 	// PyPI file paths carry (package, version) in their PEP 427 / 625
 	// filename. Legacy archive shapes are verified against the declaring
 	// package index when the known-malicious dataset or the release-age gate
-	// covers PyPI, so no served artifact can bypass the blocklist. Keep
-	// adapterID as the policy identity: the blocklist layer canonicalizes
-	// extra:* to PyPI, while extra-index release-age resolution remains
-	// distinct from the public PyPI registry. A PEP 658 core-metadata file
-	// shares the identity, and so the decision, of the artifact it describes.
+	// covers PyPI. When the index cannot prove the identity, the release-age
+	// gate refuses the artifact; otherwise it is served unless a reading of
+	// its filename is known-malicious or snapshot-only mode excludes every
+	// reading. Keep adapterID as the policy identity: the blocklist layer
+	// canonicalizes extra:* to PyPI, while extra-index release-age resolution
+	// remains distinct from the public PyPI registry. A PEP 658 core-metadata
+	// file shares the identity, and so the decision, of the artifact it
+	// describes.
 	if base := coreMetadataArtifact(lastPathSegment(artifactPath)); base != "" {
 		identity := artifactIdentity{}
 		if pkg, version := packagekey.ParsePypiFilename(base); pkg != "" && version != "" {
 			identity = artifactIdentity{pkg: pkg, version: version}
 		} else if h.identityRequired() {
-			resolved, err := h.resolveArtifactIdentity(c.Request.Context(), base)
-			if err != nil {
-				zap.L().Warn("pypi artifact identity unavailable; refusing to serve",
-					zap.String("filename", base),
-					zap.Error(err),
-				)
-			}
-			identity = resolved
+			identity, _ = h.resolveArtifactIdentity(c.Request.Context(), base)
 			if !identity.ok() {
-				c.JSON(http.StatusUnavailableForLegalReasons, gin.H{
-					"code":    "QUARANTINED",
-					"message": "pypi artifact identity is unavailable; refusing to serve while the known-malicious dataset or the minimum-release-age gate covers PyPI",
-				})
-				return
+				if h.provenanceRequired {
+					c.JSON(http.StatusUnavailableForLegalReasons, gin.H{
+						"code":    "QUARANTINED",
+						"message": "pypi artifact identity is unavailable; refusing to serve while the minimum-release-age gate covers PyPI",
+					})
+					return
+				}
+				if adapter.UnprovableIdentityGate(c, h.adapterID, legacyIdentityCandidates(base)) {
+					return
+				}
 			}
 		}
 		if identity.ok() {

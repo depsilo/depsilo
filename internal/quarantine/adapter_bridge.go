@@ -47,11 +47,26 @@ func (a AdapterChecker) CheckWithProvenance(
 	return adapterDecision(d)
 }
 
+// CheckUnprovable forwards an artifact whose identity could not be proven,
+// with every reading of its filename.
+func (a AdapterChecker) CheckUnprovable(ctx context.Context, ecosystem string, candidates []adapter.PackageIdentity, clientIP string) adapter.QuarantineDecision {
+	if a.inner == nil {
+		return adapter.QuarantineDecision{Allowed: true}
+	}
+	identities := make([]Identity, 0, len(candidates))
+	for _, candidate := range candidates {
+		identities = append(identities, Identity{Package: candidate.Package, Version: candidate.Version})
+	}
+	return adapterDecision(a.inner.CheckUnprovable(ctx, ecosystem, identities, clientIP))
+}
+
 func adapterDecision(d Decision) adapter.QuarantineDecision {
 	return adapter.QuarantineDecision{
 		Allowed: d.Allowed,
 		Code:    d.Code,
 		Reason:  d.Reason,
 		Warned:  d.Warned,
+		Package: d.Package,
+		Version: d.Version,
 	}
 }

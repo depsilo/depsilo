@@ -83,6 +83,11 @@ type Decision struct {
 	// Threshold is the per-ecosystem window in effect at the call.
 	// Zero when the ecosystem isn't quarantined.
 	Threshold time.Duration
+
+	// Package and Version name the reading of an unproven artifact that a
+	// CheckUnprovable refusal is about; empty for every other decision.
+	Package string
+	Version string
 }
 
 // Checker is the single entry point adapter handlers call. Built
@@ -247,54 +252,11 @@ func (c *Checker) check(
 	// failed blocklist lookup on an unknown package logs and continues
 	// (a DB hiccup must not take the proxy down).
 	if c.blocklist != nil && version != "" {
-		match, overridden, err := c.blocklist.Check(ctx, ecosystem, pkg, version)
-		if match != nil && err != nil {
-			zap.L().Warn("quarantine: blocklist override lookup failed — treating the match as unoverridden",
-				zap.String("ecosystem", ecosystem), zap.String("package", pkg),
-				zap.String("version", version), zap.Error(err))
-			overridden = false
+		decision, decided, err := c.blocklistStep(ctx, ecosystem, pkg, version, clientIP, pkg+"@"+version)
+		if decided {
+			return decision
 		}
-		if match != nil {
-			if overridden {
-				c.recordEvent(ctx, db.QuarantineEvent{
-					Ecosystem: ecosystem,
-					Package:   pkg,
-					Version:   version,
-					Action:    ActionMalwareBypassed,
-					Reason:    fmt.Sprintf("operator override active for %s", match.SourceID),
-					ClientIP:  clientIP,
-				})
-				// Fall through to the age checks below — an override
-				// exempts from the malware block, not from quarantine.
-			} else {
-				base := fmt.Sprintf(
-					"%s@%s is a known-malicious version (%s): %s",
-					pkg, version, match.SourceID, match.Summary,
-				)
-				if c.blocklistMode == ModeWarn {
-					reason := base + " — observe mode, serving anyway"
-					c.recordEvent(ctx, db.QuarantineEvent{
-						Ecosystem: ecosystem,
-						Package:   pkg,
-						Version:   version,
-						Action:    ActionMalwareWarned,
-						Reason:    reason,
-						ClientIP:  clientIP,
-					})
-					return Decision{Allowed: true, Warned: true, Code: CodeMaliciousBlocked, Reason: reason}
-				}
-				reason := base + " — refusing to serve"
-				c.recordEvent(ctx, db.QuarantineEvent{
-					Ecosystem: ecosystem,
-					Package:   pkg,
-					Version:   version,
-					Action:    ActionMalwareBlocked,
-					Reason:    reason,
-					ClientIP:  clientIP,
-				})
-				return Decision{Allowed: false, Code: CodeMaliciousBlocked, Reason: reason}
-			}
-		} else if err != nil {
+		if err != nil {
 			zap.L().Warn("quarantine: blocklist lookup failed — continuing without it",
 				zap.String("ecosystem", ecosystem), zap.String("package", pkg), zap.Error(err))
 		}
@@ -311,31 +273,14 @@ func (c *Checker) check(
 				zap.String("ecosystem", ecosystem),
 				zap.String("package", pkg),
 				zap.Error(err))
-			reason := fmt.Sprintf("snapshot membership for %s@%s could not be verified; snapshot-only mode is enabled", pkg, version)
-			c.recordEvent(ctx, db.QuarantineEvent{
-				Ecosystem: ecosystem,
-				Package:   pkg,
-				Version:   version,
-				Action:    ActionSnapshotBlocked,
-				Reason:    reason,
-				ClientIP:  clientIP,
-			})
-			return Decision{Allowed: false, Code: CodeSnapshotBlocked, Reason: reason}
+			return c.refuseOutsideSnapshot(ctx, ecosystem, pkg, version, clientIP,
+				fmt.Sprintf("snapshot membership for %s@%s could not be verified; snapshot-only mode is enabled", pkg, version))
 		}
 		if !match.Allowed {
-			reason := fmt.Sprintf(
+			return c.refuseOutsideSnapshot(ctx, ecosystem, pkg, version, clientIP, fmt.Sprintf(
 				"version %s of %s is not in the active snapshot %q; snapshot-only mode is enabled — update the snapshot or disable snapshot-only mode",
 				version, pkg, match.SnapshotName,
-			)
-			c.recordEvent(ctx, db.QuarantineEvent{
-				Ecosystem: ecosystem,
-				Package:   pkg,
-				Version:   version,
-				Action:    ActionSnapshotBlocked,
-				Reason:    reason,
-				ClientIP:  clientIP,
-			})
-			return Decision{Allowed: false, Code: CodeSnapshotBlocked, Reason: reason}
+			))
 		}
 	}
 
@@ -478,6 +423,168 @@ func (c *Checker) check(
 		AgeAtCall: age,
 		Threshold: threshold,
 	}
+}
+
+// blocklistStep is step 0 for one coordinate; subject names it in the
+// reason. decided is true when the coordinate is a known-malicious version
+// that no override exempts: the decision refuses it, or serves it with a
+// warning in warn mode, and its event is recorded (a block also fires the
+// OnBlock webhook). An override records its bypass and leaves the decision to
+// the later steps. err reports a lookup that failed without a match; a match
+// whose override lookup failed counts as unoverridden.
+func (c *Checker) blocklistStep(ctx context.Context, ecosystem, pkg, version, clientIP, subject string) (decision Decision, decided bool, err error) {
+	match, overridden, err := c.blocklist.Check(ctx, ecosystem, pkg, version)
+	if match == nil {
+		return Decision{}, false, err
+	}
+	if err != nil {
+		zap.L().Warn("quarantine: blocklist override lookup failed — treating the match as unoverridden",
+			zap.String("ecosystem", ecosystem), zap.String("package", pkg),
+			zap.String("version", version), zap.Error(err))
+		overridden = false
+	}
+	if overridden {
+		c.recordEvent(ctx, db.QuarantineEvent{
+			Ecosystem: ecosystem,
+			Package:   pkg,
+			Version:   version,
+			Action:    ActionMalwareBypassed,
+			Reason:    fmt.Sprintf("operator override active for %s", match.SourceID),
+			ClientIP:  clientIP,
+		})
+		// An override exempts from the malware block, not from the steps
+		// after it.
+		return Decision{}, false, nil
+	}
+	base := fmt.Sprintf("%s is a known-malicious version (%s): %s", subject, match.SourceID, match.Summary)
+	if c.blocklistMode == ModeWarn {
+		reason := base + " — observe mode, serving anyway"
+		c.recordEvent(ctx, db.QuarantineEvent{
+			Ecosystem: ecosystem,
+			Package:   pkg,
+			Version:   version,
+			Action:    ActionMalwareWarned,
+			Reason:    reason,
+			ClientIP:  clientIP,
+		})
+		return Decision{Allowed: true, Warned: true, Code: CodeMaliciousBlocked, Reason: reason}, true, nil
+	}
+	reason := base + " — refusing to serve"
+	c.recordEvent(ctx, db.QuarantineEvent{
+		Ecosystem: ecosystem,
+		Package:   pkg,
+		Version:   version,
+		Action:    ActionMalwareBlocked,
+		Reason:    reason,
+		ClientIP:  clientIP,
+	})
+	return Decision{Allowed: false, Code: CodeMaliciousBlocked, Reason: reason}, true, nil
+}
+
+// refuseOutsideSnapshot records and returns a snapshot-only refusal.
+func (c *Checker) refuseOutsideSnapshot(ctx context.Context, ecosystem, pkg, version, clientIP, reason string) Decision {
+	c.recordEvent(ctx, db.QuarantineEvent{
+		Ecosystem: ecosystem,
+		Package:   pkg,
+		Version:   version,
+		Action:    ActionSnapshotBlocked,
+		Reason:    reason,
+		ClientIP:  clientIP,
+	})
+	return Decision{Allowed: false, Code: CodeSnapshotBlocked, Reason: reason}
+}
+
+// Identity is one reading of an artifact filename whose package and version
+// could not be proven, for example "foo-bar-1.0.tar.gz" read as foo-bar 1.0.
+type Identity struct {
+	Package string
+	Version string
+}
+
+// CheckUnprovable decides an artifact whose index could not prove its
+// package and version, when no minimum release age requires them, from every
+// reading of its filename. Packages stay available: the artifact is refused
+// only for an explicit reason.
+//
+//  1. Each reading is looked up in the blocklist. The first one that is a
+//     known-malicious version with no override decides as step 0 of Check
+//     does: refused in block mode, served with a warning in warn mode, with
+//     the same events and webhooks. An override records its bypass, and the
+//     next reading is looked up.
+//  2. With snapshot-only mode on, the artifact is served when a reading is in
+//     the active snapshot. Otherwise, including when no reading exists or no
+//     lookup succeeded, it is refused as step 0.5 refuses.
+//  3. Otherwise it is served.
+//
+// A refusal names the reading it is about in Package and Version: the
+// known-malicious one, or the first reading for a snapshot refusal.
+func (c *Checker) CheckUnprovable(ctx context.Context, ecosystem string, candidates []Identity, clientIP string) Decision {
+	if c == nil || c.policy == nil {
+		return Decision{Allowed: true}
+	}
+	readings := make([]Identity, 0, len(candidates))
+	for _, candidate := range candidates {
+		if candidate.Package != "" && candidate.Version != "" {
+			readings = append(readings, candidate)
+		}
+	}
+
+	if c.blocklist != nil {
+		var lookupErr error
+		for _, reading := range readings {
+			subject := fmt.Sprintf("the artifact's identity could not be proven, and one reading of its filename, %s@%s,", reading.Package, reading.Version)
+			decision, decided, err := c.blocklistStep(ctx, ecosystem, reading.Package, reading.Version, clientIP, subject)
+			if decided {
+				decision.Package, decision.Version = reading.Package, reading.Version
+				return decision
+			}
+			if err != nil && lookupErr == nil {
+				lookupErr = err
+			}
+		}
+		if lookupErr != nil {
+			zap.L().Warn("quarantine: blocklist lookup of an unproven artifact failed — continuing without it",
+				zap.String("ecosystem", ecosystem), zap.Error(lookupErr))
+		}
+	}
+
+	if c.snapshot == nil {
+		return Decision{Allowed: true}
+	}
+	var lookupErr error
+	snapshotName := ""
+	for _, reading := range readings {
+		match, err := c.snapshot.Check(ctx, ecosystem, reading.Package, reading.Version)
+		if err != nil {
+			lookupErr = err
+			continue
+		}
+		if match.Allowed {
+			return Decision{Allowed: true}
+		}
+		snapshotName = match.SnapshotName
+	}
+	var reason string
+	switch {
+	case lookupErr != nil:
+		zap.L().Warn("quarantine: snapshot membership lookup failed — failing closed",
+			zap.String("ecosystem", ecosystem), zap.Error(lookupErr))
+		reason = "the artifact's identity could not be proven and its snapshot membership could not be verified; snapshot-only mode is enabled"
+	case len(readings) == 0:
+		reason = "the artifact's identity could not be proven and its filename names no package version to find in the active snapshot; snapshot-only mode is enabled"
+	default:
+		reason = fmt.Sprintf(
+			"the artifact's identity could not be proven and no reading of its filename is in the active snapshot %q; snapshot-only mode is enabled — update the snapshot or disable snapshot-only mode",
+			snapshotName,
+		)
+	}
+	pkg, version := "", ""
+	if len(readings) > 0 {
+		pkg, version = readings[0].Package, readings[0].Version
+	}
+	decision := c.refuseOutsideSnapshot(ctx, ecosystem, pkg, version, clientIP, reason)
+	decision.Package, decision.Version = pkg, version
+	return decision
 }
 
 func shortProvenanceSource(sourceID string) string {

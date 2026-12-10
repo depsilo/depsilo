@@ -155,20 +155,23 @@ func activeDefinitions(definitions []ecosystemDef, active []string) ([]ecosystem
 
 // adapterProvenanceWiring carries the composition-root decisions each adapter
 // needs. The *Required fields enable release-age provenance for a positive
-// threshold, except rubygemsRequired which also turns on compact-index
-// identity when the known-malicious dataset covers RubyGems (dataset identity
-// and release age share the same resolution path).
+// threshold, which refuses an artifact whose identity cannot be proven. The
+// *BlocklistCovered fields resolve PyPI legacy archives and RubyGems gems
+// through their index for the known-malicious dataset, which refuses one the
+// index cannot prove only for a known-malicious reading of its filename or a
+// snapshot exclusion.
 type adapterProvenanceWiring struct {
-	pypiKey              []byte
-	pypiBlocklistCovered bool
-	nugetRequired        bool
-	cargoRequired        bool
-	rubygemsRequired     bool
-	condaRequired        bool
-	cranRequired         bool
-	mavenRequired        bool
-	alpineRequired       bool
-	helmRequired         bool
+	pypiKey                  []byte
+	pypiBlocklistCovered     bool
+	rubygemsBlocklistCovered bool
+	nugetRequired            bool
+	cargoRequired            bool
+	rubygemsRequired         bool
+	condaRequired            bool
+	cranRequired             bool
+	mavenRequired            bool
+	alpineRequired           bool
+	helmRequired             bool
 
 	// pypiLocal serves activated dependency sets ahead of the PyPI Upstreams.
 	pypiLocal pypi.LocalSets
@@ -248,6 +251,15 @@ func registerActiveAdapters(root *gin.Engine, project *gin.RouterGroup, definiti
 				return fmt.Errorf("rubygems adapter does not support provenance")
 			}
 			setter.SetProvenanceRequired(true)
+		}
+		if definition.name == "rubygems" && wiring.rubygemsBlocklistCovered {
+			setter, ok := handler.(interface {
+				SetBlocklistCovered(bool)
+			})
+			if !ok {
+				return fmt.Errorf("rubygems adapter does not support blocklist identity coverage")
+			}
+			setter.SetBlocklistCovered(true)
 		}
 		if definition.name == "conda" && wiring.condaRequired {
 			setter, ok := handler.(interface {

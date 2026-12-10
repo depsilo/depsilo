@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -14,13 +15,20 @@ import (
 	"go.uber.org/zap"
 
 	"depsilo/internal/adapter"
+	"depsilo/internal/packagepolicy"
 	"depsilo/internal/upstream"
 )
 
 // errRubyGemsIndexUnavailable marks compact-index metadata that cannot prove
-// an artifact's release provenance. The minimum-release-age gate treats it as
-// missing provenance and fails closed for a bound ecosystem.
+// an artifact's identity or release provenance. The minimum-release-age gate
+// fails closed on it; the known-malicious dataset alone checks every reading
+// of the filename instead.
 var errRubyGemsIndexUnavailable = errors.New("rubygems compact index metadata is unavailable")
+
+// gemReleaseVersion matches a RubyGems release version: Gem::Version requires
+// a leading digit, and a platform gem's platform follows its version after a
+// hyphen.
+var gemReleaseVersion = regexp.MustCompile(`^[0-9]+(\.[0-9A-Za-z]+)*$`)
 
 const (
 	// Gem versions are immutable, so a resolved created_at stays valid for a
@@ -68,7 +76,7 @@ func (h *Handler) publishedProvenance(ctx context.Context, fullName string) (rub
 
 	resolution, err := h.resolveProvenance(ctx, fullName)
 	if err != nil {
-		zap.L().Warn("rubygems compact index provenance unavailable; the age gate will fail closed",
+		zap.L().Warn("rubygems artifact identity is unavailable from the compact index",
 			zap.String("artifact", fullName),
 			zap.Error(err),
 		)
@@ -134,6 +142,36 @@ func (h *Handler) resolveProvenance(ctx context.Context, fullName string) (rubyg
 		return rubygemsResolution{}, fmt.Errorf("%w: %d compact-index candidates for %s", errRubyGemsIndexUnavailable, len(matches), fullName)
 	}
 	return matches[0], nil
+}
+
+// gemIdentityCandidates reads a gem filename (name-version[-platform]) at
+// every hyphen, for an artifact the compact index could not prove: the name
+// before the hyphen and the hyphen-free segment after it, which is a platform
+// gem's base version, kept only when it is a RubyGems release version.
+func gemIdentityCandidates(fullName string) []adapter.PackageIdentity {
+	dialect, err := packagepolicy.DialectFor("rubygems")
+	if err != nil {
+		return nil
+	}
+	candidates := make([]adapter.PackageIdentity, 0, 1)
+	for index := 1; index < len(fullName)-1; index++ {
+		if fullName[index] != '-' {
+			continue
+		}
+		version, _, _ := strings.Cut(fullName[index+1:], "-")
+		if !gemReleaseVersion.MatchString(version) {
+			continue
+		}
+		gem, err := dialect.NormalizePackageName(fullName[:index])
+		if err != nil {
+			continue
+		}
+		if version, err = packagepolicy.NormalizeVersion("rubygems", version); err != nil {
+			continue
+		}
+		candidates = append(candidates, adapter.PackageIdentity{Package: gem, Version: version})
+	}
+	return candidates
 }
 
 // baseVersionToken returns the platform-less version for a compact-index

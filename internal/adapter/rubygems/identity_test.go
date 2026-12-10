@@ -2,8 +2,10 @@ package rubygems
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -36,8 +38,14 @@ func (b staticBlocklist) Check(
 }
 
 // newRubyGemsDatasetHandler builds the adapter with a zero release-age
-// threshold and identity required because the dataset covers RubyGems.
+// threshold and the known-malicious dataset covering RubyGems.
 func newRubyGemsDatasetHandler(t *testing.T, upstreamURL string, blocklist quarantine.Blocklist) http.Handler {
+	t.Helper()
+	scoped, _ := newRubyGemsDatasetRoute(t, upstreamURL, blocklist)
+	return scoped
+}
+
+func newRubyGemsDatasetRoute(t *testing.T, upstreamURL string, blocklist quarantine.Blocklist) (http.Handler, *Handler) {
 	t.Helper()
 	manager, database, _ := adaptertest.NewManager(t)
 	pool, err := upstream.NewPool([]config.UpstreamConfig{{
@@ -47,7 +55,7 @@ func newRubyGemsDatasetHandler(t *testing.T, upstreamURL string, blocklist quara
 		t.Fatal(err)
 	}
 	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{MetadataTTL: time.Hour}, database)
-	handler.SetProvenanceRequired(true)
+	handler.SetBlocklistCovered(true)
 	router := gin.New()
 	handler.Register(router.Group("/rubygems"))
 
@@ -63,7 +71,7 @@ func newRubyGemsDatasetHandler(t *testing.T, upstreamURL string, blocklist quara
 		t.Fatalf("NewChecker: %v", err)
 	}
 	checker.SetBlocklist(blocklist)
-	return adapter.NewRequestScope(nil, nil, quarantine.Wrap(checker), nil).Wrap(router)
+	return adapter.NewRequestScope(nil, nil, quarantine.Wrap(checker), nil).Wrap(router), handler
 }
 
 func requestRubyGemsArtifact(t *testing.T, handler http.Handler, name string) *httptest.ResponseRecorder {
@@ -95,15 +103,75 @@ func TestRubyGemsDatasetBlocksMaliciousGemWithoutAgeGate(t *testing.T) {
 	}
 }
 
-func TestRubyGemsIdentityUnavailableIsRefusedUnderDatasetCoverage(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	upstreamServer, _ := rubyGemsTestFixture(t, time.Now().UTC())
-	scoped := newRubyGemsDatasetHandler(t, upstreamServer.URL, staticBlocklist{})
+// unreachableIndexFixture serves gem files while its compact index is down,
+// so no gem identity can be proven.
+func unreachableIndexFixture(t *testing.T) *httptest.Server {
+	t.Helper()
+	upstreamServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/gems/") {
+			_, _ = io.WriteString(w, "gem-bytes")
+			return
+		}
+		http.Error(w, "index unavailable", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(upstreamServer.Close)
+	return upstreamServer
+}
 
-	response := requestRubyGemsArtifact(t, scoped, "unknown-gem-1.0.0")
-	if response.Code != http.StatusUnavailableForLegalReasons ||
-		!strings.Contains(response.Body.String(), "identity is unavailable") {
-		t.Fatalf("unresolvable gem status=%d body=%s", response.Code, response.Body.String())
+// A gem the compact index cannot prove is served under the dataset alone
+// unless a reading of its filename is known-malicious; the base version of a
+// platform gem is the reading's version. A release-age gate keeps refusing it.
+func TestRubyGemsUnprovablePlatformGem(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const name = "ghost-gem-1.0.0-x86_64-linux"
+
+	empty := newRubyGemsDatasetHandler(t, unreachableIndexFixture(t).URL, staticBlocklist{})
+	if response := requestRubyGemsArtifact(t, empty, name); response.Code != http.StatusOK || response.Body.String() != "gem-bytes" {
+		t.Fatalf("empty dataset status=%d body=%s", response.Code, response.Body.String())
+	}
+
+	malicious := newRubyGemsDatasetHandler(t, unreachableIndexFixture(t).URL, staticBlocklist{
+		ecosystem: "rubygems",
+		pkg:       "ghost-gem",
+		version:   "1.0.0",
+		sourceID:  "MAL-2026-0003",
+	})
+	blocked := requestRubyGemsArtifact(t, malicious, name)
+	if blocked.Code != http.StatusUnavailableForLegalReasons ||
+		!strings.Contains(blocked.Body.String(), `"code":"MALICIOUS_BLOCKED"`) ||
+		!strings.Contains(blocked.Body.String(), `"package":"ghost-gem"`) ||
+		!strings.Contains(blocked.Body.String(), "MAL-2026-0003") {
+		t.Fatalf("malicious reading status=%d body=%s", blocked.Code, blocked.Body.String())
+	}
+
+	ageGated, handler := newRubyGemsDatasetRoute(t, unreachableIndexFixture(t).URL, staticBlocklist{})
+	handler.SetProvenanceRequired(true)
+	refused := requestRubyGemsArtifact(t, ageGated, name)
+	if refused.Code != http.StatusUnavailableForLegalReasons ||
+		!strings.Contains(refused.Body.String(), `"code":"QUARANTINED"`) ||
+		!strings.Contains(refused.Body.String(), "minimum-release-age gate") {
+		t.Fatalf("release-age status=%d body=%s", refused.Code, refused.Body.String())
+	}
+}
+
+func TestGemIdentityCandidates(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		fullName string
+		want     []adapter.PackageIdentity
+	}{
+		{"rack-3.1.8", []adapter.PackageIdentity{{Package: "rack", Version: "3.1.8"}}},
+		{"rails-html-sanitizer-1.6.0", []adapter.PackageIdentity{{Package: "rails-html-sanitizer", Version: "1.6.0"}}},
+		{"nokogiri-1.16.0-x86_64-linux", []adapter.PackageIdentity{{Package: "nokogiri", Version: "1.16.0"}}},
+		{"rails-8.0.0.rc1", []adapter.PackageIdentity{{Package: "rails", Version: "8.0.0.rc1"}}},
+		// A numeric name segment is a reading too; the index decides which
+		// one is the gem.
+		{"foo-2-bar-1.0.0", []adapter.PackageIdentity{{Package: "foo", Version: "2"}, {Package: "foo-2-bar", Version: "1.0.0"}}},
+		{"noversion", nil},
+	} {
+		if got := gemIdentityCandidates(tc.fullName); !slices.Equal(got, tc.want) {
+			t.Errorf("gemIdentityCandidates(%q) = %+v, want %+v", tc.fullName, got, tc.want)
+		}
 	}
 }
 

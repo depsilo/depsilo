@@ -42,6 +42,10 @@ type QuarantineDecision struct {
 	// (proceed) because Allowed is true; Warned is informational for
 	// any future response-header / observability work.
 	Warned bool
+	// Package and Version name the reading of an unproven artifact that a
+	// refusal is about; empty for a proven identity.
+	Package string
+	Version string
 }
 
 // ProvenanceKindDependencySet mirrors quarantine.ProvenanceKindDependencySet
@@ -114,6 +118,44 @@ func QuarantineGateWithProvenance(
 	return quarantineGate(c, ecosystem, pkg, version, &provenance)
 }
 
+// PackageIdentity is one reading of an artifact filename whose package and
+// version its index could not prove.
+type PackageIdentity struct {
+	Package string
+	Version string
+}
+
+// unprovableIdentityChecker is the optional capability of a checker that can
+// decide an artifact from the readings of its filename.
+type unprovableIdentityChecker interface {
+	CheckUnprovable(ctx context.Context, ecosystem string, candidates []PackageIdentity, clientIP string) QuarantineDecision
+}
+
+// UnprovableIdentityGate decides an artifact whose index could not prove its
+// package and version, while no minimum release age requires them, from
+// every reading of its filename. The artifact is served unless a reading is a
+// known-malicious version or snapshot-only mode excludes every reading:
+// availability first, only an explicit block refuses. It writes the 451 body
+// as QuarantineGate does, naming the reading the refusal is about, and
+// returns true when the handler must stop. A scope without a checker, or a
+// checker without the capability, allows.
+func UnprovableIdentityGate(c *gin.Context, ecosystem string, candidates []PackageIdentity) bool {
+	var checker QuarantineChecker
+	if scope, ok := requestScopeFromContext(c.Request.Context()); ok {
+		checker = scope.checker
+	}
+	unprovable, ok := checker.(unprovableIdentityChecker)
+	if !ok {
+		return false
+	}
+	d := unprovable.CheckUnprovable(c.Request.Context(), ecosystem, candidates, c.ClientIP())
+	if d.Allowed {
+		return false
+	}
+	writeQuarantineRefusal(c, ecosystem, d.Package, d.Version, d)
+	return true
+}
+
 func quarantineGate(
 	c *gin.Context,
 	ecosystem, pkg, version string,
@@ -155,6 +197,12 @@ func quarantineGate(
 	if d.Allowed {
 		return false
 	}
+	writeQuarantineRefusal(c, ecosystem, pkg, version, d)
+	return true
+}
+
+// writeQuarantineRefusal records the policy block and writes the 451 body.
+func writeQuarantineRefusal(c *gin.Context, ecosystem, pkg, version string, d QuarantineDecision) {
 	LogPolicyBlock(
 		c.Request.Context(),
 		ecosystem,
@@ -170,5 +218,4 @@ func quarantineGate(
 		"package":   pkg,
 		"version":   version,
 	})
-	return true
 }

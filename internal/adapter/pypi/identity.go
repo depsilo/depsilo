@@ -16,6 +16,7 @@ import (
 
 	"go.uber.org/zap"
 
+	"depsilo/internal/adapter"
 	"depsilo/internal/adapter/packagekey"
 	"depsilo/internal/packagepolicy"
 	"depsilo/internal/upstream"
@@ -23,8 +24,10 @@ import (
 
 // errArtifactIdentityUnavailable marks /files artifacts whose package and
 // version cannot be proven from the strict PEP 427 / PEP 625 filename or from
-// the declaring package's simple index. The gate refuses them while the
-// known-malicious dataset or the minimum-release-age gate covers PyPI.
+// the declaring package's simple index. The minimum-release-age gate refuses
+// them; the known-malicious dataset alone refuses one only when a reading of
+// its filename is known-malicious or snapshot-only mode excludes every
+// reading.
 var errArtifactIdentityUnavailable = errors.New("pypi artifact identity is unavailable")
 
 // identityEcosystem is the dialect and blocklist ecosystem every PyPI-shaped
@@ -74,16 +77,17 @@ type artifactIdentityEntry struct {
 	expiresAt time.Time
 }
 
-// identityRequired reports whether every served artifact must carry an
-// identity: the known-malicious dataset needs one to consult the blocklist,
-// and the minimum-release-age gate needs one to age the release.
+// identityRequired reports whether a legacy archive's identity is resolved
+// through its package index: the known-malicious dataset consults the
+// blocklist with it, and the minimum-release-age gate ages the release.
 func (h *Handler) identityRequired() bool {
 	return h.provenanceRequired || h.blocklistCovered
 }
 
 // SetBlocklistCovered records that the synced known-malicious dataset covers
-// PyPI, so identity-less artifacts must be refused instead of bypassing the
-// blocklist.
+// PyPI, so legacy archives are resolved through their index and checked
+// against the blocklist; one the index cannot prove is checked by every
+// reading of its filename.
 func (h *Handler) SetBlocklistCovered(covered bool) {
 	h.blocklistCovered = covered
 }
@@ -112,7 +116,7 @@ func (h *Handler) resolveArtifactIdentity(ctx context.Context, filename string) 
 
 	identity, err := h.lookupArtifactIdentity(ctx, filename)
 	if err != nil {
-		zap.L().Warn("pypi artifact identity unavailable; the gate will fail closed",
+		zap.L().Warn("pypi artifact identity is unavailable from its package index",
 			zap.String("filename", filename),
 			zap.Error(err),
 		)
@@ -277,6 +281,44 @@ func stripLegacyArtifactSuffix(filename string) (string, bool) {
 type legacyCandidate struct {
 	pkg     string
 	version string
+}
+
+// legacyIdentityCandidates reads a legacy archive filename at every hyphen,
+// for an artifact whose package index could not prove its identity: the name
+// in the PyPI dialect's normal form, and as the version both the rest of the
+// filename and its first hyphen-free segment (an egg's or a platform
+// archive's release), each kept only when it is a PEP 440 version. A
+// filename that is no legacy archive has no reading.
+func legacyIdentityCandidates(filename string) []adapter.PackageIdentity {
+	base, ok := stripLegacyArtifactSuffix(filename)
+	if !ok {
+		return nil
+	}
+	dialect, err := packagepolicy.DialectFor(identityEcosystem)
+	if err != nil {
+		return nil
+	}
+	candidates := make([]adapter.PackageIdentity, 0, 2)
+	seen := make(map[adapter.PackageIdentity]bool, 4)
+	for _, split := range legacyCandidateSplits(base) {
+		name, err := dialect.NormalizePackageName(split.pkg)
+		if err != nil {
+			continue
+		}
+		release, _, _ := strings.Cut(split.version, "-")
+		for _, raw := range []string{split.version, release} {
+			version, err := packagepolicy.NormalizeVersion(identityEcosystem, raw)
+			if err != nil {
+				continue
+			}
+			candidate := adapter.PackageIdentity{Package: name, Version: version}
+			if !seen[candidate] {
+				seen[candidate] = true
+				candidates = append(candidates, candidate)
+			}
+		}
+	}
+	return candidates
 }
 
 // legacyCandidateSplits tries every hyphen boundary. Verification against the
