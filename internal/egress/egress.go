@@ -397,13 +397,15 @@ func ValidateProxyURL(raw string) error {
 	if err != nil || !parsed.IsAbs() || parsed.Opaque != "" || parsed.Hostname() == "" ||
 		(parsed.Scheme != "http" && parsed.Scheme != "https") {
 		message := "must be an http:// or https:// proxy URL with a host"
-		switch {
-		case raw == "" || strings.Contains(raw, "://"):
-		case strings.Contains(raw, "@"):
-			// Never echo credentials back into a log.
-			message += " (did you mean to write http:// in front of it?)"
-		default:
-			message += fmt.Sprintf(" (did you mean %q?)", "http://"+raw)
+		// A host:port without a scheme gets the URL it probably means.
+		if guess, err := url.Parse("http://" + raw); err == nil && !strings.Contains(raw, "://") && guess.Hostname() != "" &&
+			guess.Path == "" && guess.RawQuery == "" && guess.Fragment == "" {
+			if guess.User != nil {
+				// Never echo credentials back into a log.
+				message += " (did you mean to write http:// in front of it?)"
+			} else {
+				message += fmt.Sprintf(" (did you mean %q?)", guess.String())
+			}
 		}
 		return errors.New(message)
 	}
