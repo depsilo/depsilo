@@ -298,6 +298,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   curl or wget with a JSON body on the server, the setup page at `127.0.0.1`
   or `localhost`, and an SSH tunnel to it still need no token.
 
+- One client could lock every user out of password sign-in by sending
+  logins with many different usernames, which filled the limiter's table so
+  that every new sign-in answered `429 RATE_LIMITED`. A client network (an
+  IPv4 address or an IPv6 /64) now tracks at most 32 usernames at a time,
+  and a full table drops its oldest tuple that is not blocked; a blocked
+  tuple is still never dropped.
+
 ### Removed
 - The Admin License page and the `/api/v1/admin/license/*` routes, the
   `GET /api/v1/admin/distribution/usage` route and `depsilo distribution usage`,
