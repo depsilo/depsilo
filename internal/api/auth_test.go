@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -579,4 +580,74 @@ func TestLoginRejectsOversizedRequestBody(t *testing.T) {
 	if response.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("status = %d, want %d; body=%q", response.Code, http.StatusRequestEntityTooLarge, response.Body.String())
 	}
+}
+
+// One client trying many usernames must not lock every other client out of
+// password sign-in: it hits its own cap, and the table makes room by dropping
+// tuples that are not blocked, never a blocked one.
+func TestLoginLimiterKeepsOtherClientsAbleToSignIn(t *testing.T) {
+	t.Run("one client cannot fill the table", func(t *testing.T) {
+		limiter := newLoginAttemptLimiter()
+		refused := 0
+		for i := 0; i < maxTrackedLoginAttempts+100; i++ {
+			if allowed, _ := limiter.reserve("203.0.113.7", fmt.Sprintf("user-%d", i)); !allowed {
+				refused++
+			}
+		}
+		if allowed := maxTrackedLoginAttempts + 100 - refused; allowed != maxTrackedLoginAttemptsPerClient {
+			t.Fatalf("one client tracked %d usernames, want the cap of %d", allowed, maxTrackedLoginAttemptsPerClient)
+		}
+		if allowed, _ := limiter.reserve("198.51.100.9", "admin"); !allowed {
+			t.Fatal("another client was refused after one client churned usernames")
+		}
+	})
+
+	t.Run("an IPv6 client is grouped by its /64", func(t *testing.T) {
+		limiter := newLoginAttemptLimiter()
+		for i := 0; i < maxTrackedLoginAttemptsPerClient; i++ {
+			if allowed, _ := limiter.reserve(fmt.Sprintf("2001:db8:1:2::%x", i+1), fmt.Sprintf("user-%d", i)); !allowed {
+				t.Fatalf("attempt %d within the cap was refused", i)
+			}
+		}
+		if allowed, _ := limiter.reserve("2001:db8:1:2::ffff", "one-more"); allowed {
+			t.Fatal("a new address in the same /64 escaped the per-client cap")
+		}
+		if allowed, _ := limiter.reserve("2001:db8:1:3::1", "admin"); !allowed {
+			t.Fatal("a client in another /64 was refused")
+		}
+	})
+
+	t.Run("a full table drops unblocked tuples and keeps blocked ones", func(t *testing.T) {
+		limiter := newLoginAttemptLimiter()
+		for attempt := 0; attempt < loginAttemptLimit; attempt++ {
+			limiter.reserve("192.0.2.1", "admin")
+		}
+		if allowed, _ := limiter.reserve("192.0.2.1", "admin"); allowed {
+			t.Fatal("the tuple was not blocked after the limit")
+		}
+		// Many clients fill the table well past its size.
+		for i := 0; i < 2*maxTrackedLoginAttempts; i++ {
+			client := fmt.Sprintf("10.%d.%d.%d", i/65536%256, i/256%256, i%256)
+			if allowed, _ := limiter.reserve(client, "someone"); !allowed {
+				t.Fatalf("new tuple %d was refused although unblocked tuples could make room", i)
+			}
+		}
+		if allowed, _ := limiter.reserve("192.0.2.1", "admin"); allowed {
+			t.Fatal("key churn lifted an active block")
+		}
+		if got := len(limiter.attempts); got > maxTrackedLoginAttempts {
+			t.Fatalf("table holds %d tuples, want at most %d", got, maxTrackedLoginAttempts)
+		}
+	})
+
+	t.Run("clearing a tuple frees its client's slot", func(t *testing.T) {
+		limiter := newLoginAttemptLimiter()
+		for i := 0; i < maxTrackedLoginAttemptsPerClient; i++ {
+			limiter.reserve("192.0.2.50", fmt.Sprintf("user-%d", i))
+		}
+		limiter.clear("192.0.2.50", "user-0")
+		if allowed, _ := limiter.reserve("192.0.2.50", "user-new"); !allowed {
+			t.Fatal("a cleared tuple did not free its client's slot")
+		}
+	})
 }

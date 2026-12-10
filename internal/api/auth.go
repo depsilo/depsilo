@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -43,7 +44,11 @@ const (
 	loginAttemptLimit       = 5
 	loginAttemptWindow      = time.Minute
 	maxTrackedLoginAttempts = 4096
-	maxLoginRequestBody     = 8 << 10
+	// maxTrackedLoginAttemptsPerClient bounds the usernames one client
+	// network may try at once, so that a single client cannot fill the table
+	// and lock every other client out of password sign-in.
+	maxTrackedLoginAttemptsPerClient = 32
+	maxLoginRequestBody              = 8 << 10
 )
 
 type loginAttemptKey [sha256.Size]byte
@@ -51,20 +56,42 @@ type loginAttemptKey [sha256.Size]byte
 type loginAttemptWindowState struct {
 	attempts int
 	resetAt  time.Time
+	client   string
 }
 
 // loginAttemptLimiter bounds both work per credential tuple and its own
 // memory. It has no cleanup goroutine: the first request at an expiry boundary
-// reclaims stale entries, while a full table rejects new tuples rather than
-// evicting an active block and letting an attacker bypass it by key churn.
+// reclaims stale entries. One client network (an IPv4 address or an IPv6 /64)
+// may track at most maxTrackedLoginAttemptsPerClient tuples. A full table
+// makes room by dropping its oldest tuple that is not blocked; a blocked
+// tuple is never dropped, so key churn cannot lift an active block.
 type loginAttemptLimiter struct {
 	mu         sync.Mutex
 	attempts   map[loginAttemptKey]loginAttemptWindowState
+	perClient  map[string]int
 	nextExpiry time.Time
 }
 
 func newLoginAttemptLimiter() *loginAttemptLimiter {
-	return &loginAttemptLimiter{attempts: make(map[loginAttemptKey]loginAttemptWindowState)}
+	return &loginAttemptLimiter{
+		attempts:  make(map[loginAttemptKey]loginAttemptWindowState),
+		perClient: make(map[string]int),
+	}
+}
+
+// loginClientNetwork groups the addresses one client controls: an IPv4
+// address, or the /64 of an IPv6 address, which a single host usually holds
+// whole.
+func loginClientNetwork(clientIP string) string {
+	trimmed := strings.TrimSpace(clientIP)
+	ip := net.ParseIP(trimmed)
+	if ip == nil {
+		return trimmed
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return v4.String()
+	}
+	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }
 
 func makeLoginAttemptKey(clientIP, username string) loginAttemptKey {
@@ -90,16 +117,17 @@ func (l *loginAttemptLimiter) reserve(clientIP, username string) (bool, time.Dur
 		l.attempts[key] = state
 		return true, 0
 	}
-	if len(l.attempts) >= maxTrackedLoginAttempts {
-		retry := loginAttemptWindow
-		if !l.nextExpiry.IsZero() {
-			retry = positiveRetryDelay(l.nextExpiry.Sub(now))
-		}
-		return false, retry
+	client := loginClientNetwork(clientIP)
+	if l.perClient[client] >= maxTrackedLoginAttemptsPerClient {
+		return false, l.retryDelayLocked(now)
+	}
+	if len(l.attempts) >= maxTrackedLoginAttempts && !l.evictOldestUnblockedLocked() {
+		return false, l.retryDelayLocked(now)
 	}
 
 	resetAt := now.Add(loginAttemptWindow)
-	l.attempts[key] = loginAttemptWindowState{attempts: 1, resetAt: resetAt}
+	l.attempts[key] = loginAttemptWindowState{attempts: 1, resetAt: resetAt, client: client}
+	l.perClient[client]++
 	if l.nextExpiry.IsZero() || resetAt.Before(l.nextExpiry) {
 		l.nextExpiry = resetAt
 	}
@@ -109,15 +137,56 @@ func (l *loginAttemptLimiter) reserve(clientIP, username string) (bool, time.Dur
 func (l *loginAttemptLimiter) clear(clientIP, username string) {
 	key := makeLoginAttemptKey(clientIP, username)
 	l.mu.Lock()
-	delete(l.attempts, key)
+	l.deleteLocked(key)
 	l.mu.Unlock()
+}
+
+func (l *loginAttemptLimiter) deleteLocked(key loginAttemptKey) {
+	state, ok := l.attempts[key]
+	if !ok {
+		return
+	}
+	delete(l.attempts, key)
+	if l.perClient[state.client] <= 1 {
+		delete(l.perClient, state.client)
+	} else {
+		l.perClient[state.client]--
+	}
+}
+
+// evictOldestUnblockedLocked drops the tuple whose window ends first among
+// those not blocked, and reports whether it found one. Dropping it only
+// forgets fewer than loginAttemptLimit failures of that tuple.
+func (l *loginAttemptLimiter) evictOldestUnblockedLocked() bool {
+	var oldest loginAttemptKey
+	var oldestReset time.Time
+	found := false
+	for key, state := range l.attempts {
+		if state.attempts >= loginAttemptLimit {
+			continue
+		}
+		if !found || state.resetAt.Before(oldestReset) {
+			oldest, oldestReset, found = key, state.resetAt, true
+		}
+	}
+	if found {
+		l.deleteLocked(oldest)
+	}
+	return found
+}
+
+func (l *loginAttemptLimiter) retryDelayLocked(now time.Time) time.Duration {
+	if l.nextExpiry.IsZero() {
+		return loginAttemptWindow
+	}
+	return positiveRetryDelay(l.nextExpiry.Sub(now))
 }
 
 func (l *loginAttemptLimiter) pruneExpiredLocked(now time.Time) {
 	nextExpiry := time.Time{}
 	for key, state := range l.attempts {
 		if !now.Before(state.resetAt) {
-			delete(l.attempts, key)
+			l.deleteLocked(key)
 			continue
 		}
 		if nextExpiry.IsZero() || state.resetAt.Before(nextExpiry) {
