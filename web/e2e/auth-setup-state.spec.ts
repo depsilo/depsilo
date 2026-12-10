@@ -434,16 +434,16 @@ test('the local token command names a listener that 127.0.0.1 does not reach', a
 for (const labels of [
   {
     locale: 'zh' as const, advanced: '高级设置',
-    summary: '端口 23333 · 13 个生态 · 默认上游优先使用中国大陆镜像',
-    hint: '多数生态的默认上游以中国大陆镜像为首选、官方源为备用，可在“配置上游源”中修改。',
+    summary: '端口 23333 · 13 个生态 · 自动选择上游与缓存容量',
+    hint: '只有官方源的响应速度达到镜像的两倍以上时才改用官方源',
   },
   {
     locale: 'en' as const, advanced: 'Advanced settings',
-    summary: 'Port 23333 · 13 ecosystems · default upstreams prefer mainland-China mirrors',
-    hint: 'For most ecosystems the default upstreams put a mainland-China mirror first and the official registry second; change them under “Configure upstreams”.',
+    summary: 'Port 23333 · 13 ecosystems · automatic upstreams and cache size',
+    hint: 'keeps the mirror unless the official source answers at least twice as fast',
   },
 ]) {
-  test(`the collapsed advanced settings say which mirrors the defaults prefer in ${labels.locale}`, async ({ page }) => {
+  test(`the collapsed advanced settings say how the defaults pick upstreams in ${labels.locale}`, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 800 })
     await setUiPreferences(page, 'light', labels.locale)
     await mockAdminApi(page, {
@@ -452,7 +452,8 @@ for (const labels of [
 
     await page.goto('/admin')
     const advanced = page.locator('summary').filter({ hasText: labels.advanced })
-    await expect(page.locator('details')).not.toHaveAttribute('open', '')
+    const advancedDetails = page.locator('details').filter({ has: advanced })
+    await expect(advancedDetails).not.toHaveAttribute('open', '')
     // The whole line is readable while collapsed, even on a narrow screen.
     const summaryLine = advanced.getByText(labels.summary, { exact: true })
     await expect(summaryLine).toBeVisible()
@@ -460,7 +461,7 @@ for (const labels of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 
     await advanced.click()
-    await expect(page.locator('details')).toContainText(labels.hint)
+    await expect(advancedDetails).toContainText(labels.hint)
   })
 }
 
@@ -473,8 +474,9 @@ test('single-page setup passes axe with advanced settings exposed', async ({ pag
   await page.goto('/admin')
   await expect(page.getByRole('heading', { name: '初始化 Depsilo' })).toBeVisible()
   await expect(page.getByRole('note')).toBeVisible()
-  await page.locator('summary').filter({ hasText: '高级设置' }).click()
-  await expect(page.locator('details')).toHaveAttribute('open', '')
+  const advanced = page.locator('summary').filter({ hasText: '高级设置' })
+  await advanced.click()
+  await expect(page.locator('details').filter({ has: advanced })).toHaveAttribute('open', '')
 
   const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
   expect(result.violations).toEqual([])
@@ -496,22 +498,23 @@ test('single-page setup submits secure defaults and recovers after a reconnect t
         admin: { username: string; password: string }
         ecosystems: Record<string, {
           enabled: boolean
+          builtin_upstreams: boolean
           upstreams: Array<{ name: string; url: string; priority: number }>
         }>
+        cache: { max_size_gb: number }
+        egress: { upstream_proxy: string }
       }
       expect(body.server.port).toBe(24444)
       expect(body.storage.path).toBe('./data/cache')
       expect(body.admin).toEqual({ username: 'admin', password: 'Tr0ub4dor&Correct' })
-      expect(body.ecosystems.npm.enabled).toBe(true)
-      expect(body.ecosystems.npm.upstreams.length).toBeGreaterThan(0)
-      for (const expected of [
-        { ecosystem: 'cargo', index: 0, upstream: { name: 'rsproxy', url: 'https://rsproxy.cn/index/', priority: 1 } },
-        { ecosystem: 'maven', index: 1, upstream: { name: 'central', url: 'https://repo.maven.apache.org/maven2/', priority: 2 } },
-        { ecosystem: 'rubygems', index: 0, upstream: { name: 'tuna', url: 'https://mirrors.tuna.tsinghua.edu.cn/rubygems/', priority: 1 } },
-        { ecosystem: 'composer', index: 0, upstream: { name: 'aliyun', url: 'https://mirrors.aliyun.com/composer/', priority: 1 } },
-      ]) {
-        expect(body.ecosystems[expected.ecosystem].upstreams[expected.index]).toEqual(expected.upstream)
+      // Untouched built-ins are kept current by Depsilo instead of being
+      // copied into the configuration; Helm, which has none, stays off.
+      for (const ecosystem of ['pypi', 'apt', 'npm', 'go', 'cargo', 'maven', 'rubygems', 'composer', 'nuget', 'conda', 'cran', 'alpine', 'huggingface']) {
+        expect(body.ecosystems[ecosystem], ecosystem).toEqual({ enabled: true, builtin_upstreams: true, upstreams: [] })
       }
+      expect(body.ecosystems.helm).toEqual({ enabled: false, builtin_upstreams: false, upstreams: [] })
+      expect(body.cache).toEqual({ max_size_gb: 0 })
+      expect(body.egress).toEqual({ upstream_proxy: '' })
       return {
         status: 'ok',
         message: 'Configuration saved. Server restarting...',
@@ -537,7 +540,8 @@ test('single-page setup submits secure defaults and recovers after a reconnect t
   await expect(page.getByRole('heading', { name: '初始化 Depsilo' })).toBeVisible()
   await page.locator('summary').filter({ hasText: '高级设置' }).click()
   await page.getByLabel('端口').fill('24444')
-  await page.getByRole('button', { name: /npm.*2 个/i }).click()
+  await expect(page.locator('[data-setup-ecosystem="npm"] [data-setup-upstream-summary]')).toHaveText('自动：registry.npmmirror.com, registry.npmjs.org（官方）')
+  await page.getByRole('button', { name: '自定义 npm (Node.js) 的上游' }).click()
   await expect(page.getByRole('button', { name: '删除上游源 npmmirror' })).toBeVisible()
   await page.getByLabel('管理员密码').fill('Tr0ub4dor&Correct')
   await page.getByLabel('确认密码').fill('Tr0ub4dor&Correct')
@@ -562,6 +566,84 @@ test('single-page setup submits secure defaults and recovers after a reconnect t
   await page.clock.fastForward(1_500)
   await page.waitForTimeout(20)
   await expect(page.getByText('服务已就绪')).toBeVisible()
+})
+
+test('setup submits customized upstreams, a fixed cache size and an outbound proxy', async ({ page }) => {
+  let submitted: Record<string, unknown> | undefined
+  await mockAdminApi(page, {
+    'GET /api/v1/setup/status': { needs_setup: true, token_required: false, listen_port: 23333, token_command: 'depsilo setup token', config_exists: false, cache_automatic_size_gb: 93 },
+    'POST /api/v1/auth/login': { status: 401, body: { code: 'UNAUTHORIZED' } },
+    'POST /api/v1/setup/complete': async (request: Request) => {
+      submitted = request.postDataJSON() as Record<string, unknown>
+      return { status: 'ok', message: 'saved', reconnect_url: 'http://127.0.0.1:23333/', restart_strategy: 'supervisor_required' }
+    },
+  })
+
+  await page.goto('/admin')
+  await page.locator('summary').filter({ hasText: '高级设置' }).click()
+  await expect(page.getByLabel('缓存容量')).toHaveValue('automatic')
+  await expect(page.getByLabel('缓存容量').locator('option').first()).toHaveText('自动，当前约 93 GB')
+  await page.getByLabel('缓存容量').selectOption('fixed')
+  await page.getByLabel('容量（GB）').fill('120')
+  await page.locator('summary').filter({ hasText: '出站代理（可选）' }).click()
+  await page.getByLabel('代理地址').fill('http://127.0.0.1:7890')
+
+  // A row added beside the PyPI built-ins keeps them; editing an npm built-in replaces them.
+  await page.getByRole('button', { name: '自定义 PyPI (pip) 的上游' }).click()
+  await page.getByRole('button', { name: '添加上游' }).click()
+  const pypiRows = page.locator('#setup-pypi-upstreams')
+  await pypiRows.getByLabel('上游名称').last().fill('campus')
+  await pypiRows.getByLabel('上游 URL').last().fill('https://pypi.campus.example/')
+  await expect(page.locator('[data-setup-ecosystem="pypi"] [data-setup-upstream-summary]')).toContainText('另加 1 个')
+  await page.getByRole('button', { name: '自定义 npm (Node.js) 的上游' }).click()
+  await page.locator('#setup-npm-upstreams').getByLabel('优先级').first().fill('1')
+  await expect(page.locator('[data-setup-ecosystem="npm"] [data-setup-upstream-summary]')).toHaveText('2 个上游')
+
+  // A Hugging Face host other than huggingface.co that receives tokens is warned about.
+  await page.getByRole('button', { name: '自定义 Hugging Face 的上游' }).click()
+  const hfRows = page.locator('#setup-huggingface-upstreams')
+  await expect(page.locator('[data-setup-hf-token-note]')).toBeVisible()
+  await hfRows.getByRole('checkbox').first().check()
+  await expect(hfRows.locator('[data-setup-trust-warning]')).toHaveCount(1)
+  await hfRows.getByRole('checkbox').first().uncheck()
+
+  // Helm has no built-in repository: enabling it asks for one.
+  await page.getByRole('button', { name: 'Helm (Kubernetes)' }).click()
+  await page.getByLabel('管理员密码').fill('Tr0ub4dor&Correct')
+  await page.getByLabel('确认密码').fill('Tr0ub4dor&Correct')
+  await page.getByRole('button', { name: '完成初始化' }).click()
+  await expect(page.getByRole('alert')).toHaveText('请添加 Helm (Kubernetes) 需要提供的仓库，或关闭 Helm (Kubernetes)。')
+  const helmRows = page.locator('#setup-helm-upstreams')
+  await helmRows.getByRole('button', { name: '添加上游' }).click()
+  await helmRows.getByLabel('上游名称').fill('charts')
+  await helmRows.getByLabel('上游 URL').fill('https://charts.example.test')
+  await page.getByRole('button', { name: '完成初始化' }).click()
+
+  await expect(page.locator('[data-setup-state]')).toHaveAttribute('data-setup-state', 'restart-required')
+  const body = submitted as {
+    ecosystems: Record<string, { enabled: boolean; builtin_upstreams: boolean; upstreams: Array<Record<string, unknown>> }>
+    cache: unknown
+    egress: unknown
+  }
+  expect(body.cache).toEqual({ max_size_gb: 120 })
+  expect(body.egress).toEqual({ upstream_proxy: 'http://127.0.0.1:7890' })
+  expect(body.ecosystems.pypi).toEqual({
+    enabled: true, builtin_upstreams: true,
+    upstreams: [{ name: 'campus', url: 'https://pypi.campus.example/', priority: 10 }],
+  })
+  expect(body.ecosystems.npm).toEqual({
+    enabled: true, builtin_upstreams: false,
+    upstreams: [
+      { name: 'npmmirror', url: 'https://registry.npmmirror.com', priority: 1 },
+      { name: 'official', url: 'https://registry.npmjs.org', priority: 10 },
+    ],
+  })
+  expect(body.ecosystems.helm).toEqual({
+    enabled: true, builtin_upstreams: false,
+    upstreams: [{ name: 'charts', url: 'https://charts.example.test', priority: 10 }],
+  })
+  // Trust toggled back to its built-in value leaves the built-ins untouched.
+  expect(body.ecosystems.huggingface).toEqual({ enabled: true, builtin_upstreams: true, upstreams: [] })
 })
 
 test('setup that needs a manual restart reports success and waits for the operator', async ({ page }) => {

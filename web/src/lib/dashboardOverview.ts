@@ -265,7 +265,7 @@ export type UpstreamHealthCheck = 'unavailable' | 'slow'
 export interface UpstreamHealthStatus extends DashboardUpstream {
   /** Persisted IDs identify objects. Unidentified legacy rows stay separate. */
   key: string
-  state: 'healthy' | 'slow' | 'unavailable'
+  state: 'healthy' | 'slow' | 'unavailable' | 'standby'
   checks: UpstreamHealthCheck[]
 }
 
@@ -274,6 +274,9 @@ export interface UpstreamHealthStatus extends DashboardUpstream {
  * Names are labels, not identity: several ecosystems can each have "official".
  * Both checks remain visible when an unavailable upstream also has a high
  * latency average. The average is an EMA, not the selected statistics window.
+ * An Upstream that is not in use is a standby: its problems raise no check,
+ * so an official source a mainland instance does not use never needs
+ * attention.
  */
 export function buildUpstreamHealth(upstreams: DashboardUpstream[]): UpstreamHealthStatus[] {
   const objects = new Map<string, UpstreamHealthStatus>()
@@ -281,6 +284,10 @@ export function buildUpstreamHealth(upstreams: DashboardUpstream[]): UpstreamHea
     const key = Number.isSafeInteger(upstream.id) && upstream.id > 0
       ? `upstream:${upstream.id}` : `unidentified:${index}`
     if (objects.has(key)) continue
+    if (upstream.in_use === false) {
+      objects.set(key, { ...upstream, key, state: 'standby', checks: [] })
+      continue
+    }
     const checks: UpstreamHealthCheck[] = []
     if (!upstream.healthy) checks.push('unavailable')
     // Match the one-second threshold in upstreamStatus, independently from
@@ -294,7 +301,7 @@ export function buildUpstreamHealth(upstreams: DashboardUpstream[]): UpstreamHea
     })
   }
   return [...objects.values()].sort((a, b) => {
-    const priority = { unavailable: 0, slow: 1, healthy: 2 }
+    const priority = { unavailable: 0, slow: 1, healthy: 2, standby: 3 }
     return priority[a.state] - priority[b.state] || a.id - b.id
   })
 }

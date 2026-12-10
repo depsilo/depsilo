@@ -364,7 +364,9 @@ export function groupUpstreamFleet(
       const ordered = upstreams.toSorted((a, b) => (
         (priority.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (priority.get(b.id) ?? Number.MAX_SAFE_INTEGER) || a.id - b.id
       ))
-      const primary = ordered.find(upstream => upstream.state !== 'unavailable')
+      // The member in use answers for the group; a standby only when none is.
+      const primary = ordered.find(upstream => upstream.state !== 'unavailable' && upstream.state !== 'standby')
+        ?? ordered.find(upstream => upstream.state !== 'unavailable')
       return {
         ecosystem,
         upstreams: ordered,

@@ -15,6 +15,7 @@ import { isEcosystemType } from '@/lib/ecosystemTypes'
 import { ecosystemLabel } from '@/admin/operatorEcosystems'
 import type { UpstreamFailure, UpstreamProxySource } from '@/lib/adminApi.types'
 import { DEGRADED_LATENCY_MS, upstreamStatus } from '@/lib/upstreamStatus'
+import { priorityTiers, upstreamRole } from '@/lib/upstreamGroups'
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -40,6 +41,16 @@ export interface UpstreamItem {
   failure?: UpstreamFailure | null
   /** Admin only: where the effective proxy comes from. */
   proxySource?: UpstreamProxySource
+  /** Whether the Upstream carries traffic now; absent when the server did not say. */
+  inUse?: boolean
+  /** Admin only: Depsilo keeps the row equal to the release's built-in. */
+  builtin?: boolean
+  /** Admin only: the official source of a built-in. */
+  official?: boolean
+  /** Admin only: the Upstream receives the credentials clients send. */
+  forwardCredentials?: boolean
+  /** Admin only: the APT repositories the Upstream serves; empty serves all. */
+  repos?: string[]
 }
 
 // ── Heartbeat bar ──────────────────────────────────────────────────
@@ -302,6 +313,7 @@ function UpstreamRow({
 }) {
   const { t } = useTranslation()
   const status = upstreamStatus(upstream)
+  const role = upstreamRole(upstream)
   const hasActions = actions !== undefined && actions !== null && actions !== false
   // A failed upstream's average includes the time its failed attempts took,
   // which is not a response latency.
@@ -324,11 +336,22 @@ function UpstreamRow({
       style={{ color: 'var(--muted-foreground)' }}
     >
       {operational ? t('monitor.averageLatency', { value: latency }) : latency}
+      {role && (
+        <span
+          data-upstream-role={role}
+          className="ml-2 rounded-sm border px-1.5 py-px text-[11px] font-medium"
+          style={role === 'in_use'
+            ? { borderColor: 'var(--brand)', color: 'var(--brand-text)' }
+            : { borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}
+        >
+          {t(`monitor.role.${role}`)}
+        </span>
+      )}
     </span>
   )
 
   return (
-    <div data-upstream-row data-upstream-status={status} className="min-w-0">
+    <div data-upstream-row data-upstream-status={status} data-upstream-in-use={role ? String(role === 'in_use') : undefined} className="min-w-0">
       {operational ? (
         <>
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
@@ -411,6 +434,10 @@ interface UpstreamGroupedPanelProps {
   upstreams: UpstreamItem[]
   renderActions?: (upstream: UpstreamItem) => React.ReactNode
   renderMetadata?: (upstream: UpstreamItem) => React.ReactNode
+  /** Rendered in an ecosystem's heading, such as Restore built-in Upstreams. */
+  renderGroupActions?: (adapter: string, items: UpstreamItem[]) => React.ReactNode
+  /** Splits each ecosystem into its priority groups and explains them. */
+  groupByPriority?: boolean
   variant?: 'plain' | 'cards'
   minColumnWidth?: number
   layout?: 'tiles' | 'adaptive'
@@ -420,6 +447,8 @@ export function UpstreamGroupedPanel({
   upstreams,
   renderActions,
   renderMetadata,
+  renderGroupActions,
+  groupByPriority = false,
   variant = 'plain',
   minColumnWidth = 360,
   layout = 'tiles',
@@ -561,6 +590,7 @@ export function UpstreamGroupedPanel({
                   >
                     {!isOperational && <>{t('monitor.historySummary', { count: checkCount })} · </>}{t('monitor.healthySummary', { healthy: healthyCount, total: items.length })}
                   </span>
+                  {renderGroupActions?.(adapter, items)}
                 </div>
                 <div
                   data-upstream-item-grid={usesAdaptiveItemGrid ? 'auto-fill' : 'stack'}
@@ -572,16 +602,30 @@ export function UpstreamGroupedPanel({
                     minWidth: 0,
                   } : undefined}
                 >
-                  {items.map((u) => (
-                    <UpstreamRow
-                      key={u.id ?? `${u.adapter}:${u.name}:${u.url ?? ''}`}
-                      upstream={u}
-                      actions={renderActions?.(u)}
-                      metadata={renderMetadata?.(u)}
-                      operational={isOperational}
-                      historyReady={u.id === undefined || upstreams.find(item => item.id === u.id)?.beats !== undefined || isLatencySuccess}
-                    />
-                  ))}
+                  {(groupByPriority ? priorityTiers(items) : [{ priority: 0, members: items }]).flatMap((tier) => [
+                    // A priority group of several members is explained once,
+                    // across the whole row, before its members.
+                    ...(groupByPriority && tier.members.length > 1 ? [(
+                      <p
+                        key={`tier-${tier.priority}`}
+                        data-upstream-tier-caption={tier.priority}
+                        className="text-[12px] leading-5"
+                        style={{ color: 'var(--muted-foreground)', gridColumn: '1 / -1' }}
+                      >
+                        {t('upstreams.groupCaption', { priority: tier.priority })}
+                      </p>
+                    )] : []),
+                    ...tier.members.map((u) => (
+                      <UpstreamRow
+                        key={u.id ?? `${u.adapter}:${u.name}:${u.url ?? ''}`}
+                        upstream={u}
+                        actions={renderActions?.(u)}
+                        metadata={renderMetadata?.(u)}
+                        operational={isOperational}
+                        historyReady={u.id === undefined || upstreams.find(item => item.id === u.id)?.beats !== undefined || isLatencySuccess}
+                      />
+                    )),
+                  ])}
                 </div>
               </section>
             )

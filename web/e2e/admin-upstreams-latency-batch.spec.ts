@@ -20,6 +20,11 @@ const upstreams: AdminUpstream[] = Array.from({ length: 27 }, (_, index) => ({
   worker_running: true,
   proxy_source: '',
   last_failure: null,
+  repos: [],
+  forward_credentials: false,
+  builtin: false,
+  official: false,
+  in_use: index === 0,
   created_at: '2026-07-10T00:00:00Z',
   updated_at: '2026-07-10T00:00:00Z',
 }))

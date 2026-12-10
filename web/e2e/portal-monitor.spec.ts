@@ -185,6 +185,29 @@ test('Monitor shows an upstream nothing has measured as not yet observed, not he
   await expect(page.getByText('1/2 healthy')).toBeVisible()
 })
 
+test('Monitor marks the upstream in use and the standby beside it', async ({ page }) => {
+  await setUiPreferences(page, 'light', 'en')
+  await mockAdminApi(page, {
+    'GET /api/v1/stats': {
+      service: { status: 'healthy', offline: false },
+      week: { total_requests: 0, hit_count: 0, hit_rate: 0, bytes_saved: 0 },
+      upstreams: [
+        { id: 1, name: 'goproxy-cn', adapter: 'go', url: 'https://goproxy.cn', healthy: true, avg_latency_ms: 90, success_rate: 1, has_observations: true, in_use: true },
+        { id: 2, name: 'official', adapter: 'go', url: 'https://proxy.golang.org', healthy: false, avg_latency_ms: 0, success_rate: 0, has_observations: true, in_use: false },
+      ],
+    },
+  })
+
+  await page.goto('/monitor')
+
+  const inUse = page.locator('[data-upstream-row][data-upstream-in-use="true"]')
+  await expect(inUse).toContainText('goproxy-cn')
+  await expect(inUse.locator('[data-upstream-role="in_use"]')).toHaveText('In use')
+  const standby = page.locator('[data-upstream-row][data-upstream-in-use="false"]')
+  await expect(standby).toContainText('official')
+  await expect(standby.locator('[data-upstream-role="standby"]')).toHaveText('Standby')
+})
+
 function probeSeries(values: Array<number | false>) {
   return values.map((value, index) => ({
     time: new Date(Date.UTC(2026, 6, 28, 8, index * 30)).toISOString(),

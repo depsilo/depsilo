@@ -23,10 +23,12 @@ import { useAppToast } from '@/components/Toast'
 import { UpstreamGroupedPanel, type UpstreamItem } from '@/components/UpstreamCard'
 import AdminPage from '@/admin/components/AdminPage'
 import StaleDataNotice from '@/admin/components/StaleDataNotice'
-import { standardUpstreamEcosystems } from '@/admin/operatorEcosystems'
 import { usePrincipal } from '@/hooks/usePrincipal'
 import { getApiError } from '@/lib/apiError'
 import { upstreamStatus } from '@/lib/upstreamStatus'
+import { forwardsCredentialsToThirdParty, defaultForwardCredentials, missingBuiltins, needsAttention, parseRepos, upstreamBadges, validRepos } from '@/lib/upstreamGroups'
+import { setupUpstreamDefaults } from '@/lib/generated/setupUpstreamDefaults'
+import { ecosystemLabel, standardUpstreamEcosystems } from '@/admin/operatorEcosystems'
 import {
   createUpstreamRuntimeModel,
   type RuntimeCheckOutcome,
@@ -48,6 +50,7 @@ interface UpstreamFieldErrors {
   name?: string
   url?: string
   proxy?: string
+  repos?: string
 }
 
 interface BulkCheckSummary {
@@ -63,6 +66,13 @@ const emptyForm = (ecosystem: string): UpstreamMutationRequest => ({
   probe_mode: 'active', probe_interval: '30m', via: '',
 })
 
+// The built-in Upstream names of each ecosystem, for Restore built-in upstreams.
+const builtInNames = new Map<string, string[]>(
+  setupUpstreamDefaults.map(({ key, upstreams }) => [key, upstreams.map(upstream => upstream.name)]),
+)
+
+type SaveConfirmation = 'detach' | 'trust'
+
 function isHTTPURL(value: string, originOnly = false): boolean {
   try {
     const parsed = new URL(value)
@@ -72,6 +82,15 @@ function isHTTPURL(value: string, originOnly = false): boolean {
   } catch {
     return false
   }
+}
+
+// Whether an edit changes where a built-in points or what it is trusted with,
+// which makes it the operator's row (the server clears builtin).
+function identityChanged(saved: AdminUpstream, next: UpstreamMutationRequest): boolean {
+  const nextTrust = next.forward_credentials ?? defaultForwardCredentials(next.url)
+  return saved.name !== next.name || saved.url !== next.url || saved.priority !== next.priority
+    || (saved.adapter_type === 'apt' && (saved.repos ?? []).join(',') !== (next.repos ?? []).join(','))
+    || (saved.adapter_type === 'huggingface' && saved.forward_credentials !== nextTrust)
 }
 
 function upstreamEndpointLabel(value: string): string {
@@ -131,6 +150,10 @@ export default function Upstreams() {
   const [form, setForm] = useState<UpstreamMutationRequest>(() => emptyForm(''))
   const [deleteTarget, setDeleteTarget] = useState<AdminUpstream | null>(null)
   const [fieldErrors, setFieldErrors] = useState<UpstreamFieldErrors>({})
+  // APT repositories as typed; parsed on save.
+  const [reposText, setReposText] = useState('')
+  // Warnings shown on the first save that the next save confirms.
+  const [confirmations, setConfirmations] = useState<SaveConfirmation[]>([])
 
   // Manual check state
   const [checking, setChecking] = useState(false)
@@ -215,6 +238,11 @@ export default function Upstreams() {
     workerRunning: item.worker_running,
     failure: item.last_failure,
     proxySource: item.proxy_source,
+    inUse: item.in_use,
+    builtin: item.builtin,
+    official: item.official,
+    forwardCredentials: item.forward_credentials,
+    repos: item.repos,
   })), [allUpstreams])
 
   // Fake-IP DNS affects every upstream at once; explain it once for the page.
@@ -235,7 +263,7 @@ export default function Upstreams() {
     { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' },
   ), [i18n.language])
   const visibleUpstreams = useMemo(() => upstreamItems.filter((item) => {
-    const matchesStatus = statusFilter === 'all' || (statusFilter === 'attention' ? ['failed', 'degraded'].includes(upstreamStatus(item)) : upstreamStatus(item) === statusFilter)
+    const matchesStatus = statusFilter === 'all' || (statusFilter === 'attention' ? needsAttention(item) : upstreamStatus(item) === statusFilter)
     if (!matchesStatus) return false
     if (!normalizedSearch) return true
     return [
@@ -292,6 +320,19 @@ export default function Upstreams() {
     },
   })
 
+  const restoreMutation = useMutation({
+    onMutate: cancelListRead,
+    mutationFn: (adapterType: string) => adminApi.restoreBuiltinUpstreams(adapterType),
+    onSuccess: (_, adapterType) => {
+      setBulkCheckSummary(null)
+      void refetch()
+      toast.show({ tone: 'success', message: t('upstreams.restoredBuiltin', { ecosystem: ecosystemLabel(adapterType) }) })
+    },
+    onError: (restoreError) => {
+      toast.show({ tone: 'danger', message: t('upstreams.restoreBuiltinFailed', { reason: upstreamErrorMessage(restoreError, t) }) })
+    },
+  })
+
   function removeCheckFailure(id: number) {
     setCheckRecords(current => current.filter(record => record.upstream.id !== id))
     setCheckFailures((current) => {
@@ -307,6 +348,8 @@ export default function Upstreams() {
     setEditId(null)
     setForm(emptyForm(''))
     setFieldErrors({})
+    setReposText('')
+    setConfirmations([])
   }
 
   function closeDeleteDialog() {
@@ -328,8 +371,10 @@ export default function Upstreams() {
     if (!runtime) return
     updateMutation.reset()
     setFieldErrors({})
+    setConfirmations([])
     setEditId(runtime.id)
-    setForm({ adapter_type: runtime.adapter_type, name: runtime.name, url: runtime.url, proxy: runtime.proxy, priority: runtime.priority, probe_mode: runtime.probe_mode, probe_interval: normalizeProbeInterval(runtime.probe_interval), via: runtime.via ?? '' })
+    setForm({ adapter_type: runtime.adapter_type, name: runtime.name, url: runtime.url, proxy: runtime.proxy, priority: runtime.priority, probe_mode: runtime.probe_mode, probe_interval: normalizeProbeInterval(runtime.probe_interval), via: runtime.via ?? '', forward_credentials: runtime.forward_credentials })
+    setReposText((runtime.repos ?? []).join(', '))
     setDialogOpen(true)
   }
 
@@ -350,6 +395,10 @@ export default function Upstreams() {
       proxy: form.proxy.trim(),
       via: (form.via ?? '').trim(),
     }
+    // Repositories belong to APT and client-token trust to Hugging Face.
+    delete normalized.repos
+    if (normalized.adapter_type === 'apt') normalized.repos = parseRepos(reposText)
+    if (normalized.adapter_type !== 'huggingface') delete normalized.forward_credentials
     const nextErrors: UpstreamFieldErrors = {}
     if (!normalized.name) nextErrors.name = t('upstreams.nameRequired')
     else if (utf8ByteLength(normalized.name) > 128) {
@@ -357,8 +406,21 @@ export default function Upstreams() {
     }
     if (!isHTTPURL(normalized.url, true)) nextErrors.url = t('upstreams.invalidUrl')
     if (normalized.proxy && !isHTTPURL(normalized.proxy)) nextErrors.proxy = t('upstreams.invalidProxy')
+    if (normalized.repos && !validRepos(normalized.repos)) nextErrors.repos = t('upstreams.invalidRepos')
     setFieldErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
+    // A built-in whose identity changes becomes the operator's, and a host
+    // other than huggingface.co that receives client tokens sees them: both
+    // are confirmed by a second save.
+    const needed: SaveConfirmation[] = []
+    if (saved?.builtin && identityChanged(saved, normalized)) needed.push('detach')
+    const trusted = normalized.forward_credentials ?? defaultForwardCredentials(normalized.url)
+    if (normalized.adapter_type === 'huggingface' && forwardsCredentialsToThirdParty(normalized.url, trusted)
+      && (!saved || !saved.forward_credentials || saved.url !== normalized.url)) needed.push('trust')
+    if (needed.some(confirmation => !confirmations.includes(confirmation))) {
+      setConfirmations(needed)
+      return
+    }
     setForm(normalized)
     if (editId !== null) updateMutation.mutate({ id: editId, request: normalized })
     else createMutation.mutate(normalized)
@@ -745,9 +807,39 @@ export default function Upstreams() {
               <UpstreamGroupedPanel
                 upstreams={visibleUpstreams}
                 layout="adaptive"
+                groupByPriority
+                renderGroupActions={canWrite ? (adapter) => {
+                  const missing = missingBuiltins(builtInNames.get(adapter) ?? [], upstreamItems.filter(item => item.adapter === adapter))
+                  if (missing.length === 0) return null
+                  return (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="min-h-[40px] text-[13px]"
+                      data-upstream-restore={adapter}
+                      aria-label={t('upstreams.restoreBuiltinNamed', { ecosystem: ecosystemLabel(adapter), count: missing.length })}
+                      disabled={restoreMutation.isPending}
+                      onClick={() => restoreMutation.mutate(adapter)}
+                    >
+                      <Icon name="undo" size="sm" />
+                      {t('upstreams.restoreBuiltin')}
+                    </Button>
+                  )
+                } : undefined}
                 renderMetadata={(upstream) => (
                   <div className="space-y-2 text-[13px] leading-relaxed">
+                    {upstreamBadges({ ...upstream, inUse: undefined }).length > 0 && (
+                      <div data-upstream-badges className="flex flex-wrap gap-1.5">
+                        {upstreamBadges({ ...upstream, inUse: undefined }).map(badge => (
+                          <span key={badge} data-upstream-badge={badge} className="rounded-sm border border-[var(--border)] px-1.5 py-px text-[11px] font-medium" style={{ color: badge === 'forwards_credentials' ? 'var(--warn-text)' : 'var(--muted-foreground)' }}>
+                            {t(`upstreams.badge.${badge}`)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                     <p className="break-all font-mono text-[12px]" title={upstreamEndpointLabel(upstream.url ?? '')}>{upstreamEndpointLabel(upstream.url ?? '')}</p>
+                    {upstream.repos && upstream.repos.length > 0 && <p data-upstream-repos>{t('upstreams.reposValue', { repos: upstream.repos.join(', ') })}</p>}
                     {upstream.failure && upstreamStatus(upstream) === 'failed' && <FailureReason failure={upstream.failure} proxySource={upstream.proxySource} short={sharedFakeIP} />}
                     <div className="flex flex-wrap gap-x-4 gap-y-1">
                       <span>{t('upstreams.priorityValue', { priority: upstream.priority ?? 1 })}</span>
@@ -907,6 +999,42 @@ export default function Upstreams() {
                   {(fieldErrors.url) && <FieldError match>{fieldErrors.url}</FieldError>}
                   {npmURLChanged && <FieldDescription data-npm-source-change>{t('upstreams.npmSourceChangeHint')}</FieldDescription>}
                 </Field>
+                {form.adapter_type === 'apt' && (
+                  <Field invalid={Boolean(fieldErrors.repos)}>
+                    <FieldLabel>{t('upstreams.repos')}</FieldLabel>
+                    <Input aria-invalid={Boolean(fieldErrors.repos) || undefined} className="font-mono"
+                      value={reposText}
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      placeholder="debian, debian-security"
+                      onChange={(event) => {
+                        setReposText(event.target.value)
+                        setFieldErrors((current) => ({ ...current, repos: undefined }))
+                      }}
+                    />
+                    {(fieldErrors.repos) ? <FieldError match>{fieldErrors.repos}</FieldError> : <FieldDescription>{t('upstreams.reposHint')}</FieldDescription>}
+                  </Field>
+                )}
+                {form.adapter_type === 'huggingface' && (
+                  <Field>
+                    <label className="flex min-h-[40px] items-center gap-2 text-[13px]" style={{ color: 'var(--foreground)' }}>
+                      <input
+                        type="checkbox"
+                        className="size-4"
+                        data-upstream-forward-credentials
+                        checked={form.forward_credentials ?? defaultForwardCredentials(form.url)}
+                        onChange={(event) => {
+                          setForm({ ...form, forward_credentials: event.target.checked })
+                          setConfirmations([])
+                        }}
+                      />
+                      {t('upstreams.forwardCredentials')}
+                    </label>
+                    {forwardsCredentialsToThirdParty(form.url, form.forward_credentials ?? defaultForwardCredentials(form.url))
+                      ? <p role="note" data-upstream-trust-warning className="text-[13px] leading-relaxed" style={{ color: 'var(--warn-text)' }}>{t('upstreams.forwardCredentialsWarning')}</p>
+                      : <FieldDescription>{t('upstreams.forwardCredentialsHint')}</FieldDescription>}
+                  </Field>
+                )}
                 <Field invalid={Boolean(fieldErrors.proxy)}>
                   <FieldLabel>{t('upstreams.httpProxy')}</FieldLabel>
                   <Input aria-invalid={Boolean(fieldErrors.proxy) || undefined} className="font-mono"
@@ -972,6 +1100,17 @@ export default function Upstreams() {
                 </div>
               </fieldset>
 
+              {saved?.builtin && !confirmations.includes('detach') && identityChanged(saved, { ...form, name: form.name.trim(), url: form.url.trim(), repos: form.adapter_type === 'apt' ? parseRepos(reposText) : undefined }) && (
+                <p role="note" data-upstream-detach-hint className="text-[13px] leading-relaxed" style={{ color: 'var(--muted-foreground)' }}>{t('upstreams.detachWarning')}</p>
+              )}
+              {confirmations.length > 0 && (
+                <Alert variant="warning" data-upstream-save-confirmation>
+                  <AlertDescription>
+                    {confirmations.includes('detach') && <p>{t('upstreams.detachWarning')}</p>}
+                    {confirmations.includes('trust') && <p>{t('upstreams.forwardCredentialsWarning')}</p>}
+                  </AlertDescription>
+                </Alert>
+              )}
               {saveError && (
                 <Alert variant={"destructive"}><AlertDescription>{upstreamErrorMessage(saveError, t)}</AlertDescription></Alert>
               )}
@@ -991,7 +1130,10 @@ export default function Upstreams() {
                   aria-busy={isSaving || undefined}
                   disabled={isSaving || !canWrite}
                 >
-                  {isSaving ? t('saving') : t('save')}
+                  {isSaving ? t('saving')
+                    : confirmations.includes('trust') ? t('upstreams.forwardCredentialsConfirm')
+                    : confirmations.includes('detach') ? t('upstreams.detachConfirm')
+                    : t('save')}
                 </Button>
               </div>
             </form>
@@ -1011,6 +1153,11 @@ export default function Upstreams() {
                     ecosystem: deleteTarget.adapter_type,
                   })}
                 </p>
+                {deleteTarget.builtin && (
+                  <p data-upstream-delete-builtin className="text-[14px] leading-6" style={{ color: 'var(--muted-foreground)' }}>
+                    {t('upstreams.deleteBuiltinWarning')}
+                  </p>
+                )}
                 <dl className="space-y-2 border-y border-[var(--border)] py-3 text-[12px]">
                   <div className="flex min-w-0 items-start justify-between gap-4">
                     <dt style={{ color: 'var(--muted-foreground)' }}>{t('upstreams.url')}</dt>

@@ -15,6 +15,7 @@ import type {
   DockerBootstrapState,
   AdminUpstreamLatenciesResponse,
   AdminUpstreamListResponse,
+  RestoreBuiltinUpstreamsRequest,
   AdminUpstreamUpdateListResponse,
   AdminUpstreamUpdateQuery,
   AdminUser,
@@ -236,6 +237,7 @@ export const adminApi = {
   createUpstream: (data: UpstreamMutationRequest) => api.post<AdminUpstream>('/admin/upstreams', data),
   updateUpstream: (id: number, data: UpstreamMutationRequest) => api.put<AdminUpstream>(`/admin/upstreams/${id}`, data),
   deleteUpstream: (id: number) => api.delete<DeleteUpstreamResponse>(`/admin/upstreams/${id}`),
+  restoreBuiltinUpstreams: (adapterType: string) => api.post<AdminUpstreamListResponse>('/admin/upstreams/restore-builtin', { adapter_type: adapterType } satisfies RestoreBuiltinUpstreamsRequest),
   checkUpstream: (id: number) => api.post<CheckUpstreamResponse>(`/admin/upstreams/${id}/check`),
   getCascadeInfo: (options: ApiGetOptions = {}) => api.get<AdminCascadeInfo>('/admin/cascade', options),
   getCascadeConfig: (options: ApiGetOptions = {}) => api.get<AdminCascadeConfigState>('/admin/cascade/config', options),
@@ -350,6 +352,8 @@ export interface SetupRequired {
   tokenCommand: string
   /** A configuration file already exists and setup will replace it. */
   configExists: boolean
+  /** The automatic cache size, in GiB, on the default cache disk; null when the server does not report it. */
+  cacheAutomaticSizeGB: number | null
 }
 
 export type SetupDecision = { kind: 'configured' } | SetupRequired
@@ -374,12 +378,14 @@ function decodeSetupStatus(value: unknown): SetupDecision {
     throw new TypeError('Invalid setup status response')
   }
   if (typeof status.config_exists !== 'boolean') throw new TypeError('Invalid setup status response')
+  const automaticSize = status.cache_automatic_size_gb
   return {
     kind: 'setup-required',
     tokenRequired: status.token_required,
     listenPort: port,
     tokenCommand: command,
     configExists: status.config_exists,
+    cacheAutomaticSizeGB: typeof automaticSize === 'number' && Number.isInteger(automaticSize) && automaticSize >= 0 ? automaticSize : null,
   }
 }
 

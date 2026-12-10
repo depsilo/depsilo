@@ -22,14 +22,18 @@ const pending = {
 }
 
 describe('setup status decoding', () => {
-  it('reads the listening port and the existing-configuration flag', async () => {
+  it('reads the listening port, the existing-configuration flag and the automatic cache size', async () => {
     expect(await decode({
       needs_setup: true, token_required: true, listen_port: 24646,
       token_command: 'depsilo setup token --port 24646 --host ::1', config_exists: true,
+      cache_automatic_size_gb: 120,
     })).toEqual({
       kind: 'setup-required', tokenRequired: true, listenPort: 24646,
       tokenCommand: 'depsilo setup token --port 24646 --host ::1', configExists: true,
+      cacheAutomaticSizeGB: 120,
     })
+    expect(await decode({ ...pending, cache_automatic_size_gb: -1 })).toMatchObject({ cacheAutomaticSizeGB: null })
+    expect(await decode(pending)).toMatchObject({ cacheAutomaticSizeGB: null })
     expect(await decode({ needs_setup: false, token_required: false, listen_port: 24646 }))
       .toEqual({ kind: 'configured' })
   })

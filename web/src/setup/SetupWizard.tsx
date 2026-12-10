@@ -8,16 +8,19 @@ import { Button } from '@/components/ui/button'
 import EcosystemIcon, { type EcosystemType } from '../components/EcosystemIcon'
 import Icon from '../components/Icon'
 import { Input } from '@/components/ui/input'
+import { NativeSelect } from '@/components/ui/native-select'
 import LangToggle from '../components/LangToggle'
 import Logo from '../components/Logo'
 import ThemeToggle from '../components/ThemeToggle'
 import { adminApi, authApi, setupApi, type SetupRequired } from '../lib/api'
+import type { SetupRequest } from '../lib/adminApi.types'
+import { defaultForwardCredentials, forwardsCredentialsToThirdParty, parseRepos, validRepos } from '../lib/upstreamGroups'
 import { adminLoginURL } from '../lib/adminLoginDestination'
 import { ldapBrowserCredentialsAllowed } from '../lib/ldapBrowserOrigin'
 import { passwordIssue, passwordLimits } from '../lib/passwordPolicy'
 import { writeLocalStorage } from '../lib/storage'
 import CodeBlock from '../portal/components/CodeBlock'
-import { ecosystemDefaults, type UpstreamDefault } from './defaults'
+import { BUILTIN_PRIORITY, ecosystemDefaults, setupEcosystemPayload, upstreamHost, type UpstreamDefault } from './defaults'
 
 interface SetupWizardProps {
   /** What GET /api/v1/setup/status reported for this instance. */
@@ -97,6 +100,12 @@ function usernameValid(username: string) {
   return /^[\p{L}\p{N}][\p{L}\p{N}._-]{2,63}$/u.test(username)
 }
 
+// A fixed cache size the server accepts, in whole GB.
+function validCacheSize(value: string) {
+  const size = Number(value)
+  return Number.isInteger(size) && size >= 1 && size <= 100000
+}
+
 function validHTTPURL(value: string) {
   try {
     const parsed = new URL(value)
@@ -124,16 +133,25 @@ export default function SetupWizard({ status }: SetupWizardProps) {
   const [adminPassword, setAdminPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [bootstrapToken, setBootstrapToken] = useState('')
+  // Every ecosystem with built-in Upstreams starts enabled; Helm ships none,
+  // so it starts off until the operator adds a chart repository.
   const [selectedEcosystems, setSelectedEcosystems] = useState<Set<string>>(
-    () => new Set(ecosystemDefaults.map((ecosystem) => ecosystem.key)),
+    () => new Set(ecosystemDefaults.filter((ecosystem) => ecosystem.upstreams.length > 0).map((ecosystem) => ecosystem.key)),
   )
   const [upstreams, setUpstreams] = useState<Record<string, UpstreamDefault[]>>(() => {
     const defaults: Record<string, UpstreamDefault[]> = {}
     for (const ecosystem of ecosystemDefaults) {
-      defaults[ecosystem.key] = ecosystem.upstreams.map((upstream) => ({ ...upstream }))
+      defaults[ecosystem.key] = ecosystem.upstreams.map((upstream) => ({
+        ...upstream,
+        repos: upstream.repos ? [...upstream.repos] : undefined,
+      }))
     }
     return defaults
   })
+  // 0 sizes the cache automatically at every start; a fixed size is typed.
+  const [cacheMode, setCacheMode] = useState<'automatic' | 'fixed'>('automatic')
+  const [cacheSizeGB, setCacheSizeGB] = useState(() => String(status.cacheAutomaticSizeGB || 20))
+  const [egressProxy, setEgressProxy] = useState('')
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [expandedEcosystem, setExpandedEcosystem] = useState<string | null>(null)
   const [attemptedSubmit, setAttemptedSubmit] = useState(false)
@@ -187,6 +205,12 @@ export default function SetupWizard({ status }: SetupWizardProps) {
   const storageError = attemptedSubmit && !storagePath.trim()
     ? t('setup.storage_path_error')
     : undefined
+  const cacheSizeError = attemptedSubmit && cacheMode === 'fixed' && !validCacheSize(cacheSizeGB)
+    ? t('setup.cache_size_error')
+    : undefined
+  const egressProxyError = attemptedSubmit && egressProxy.trim() && !validHTTPURL(egressProxy.trim())
+    ? t('setup.egress_proxy_error')
+    : undefined
 
   // The server refused the token: the field is enabled again in the same
   // render that marks it invalid, so move focus to it here.
@@ -214,21 +238,22 @@ export default function SetupWizard({ status }: SetupWizardProps) {
   }, [])
 
   const updateUpstream = useCallback(
-    (ecosystemKey: string, index: number, field: keyof UpstreamDefault, value: string | number) => {
+    (ecosystemKey: string, index: number, change: Partial<UpstreamDefault>) => {
       setUpstreams((previous) => {
         const list = [...(previous[ecosystemKey] || [])]
-        list[index] = { ...list[index], [field]: value }
+        // An edited row is the operator's: it is no longer marked official.
+        list[index] = { ...list[index], ...change, official: undefined }
         return { ...previous, [ecosystemKey]: list }
       })
     },
     [],
   )
 
+  // A row added beside the built-ins joins their group at the same priority.
   const addUpstream = useCallback((ecosystemKey: string) => {
     setUpstreams((previous) => {
       const list = [...(previous[ecosystemKey] || [])]
-      const priority = list.length > 0 ? Math.max(...list.map((upstream) => upstream.priority)) + 1 : 1
-      list.push({ name: '', url: '', priority })
+      list.push({ name: '', url: '', priority: BUILTIN_PRIORITY })
       return { ...previous, [ecosystemKey]: list }
     })
   }, [])
@@ -244,18 +269,23 @@ export default function SetupWizard({ status }: SetupWizardProps) {
   function firstConfigurationIssue() {
     if (port < 1 || port > 65535) return { message: t('setup.port_error') }
     if (!storagePath.trim()) return { message: t('setup.storage_path_error') }
+    if (cacheMode === 'fixed' && !validCacheSize(cacheSizeGB)) return { message: t('setup.cache_size_error') }
+    if (egressProxy.trim() && !validHTTPURL(egressProxy.trim())) return { message: t('setup.egress_proxy_error') }
     if (selectedEcosystems.size === 0) return { message: t('setup.ecosystem_required') }
 
     for (const ecosystem of selectedList) {
       const sources = upstreams[ecosystem.key] || []
-      if (sources.length === 0) {
+      const payload = setupEcosystemPayload(ecosystem.upstreams, sources)
+      if (!payload.builtin_upstreams && payload.upstreams.length === 0) {
         return {
-          message: t('setup.upstream_required', { name: ecosystem.label }),
+          message: ecosystem.upstreams.length === 0
+            ? t('setup.repository_required', { name: ecosystem.label })
+            : t('setup.upstream_required', { name: ecosystem.label }),
           ecosystemKey: ecosystem.key,
         }
       }
       for (const source of sources) {
-        if (!source.name.trim() || !validHTTPURL(source.url.trim()) || source.priority < 1) {
+        if (!source.name.trim() || !validHTTPURL(source.url.trim()) || source.priority < 1 || !validRepos(source.repos ?? [])) {
           return {
             message: t('setup.upstream_invalid', { name: ecosystem.label }),
             ecosystemKey: ecosystem.key,
@@ -354,13 +384,12 @@ export default function SetupWizard({ status }: SetupWizardProps) {
     setPhase('saving')
     setReconnectURL('')
     try {
-      const ecosystems: Record<string, { enabled: boolean; upstreams: UpstreamDefault[] }> = {}
+      const ecosystems: NonNullable<SetupRequest['ecosystems']> = {}
       for (const ecosystem of ecosystemDefaults) {
         const enabled = selectedEcosystems.has(ecosystem.key)
-        ecosystems[ecosystem.key] = {
-          enabled,
-          upstreams: enabled ? upstreams[ecosystem.key] || [] : [],
-        }
+        ecosystems[ecosystem.key] = enabled
+          ? { enabled, ...setupEcosystemPayload(ecosystem.upstreams, upstreams[ecosystem.key] || []) }
+          : { enabled, builtin_upstreams: false, upstreams: [] }
       }
 
       const response = await setupApi.complete(
@@ -369,6 +398,8 @@ export default function SetupWizard({ status }: SetupWizardProps) {
           storage: { path: storagePath.trim() },
           admin: { username: adminUsername, password: adminPassword },
           ecosystems,
+          cache: { max_size_gb: cacheMode === 'fixed' ? Number(cacheSizeGB) : 0 },
+          egress: { upstream_proxy: egressProxy.trim() },
         },
         bootstrapToken.trim() || undefined,
       )
@@ -511,7 +542,54 @@ export default function SetupWizard({ status }: SetupWizardProps) {
                 />
                 {(storageError) && <FieldError match>{storageError}</FieldError>}
               </Field>
+              <Field invalid={Boolean(cacheSizeError)} disabled={submitting}>
+                <FieldLabel>{t('setup.cache_size')}</FieldLabel>
+                <NativeSelect
+                  value={cacheMode}
+                  disabled={submitting}
+                  onChange={(event) => setCacheMode(event.target.value === 'fixed' ? 'fixed' : 'automatic')}
+                >
+                  <option value="automatic">
+                    {status.cacheAutomaticSizeGB !== null
+                      ? t('setup.cache_size_automatic_now', { size: status.cacheAutomaticSizeGB })
+                      : t('setup.cache_size_automatic')}
+                  </option>
+                  <option value="fixed">{t('setup.cache_size_fixed')}</option>
+                </NativeSelect>
+                <FieldDescription>{t('setup.cache_size_hint')}</FieldDescription>
+              </Field>
+              {cacheMode === 'fixed' && (
+                <Field invalid={Boolean(cacheSizeError)} disabled={submitting}>
+                  <FieldLabel>{t('setup.cache_size_gb')}</FieldLabel>
+                  <Input aria-invalid={Boolean(cacheSizeError) || undefined}
+                    type="number"
+                    min={1}
+                    max={100000}
+                    value={cacheSizeGB}
+                    disabled={submitting}
+                    onChange={(event) => setCacheSizeGB(event.target.value)}
+                  />
+                  {(cacheSizeError) && <FieldError match>{cacheSizeError}</FieldError>}
+                </Field>
+              )}
             </div>
+            <details className="mt-4" data-setup-egress-proxy open={Boolean(egressProxyError) || undefined}>
+              <summary className="stripe-focus-ring w-fit cursor-pointer rounded-sm text-[13px] font-[500] text-[var(--foreground)]">
+                {t('setup.egress_proxy')}
+              </summary>
+              <Field className="mt-3" invalid={Boolean(egressProxyError)} disabled={submitting}>
+                <FieldLabel>{t('setup.egress_proxy_url')}</FieldLabel>
+                <Input aria-invalid={Boolean(egressProxyError) || undefined} className="font-mono"
+                  value={egressProxy}
+                  placeholder="http://127.0.0.1:7890"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  disabled={submitting}
+                  onChange={(event) => setEgressProxy(event.target.value)}
+                />
+                {(egressProxyError) ? <FieldError match>{egressProxyError}</FieldError> : <FieldDescription>{t('setup.egress_proxy_hint')}</FieldDescription>}
+              </Field>
+            </details>
           </section>
 
           <section aria-labelledby="setup-ecosystems-heading" className="mt-7">
@@ -569,29 +647,55 @@ export default function SetupWizard({ status }: SetupWizardProps) {
                 const expanded = expandedEcosystem === ecosystem.key
                 const ecosystemUpstreams = upstreams[ecosystem.key] || []
                 const panelId = `setup-${ecosystem.key}-upstreams`
+                const payload = setupEcosystemPayload(ecosystem.upstreams, ecosystemUpstreams)
+                const automaticHosts = ecosystem.upstreams
+                  .map((upstream) => upstream.official
+                    ? t('setup.official_host', { host: upstreamHost(upstream.url) })
+                    : upstreamHost(upstream.url))
+                  .join(', ')
                 return (
-                  <div key={ecosystem.key} className="overflow-hidden rounded-md border border-[var(--border)]">
+                  <div key={ecosystem.key} data-setup-ecosystem={ecosystem.key} className="overflow-hidden rounded-md border border-[var(--border)]">
                     <Button
                       variant="ghost"
                       type="button"
                       aria-expanded={expanded}
                       aria-controls={panelId}
+                      aria-label={t('setup.customize_named', { name: ecosystem.label })}
                       disabled={submitting}
                       className="stripe-focus-ring flex min-h-[44px] w-full items-center gap-2.5 px-3 text-left text-[var(--foreground)] transition-colors duration-150 hover:bg-[var(--accent)]"
                       onClick={() => setExpandedEcosystem(expanded ? null : ecosystem.key)}
                     >
                       <EcosystemIcon type={ecosystem.key as EcosystemType} size={16} decorative />
                       <span className="min-w-0 flex-1 truncate text-[13px] font-[500]">{ecosystem.label}</span>
-                      <span className="text-[11px] text-[var(--muted-foreground)]">
-                        {t('setup.upstreams_count_value', { count: ecosystemUpstreams.length })}
+                      <span data-setup-upstream-summary className="min-w-0 max-w-[60%] truncate text-[11px] text-[var(--muted-foreground)]">
+                        {payload.builtin_upstreams
+                          ? payload.upstreams.length > 0
+                            ? t('setup.automatic_summary_with_rows', { hosts: automaticHosts, count: payload.upstreams.length })
+                            : t('setup.automatic_summary', { hosts: automaticHosts })
+                          : t('setup.upstreams_count_value', { count: ecosystemUpstreams.length })}
                       </span>
+                      <span className="shrink-0 text-[11px] font-[500] text-[var(--brand-text)]">{t('setup.customize')}</span>
                       <Icon name="expand_more" size="sm" className={`transition-transform duration-150 ${expanded ? 'rotate-180' : ''}`} />
                     </Button>
                     {expanded && (
                       <div id={panelId} className="space-y-4 border-t border-[var(--border)] bg-[var(--muted)] p-3 sm:p-4">
-                        {ecosystemUpstreams.map((upstream, index) => (
+                        <p className="text-[12px] leading-5 text-[var(--muted-foreground)]">
+                          {ecosystem.upstreams.length === 0
+                            ? t('setup.no_builtins_hint', { name: ecosystem.label })
+                            : payload.builtin_upstreams
+                              ? t('setup.builtins_kept_hint')
+                              : t('setup.builtins_replaced_hint')}
+                        </p>
+                        {ecosystem.key === 'huggingface' && (
+                          <p data-setup-hf-token-note className="text-[12px] leading-5 text-[var(--muted-foreground)]">
+                            {t('setup.hf_token_note')}
+                          </p>
+                        )}
+                        {ecosystemUpstreams.map((upstream, index) => {
+                          const trusted = upstream.forward_credentials ?? defaultForwardCredentials(upstream.url)
+                          return (
+                          <div key={`${ecosystem.key}-${index}`} className="space-y-3">
                           <div
-                            key={`${ecosystem.key}-${index}`}
                             className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.5fr)_80px_40px] sm:items-end"
                           >
                             <Field disabled={submitting}>
@@ -599,7 +703,7 @@ export default function SetupWizard({ status }: SetupWizardProps) {
                               <Input
                                 value={upstream.name}
                                 disabled={submitting}
-                                onChange={(event) => updateUpstream(ecosystem.key, index, 'name', event.target.value)}
+                                onChange={(event) => updateUpstream(ecosystem.key, index, { name: event.target.value })}
                               />
                             </Field>
                             <Field disabled={submitting}>
@@ -607,7 +711,7 @@ export default function SetupWizard({ status }: SetupWizardProps) {
                               <Input className="font-mono"
                                 value={upstream.url}
                                 disabled={submitting}
-                                onChange={(event) => updateUpstream(ecosystem.key, index, 'url', event.target.value)}
+                                onChange={(event) => updateUpstream(ecosystem.key, index, { url: event.target.value })}
                               />
                             </Field>
                             <Field disabled={submitting}>
@@ -617,7 +721,7 @@ export default function SetupWizard({ status }: SetupWizardProps) {
                                 value={upstream.priority}
                                 min={1}
                                 disabled={submitting}
-                                onChange={(event) => updateUpstream(ecosystem.key, index, 'priority', Number(event.target.value))}
+                                onChange={(event) => updateUpstream(ecosystem.key, index, { priority: Number(event.target.value) })}
                               />
                             </Field>
                             <Button
@@ -634,7 +738,40 @@ export default function SetupWizard({ status }: SetupWizardProps) {
                               <Icon name="delete" size="sm" />
                             </Button>
                           </div>
-                        ))}
+                          {ecosystem.key === 'apt' && (
+                            <Field disabled={submitting}>
+                              <FieldLabel>{t('setup.repos')}</FieldLabel>
+                              <Input className="font-mono"
+                                value={(upstream.repos ?? []).join(', ')}
+                                placeholder="debian, debian-security"
+                                disabled={submitting}
+                                onChange={(event) => updateUpstream(ecosystem.key, index, { repos: parseRepos(event.target.value) })}
+                              />
+                              <FieldDescription>{t('setup.repos_hint')}</FieldDescription>
+                            </Field>
+                          )}
+                          {ecosystem.key === 'huggingface' && (
+                            <div className="space-y-1">
+                              <label className="flex min-h-[40px] items-center gap-2 text-[12px] text-[var(--foreground)]">
+                                <input
+                                  type="checkbox"
+                                  className="size-4"
+                                  checked={trusted}
+                                  disabled={submitting}
+                                  onChange={(event) => updateUpstream(ecosystem.key, index, { forward_credentials: event.target.checked })}
+                                />
+                                {t('setup.forward_credentials')}
+                              </label>
+                              {forwardsCredentialsToThirdParty(upstream.url, trusted) && (
+                                <p role="note" data-setup-trust-warning className="text-[12px] leading-5 text-[var(--warn-text)]">
+                                  {t('upstreams.forwardCredentialsWarning')}
+                                </p>
+                              )}
+                            </div>
+                          )}
+                          </div>
+                          )
+                        })}
                         <Button
                           type="button"
                           variant="outline"

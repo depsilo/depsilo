@@ -441,7 +441,7 @@ test('Node.js and Go setup carry the lockfile and checksum-database notes in bot
   const zhNotes = primary.getByRole('region', { name: '注意事项' })
   await primary.getByRole('button', { name: /^Go\b/ }).first().click()
   await primary.getByRole('button', { name: 'go env', exact: true }).click()
-  await expect(zhNotes).toContainText('只要 Depsilo 配置的某个 Go 上游源镜像了校验和数据库（默认的第一个上游源 goproxy.cn 有，proxy.golang.org 没有），校验就经过 Depsilo；否则 go 命令直接访问 sum.golang.org，无法访问时，设置 GOSUMDB=sum.golang.google.cn。')
+  await expect(zhNotes).toContainText('只要 Depsilo 配置的某个 Go 上游源镜像了校验和数据库（内置的 goproxy.cn 有，proxy.golang.org 没有），校验就经过 Depsilo；否则 go 命令直接访问 sum.golang.org，无法访问时，设置 GOSUMDB=sum.golang.google.cn。')
   await primary.getByRole('button', { name: /^Node\.js\b/ }).first().click()
   await primary.getByRole('button', { name: 'npm', exact: true }).click()
   await expect(zhNotes).toContainText('经 Depsilo 安装会返回 404，因为 Depsilo 只提供它自己签发的 tarball 地址')

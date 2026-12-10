@@ -21,6 +21,8 @@ import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { usePrincipal } from '@/hooks/usePrincipal'
 import { adminApi } from '@/lib/api'
 import { readSessionStorage, writeSessionStorage, removeSessionStorage } from '@/lib/storage'
+import { formatBytes } from '@/lib/utils'
+import { ecosystemLabel } from '@/admin/operatorEcosystems'
 import type {
   AdminSettingsResponse,
   AdminSettingsSnapshot,
@@ -43,7 +45,7 @@ interface SettingsDraft {
 
 type ValidatedDraftKey = Exclude<keyof SettingsDraft, 'logLevel'>
 type SettingsValidationMessage =
-  | 'settings.validation.positiveInteger'
+  | 'settings.validation.nonNegativeInteger'
   | 'settings.validation.thresholdRange'
   | 'settings.validation.duration'
   | 'settings.validation.tokenNever'
@@ -83,8 +85,9 @@ function validateDraft(draft: SettingsDraft): SettingsValidationErrors {
   const errors: SettingsValidationErrors = {}
   const maxSize = Number(draft.maxSizeGB)
   const threshold = Number(draft.lruThreshold)
-  if (!draft.maxSizeGB.trim() || !Number.isSafeInteger(maxSize) || maxSize <= 0) {
-    errors.maxSizeGB = 'settings.validation.positiveInteger'
+  // 0 sizes the cache automatically from the free space of its disk.
+  if (!draft.maxSizeGB.trim() || !Number.isSafeInteger(maxSize) || maxSize < 0) {
+    errors.maxSizeGB = 'settings.validation.nonNegativeInteger'
   }
   if (!draft.lruThreshold.trim() || !Number.isInteger(threshold) || threshold < 1 || threshold > 100) {
     errors.lruThreshold = 'settings.validation.thresholdRange'
@@ -416,8 +419,18 @@ export default function Settings() {
       content: settingsForm('cache', section(t('settings.cachePolicy'), fields(<>
         <Field invalid={Boolean(fieldError('maxSizeGB'))} disabled={isDisabled('cache.max_size_gb')}>
           <FieldLabel>{fieldLabel('cache.max_size_gb')}</FieldLabel>
-          <Input aria-invalid={Boolean(fieldError('maxSizeGB')) || undefined} id="setting-cache-max-size" type="number" min={1} step={1} required value={draft.maxSizeGB} onChange={event => updateDraft('maxSizeGB', event.target.value)} disabled={isDisabled('cache.max_size_gb')} />
-          {(fieldError('maxSizeGB')) ? <FieldError match>{fieldError('maxSizeGB')}</FieldError> : (fieldHint('cache.max_size_gb')) ? <FieldDescription>{fieldHint('cache.max_size_gb')}</FieldDescription> : null}
+          <Input aria-invalid={Boolean(fieldError('maxSizeGB')) || undefined} id="setting-cache-max-size" type="number" min={0} step={1} required value={draft.maxSizeGB} onChange={event => updateDraft('maxSizeGB', event.target.value)} disabled={isDisabled('cache.max_size_gb')} />
+          {(fieldError('maxSizeGB')) ? <FieldError match>{fieldError('maxSizeGB')}</FieldError> : <FieldDescription>{fieldHint('cache.max_size_gb', t('settings.cacheSizeAutomaticHint'))}</FieldDescription>}
+          {data.cache_runtime && (
+            <div data-settings-cache-runtime className="mt-1 space-y-1 text-[13px] leading-relaxed text-muted-foreground">
+              <p>{t(data.cache_runtime.automatic ? 'settings.cacheRuntimeAutomatic' : 'settings.cacheRuntimeFixed', { size: formatBytes(data.cache_runtime.effective_max_bytes) })}</p>
+              {data.cache_runtime.shares.map(share => (
+                <p key={share.adapter_type} data-settings-cache-share={share.adapter_type}>
+                  {t('settings.cacheShareUsage', { ecosystem: ecosystemLabel(share.adapter_type), percent: share.percent, used: formatBytes(share.used_bytes), max: formatBytes(share.max_bytes) })}
+                </p>
+              ))}
+            </div>
+          )}
         </Field>
         <Field invalid={Boolean(fieldError('lruThreshold'))} disabled={isDisabled('cache.lru_threshold')}>
           <FieldLabel>{fieldLabel('cache.lru_threshold')}</FieldLabel>

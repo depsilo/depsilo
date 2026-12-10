@@ -12,7 +12,7 @@ import { ecosystemLabel, useNumberLocale } from './cockpitFormat'
 import { CardNote, CockpitCard, EcoName, MoreLink } from './cockpitParts'
 
 const ECOSYSTEM_ORDER = operatorEcosystems.map(ecosystem => ecosystem.id)
-const STATES = ['healthy', 'slow', 'unavailable'] as const
+const STATES = ['healthy', 'slow', 'unavailable', 'standby'] as const
 
 interface UpstreamsCardProps {
   status: ServiceStatusModel

@@ -196,6 +196,14 @@ describe('deriveServiceStatus', () => {
     expect(deriveServiceStatus({ nowAvailable: true, nowStatus: 'down', readiness, upstreams: [degraded], policyNeedsAttention: false }).health).toBe('partial')
   })
 
+  it('does not ask for attention for an unreachable standby', () => {
+    const inUse = { id: 1, name: 'goproxy-cn', adapter: 'go', healthy: true, avg_latency_ms: 90, success_rate: 1, in_use: true }
+    const standby = { id: 2, name: 'official', adapter: 'go', healthy: false, avg_latency_ms: 0, success_rate: 0, in_use: false }
+    const status = deriveServiceStatus({ nowAvailable: true, nowStatus: 'healthy', readiness, upstreams: [inUse, standby], policyNeedsAttention: false })
+    expect(status.health).toBe('healthy')
+    expect(status.problems).toEqual([])
+  })
+
   it('reports reachable slow upstreams as a warning', () => {
     const slow = { id: 1, name: 'slow', adapter: 'npm', healthy: true, avg_latency_ms: 1100, success_rate: 1 }
     const status = deriveServiceStatus({ nowAvailable: true, readiness, upstreams: [slow], policyNeedsAttention: false })
@@ -308,8 +316,21 @@ describe('deriveServiceStatus', () => {
 
 describe('buildUpstreamHealth', () => {
   function upstream(overrides: Partial<DashboardUpstream> = {}): DashboardUpstream {
-    return { id: 1, name: 'official', adapter: 'npm', healthy: true, avg_latency_ms: 10, success_rate: 1, ...overrides }
+    return { id: 1, name: 'official', adapter: 'npm', healthy: true, avg_latency_ms: 10, success_rate: 1, in_use: true, ...overrides }
   }
+
+  it('marks a member that is not in use as standby and raises nothing for it', () => {
+    const objects = buildUpstreamHealth([
+      upstream({ id: 1, healthy: true, in_use: true }),
+      upstream({ id: 2, healthy: false, in_use: false }),
+      upstream({ id: 3, avg_latency_ms: 4000, in_use: false }),
+    ])
+    expect(objects.map(item => [item.id, item.state, item.checks])).toEqual([
+      [1, 'healthy', []],
+      [2, 'standby', []],
+      [3, 'standby', []],
+    ])
+  })
 
   it('preserves unidentified legacy rows instead of merging them by zero ID or name', () => {
     const objects = buildUpstreamHealth([

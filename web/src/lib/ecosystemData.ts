@@ -87,6 +87,13 @@ const DOTNET_INSECURE_FLAG: ManagerNote = { text: 'quickstart.note.dotnetInsecur
 // the flag-first form and the bare query work on 1.x and 2.x alike.
 const BUNDLER_LEGACY: ManagerNote = { text: 'quickstart.note.bundlerLegacy', lang: 'sh',
   body: 'bundle config --local mirror.https://rubygems.org {URL}/rubygems/\nbundle config mirror.https://rubygems.org' }
+// Public files come from the shared cache; Depsilo sends a client's token
+// only toward huggingface.co, for gated or private repositories.
+const HF_TOKEN: ManagerNote = { text: 'quickstart.note.hfToken' }
+// Anaconda's terms require a paid license for organizations of 200 or more
+// people that use its defaults channels; conda-forge needs none.
+const CONDA_LICENSE: ManagerNote = { text: 'quickstart.note.condaLicense', file: '~/.condarc', lang: 'yaml',
+  body: 'channels:\n  - {URL}/conda/conda-forge\ndefault_channels: []' }
 
 /**
  * Catalog grouping for the QuickStart ecosystem picker.
@@ -272,10 +279,11 @@ const LANGUAGE_DEFINITIONS: Language[] = [
         tutorial: [
           'Anaconda upstreams expose channels under /pkgs/<name>/ (e.g. /pkgs/main, /pkgs/r); Depsilo passes the path through verbatim, so the channel URL must include pkgs/.',
           'repodata_use_zst = false disables the zstd-compressed repodata fetch — many mirrors do not publish the .zst variant and conda will otherwise hit 404.',
-          'For conda-forge, configure a separate conda upstream pointing at https://conda.anaconda.org and use channel URL {URL}/conda/conda-forge.',
+          'For conda-forge, an administrator serves it instead of the defaults channels (conda upstreams at https://conda.anaconda.org and a mirror of it); then use the channel URL {URL}/conda/conda-forge.',
           'Replace the default_channels list (set to []) to fully route through Depsilo and prevent fallback to repo.anaconda.com.',
           '--override-channels in the install command bypasses .condarc entirely — useful for one-off tests.',
         ],
+        notes: [CONDA_LICENSE],
       },
     ],
   },
@@ -862,9 +870,9 @@ const LANGUAGE_DEFINITIONS: Language[] = [
         tutorial: [
           'hf, transformers, datasets — every official tool respects HF_ENDPOINT.',
           'Set it once in your shell rc and forget about it; every download routes through Depsilo automatically.',
-          'Gated models: pass your usual HF_TOKEN — Depsilo forwards it to upstream verbatim but does NOT cache the response.',
           'Current cache support uses regular HTTP downloads (about 50 GB or less per file); Xet-native larger files are not yet supported.',
         ],
+        notes: [HF_TOKEN],
       },
       {
         id: 'transformers', name: 'transformers', hint: 'Python: AutoModel.from_pretrained()',
@@ -883,6 +891,7 @@ const LANGUAGE_DEFINITIONS: Language[] = [
           'Set HF_ENDPOINT before importing transformers (or any HF library). The env var must be set at import time, not later.',
           'Works for transformers, datasets, evaluate, peft, accelerate — anything that uses huggingface_hub under the hood.',
         ],
+        notes: [HF_TOKEN],
       },
     ],
   },

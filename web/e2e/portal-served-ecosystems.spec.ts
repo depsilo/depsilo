@@ -52,6 +52,40 @@ test('a guide for an ecosystem this instance does not serve says how to enable i
   await expect(python.locator('[data-quickstart-not-served="other"]')).toContainText('Conda is not enabled on this instance')
 })
 
+test('Hugging Face is served by default and its guide says to keep HF_TOKEN; Helm says how to add a repository', async ({ page }) => {
+  await setUiPreferences(page, 'light', 'en')
+  await mockAdminApi(page, {
+    'GET /api/v1/stats': {
+      ...baseStats,
+      // What an instance serves before setup and after a default setup.
+      ecosystems: ['pypi', 'apt', 'npm', 'go', 'cargo', 'maven', 'rubygems', 'composer', 'nuget', 'conda', 'cran', 'alpine', 'huggingface'],
+    },
+  })
+  await page.goto('/')
+  const primary = page.locator('[data-quickstart-primary]')
+
+  await expect(primary.locator('[data-catalog-entry="huggingface"]')).not.toHaveAttribute('data-not-served', 'true')
+  await primary.locator('[data-catalog-entry="huggingface"]').click()
+  const hf = primary.locator('[data-quickstart-pane="huggingface"]')
+  await hf.getByRole('button', { name: 'hf', exact: true }).click()
+  await expect(hf.locator('[data-quickstart-not-served]')).toHaveCount(0)
+  await expect(hf.locator('[data-quickstart-notes]')).toContainText('Keep HF_TOKEN set')
+  await expect(hf.locator('[data-quickstart-notes]')).toContainText('sends it only to huggingface.co')
+  await expect(hf).not.toContainText('verbatim')
+
+  await primary.locator('[data-catalog-entry="python"]').click()
+  const python = primary.locator('[data-quickstart-pane="python"]')
+  await python.getByRole('button', { name: 'Conda', exact: true }).click()
+  await expect(python.locator('[data-quickstart-notes]')).toContainText('200 or more people')
+  await expect(python.locator('[data-quickstart-notes] pre')).toContainText('/conda/conda-forge')
+
+  await expect(primary.locator('[data-catalog-entry="kubernetes"]')).toHaveAttribute('data-not-served', 'true')
+  await primary.locator('[data-catalog-entry="kubernetes"]').click()
+  const helm = primary.locator('[data-quickstart-pane="kubernetes"]')
+  await helm.getByRole('button', { name: 'Helm', exact: true }).click()
+  await expect(helm.locator('[data-quickstart-not-served="helm"]')).toContainText('[[helm.upstreams]]')
+})
+
 test('an isolated instance shows its mode and offers only Python', async ({ page }) => {
   await setUiPreferences(page, 'light', 'en')
   await mockAdminApi(page, {

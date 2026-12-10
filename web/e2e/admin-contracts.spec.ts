@@ -146,6 +146,7 @@ const upstream = {
   priority: 1, probe_mode: 'active', probe_interval: '30m', via: '', healthy: true, avg_latency_ms: 18,
   success_rate: 0.99, last_checked_at: '2026-07-10T00:00:00Z', has_observations: true, runtime_sample_count: 4,
   worker_running: true, proxy_source: '', last_failure: null,
+  repos: [], forward_credentials: false, builtin: false, official: false, in_use: true,
   created_at: '2026-07-10T00:00:00Z', updated_at: '2026-07-10T00:00:00Z',
 } satisfies AdminUpstream
 const upstreamList = { items: [upstream], total: 1 } satisfies AdminUpstreamListResponse

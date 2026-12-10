@@ -69,6 +69,8 @@ function toUpstreamItem(upstream: UpstreamInfo, locale: string): UpstreamItem {
     // Nothing has measured an unobserved upstream: it reads "not yet
     // observed", not healthy with a zero latency.
     has_observations: upstream.has_observations,
+    // The member an ecosystem uses now, or a standby beside it.
+    inUse: upstream.in_use,
     beats: beats.length > 0 ? beats : undefined,
     beatLabels: latencySeriesToLabels(upstream.latency_series, locale),
   }

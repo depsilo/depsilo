@@ -177,7 +177,7 @@ test('validates cache constraints locally and focuses the first invalid field', 
   const threshold = page.getByLabel(/清理阈值|Cleanup Threshold/)
   const indexTTL = page.getByLabel(/索引 TTL|Index TTL/)
   const blobTTL = page.getByLabel(/文件 TTL|File TTL/)
-  await maxSize.fill('0')
+  await maxSize.fill('-1')
   await threshold.fill('101')
   await indexTTL.fill('7d')
   await blobTTL.fill('')
@@ -189,7 +189,7 @@ test('validates cache constraints locally and focuses the first invalid field', 
   await expect(threshold).toHaveAttribute('aria-invalid', 'true')
   await expect(indexTTL).toHaveAttribute('aria-invalid', 'true')
   await expect(blobTTL).toHaveAttribute('aria-invalid', 'true')
-  await expect(page.getByText(/请输入大于 0 的整数|whole number greater than zero/)).toBeVisible()
+  await expect(page.getByText(/请输入整数；0 表示自动容量|0 for an automatic size/)).toBeVisible()
   await expect(page.getByText(/请输入 1 到 100 之间的整数|whole number from 1 to 100/)).toBeVisible()
   await expect(page.getByText(/请输入有效的 Go duration|valid Go duration/)).toHaveCount(2)
 

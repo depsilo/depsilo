@@ -335,6 +335,7 @@
 .dash-mark-state[data-state="healthy"] { border-radius: 50%; background: var(--dash-ok); }
 .dash-mark-state[data-state="slow"] { background: var(--dash-warn); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .dash-mark-state[data-state="unavailable"] { border-radius: 2px; background: var(--dash-danger); }
+.dash-mark-state[data-state="standby"] { border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--muted-foreground); }
 .dash-fleet-key { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin: 0; padding: 4px 12px 0; color: var(--dash-muted); font-size: 12px; }
 .dash-fleet-key span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 

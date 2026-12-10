@@ -118,6 +118,10 @@ export interface UpstreamMutationRequest {
   probe_interval: string
   /** Cascade peer name; empty/omitted means direct egress. */
   via?: string
+  /** APT only: the repositories the upstream serves; empty serves all. */
+  repos?: string[]
+  /** Hugging Face only: the upstream receives the tokens clients send. */
+  forward_credentials?: boolean
 }
 
 export interface AdminCascadeConfigPeerPatch {
@@ -150,11 +154,32 @@ export interface AdminUpstreamUpdateQuery {
   end?: string
 }
 
+export interface SetupUpstream {
+  name: string
+  url: string
+  priority: number
+  proxy?: string
+  /** APT only: the repositories the upstream serves; empty serves all. */
+  repos?: string[]
+  /** Hugging Face only: the upstream receives the tokens clients send. */
+  forward_credentials?: boolean
+}
+
 export interface SetupRequest {
   server: { port: number }
   storage: { path: string }
   admin: { username: string; password: string }
-  ecosystems: Record<string, { enabled: boolean; upstreams: Array<{ name: string; url: string; priority: number }> }>
+  /** Omitted, every ecosystem with built-in Upstreams is served. */
+  ecosystems?: Record<string, {
+    enabled: boolean
+    /** Serve Depsilo's built-in Upstreams and keep them current; upstreams are added beside them. */
+    builtin_upstreams: boolean
+    upstreams: SetupUpstream[]
+  }>
+  /** max_size_gb 0 sizes the cache automatically from the free space of its disk. */
+  cache?: { max_size_gb: number }
+  /** The optional outbound proxy ([egress] upstream_proxy). */
+  egress?: { upstream_proxy: string }
 }
 
 export type OnboardingTerminalStatus = Exclude<OnboardingStatus, 'not_started'>

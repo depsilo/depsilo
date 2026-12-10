@@ -32,7 +32,7 @@ interface Props {
   flush?: boolean
 }
 
-type NotServedReason = 'isolated' | 'docker' | 'huggingface' | 'other'
+type NotServedReason = 'isolated' | 'docker' | 'huggingface' | 'helm' | 'other'
 
 /** Says that this instance does not serve the ecosystem, and why or how to enable it. */
 function NotServedNotice({ name, reason }: { name: string; reason: NotServedReason }) {
@@ -267,7 +267,7 @@ export default function ConfigurePane({
       ? null
       : isolated
         ? 'isolated'
-        : adapter === 'docker' || adapter === 'huggingface'
+        : adapter === 'docker' || adapter === 'huggingface' || adapter === 'helm'
           ? adapter
           : 'other'
 
