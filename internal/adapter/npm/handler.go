@@ -113,12 +113,15 @@ func (h *Handler) proxyMetadata(c *gin.Context, fullName, cacheKey, upstreamPath
 				zap.String("package", fullName),
 				zap.String("upstream", member.Name),
 			)
-			return member.FetchWithHeaders(ctx, upstreamPath, map[string]string{
+			return member.FetchWithHeaders(ctx, upstreamPath, adapter.RevalidationHeaders(ctx, map[string]string{
 				"Accept": acceptHeader,
-			})
+			}))
 		})
 		if err != nil {
 			return nil, "", 0, "", err
+		}
+		if adapter.NotModified(fetchResult) {
+			return nil, "", 0, ups.Name, cache.ErrNotModified
 		}
 
 		body, err := io.ReadAll(fetchResult.Body)
@@ -144,7 +147,10 @@ func (h *Handler) proxyMetadata(c *gin.Context, fullName, cacheKey, upstreamPath
 			ct = "application/json"
 		}
 
-		return io.NopCloser(strings.NewReader(string(rewritten))), ct, int64(len(rewritten)), ups.Name, nil
+		// The upstream validators describe the packument the prepared copy
+		// was derived from, so the next revalidation can be conditional.
+		prepared := cache.WithResponseValidators(io.NopCloser(strings.NewReader(string(rewritten))), fetchResult.ETag, fetchResult.LastModified)
+		return prepared, ct, int64(len(rewritten)), ups.Name, nil
 	})
 
 	if err != nil {

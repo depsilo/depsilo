@@ -15,6 +15,7 @@ import (
 	"go.uber.org/zap"
 
 	"depsilo/internal/adapter"
+	"depsilo/internal/cache"
 	"depsilo/internal/packagepolicy"
 	"depsilo/internal/upstream"
 )
@@ -127,12 +128,15 @@ func (h *Handler) resolvePublished(ctx context.Context, crate, version string) (
 			return nil, "", 0, "", err
 		}
 		fetchResult, ups, err := adapter.FetchFromPool(ctx, h.selector, ups, false, func(member *upstream.Upstream) (*upstream.FetchResult, error) {
-			return member.Fetch(ctx, "/"+indexPath)
+			return member.FetchWithHeaders(ctx, "/"+indexPath, adapter.RevalidationHeaders(ctx, nil))
 		})
 		if err != nil {
 			return nil, "", 0, "", err
 		}
-		return fetchResult.Body, fetchResult.ContentType, fetchResult.Size, ups.Name, nil
+		if adapter.NotModified(fetchResult) {
+			return nil, "", 0, ups.Name, cache.ErrNotModified
+		}
+		return cache.WithResponseValidators(fetchResult.Body, fetchResult.ETag, fetchResult.LastModified), fetchResult.ContentType, fetchResult.Size, ups.Name, nil
 	})
 	if err != nil {
 		return time.Time{}, "", false, fmt.Errorf("%w: index %s: %v", errCargoIndexUnavailable, indexPath, err)

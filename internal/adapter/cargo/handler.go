@@ -93,10 +93,13 @@ func (h *Handler) handleConfig(c *gin.Context) {
 			zap.L().Info("fetching cargo config.json from upstream",
 				zap.String("upstream", member.Name),
 			)
-			return member.Fetch(ctx, "/config.json")
+			return member.FetchWithHeaders(ctx, "/config.json", adapter.RevalidationHeaders(ctx, nil))
 		})
 		if err != nil {
 			return nil, "", 0, "", err
+		}
+		if adapter.NotModified(fetchResult) {
+			return nil, "", 0, ups.Name, cache.ErrNotModified
 		}
 		body, err := io.ReadAll(fetchResult.Body)
 		fetchResult.Body.Close()
@@ -115,7 +118,7 @@ func (h *Handler) handleConfig(c *gin.Context) {
 			return nil, "", 0, "", err
 		}
 
-		return io.NopCloser(strings.NewReader(string(rewritten))), "application/json", int64(len(rewritten)), ups.Name, nil
+		return cache.WithResponseValidators(io.NopCloser(strings.NewReader(string(rewritten))), fetchResult.ETag, fetchResult.LastModified), "application/json", int64(len(rewritten)), ups.Name, nil
 	})
 
 	if err != nil {
@@ -179,13 +182,16 @@ func (h *Handler) handleIndex(c *gin.Context) {
 				zap.String("crate", crateName),
 				zap.String("upstream", member.Name),
 			)
-			return member.Fetch(ctx, "/"+path)
+			return member.FetchWithHeaders(ctx, "/"+path, adapter.RevalidationHeaders(ctx, nil))
 		})
 		if err != nil {
 			return nil, "", 0, "", err
 		}
 
-		return fetchResult.Body, fetchResult.ContentType, fetchResult.Size, ups.Name, nil
+		if adapter.NotModified(fetchResult) {
+			return nil, "", 0, ups.Name, cache.ErrNotModified
+		}
+		return cache.WithResponseValidators(fetchResult.Body, fetchResult.ETag, fetchResult.LastModified), fetchResult.ContentType, fetchResult.Size, ups.Name, nil
 	})
 
 	if err != nil {

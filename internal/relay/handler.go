@@ -26,7 +26,6 @@ import (
 
 	"depsilo/internal/cache"
 	"depsilo/internal/cascade"
-	"depsilo/internal/db"
 	"depsilo/internal/upstream"
 )
 
@@ -315,19 +314,10 @@ func (h *Handler) fetch(
 	if err != nil {
 		return nil, "", 0, "", err
 	}
-	if h.DB != nil {
-		var stored db.CacheEntry
-		if lookupErr := h.DB.WithContext(ctx).
-			Select("etag", "last_modified").
-			Where("key = ?", exchange.cacheKey).
-			First(&stored).Error; lookupErr == nil {
-			if stored.ETag != "" {
-				originRequest.Header.Set("If-None-Match", stored.ETag)
-			}
-			if stored.LastModified != "" {
-				originRequest.Header.Set("If-Modified-Since", stored.LastModified)
-			}
-		}
+	// The cache supplies the stored copy's validators when it is
+	// revalidating one; a first fill or a refill sends none.
+	for name, value := range cache.ConditionalHeaders(ctx) {
+		originRequest.Header.Set(name, value)
 	}
 	client := h.clientFor(exchange)
 	response, err := client.Do(originRequest)

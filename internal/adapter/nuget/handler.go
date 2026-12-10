@@ -97,10 +97,13 @@ func (h *Handler) handleServiceIndex(c *gin.Context) {
 		}
 		fetchResult, ups, err := adapter.FetchFromPool(ctx, h.selector, ups, false, func(member *upstream.Upstream) (*upstream.FetchResult, error) {
 			zap.L().Info("fetching nuget service index from upstream", zap.String("upstream", member.Name))
-			return member.Fetch(ctx, "/v3/index.json")
+			return member.FetchWithHeaders(ctx, "/v3/index.json", adapter.RevalidationHeaders(ctx, nil))
 		})
 		if err != nil {
 			return nil, "", 0, "", err
+		}
+		if adapter.NotModified(fetchResult) {
+			return nil, "", 0, ups.Name, cache.ErrNotModified
 		}
 		body, err := io.ReadAll(fetchResult.Body)
 		fetchResult.Body.Close()
@@ -115,7 +118,7 @@ func (h *Handler) handleServiceIndex(c *gin.Context) {
 			return nil, "", 0, "", err
 		}
 
-		return io.NopCloser(strings.NewReader(string(rewritten))), "application/json", int64(len(rewritten)), ups.Name, nil
+		return cache.WithResponseValidators(io.NopCloser(strings.NewReader(string(rewritten))), fetchResult.ETag, fetchResult.LastModified), "application/json", int64(len(rewritten)), ups.Name, nil
 	})
 
 	if err != nil {
@@ -161,12 +164,15 @@ func (h *Handler) handlePassthrough(c *gin.Context, path string) {
 		// adapter.TransparentProxy.RetryMissingArtifacts).
 		fetchResult, ups, err := adapter.FetchFromPool(ctx, h.selector, ups, false, func(member *upstream.Upstream) (*upstream.FetchResult, error) {
 			zap.L().Info("fetching from nuget upstream", zap.String("path", path), zap.String("upstream", member.Name))
-			return member.Fetch(ctx, upstreamPath)
+			return member.FetchWithHeaders(ctx, upstreamPath, adapter.RevalidationHeaders(ctx, nil))
 		})
 		if err != nil {
 			return nil, "", 0, "", err
 		}
-		return fetchResult.Body, fetchResult.ContentType, fetchResult.Size, ups.Name, nil
+		if adapter.NotModified(fetchResult) {
+			return nil, "", 0, ups.Name, cache.ErrNotModified
+		}
+		return cache.WithResponseValidators(fetchResult.Body, fetchResult.ETag, fetchResult.LastModified), fetchResult.ContentType, fetchResult.Size, ups.Name, nil
 	})
 
 	if err != nil {

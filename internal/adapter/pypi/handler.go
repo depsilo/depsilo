@@ -21,7 +21,6 @@ import (
 	"depsilo/internal/adapter/packagekey"
 	"depsilo/internal/cache"
 	"depsilo/internal/config"
-	"depsilo/internal/db"
 	"depsilo/internal/requestorigin"
 	"depsilo/internal/traffic"
 	"depsilo/internal/upstream"
@@ -262,25 +261,19 @@ func (h *Handler) projectIndex(ctx context.Context, pkg string) (*cache.GetResul
 		cacheKey = signedIndexCacheKey(h.cacheIdentity(), pkg, h.artifactSigningKey)
 	}
 	result, err := h.cacheMgr.Get(ctx, cacheKey, h.adapterID, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
-		// This closure only runs after TTL expiry, on a miss, or for an
-		// operator-triggered refresh. Fresh hits therefore do not even query
-		// validators locally, let alone contact upstream.
-		var cachedValidators db.CacheEntry
-		_ = h.db.WithContext(ctx).Select("etag", "last_modified").
-			Where("key = ?", cacheKey).Find(&cachedValidators).Error
-
+		// This closure only runs once the metadata TTL has passed, on a miss,
+		// or for an operator-triggered refresh. The cache supplies the stored
+		// copy's validators when it is revalidating one.
 		ups, err := h.selector.Select(ctx)
 		if err != nil {
 			return nil, "", 0, "", err
 		}
 
-		headers := map[string]string{
-			"If-None-Match":     cachedValidators.ETag,
-			"If-Modified-Since": cachedValidators.LastModified,
-		}
+		headers := map[string]string{}
 		if h.provenanceRequired {
 			headers["Accept"] = "application/vnd.pypi.simple.v1+json, application/vnd.pypi.simple.v1+html;q=0.5, text/html;q=0.2"
 		}
+		headers = adapter.RevalidationHeaders(ctx, headers)
 		// A project page never moves on a 404: one member's answer that the
 		// project does not exist is the pool's answer. The validators can
 		// belong to another member's copy: an ETag this member did not issue

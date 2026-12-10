@@ -137,13 +137,23 @@ func (proxy *TransparentProxy) Open(ctx context.Context, plan TransparentPlan) (
 		}
 		retryMissing := plan.Optional || (proxy.RetryMissingArtifacts && packagekey.Classify(proxy.adapterType, plan.CacheKey).Immutable())
 		otherAnswer := false
+		// A revalidation sends the cached copy's validators; a first fill
+		// or a refill sends none.
+		conditional := cache.ConditionalHeaders(ctx)
 		fetched, served, err := fetchFromPool(ctx, selector, selected, retryMissing, plan.Optional, func(member *upstream.Upstream) (*upstream.FetchResult, error) {
 			zap.L().Info("fetching from upstream",
 				zap.String("adapter_type", proxy.adapterType),
 				zap.String("path", plan.Path),
 				zap.String("upstream", member.Name),
 			)
-			result, err := member.Fetch(ctx, "/"+strings.TrimPrefix(plan.Path, "/"))
+			path := "/" + strings.TrimPrefix(plan.Path, "/")
+			var result *upstream.FetchResult
+			var err error
+			if conditional != nil {
+				result, err = member.FetchWithHeaders(ctx, path, conditional)
+			} else {
+				result, err = member.Fetch(ctx, path)
+			}
 			if status := upstreamStatus(err); status != 0 && !isAbsenceStatus(status) {
 				otherAnswer = true
 			}
@@ -154,6 +164,9 @@ func (proxy *TransparentProxy) Open(ctx context.Context, plan TransparentPlan) (
 			revoked := plan.Optional && plan.PresenceIsAnswer && missing
 			absent := plan.Optional && missing && !otherAnswer
 			return nil, "", 0, "", &transparentUpstreamError{name: served.Name, cause: err, revoked: revoked, absent: absent}
+		}
+		if NotModified(fetched) {
+			return nil, "", 0, served.Name, cache.ErrNotModified
 		}
 		body, size := fetched.Body, fetched.Size
 		if plan.Rewrite != nil {
