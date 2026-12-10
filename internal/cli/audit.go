@@ -149,7 +149,7 @@ func findAuditInstance() error {
 	}
 	return fmt.Errorf("no Depsilo instance found: no config file at %s, and no database at %s; "+
 		"set DEPSILO_CONFIG to the instance's config.toml (and DEPSILO_DATABASE_DSN if the server sets it), "+
-		"or run the command as the service user from the server's working directory",
+		"or run the command as the service user",
 		strings.Join(searched, ", "), databasePath)
 }
 

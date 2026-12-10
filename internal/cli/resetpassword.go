@@ -42,7 +42,7 @@ const resetPasswordUsage = `Usage:
 Set a new password for a local account, directly in the local database.
 Depsilo must be stopped first: the command refuses to run while a server
 uses the database. Run it as the service user, with the same configuration
-and working directory as the server.
+as the server.
 
 Without a username, or with one that does not exist, the command lists the
 local accounts and exits 1.
@@ -218,7 +218,7 @@ func resetPassword(args []string, streams resetPasswordIO) int {
 	}
 	info, err := os.Stat(databasePath)
 	if err != nil || !info.Mode().IsRegular() {
-		return fail("no Depsilo database at %s; run the command as the service user, from the server's working directory, with the same configuration as the server: --config or DEPSILO_CONFIG, and DEPSILO_DATABASE_DSN if the server sets it", databasePath)
+		return fail("no Depsilo database at %s; run the command as the service user, with the same configuration as the server: --config or DEPSILO_CONFIG, and DEPSILO_DATABASE_DSN if the server sets it", databasePath)
 	}
 	// As another unprivileged user the command can create lock and journal
 	// files that the service user cannot open afterwards. Root creates none:

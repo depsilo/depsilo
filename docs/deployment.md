@@ -2223,7 +2223,7 @@ name for each report.
 `depsilo backup` writes one archive while Depsilo keeps running.
 `depsilo restore` puts an archive back and needs Depsilo stopped. Run both as
 the user that runs Depsilo, or as root as described under **Run as root**
-below, and from the same working directory as the server:
+below, with the same configuration as the server:
 
 ```bash
 depsilo backup --out depsilo-backup.tar.gz
