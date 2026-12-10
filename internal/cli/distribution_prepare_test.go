@@ -82,7 +82,8 @@ func prepareTestWheel(t *testing.T, project, version string) []byte {
 const fakeDocker = `#!/bin/sh
 printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
 case "$1" in
-pull|rm|create) exit 0 ;;
+pull) if [ -n "$FAKE_DOCKER_PULL_ERROR" ]; then echo "$FAKE_DOCKER_PULL_ERROR"; exit 1; fi ;;
+rm|create) exit 0 ;;
 info) echo "${FAKE_DOCKER_OS:-Ubuntu 24.04 LTS}" ;;
 image) echo '["python@sha256:` + "1111111111111111111111111111111111111111111111111111111111111111" + `"]' ;;
 start) if [ -n "$FAKE_DOCKER_FAIL" ]; then echo "ERROR: No matching distribution found for nosuchpkg"; exit 1; fi ;;
@@ -315,6 +316,50 @@ func TestDistributionPrepareChecksTheInstanceBeforeDocker(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(keep, "manifest.json")); err != nil {
 		t.Fatalf("--no-stage did not keep the manifest: %v", err)
+	}
+}
+
+// Networks in mainland China usually cannot reach Docker Hub, where the
+// --python images come from, without a registry mirror. A failed pull says
+// how to use one instead of leaving only Docker's message.
+func TestDistributionPreparePullFailureNamesAReachableRegistry(t *testing.T) {
+	dir, requirements, log := prepareFixture(t)
+	t.Setenv("FAKE_DOCKER_PULL_ERROR", `Error response from daemon: Get "https://registry-1.docker.io/v2/": net/http: request canceled while waiting for connection (Client.Timeout exceeded while awaiting headers)`)
+	output, code := captureCLIStdout(t, func() int {
+		return Run("distribution", []string{"prepare", "--requirements", requirements, "--python", "3.12",
+			"--no-stage", "--out", filepath.Join(dir, "kept"), "--url", "http://127.0.0.1:9", "--json"})
+	})
+	var report struct {
+		Error string `json:"error"`
+	}
+	if code != 1 || json.Unmarshal([]byte(output), &report) != nil {
+		t.Fatalf("prepare with a failing pull: code=%d output=%s", code, output)
+	}
+	for _, want := range []string{"pull python:3.12-slim for linux/amd64: Error response from daemon",
+		"Docker Hub may be unreachable", "--image <mirror-host>/library/python:3.12-slim", "registry-mirrors"} {
+		if !strings.Contains(report.Error, want) {
+			t.Errorf("error %q does not contain %q", report.Error, want)
+		}
+	}
+	if calls, _ := os.ReadFile(log); strings.Contains(string(calls), "create") {
+		t.Fatalf("prepare went on after the failed pull:\n%s", calls)
+	}
+}
+
+func TestPreparePullFailureHint(t *testing.T) {
+	timeout := `Error response from daemon: Get "https://registry-1.docker.io/v2/": dial tcp: i/o timeout`
+	for _, test := range []struct{ image, output, want string }{
+		{"python:3.11-slim", timeout, "--image <mirror-host>/library/python:3.11-slim"},
+		{"docker.io/library/python:3.11-slim", timeout, "--image <mirror-host>/library/python:3.11-slim"},
+		{"team/python:3.11", timeout, "--image <mirror-host>/team/python:3.11"},
+		{"mirror.example.cn:5000/library/python:3.11-slim", timeout, "reach mirror.example.cn:5000"},
+		{"localhost/python:3.11", timeout, "reach localhost"},
+		{"python:3.99-slim", "manifest for python:3.99-slim not found: manifest unknown: manifest unknown", "no such image or tag"},
+		{"arm/python:3.11", "no matching manifest for linux/amd64 in the manifest list entries", "no linux/amd64 variant"},
+	} {
+		if got := pullFailureHint(test.image, test.output); !strings.Contains(got, test.want) {
+			t.Errorf("hint for %s after %q = %q, want it to contain %q", test.image, test.output, got, test.want)
+		}
 	}
 }
 

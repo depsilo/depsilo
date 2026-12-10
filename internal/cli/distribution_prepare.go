@@ -400,7 +400,10 @@ func pinPrepareImage(ctx context.Context, docker, image string) (string, error) 
 		return "", errors.New("invalid image name")
 	}
 	if out, err := dockerOutput(ctx, docker, "pull", "--quiet", "--platform", prepareTargetPlatform, image); err != nil {
-		return "", fmt.Errorf("pull %s for %s: %s", image, prepareTargetPlatform, out)
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return "", fmt.Errorf("pull %s for %s: %s\n%s", image, prepareTargetPlatform, out, pullFailureHint(image, out))
 	}
 	if strings.Contains(image, "@sha256:") {
 		return image, nil
@@ -424,6 +427,46 @@ func pinPrepareImage(ctx context.Context, docker, image string) (string, error) 
 		return "", fmt.Errorf("unexpected digest %q for %s", digests[0], image)
 	}
 	return repository + "@" + digest, nil
+}
+
+// pullFailureHint says what to do about a failed pull. The --python images
+// come from Docker Hub, which networks in mainland China usually cannot reach
+// without a registry mirror; the same image from any reachable registry
+// works, because the manifest pins whichever image ran by its digest.
+func pullFailureHint(image, output string) string {
+	switch {
+	case strings.Contains(output, "no matching manifest"):
+		return "The image has no " + prepareTargetPlatform + " variant; --image must name a " + prepareTargetPlatform + " image with Python and pip."
+	case strings.Contains(output, "manifest unknown") || strings.Contains(output, "not found") || strings.Contains(output, "does not exist"):
+		return "The registry has no such image or tag, or wants a docker login first: check --python or --image."
+	}
+	registry, repository := imageRegistry(image)
+	if registry != "docker.io" {
+		return "Check that this Docker engine can reach " + registry + ", and sign in with docker login if it needs credentials."
+	}
+	return "Docker Hub may be unreachable from this network, as it usually is in mainland China without a registry mirror. " +
+		"Pass the same image from a registry or mirror this Docker engine can reach, for example --image <mirror-host>/" + repository +
+		", or set registry-mirrors in the Docker daemon configuration."
+}
+
+// imageRegistry splits an image reference into the registry it is pulled
+// from and its repository there, by Docker's rule: the first component names
+// a registry when it holds a dot or a colon, or is localhost. Docker Hub keeps
+// official images under library/.
+func imageRegistry(image string) (registry, repository string) {
+	first, rest, found := strings.Cut(image, "/")
+	if found && (strings.ContainsAny(first, ".:") || first == "localhost") {
+		switch first {
+		case "docker.io", "index.docker.io", "registry-1.docker.io":
+			image = rest
+		default:
+			return first, rest
+		}
+	}
+	if !strings.Contains(image, "/") {
+		image = "library/" + image
+	}
+	return "docker.io", image
 }
 
 // runPrepareContainer downloads wheels in a fresh container. It copies files

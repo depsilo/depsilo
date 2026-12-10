@@ -104,6 +104,16 @@ token or a disabled instance fails at once rather than after the downloads.
   other than a Unix socket), the container reaches the host as
   `host.docker.internal`; with a remote daemon, pass `--url` with an address
   that daemon's containers can reach.
+- `--python` images come from Docker Hub, which networks in mainland China
+  usually cannot reach without a registry mirror. Pass the same image from a
+  registry or mirror that the Docker engine can reach, for example
+  `--image <mirror-host>/library/python:3.11-slim`, or set `registry-mirrors`
+  in the Docker daemon configuration. A Depsilo instance that serves Docker
+  Hub works as such a registry: `--image <depsilo-host>:23333/library/python:3.11-slim`,
+  with a plain-HTTP address listed under `insecure-registries` of the Docker
+  daemon. `--image` must name a linux/amd64 image with Python and pip; the
+  manifest records the image that ran, pinned by its digest. A failed pull
+  prints this advice.
 
 `prepare` does not install the set or check that it imports; the
 [disconnected install fixture](../testground/offline-pypi/README.md) does.
