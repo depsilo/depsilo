@@ -16,11 +16,11 @@ if ! grep -Fqx '  group: release-${{ github.ref }}' <<<"$workflow_concurrency" |
     exit 1
 fi
 
-if ! grep -Fqx 'FROM --platform=$BUILDPLATFORM node:22.23.2-alpine3.23@sha256:46825fbbd4e996a78b7a2cdc08d75e38a5a505bdab95dcda55605359bf124bc6 AS frontend' "$DOCKERFILE"; then
-    echo "Docker frontend must use the reviewed Node 22.23.2 multi-platform image" >&2
+if ! grep -Fqx 'FROM --platform=$BUILDPLATFORM node:22.23.5-alpine3.23@sha256:6868d4695b947ee120bffaa463fecd68cde370d7bfec92955e7c8ac576b4f475 AS frontend' "$DOCKERFILE"; then
+    echo "Docker frontend must use the reviewed Node 22.23.5 multi-platform image" >&2
     exit 1
 fi
-if ! grep -Fqx 'FROM alpine:3.23.5@sha256:fd791d74b68913cbb027c6546007b3f0d3bc45125f797758156952bc2d6daf40' "$DOCKERFILE"; then
+if ! grep -Fqx 'FROM alpine:3.23.8@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2' "$DOCKERFILE"; then
     echo "Docker runtime must use the reviewed Alpine 3.23.5 multi-platform image" >&2
     exit 1
 fi
