@@ -99,7 +99,11 @@ func TestRestoreHonorsCancelledContextBeforeChangingTargets(t *testing.T) {
 	assertFileContent(t, targetDatabase, []byte("old database"))
 }
 
-func TestRestoreRetargetsArchivedSQLiteURIToCanonicalPlainPath(t *testing.T) {
+// An archived file: URI is replaced by the plain path of the restored
+// database, without the archived options or source path: relative to the
+// restored config.toml when the database lies beside it, and canonical and
+// absolute when it lies elsewhere.
+func TestRestoreRetargetsArchivedSQLiteURIToAPlainPath(t *testing.T) {
 	root := t.TempDir()
 	sourceConfig := filepath.Join(root, "source.toml")
 	sourceDatabase := filepath.Join(root, "source.db")
@@ -112,18 +116,31 @@ func TestRestoreRetargetsArchivedSQLiteURIToCanonicalPlainPath(t *testing.T) {
 	if _, err := backup.Create(context.Background(), backup.Paths{Config: sourceConfig, Database: sourceDatabase}, archivePath); err != nil {
 		t.Fatal(err)
 	}
-	targetConfig := filepath.Join(root, "restored", "config.toml")
-	targetDatabase := filepath.Join(root, "restored", "depsilo.db")
-	if _, err := backup.Restore(context.Background(), archivePath, backup.Paths{Config: targetConfig, Database: targetDatabase}); err != nil {
+	outside := filepath.Join(root, "databases", "depsilo.db")
+	if err := os.MkdirAll(filepath.Dir(outside), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	restored := string(mustReadFile(t, targetConfig))
-	wantTarget := canonicalTestPath(t, targetDatabase)
-	if !strings.Contains(restored, "dsn = "+strconv.Quote(wantTarget)) {
-		t.Fatalf("restored config = %q, want canonical plain target %q", restored, wantTarget)
-	}
-	if strings.Contains(restored, "mode=rwc") || strings.Contains(restored, "cache=shared") || strings.Contains(restored, sourceDatabase) {
-		t.Fatalf("restored config inherited archived SQLite URI options or source path: %q", restored)
+	for _, test := range []struct {
+		name, config, database string
+		want                   func() string
+	}{
+		{"beside the restored config", filepath.Join(root, "restored", "config.toml"), filepath.Join(root, "restored", "depsilo.db"),
+			func() string { return "depsilo.db" }},
+		{"elsewhere", filepath.Join(root, "elsewhere", "config.toml"), outside,
+			func() string { return canonicalTestPath(t, outside) }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := backup.Restore(context.Background(), archivePath, backup.Paths{Config: test.config, Database: test.database}); err != nil {
+				t.Fatal(err)
+			}
+			restored := string(mustReadFile(t, test.config))
+			if want := test.want(); !strings.Contains(restored, "dsn = "+strconv.Quote(want)) {
+				t.Fatalf("restored config = %q, want the plain target %q", restored, want)
+			}
+			if strings.Contains(restored, "mode=rwc") || strings.Contains(restored, "cache=shared") || strings.Contains(restored, sourceDatabase) {
+				t.Fatalf("restored config inherited archived SQLite URI options or source path: %q", restored)
+			}
+		})
 	}
 }
 

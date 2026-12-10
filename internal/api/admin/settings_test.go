@@ -150,7 +150,7 @@ func TestSettingsGetReturnsCompleteConfiguredEffectiveContract(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
-	if response.Configured.Server.Host != "127.0.0.1" || response.Configured.Server.Port != 23333 || response.Configured.Database.Driver != "sqlite" || response.Configured.Storage.Type != "local" || response.Configured.Storage.Path != "./data/cache" {
+	if response.Configured.Server.Host != "127.0.0.1" || response.Configured.Server.Port != 23333 || response.Configured.Database.Driver != "sqlite" || response.Configured.Storage.Type != "local" || response.Configured.Storage.Path != filepath.Join(filepath.Dir(path), "data", "cache") {
 		t.Fatalf("configured identity = %+v", response.Configured)
 	}
 	if response.Configured.Cache.MetadataTTL != "10m" || response.Effective.Cache.MetadataTTL != "5m" || response.Configured.Auth.TokenTTL != "168h" {
@@ -181,7 +181,7 @@ func TestSettingsPutReturnsCompleteAppliedAndRestartContract(t *testing.T) {
 	if response.Configured.Server.LogLevel != "debug" || response.Effective.Server.LogLevel != "debug" || response.Configured.Cache.MetadataTTL != "10m" || response.Effective.Cache.MetadataTTL != "5m" {
 		t.Fatalf("response = %+v", response)
 	}
-	if response.Configured.Server.Host != "127.0.0.1" || response.Configured.Database.Driver != "sqlite" || response.Configured.Storage.Path != "./data/cache" || response.Configured.Auth.TokenTTL != "168h" || len(response.Sources) != 10 || len(response.Editable) != 5 {
+	if response.Configured.Server.Host != "127.0.0.1" || response.Configured.Database.Driver != "sqlite" || response.Configured.Storage.Path != filepath.Join(filepath.Dir(path), "data", "cache") || response.Configured.Auth.TokenTTL != "168h" || len(response.Sources) != 10 || len(response.Editable) != 5 {
 		t.Fatalf("incomplete response = %+v", response)
 	}
 	if level.Level() != zap.DebugLevel {

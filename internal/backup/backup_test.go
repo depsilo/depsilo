@@ -401,13 +401,12 @@ func TestRestorePublishesValidatedStateWithPrivatePermissions(t *testing.T) {
 	if len(result.Restored) != 2 || len(result.Previous) != 3 {
 		t.Fatalf("Restore() result = %#v, want two files and three preserved predecessors", result)
 	}
+	// The archived configuration leaves the database at its default,
+	// data/depsilo.db beside config.toml, which is the restored database: the
+	// configuration is restored as it was archived.
 	restoredConfig := string(mustReadFile(t, targetConfig))
-	wantDatabaseDSN := "dsn = \"" + filepath.ToSlash(canonicalTestPath(t, targetDatabase)) + "\""
-	if !strings.Contains(restoredConfig, wantDatabaseDSN) {
-		t.Fatalf("restored config = %q, want canonical custom database target %q", restoredConfig, wantDatabaseDSN)
-	}
-	if strings.Contains(restoredConfig, "mode=rwc") {
-		t.Fatalf("restored config retained source/CLI SQLite URI options: %q", restoredConfig)
+	if restoredConfig != string(mustReadFile(t, sourceConfig)) {
+		t.Fatalf("restored config = %q, want the archived configuration unchanged", restoredConfig)
 	}
 	for _, path := range []string{targetConfig, targetDatabase} {
 		info, err := os.Stat(path)

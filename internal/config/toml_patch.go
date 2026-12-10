@@ -24,7 +24,9 @@ type settingsDocumentIndex struct {
 	newline      string
 }
 
-func patchSettingsDocument(document []byte, patch SettingsPatch) ([]byte, map[SettingPath]bool, error) {
+// patchSettingsDocument applies patch to the document stored at configPath and
+// validates the result there.
+func patchSettingsDocument(document []byte, configPath string, patch SettingsPatch) ([]byte, map[SettingPath]bool, error) {
 	index, err := indexSettingsDocument(document)
 	if err != nil {
 		return nil, nil, err
@@ -76,7 +78,7 @@ func patchSettingsDocument(document []byte, patch SettingsPatch) ([]byte, map[Se
 		updated = append(updated, out[edit.end:]...)
 		out = updated
 	}
-	if _, err := decodeConfigDocument(out); err != nil {
+	if _, err := decodeConfigDocumentAt(out, configPath); err != nil {
 		return nil, nil, fmt.Errorf("validate patched config: %w", err)
 	}
 	after, err := indexSettingsDocument(out)

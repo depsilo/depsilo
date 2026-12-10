@@ -202,7 +202,7 @@ func (s *Store) writeAuthenticationSource(id string, configured map[string]Authe
 	if err != nil {
 		return AuthenticationSourceState{}, oidcStoreError(StoreConfigReadOnly, "cannot edit this authentication document shape")
 	}
-	if _, err := decodeConfigDocument(updated); err != nil {
+	if _, err := decodeConfigDocumentAt(updated, s.path); err != nil {
 		return AuthenticationSourceState{}, oidcStoreError(StoreInvalidSetting, "authentication update would produce an invalid configuration")
 	}
 	if patch.ClientSecret != nil && *patch.ClientSecret != "" || next.LDAP != nil && next.LDAP.BindPassword != "" {
@@ -241,7 +241,7 @@ func (s *Store) DeleteAuthenticationSource(ctx context.Context, id string) error
 	if err != nil {
 		return oidcStoreError(StoreConfigReadOnly, "cannot edit this authentication document shape")
 	}
-	if _, err := decodeConfigDocument(updated); err != nil {
+	if _, err := decodeConfigDocumentAt(updated, s.path); err != nil {
 		return oidcStoreError(StoreInvalidSetting, "source removal would produce an invalid configuration")
 	}
 	return s.writeAuthenticationDocument(updated, mode)

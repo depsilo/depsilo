@@ -12,7 +12,7 @@ import (
 // preserves the instance's signing identity without adding a third restore
 // target. Only the archive's private snapshot is changed, never the live file.
 func SnapshotJWTSecret(document []byte, configPath string) ([]byte, error) {
-	if _, err := decodeConfigDocument(document); err != nil {
+	if _, err := decodeConfigDocumentAt(document, configPath); err != nil {
 		return nil, err
 	}
 	var source struct {
@@ -45,7 +45,7 @@ func SnapshotJWTSecret(document []byte, configPath string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := decodeConfigDocument(updated); err != nil {
+	if _, err := decodeConfigDocumentAt(updated, configPath); err != nil {
 		return nil, errors.New("cannot encode signing key in backup configuration")
 	}
 	return updated, nil

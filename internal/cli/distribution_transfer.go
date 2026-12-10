@@ -24,8 +24,9 @@ func transferClient(client *http.Client) *http.Client {
 }
 
 func distributionKeygen(jsonMode bool, outPath string) int {
-	// config.toml must name the key by an absolute path: the server resolves
-	// a relative one against its own working directory, not this one.
+	// --out is relative to this working directory, while the server resolves
+	// a relative path in config.toml against its state directory, so the
+	// printed lines name the key by its absolute path.
 	if absolute, err := filepath.Abs(outPath); err == nil {
 		outPath = absolute
 	}

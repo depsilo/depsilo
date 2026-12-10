@@ -184,8 +184,9 @@ func TestDistributionKeygenReportsWhyTheKeyFileCannotBeCreated(t *testing.T) {
 		t.Fatalf("keygen changed the existing file: %q %v", kept, err)
 	}
 
-	// The server resolves a relative transfer_signing_key_file against its
-	// own working directory, so keygen reports the absolute path.
+	// --out is relative to the working directory, and the server resolves a
+	// relative transfer_signing_key_file against its state directory, so
+	// keygen reports the absolute path.
 	t.Chdir(dir)
 	output, code := captureCLIStdout(t, func() int {
 		return Run("distribution", []string{"keygen", "--out", "transfer.pem", "--json"})

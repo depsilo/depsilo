@@ -90,26 +90,32 @@ func writeConfig(path string, req SetupRequest, writer atomicFileWriter) error {
 	if err := ensureConfigDirectory(dir); err != nil {
 		return fmt.Errorf("create config directory: %w", err)
 	}
-	absoluteConfigDir, err := filepath.Abs(dir)
+	// The state directory holds this file. Paths inside it are written relative
+	// to it, so the state directory can be moved or restored elsewhere; the
+	// loader resolves them against it again.
+	stateDirectory, err := filepath.Abs(dir)
 	if err != nil {
 		return fmt.Errorf("resolve config directory: %w", err)
 	}
 	storagePath := req.Storage.Path
 	if storagePath == "" {
-		storagePath = "./data/cache"
+		storagePath = "data/cache"
 	}
-	if !filepath.IsAbs(storagePath) {
-		storagePath = filepath.Join(absoluteConfigDir, storagePath)
+	storagePath = statePath(storagePath, stateDirectory)
+	databaseDriver := strings.TrimSpace(req.Database.Driver)
+	if databaseDriver == "" {
+		databaseDriver = "sqlite"
 	}
-	storagePath = filepath.Clean(storagePath)
-	stateDataDir := filepath.Join(absoluteConfigDir, "data")
-	dbPath := filepath.Join(stateDataDir, "depsilo.db")
+	dbPath := "data/depsilo.db"
 	if req.Database.DSN != "" {
-		// Preserve the effective DSN selected by config.Load (including any
-		// operator-provided URI/query options). This keeps the database that was
-		// committed above identical to the one a clean restart will open. Do not
-		// normalize it here: whitespace can be part of a SQLite filename or URI.
+		// Keep the effective DSN selected by config.Load (including any
+		// operator-provided URI/query options), so the database committed above
+		// is the one a clean restart opens. Only a SQLite file is written
+		// relative to the state directory.
 		dbPath = req.Database.DSN
+		if databaseDriver == "sqlite" {
+			dbPath = stateSQLiteDSN(dbPath, stateDirectory)
+		}
 	}
 
 	jwtSecret := req.Auth.JWTSecret
@@ -138,10 +144,6 @@ func writeConfig(path string, req SetupRequest, writer atomicFileWriter) error {
 	b.WriteString("\n")
 
 	// Database section
-	databaseDriver := strings.TrimSpace(req.Database.Driver)
-	if databaseDriver == "" {
-		databaseDriver = "sqlite"
-	}
 	b.WriteString("[database]\n")
 	b.WriteString(fmt.Sprintf("driver = %q\n", databaseDriver))
 	b.WriteString(fmt.Sprintf("dsn = %q\n", dbPath))

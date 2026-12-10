@@ -132,24 +132,17 @@ func load(keyMode signingKeyLoadMode) (*Config, error) {
 
 	// The state directory holds config.toml, or will hold it once setup
 	// writes it: ~/.depsilo unless DEPSILO_CONFIG names another file. Every
-	// local state path the configuration leaves out lives in data/ inside it,
-	// before setup and after, wherever the process was started; the working
-	// directory of the official container image is not writable. These are
-	// defaults, not Viper overrides, so a value from the file or the
-	// environment still wins, and a relative value written there keeps
-	// resolving against the working directory.
-	if resolvedPath != "" {
-		stateDirectory, err := filepath.Abs(filepath.Dir(resolvedPath))
-		if err != nil {
-			return nil, fmt.Errorf("resolve the directory of %s: %w", resolvedPath, err)
-		}
-		setDefaultStatePaths(v, stateDirectory)
+	// relative path of the configuration resolves against it, wherever the
+	// process was started (paths.go).
+	base, err := pathBase(resolvedPath)
+	if err != nil {
+		return nil, err
 	}
 
 	if err := prepareAuthenticationSources(v, true); err != nil {
 		return nil, err
 	}
-	cfg, err := decodeViper(v)
+	cfg, err := decodeViper(v, base)
 	if err != nil {
 		return nil, err
 	}
@@ -223,19 +216,6 @@ func defaultDepsiloDir() (string, bool) {
 	return "", false
 }
 
-// setDefaultStatePaths is the layout setup writes and the official container
-// image persists: the database and every local store in data/ beside
-// config.toml. The relative defaults in setDefaults apply only where no state
-// directory is known: a process with neither a home directory nor a config
-// file, and the validation of a config document on its own.
-func setDefaultStatePaths(v *viper.Viper, stateDirectory string) {
-	dataDir := filepath.Join(stateDirectory, "data")
-	v.SetDefault("database.dsn", filepath.Join(dataDir, "depsilo.db"))
-	v.SetDefault("storage.path", filepath.Join(dataDir, "cache"))
-	v.SetDefault("compile_cache.storage.path", filepath.Join(dataDir, "compile-cache"))
-	v.SetDefault("distribution.storage.path", filepath.Join(dataDir, "distribution"))
-}
-
 func isLoopbackHost(host string) bool {
 	host = strings.Trim(strings.TrimSpace(host), "[]")
 	if strings.EqualFold(host, "localhost") {
@@ -304,7 +284,9 @@ func explicitUpstreamEcosystems(v *viper.Viper) map[string]bool {
 	return out
 }
 
-func decodeViper(v *viper.Viper) (*Config, error) {
+// decodeViper decodes and validates the configuration. Its relative paths
+// resolve against base; with an empty base they stay as written.
+func decodeViper(v *viper.Viper, base string) (*Config, error) {
 	documentVersion := v.GetInt("config_version")
 	if err := validateConfigVersion(documentVersion); err != nil {
 		return nil, err
@@ -313,6 +295,9 @@ func decodeViper(v *viper.Viper) (*Config, error) {
 	cfg := &Config{}
 	if err := v.UnmarshalExact(cfg); err != nil {
 		return nil, fmt.Errorf("decode config schema: %w; remove unknown keys or consult config.example.toml", err)
+	}
+	if err := resolveConfigPaths(cfg, base); err != nil {
+		return nil, err
 	}
 	resolvedExtraIndexes, err := resolveExtraIndexPresets(cfg.ExtraIndexPresets, cfg.ExtraIndexes)
 	if err != nil {
@@ -514,7 +499,10 @@ func validatePolicyConfig(cfg PolicyConfig) error {
 	}
 }
 
-func decodeConfigDocument(data []byte) (*Config, error) {
+// decodeConfigDocumentAt decodes the document stored, or about to be stored,
+// at configPath: its relative paths resolve as they do when Depsilo loads it.
+// It applies no environment overrides.
+func decodeConfigDocumentAt(data []byte, configPath string) (*Config, error) {
 	v := viper.New()
 	setDefaults(v)
 	if len(data) > 0 {
@@ -534,7 +522,7 @@ func decodeConfigDocument(data []byte) (*Config, error) {
 	if err := prepareAuthenticationSources(v, false); err != nil {
 		return nil, err
 	}
-	cfg, err := decodeViper(v)
+	cfg, err := decodeViper(v, documentPathBase(configPath))
 	if err != nil {
 		return nil, err
 	}

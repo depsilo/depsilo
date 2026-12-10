@@ -64,7 +64,7 @@ func (s *Store) EnableDockerHub(ctx context.Context) (DockerBootstrapState, erro
 	if err != nil {
 		return DockerBootstrapState{}, &StoreError{Code: StoreInvalidSetting, Err: err}
 	}
-	validated, err := decodeConfigDocument(updated)
+	validated, err := decodeConfigDocumentAt(updated, s.path)
 	if err != nil {
 		return DockerBootstrapState{}, &StoreError{Code: StoreInvalidSetting, Err: err}
 	}

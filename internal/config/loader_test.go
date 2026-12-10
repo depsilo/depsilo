@@ -2,11 +2,13 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/spf13/viper"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
@@ -192,17 +194,19 @@ func assertStatePathsIn(t *testing.T, cfg *Config, stateDirectory string) {
 	}
 }
 
-// A hand-written or setup-written config.toml that leaves a state path out
-// keeps that state in data/ beside the file, whatever the working directory.
-// The official container image starts in /app, which its service user cannot
-// write, and a binary started from another directory must find the same
-// instance. Before this, enabling dependency sets with a bare
-// "[distribution] enabled = true" put the store into ./data/distribution.
-func TestLoadKeepsStatePathsLeftOutOfTheConfigBesideIt(t *testing.T) {
+// Every relative filesystem path in the configuration resolves against the
+// state directory, the directory that holds config.toml, whatever the working
+// directory: a path left out at its data/ default, a relative path written in
+// config.toml, and one set by a DEPSILO_* variable. The official container
+// image starts in /app, which its service user cannot write, a service
+// manager starts in /, and a binary started from another directory must find
+// the same instance.
+func TestLoadResolvesRelativePathsAgainstTheStateDirectory(t *testing.T) {
 	setTestJWTSecret(t)
-	for _, name := range []string{"DATABASE_DSN", "STORAGE_PATH", "COMPILE_CACHE_STORAGE_PATH", "DISTRIBUTION_STORAGE_PATH", "DISTRIBUTION_ENABLED"} {
-		t.Setenv("DEPSILO_"+name, "")
+	for _, name := range statePathVariables {
+		t.Setenv(name, "")
 	}
+	t.Setenv("DEPSILO_DISTRIBUTION_ENABLED", "")
 	stateDirectory := filepath.Join(t.TempDir(), "state")
 	configPath := filepath.Join(stateDirectory, "config.toml")
 	write := func(document string) {
@@ -219,9 +223,9 @@ func TestLoadKeepsStatePathsLeftOutOfTheConfigBesideIt(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 
 	for name, locate := range map[string]func(){
-		"named by DEPSILO_CONFIG": func() { t.Setenv("DEPSILO_CONFIG", configPath) },
+		"left out, named by DEPSILO_CONFIG": func() { t.Setenv("DEPSILO_CONFIG", configPath) },
 		// Relative to the working directory, as a shell resolves it.
-		"named relative to the working directory": func() {
+		"left out, named relative to the working directory": func() {
 			relative, err := filepath.Rel(working, configPath)
 			if err != nil {
 				t.Fatal(err)
@@ -231,6 +235,8 @@ func TestLoadKeepsStatePathsLeftOutOfTheConfigBesideIt(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			locate()
+			// Enabling dependency sets with a bare "[distribution] enabled =
+			// true" used to put their store into ./data/distribution.
 			write("config_version = 1\n\n[distribution]\nenabled = true\n")
 			cfg, err := Load()
 			if err != nil {
@@ -243,7 +249,7 @@ func TestLoadKeepsStatePathsLeftOutOfTheConfigBesideIt(t *testing.T) {
 		})
 	}
 
-	t.Run("found in the default state directory", func(t *testing.T) {
+	t.Run("left out, found in the default state directory", func(t *testing.T) {
 		home := t.TempDir()
 		t.Setenv("HOME", home)
 		t.Setenv("DEPSILO_CONFIG", "")
@@ -261,32 +267,188 @@ func TestLoadKeepsStatePathsLeftOutOfTheConfigBesideIt(t *testing.T) {
 		assertStatePathsIn(t, cfg, defaultState)
 	})
 
-	t.Run("written values and the environment still win", func(t *testing.T) {
+	// The file sets every filesystem path setting, so that a variable can
+	// override each of them.
+	relativeDocument := "config_version = 1\n\n[database]\ndsn = 'db/depsilo.db'\n\n[storage]\npath = 'cache'\n\n" +
+		"[compile_cache.storage]\npath = 'compile'\n\n" +
+		"[distribution]\nenabled = true\ntransfer_signing_key_file = 'keys/transfer.pem'\n\n[distribution.storage]\npath = 'retained'\n\n" +
+		"[audit]\ncheckpoint_file = ' anchors/audit.ndjson '\n\n[compliance]\nsigning_key_file = 'keys/sbom.pem'\n"
+	t.Run("written relative in config.toml", func(t *testing.T) {
+		t.Setenv("DEPSILO_CONFIG", configPath)
+		write(relativeDocument)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		assertFilesystemPaths(t, cfg, map[string]string{
+			"database.dsn":                           filepath.Join(stateDirectory, "db", "depsilo.db"),
+			"storage.path":                           filepath.Join(stateDirectory, "cache"),
+			"compile_cache.storage.path":             filepath.Join(stateDirectory, "compile"),
+			"distribution.storage.path":              filepath.Join(stateDirectory, "retained"),
+			"distribution.transfer_signing_key_file": filepath.Join(stateDirectory, "keys", "transfer.pem"),
+			// Space around a path is not part of it.
+			"audit.checkpoint_file":       filepath.Join(stateDirectory, "anchors", "audit.ndjson"),
+			"compliance.signing_key_file": filepath.Join(stateDirectory, "keys", "sbom.pem"),
+		})
+	})
+
+	t.Run("set relative by DEPSILO_* variables", func(t *testing.T) {
+		t.Setenv("DEPSILO_CONFIG", configPath)
+		write(relativeDocument)
+		want := make(map[string]string)
+		for setting, variable := range map[string]string{
+			"database.dsn":                           "DEPSILO_DATABASE_DSN",
+			"storage.path":                           "DEPSILO_STORAGE_PATH",
+			"compile_cache.storage.path":             "DEPSILO_COMPILE_CACHE_STORAGE_PATH",
+			"distribution.storage.path":              "DEPSILO_DISTRIBUTION_STORAGE_PATH",
+			"distribution.transfer_signing_key_file": "DEPSILO_DISTRIBUTION_TRANSFER_SIGNING_KEY_FILE",
+			"audit.checkpoint_file":                  "DEPSILO_AUDIT_CHECKPOINT_FILE",
+			"compliance.signing_key_file":            "DEPSILO_COMPLIANCE_SIGNING_KEY_FILE",
+		} {
+			value := filepath.Join("from-environment", strings.ReplaceAll(setting, ".", "-"))
+			t.Setenv(variable, value)
+			want[setting] = filepath.Join(stateDirectory, value)
+		}
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		assertFilesystemPaths(t, cfg, want)
+	})
+
+	t.Run("absolute values stay as written", func(t *testing.T) {
 		t.Setenv("DEPSILO_CONFIG", configPath)
 		elsewhere := t.TempDir()
 		write("config_version = 1\n\n[storage]\npath = '" + filepath.ToSlash(filepath.Join(elsewhere, "cache")) + "'\n\n" +
-			"[distribution]\nenabled = true\n\n[distribution.storage]\npath = 'retained'\n")
+			"[distribution]\nenabled = true\n\n[distribution.storage]\npath = '" + filepath.ToSlash(filepath.Join(elsewhere, "retained")) + "'\n")
 		t.Setenv("DEPSILO_DATABASE_DSN", filepath.Join(elsewhere, "depsilo.db"))
 		cfg, err := Load()
 		if err != nil {
 			t.Fatalf("Load: %v", err)
 		}
-		if cfg.Storage.Path != filepath.Join(elsewhere, "cache") || cfg.Database.DSN != filepath.Join(elsewhere, "depsilo.db") {
-			t.Errorf("storage.path = %q, database.dsn = %q; want the file's and the environment's values", cfg.Storage.Path, cfg.Database.DSN)
-		}
-		// A relative value keeps its documented meaning: the working directory.
-		if cfg.Distribution.Storage.Path != "retained" {
-			t.Errorf("distribution.storage.path = %q, want the relative value as written", cfg.Distribution.Storage.Path)
-		}
-		if got, want := cfg.CompileCache.Storage.Path, filepath.Join(stateDirectory, "data", "compile-cache"); got != want {
-			t.Errorf("compile_cache.storage.path = %q, want %q", got, want)
-		}
+		assertFilesystemPaths(t, cfg, map[string]string{
+			"database.dsn":               filepath.Join(elsewhere, "depsilo.db"),
+			"storage.path":               filepath.Join(elsewhere, "cache"),
+			"distribution.storage.path":  filepath.Join(elsewhere, "retained"),
+			"compile_cache.storage.path": filepath.Join(stateDirectory, "data", "compile-cache"),
+		})
 	})
 
 	// Loading never creates state.
-	if _, err := os.Stat(filepath.Join(stateDirectory, "data")); !os.IsNotExist(err) {
-		t.Fatalf("loading the configuration created %s: %v", filepath.Join(stateDirectory, "data"), err)
+	for _, directory := range []string{stateDirectory, working} {
+		entries, err := os.ReadDir(directory)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			if entry.Name() != "config.toml" {
+				t.Fatalf("loading the configuration created %s", filepath.Join(directory, entry.Name()))
+			}
+		}
 	}
+}
+
+// statePathVariables are the DEPSILO_* variables of the filesystem path
+// settings; a test that expects their defaults clears them.
+var statePathVariables = []string{
+	"DEPSILO_DATABASE_DSN", "DEPSILO_STORAGE_PATH", "DEPSILO_COMPILE_CACHE_STORAGE_PATH",
+	"DEPSILO_DISTRIBUTION_STORAGE_PATH", "DEPSILO_DISTRIBUTION_TRANSFER_SIGNING_KEY_FILE",
+	"DEPSILO_AUDIT_CHECKPOINT_FILE", "DEPSILO_COMPLIANCE_SIGNING_KEY_FILE",
+}
+
+func assertFilesystemPaths(t *testing.T, cfg *Config, want map[string]string) {
+	t.Helper()
+	got := map[string]string{
+		"database.dsn":                           cfg.Database.DSN,
+		"storage.path":                           cfg.Storage.Path,
+		"compile_cache.storage.path":             cfg.CompileCache.Storage.Path,
+		"distribution.storage.path":              cfg.Distribution.Storage.Path,
+		"distribution.transfer_signing_key_file": cfg.Distribution.TransferSigningKeyFile,
+		"audit.checkpoint_file":                  cfg.Audit.CheckpointFile,
+		"compliance.signing_key_file":            cfg.Compliance.SigningKeyFile,
+	}
+	for setting, path := range want {
+		if got[setting] != path {
+			t.Errorf("%s = %q, want %q", setting, got[setting], path)
+		}
+	}
+}
+
+// A SQLite DSN names its database file in several forms: a plain path with or
+// without connection options, and a file: URI. A relative file resolves
+// against the state directory in each of them and the rest of the DSN stays
+// as written; space around the DSN is not part of it, and a DSN that names no
+// file is not made into one.
+func TestLoadResolvesTheDatabaseFileOfEverySQLiteDSNForm(t *testing.T) {
+	setTestJWTSecret(t)
+	for _, name := range statePathVariables {
+		t.Setenv(name, "")
+	}
+	stateDirectory := filepath.Join(t.TempDir(), "state")
+	configPath := filepath.Join(stateDirectory, "config.toml")
+	if err := os.MkdirAll(stateDirectory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configPath, []byte("config_version = 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DEPSILO_CONFIG", configPath)
+	t.Chdir(t.TempDir())
+
+	data := filepath.Join(stateDirectory, "data")
+	uriPath := func(path string) string { return (&url.URL{Path: filepath.ToSlash(path)}).EscapedPath() }
+	elsewhere := filepath.ToSlash(filepath.Join(t.TempDir(), "elsewhere.db"))
+	for _, test := range []struct{ name, driver, dsn, want string }{
+		{"plain path", "sqlite", "data/depsilo.db", filepath.Join(data, "depsilo.db")},
+		{"plain path with options", "sqlite", "./data/depsilo.db?_pragma=busy_timeout(10000)", filepath.Join(data, "depsilo.db") + "?_pragma=busy_timeout(10000)"},
+		{"plain path with space in and around the name", "sqlite", " data/my depsilo.db\t", filepath.Join(data, "my depsilo.db")},
+		{"file: URI", "sqlite", "file:data/depsilo.db?mode=rwc&cache=shared", "file:" + uriPath(filepath.Join(data, "depsilo.db")) + "?mode=rwc&cache=shared"},
+		{"file: URI with an escaped name", "sqlite", "file:data/my%20depsilo.db#unused", "file:" + uriPath(filepath.Join(data, "my depsilo.db")) + "#unused"},
+		{"file: URI with space around it", "sqlite", " file:./data/depsilo.db ", "file:" + uriPath(filepath.Join(data, "depsilo.db"))},
+		{"absolute path", "sqlite", elsewhere, elsewhere},
+		{"absolute file: URI", "sqlite", "file:" + elsewhere + "?cache=shared", "file:" + elsewhere + "?cache=shared"},
+		{"file: URI with an empty authority", "sqlite", "file://" + elsewhere, "file://" + elsewhere},
+		{"in-memory database", "sqlite", " :memory: ", ":memory:"},
+		{"named in-memory URI", "sqlite", "file::memory:?cache=shared", "file::memory:?cache=shared"},
+		{"in-memory mode", "sqlite", "file:depsilo?mode=memory&cache=shared", "file:depsilo?mode=memory&cache=shared"},
+		{"another driver's DSN", "postgres", "host=db user=depsilo", "host=db user=depsilo"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("DEPSILO_DATABASE_DRIVER", test.driver)
+			t.Setenv("DEPSILO_DATABASE_DSN", test.dsn)
+			cfg, err := Load()
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if cfg.Database.DSN != test.want {
+				t.Fatalf("database.dsn = %q, want %q", cfg.Database.DSN, test.want)
+			}
+		})
+	}
+}
+
+// Only a process that knows no state directory, with neither DEPSILO_CONFIG
+// nor a home directory, resolves relative paths against its working
+// directory. A test process always finds a home directory, from HOME or the
+// user database, so the rule is checked where the loader applies it.
+func TestRelativePathsResolveAgainstTheWorkingDirectoryWithoutAStateDirectory(t *testing.T) {
+	working, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(working)
+	base, err := pathBase("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := viper.New()
+	setDefaults(v)
+	v.Set("config_version", CurrentConfigVersion)
+	cfg, err := decodeViper(v, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertStatePathsIn(t, cfg, working)
 }
 
 func TestLoadEnvironmentOverridesWizardStoragePaths(t *testing.T) {

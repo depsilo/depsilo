@@ -122,10 +122,12 @@ func restoreWith(ctx context.Context, archivePath string, targets Paths, ownersh
 	if err != nil {
 		return RestoreResult{}, fmt.Errorf("read staged config: %w", err)
 	}
-	if err := config.ValidateDocument(configDocument); err != nil {
+	// The document is validated where it is restored to: its relative paths
+	// resolve against the directory of the config target.
+	if err := config.ValidateDocument(configDocument, targets.Config); err != nil {
 		return RestoreResult{}, fmt.Errorf("backup config is invalid: %w", err)
 	}
-	configDocument, _, err = config.RetargetSQLiteDatabase(configDocument, targets.Database)
+	configDocument, _, err = config.RetargetSQLiteDatabase(configDocument, targets.Config, targets.Database)
 	if err != nil {
 		return RestoreResult{}, fmt.Errorf("retarget backup database config: %w", err)
 	}
@@ -135,7 +137,7 @@ func restoreWith(ctx context.Context, archivePath string, targets Paths, ownersh
 	if err := replaceStagedConfig(files["config.toml"].path, configDocument); err != nil {
 		return RestoreResult{}, err
 	}
-	if err := config.ValidateDocument(configDocument); err != nil {
+	if err := config.ValidateDocument(configDocument, targets.Config); err != nil {
 		return RestoreResult{}, fmt.Errorf("retargeted backup config is invalid: %w", err)
 	}
 	configMetadata, err := inspectFile("config.toml", files["config.toml"].path)

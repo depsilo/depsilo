@@ -219,8 +219,14 @@ func TestManagedSigningKeyDoesNotOverrideExplicitSources(t *testing.T) {
 func TestManagedSigningKeyRecognizesExistingSQLitePaths(t *testing.T) {
 	for _, kind := range []string{"plain", "query", "uri", "escaped opaque URI"} {
 		t.Run(kind, func(t *testing.T) {
-			_, _ = managedSecretFixture(t)
-			path := filepath.Join(t.TempDir(), "database with spaces.db ")
+			configPath, _ := managedSecretFixture(t)
+			path := filepath.Join(t.TempDir(), "database with spaces.db")
+			if kind == "escaped opaque URI" {
+				// A relative URI names a file in the state directory, whatever
+				// the working directory.
+				path = filepath.Join(filepath.Dir(configPath), "database with spaces.db")
+				t.Chdir(t.TempDir())
+			}
 			if err := os.WriteFile(path, []byte("existing database"), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -231,7 +237,6 @@ func TestManagedSigningKeyRecognizesExistingSQLitePaths(t *testing.T) {
 			case "uri":
 				dsn = (&url.URL{Scheme: "file", Path: path, RawQuery: "cache=shared"}).String()
 			case "escaped opaque URI":
-				t.Chdir(filepath.Dir(path))
 				dsn = "file:" + url.PathEscape(filepath.Base(path)) + "?cache=shared"
 			}
 			t.Setenv("DEPSILO_DATABASE_DSN", dsn)

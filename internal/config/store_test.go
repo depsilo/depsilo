@@ -440,3 +440,44 @@ func TestStoreUpdatedFileLoadsAfterRestart(t *testing.T) {
 		t.Fatalf("reloaded token ttl = %s", reloaded.Auth.TokenTTL)
 	}
 }
+
+// The Admin settings view shows the configured package cache path resolved
+// against the directory of config.toml, the path the running server uses,
+// wherever the server was started.
+func TestStoreSnapshotShowsConfiguredPathsResolvedAgainstTheConfigDirectory(t *testing.T) {
+	t.Chdir(t.TempDir())
+	path, store, _ := newStoreFixture(t)
+	state, err := store.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(filepath.Dir(path), "data", "cache")
+	if state.Configured.Storage.Path != want || state.Effective.Storage.Path != want {
+		t.Fatalf("configured storage.path = %q, effective %q; want %q", state.Configured.Storage.Path, state.Effective.Storage.Path, want)
+	}
+}
+
+// An update validates config.toml where it is. Here the package cache is the
+// directory data/ of the working directory, and dependency sets keep their
+// default store, data/distribution beside config.toml. Resolved against the
+// working directory instead, that store would lie inside the package cache,
+// and every Admin settings change would be refused.
+func TestStoreUpdateValidatesPathsAgainstTheConfigDirectory(t *testing.T) {
+	clearSettingsEnvironment(t)
+	t.Setenv("DEPSILO_DISTRIBUTION_ENABLED", "")
+	t.Setenv("DEPSILO_DISTRIBUTION_STORAGE_PATH", "")
+	working := t.TempDir()
+	t.Chdir(working)
+	path := filepath.Join(t.TempDir(), "config.toml")
+	document := strings.Replace(storeConfigFixture, `path = "./data/cache"`, "path = '"+filepath.Join(working, "data")+"'", 1) +
+		"\n[distribution]\nenabled = true\n"
+	if err := os.WriteFile(path, []byte(document), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	cfg, level := loadStoreFixture(t, path)
+	store := NewStore(path, cfg, level)
+	value := "48h"
+	if _, err := store.Update(context.Background(), SettingsPatch{Auth: &SettingsAuthPatch{TokenTTL: &value}}); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+}

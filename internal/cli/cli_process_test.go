@@ -687,84 +687,45 @@ func TestStartupReportsInvalidConfigurationInOnePlainLine(t *testing.T) {
 	})
 }
 
-// A hand-written config.toml that gives the database and storage relative
-// paths puts them into the working directory, which the official container
-// image does not let the service user write. Volume ownership is not the
-// cause, so the line must not send the operator there.
-func TestStartupExplainsRelativeConfigPathsInAnUnwritableWorkingDirectory(t *testing.T) {
+// The official container image starts in /app, which its service user cannot
+// write, and keeps config.toml in the state volume; a service manager starts
+// in /. Every relative state path lives beside config.toml, whether it is left
+// out at its data/ default, written in config.toml or set by a DEPSILO_*
+// variable, so the instance starts from a working directory it cannot write.
+// Enabling dependency sets with a bare "[distribution] enabled = true" used to
+// put their store into ./data/distribution and stop the start.
+func TestServeKeepsRelativeStatePathsBesideTheConfig(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("needs POSIX file permissions and a non-root user")
 	}
-	const relativeHint = "Relative paths in config.toml resolve against the working directory, "
-	const relativeFix = ", or remove them to keep the state in data/ beside config.toml. See docs/deployment.md#default-paths"
-	const ownershipHint = "The state directory must be writable by the user Depsilo runs as; " +
-		"the official container image runs as UID and GID 10001. See docs/deployment.md#bind-mounted-state"
-
 	for _, test := range []struct {
-		name string
-		// prepare lays out root and returns the working directory, the
-		// environment, and the line the start must print.
-		prepare func(t *testing.T, root string) (workingDirectory string, env []string, want string)
+		name     string
+		document string
+		// configVariable names the file with DEPSILO_CONFIG instead of keeping
+		// it in the default state directory, ~/.depsilo.
+		configVariable bool
+		env            []string
+		// want lists what the start must create inside the state directory.
+		want []string
 	}{
 		{
-			name: "relative paths outside the state directory",
-			prepare: func(t *testing.T, root string) (string, []string, string) {
-				configPath := filepath.Join(root, ".depsilo", "config.toml")
-				writeStartupTestFile(t, configPath, "config_version = 1\n[database]\ndsn = './data/depsilo.db'\n[storage]\npath = './data/cache'\n")
-				workingDirectory := filepath.Join(root, "app")
-				if err := os.Mkdir(workingDirectory, 0o555); err != nil {
-					t.Fatal(err)
-				}
-				return workingDirectory, nil, "Permission denied: mkdir " + filepath.Join(workingDirectory, "data") + ". " +
-					relativeHint + workingDirectory + "; in " + configPath + ", set absolute paths for database.dsn, storage.path" +
-					relativeFix
-			},
+			name:     "left out",
+			document: "config_version = 1\n\n[distribution]\nenabled = true\n",
+			want:     []string{"data/depsilo.db", "data/cache", "data/distribution", "data/secrets/jwt.key"},
 		},
 		{
-			name: "only the storage path is relative",
-			prepare: func(t *testing.T, root string) (string, []string, string) {
-				configPath := filepath.Join(root, ".depsilo", "config.toml")
-				writeStartupTestFile(t, configPath, "config_version = 1\n[database]\ndsn = '"+
-					filepath.Join(root, ".depsilo", "data", "depsilo.db")+"'\n[storage]\npath = 'cache'\n")
-				workingDirectory := filepath.Join(root, "app")
-				if err := os.Mkdir(workingDirectory, 0o555); err != nil {
-					t.Fatal(err)
-				}
-				return workingDirectory, nil, "Permission denied: mkdir " + filepath.Join(workingDirectory, "cache") + ". " +
-					relativeHint + workingDirectory + "; in " + configPath + ", set absolute paths for storage.path" + relativeFix
-			},
+			name: "written relative in config.toml",
+			document: "config_version = 1\n\n[database]\ndsn = 'state/depsilo.db'\n\n[storage]\npath = './cache'\n\n" +
+				"[distribution]\nenabled = true\n\n[distribution.storage]\npath = 'retained'\n",
+			want: []string{"state/depsilo.db", "cache", "retained", "data/secrets/jwt.key"},
 		},
 		{
-			// The working directory holds config.toml: it is the state
-			// directory, and it must be writable.
-			name: "defaults in an unwritable state directory",
-			prepare: func(t *testing.T, root string) (string, []string, string) {
-				workingDirectory := filepath.Join(root, "app")
-				writeStartupTestFile(t, filepath.Join(workingDirectory, "config.toml"), "config_version = 1\n")
-				if err := os.Chmod(workingDirectory, 0o555); err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { _ = os.Chmod(workingDirectory, 0o700) })
-				return workingDirectory, []string{"DEPSILO_AUTH_JWT_SECRET=0123456789abcdef0123456789abcdef"},
-					"Permission denied: mkdir " + filepath.Join(workingDirectory, "data") + ". " + ownershipHint
-			},
-		},
-		{
-			// Absolute paths that happen to lie below the working directory.
-			name: "absolute paths inside the working directory",
-			prepare: func(t *testing.T, root string) (string, []string, string) {
-				workingDirectory := filepath.Join(root, "app")
-				locked := filepath.Join(workingDirectory, "volume")
-				if err := os.Mkdir(workingDirectory, 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Mkdir(locked, 0o555); err != nil {
-					t.Fatal(err)
-				}
-				writeStartupTestFile(t, filepath.Join(root, ".depsilo", "config.toml"), "config_version = 1\n[database]\ndsn = '"+
-					filepath.Join(locked, "data", "depsilo.db")+"'\n[storage]\npath = '"+filepath.Join(locked, "data", "cache")+"'\n")
-				return workingDirectory, nil, "Permission denied: mkdir " + filepath.Join(locked, "data") + ". " + ownershipHint
-			},
+			name:           "set relative by DEPSILO_* variables",
+			document:       "config_version = 1\n\n[distribution]\nenabled = true\n",
+			configVariable: true,
+			env: []string{"DEPSILO_DATABASE_DSN=from-environment/depsilo.db?_pragma=foreign_keys(1)",
+				"DEPSILO_STORAGE_PATH=from-environment/cache", "DEPSILO_DISTRIBUTION_STORAGE_PATH=from-environment/retained"},
+			want: []string{"from-environment/depsilo.db", "from-environment/cache", "from-environment/retained", "data/secrets/jwt.key"},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -772,11 +733,25 @@ func TestStartupExplainsRelativeConfigPathsInAnUnwritableWorkingDirectory(t *tes
 			if err != nil {
 				t.Fatal(err)
 			}
-			workingDirectory, env, want := test.prepare(t, root)
+			stateDirectory := filepath.Join(root, ".depsilo")
+			var env []string
+			if test.configVariable {
+				stateDirectory = filepath.Join(root, "srv", "depsilo")
+				env = append(env, "DEPSILO_CONFIG="+filepath.Join(stateDirectory, "config.toml"))
+			}
+			writeStartupTestFile(t, filepath.Join(stateDirectory, "config.toml"), test.document)
+			workingDirectory := filepath.Join(root, "app")
+			if err := os.Mkdir(workingDirectory, 0o555); err != nil {
+				t.Fatal(err)
+			}
+			logFile, err := os.Create(filepath.Join(root, "serve.log"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer logFile.Close()
 
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			defer cancel()
-			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCLIHelperProcess$", "--", "serve")
+			port := availablePort(t)
+			cmd := exec.Command(os.Args[0], "-test.run=^TestCLIHelperProcess$", "--", "serve")
 			cmd.Dir = workingDirectory
 			for _, value := range os.Environ() {
 				if !strings.HasPrefix(value, "DEPSILO_") {
@@ -784,90 +759,37 @@ func TestStartupExplainsRelativeConfigPathsInAnUnwritableWorkingDirectory(t *tes
 				}
 			}
 			cmd.Env = append(cmd.Env, cliHelperEnv+"=1", "HOME="+root, "USERPROFILE="+root,
-				"DEPSILO_SERVER_PORT="+strconv.Itoa(availablePort(t)))
-			cmd.Env = append(cmd.Env, env...)
-			output, runErr := cmd.CombinedOutput()
-			var exitErr *exec.ExitError
-			if !errors.As(runErr, &exitErr) || exitErr.ExitCode() != 1 {
-				t.Fatalf("serve: error=%v, want exit code 1; output=%s", runErr, output)
+				"DEPSILO_SERVER_PORT="+strconv.Itoa(port))
+			cmd.Env = append(cmd.Env, append(env, test.env...)...)
+			cmd.Stdout, cmd.Stderr = logFile, logFile
+			if err := cmd.Start(); err != nil {
+				t.Fatalf("start serve helper: %v", err)
 			}
-			explained := 0
-			for _, line := range strings.Split(string(output), "\n") {
-				if line == want {
-					explained++
-				} else if strings.HasPrefix(line, "Permission denied") {
-					t.Fatalf("serve explained the failure as %q, want %q", line, want)
+			done := make(chan error, 1)
+			go func() { done <- cmd.Wait() }()
+			defer func() {
+				if cmd.ProcessState == nil {
+					_ = cmd.Process.Kill()
+					<-done
+				}
+			}()
+			waitForCLIReady(t, fmt.Sprintf("http://127.0.0.1:%d/ready", port), done)
+
+			for _, path := range test.want {
+				if _, err := os.Stat(filepath.Join(stateDirectory, filepath.FromSlash(path))); err != nil {
+					output, _ := os.ReadFile(logFile.Name())
+					t.Fatalf("the state is not beside config.toml: %v; output=%s", err, output)
 				}
 			}
-			if explained != 1 || strings.Contains(string(output), "stacktrace") {
-				t.Fatalf("serve did not print the line %q exactly once without a stack trace; output=%s", want, output)
+			if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+				t.Fatalf("signal serve helper: %v", err)
+			}
+			select {
+			case <-done:
+			case <-time.After(15 * time.Second):
+				t.Fatal("serve did not stop after SIGTERM")
 			}
 		})
-	}
-}
-
-// The official container image starts in /app, which its service user cannot
-// write, and keeps config.toml in the state volume. A config.toml that leaves
-// the state paths out, like the one setup writes once dependency sets are
-// enabled in it, keeps every store in data/ beside it. Enabling dependency
-// sets used to put their store into ./data/distribution and stop the start.
-func TestServeKeepsStatePathsLeftOutOfTheConfigBesideIt(t *testing.T) {
-	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
-		t.Skip("needs POSIX file permissions and a non-root user")
-	}
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	stateDirectory := filepath.Join(root, ".depsilo")
-	writeStartupTestFile(t, filepath.Join(stateDirectory, "config.toml"), "config_version = 1\n\n[distribution]\nenabled = true\n")
-	workingDirectory := filepath.Join(root, "app")
-	if err := os.Mkdir(workingDirectory, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	logFile, err := os.Create(filepath.Join(root, "serve.log"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer logFile.Close()
-
-	port := availablePort(t)
-	cmd := exec.Command(os.Args[0], "-test.run=^TestCLIHelperProcess$", "--", "serve")
-	cmd.Dir = workingDirectory
-	for _, value := range os.Environ() {
-		if !strings.HasPrefix(value, "DEPSILO_") {
-			cmd.Env = append(cmd.Env, value)
-		}
-	}
-	cmd.Env = append(cmd.Env, cliHelperEnv+"=1", "HOME="+root, "USERPROFILE="+root,
-		"DEPSILO_SERVER_PORT="+strconv.Itoa(port))
-	cmd.Stdout, cmd.Stderr = logFile, logFile
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start serve helper: %v", err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	defer func() {
-		if cmd.ProcessState == nil {
-			_ = cmd.Process.Kill()
-			<-done
-		}
-	}()
-	waitForCLIReady(t, fmt.Sprintf("http://127.0.0.1:%d/ready", port), done)
-
-	for _, path := range []string{"depsilo.db", "cache", "distribution", filepath.Join("secrets", "jwt.key")} {
-		if _, err := os.Stat(filepath.Join(stateDirectory, "data", path)); err != nil {
-			output, _ := os.ReadFile(logFile.Name())
-			t.Fatalf("the state is not beside config.toml: %v; output=%s", err, output)
-		}
-	}
-	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatalf("signal serve helper: %v", err)
-	}
-	select {
-	case <-done:
-	case <-time.After(15 * time.Second):
-		t.Fatal("serve did not stop after SIGTERM")
 	}
 }
 

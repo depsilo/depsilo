@@ -93,11 +93,18 @@ func TestBackupRestoreIntoFreshDefaultInstancePreservesSigningKey(t *testing.T) 
 	if restored.ConfigPath != freshConfigPath {
 		t.Fatalf("restored config path = %q, want default path %q", restored.ConfigPath, freshConfigPath)
 	}
-	wantDatabase, err := filepath.EvalSymlinks(filepath.Join(freshHome, ".depsilo", "data", "depsilo.db"))
+	// Setup wrote the database relative to the state directory, so the
+	// archive restores into another state directory unchanged and names the
+	// database beside the restored config.toml, not one in the working
+	// directory.
+	document, err := os.ReadFile(freshConfigPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if restored.Database.DSN != wantDatabase {
+	if !strings.Contains(string(document), "dsn = \"data/depsilo.db\"\n") {
+		t.Fatalf("restored config.toml does not keep the database relative to it:\n%s", document)
+	}
+	if wantDatabase := filepath.Join(freshHome, ".depsilo", "data", "depsilo.db"); restored.Database.DSN != wantDatabase {
 		t.Fatalf("restored database = %q, want fresh instance database %q", restored.Database.DSN, wantDatabase)
 	}
 	restoredDatabase, err := db.Open(restored.Database.Driver, restored.Database.DSN)

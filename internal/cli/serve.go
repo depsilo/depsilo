@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -152,8 +151,7 @@ func RunServe(args []string) int {
 	// one plain line, not a structured entry with a stack trace that a
 	// restarting container repeats. The server loads the configuration again
 	// and logs what this silent load does not.
-	cfg, err := config.LoadForServer()
-	if err != nil {
+	if _, err := config.LoadForServer(); err != nil {
 		fmt.Fprintln(os.Stderr, configurationFailureLine(err))
 		return 1
 	}
@@ -180,7 +178,7 @@ func RunServe(args []string) int {
 		// of range, a storage type it does not know), so every failed start
 		// is reported the way a rejected configuration is: one plain line.
 		// A structured entry would add only this function's own stack.
-		fmt.Fprintln(os.Stderr, startFailureLine(err, cfg))
+		fmt.Fprintln(os.Stderr, startFailureLine(err))
 		return 1
 	}
 
@@ -217,17 +215,17 @@ func statusProbesLocalPort(port int) bool {
 // environment, that the loader rejected. The message is the loader's own; it
 // names the setting and never repeats a secret value.
 func configurationFailureLine(err error) string {
-	if line, ok := startupFailureLine(err, nil); ok {
+	if line, ok := startupFailureLine(err); ok {
 		return line
 	}
 	return "Error: " + onOneLine(err.Error())
 }
 
-// startFailureLine is the one plain line for a server that failed to start
-// with the configuration cfg: the line written for the failure when there is
-// one, and the error's own message otherwise.
-func startFailureLine(err error, cfg *config.Config) string {
-	if line, ok := startupFailureLine(err, cfg); ok {
+// startFailureLine is the one plain line for a server that failed to start:
+// the line written for the failure when there is one, and the error's own
+// message otherwise.
+func startFailureLine(err error) string {
+	if line, ok := startupFailureLine(err); ok {
 		return line
 	}
 	if line, ok := initialAdminFailureLine(err); ok {
@@ -290,9 +288,8 @@ func initialAdminFailureLine(err error) (line string, ok bool) {
 // startupFailureLine recognises the startup failures an operator fixes
 // without reading a Go error chain, and returns the one plain line that
 // replaces the Go error chain. ok is false for every other error, which is
-// reported with its own message. cfg is the configuration the failed start
-// used, or nil when it could not be loaded.
-func startupFailureLine(err error, cfg *config.Config) (line string, ok bool) {
+// reported with its own message.
+func startupFailureLine(err error) (line string, ok bool) {
 	if errors.Is(err, syscall.EADDRINUSE) || errors.Is(err, windowsAddressInUse) {
 		subject, statusCommand := "The listen address", "depsilo status"
 		var opErr *net.OpError
@@ -320,9 +317,6 @@ func startupFailureLine(err error, cfg *config.Config) (line string, ok bool) {
 		// operation may be a read of a file that is not state, such as the
 		// config.toml named by --config, so that line asks for access to the
 		// path instead of a writable state directory.
-		if line, relative := relativePathFailureLine(pathErr, cfg); relative {
-			return line, true
-		}
 		need := "Depsilo must be able to access this path as the user it runs as"
 		if pathErr.Op == "mkdir" {
 			need = "The state directory must be writable by the user Depsilo runs as"
@@ -332,80 +326,4 @@ func startupFailureLine(err error, cfg *config.Config) (line string, ok bool) {
 			pathErr.Op, pathErr.Path, need), true
 	}
 	return "", false
-}
-
-// relativePathFailureLine recognises a permission failure that volume
-// ownership does not explain: a config.toml that gives a state path a relative
-// value puts that state into the working directory, which in the official
-// container image is /app and not writable. A path left out is not relative:
-// it defaults to data/ beside config.toml. It applies when the failed path
-// lies inside the working directory, that directory is not the one holding
-// config.toml, and a local path of the configuration is relative.
-func relativePathFailureLine(pathErr *fs.PathError, cfg *config.Config) (line string, ok bool) {
-	if cfg == nil || cfg.IsDefault || cfg.ConfigPath == "" {
-		return "", false
-	}
-	workingDirectory, err := os.Getwd()
-	if err != nil {
-		return "", false
-	}
-	configPath, err := filepath.Abs(cfg.ConfigPath)
-	if err != nil {
-		return "", false
-	}
-	// Startup reports canonical paths; compare like with like.
-	canonicalWorkingDirectory := canonicalPath(workingDirectory)
-	if canonicalWorkingDirectory == canonicalPath(filepath.Dir(configPath)) {
-		return "", false
-	}
-	inside, err := filepath.Rel(canonicalWorkingDirectory, canonicalPath(pathErr.Path))
-	if err != nil || inside == "." || inside == ".." || strings.HasPrefix(inside, ".."+string(filepath.Separator)) || filepath.IsAbs(inside) {
-		return "", false
-	}
-
-	var settings []string
-	if cfg.Database.Driver == "sqlite" {
-		file, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(cfg.Database.DSN), "file:"), "?")
-		if file != "" && file != ":memory:" && !filepath.IsAbs(file) {
-			settings = append(settings, "database.dsn")
-		}
-	}
-	for _, storage := range []struct {
-		setting string
-		used    bool
-		config  config.StorageConfig
-	}{
-		{"storage.path", true, cfg.Storage},
-		{"compile_cache.storage.path", cfg.CompileCache.Enabled, cfg.CompileCache.Storage},
-		{"distribution.storage.path", cfg.Distribution.Enabled, cfg.Distribution.Storage},
-	} {
-		if storage.used && storage.config.Type == "local" && storage.config.Path != "" && !filepath.IsAbs(storage.config.Path) {
-			settings = append(settings, storage.setting)
-		}
-	}
-	if len(settings) == 0 {
-		return "", false
-	}
-	return fmt.Sprintf("Permission denied: %s %s. Relative paths in config.toml resolve against the working directory, %s; "+
-		"in %s, set absolute paths for %s, or remove them to keep the state in data/ beside config.toml. See docs/deployment.md#default-paths",
-		pathErr.Op, pathErr.Path, workingDirectory, configPath, strings.Join(settings, ", ")), true
-}
-
-// canonicalPath resolves the symbolic links of the part of path that exists
-// and keeps the rest, so a path that could not be created still compares
-// equal to the place it would have been created in.
-func canonicalPath(path string) string {
-	path = filepath.Clean(path)
-	rest := ""
-	for current := path; ; {
-		if resolved, err := filepath.EvalSymlinks(current); err == nil {
-			return filepath.Join(resolved, rest)
-		}
-		parent := filepath.Dir(current)
-		if parent == current {
-			return path
-		}
-		rest = filepath.Join(filepath.Base(current), rest)
-		current = parent
-	}
 }

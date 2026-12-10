@@ -12,14 +12,25 @@ import (
 )
 
 // RetargetSQLiteDatabase updates database.dsn while preserving all unrelated
-// TOML bytes. Restore uses it when an operator deliberately installs a backup
-// database at a location different from the one recorded in the archive.
-// The returned document has already passed the normal strict config decoder.
-func RetargetSQLiteDatabase(document []byte, target string) ([]byte, bool, error) {
+// TOML bytes. Restore uses it when the document, installed at configTarget,
+// would not name the database installed at target. A relative database.dsn
+// resolves against the directory of configTarget, so an archive that keeps
+// its database in data/ beside config.toml needs no change when it is
+// restored into another state directory. The new value is relative to that
+// directory when target lies inside it. The returned document has already
+// passed the normal strict config decoder.
+func RetargetSQLiteDatabase(document []byte, configTarget, target string) ([]byte, bool, error) {
+	if strings.TrimSpace(configTarget) == "" {
+		return nil, false, fmt.Errorf("config restore target is empty")
+	}
 	if strings.TrimSpace(target) == "" {
 		return nil, false, fmt.Errorf("database restore target is empty")
 	}
-	cfg, err := decodeConfigDocument(document)
+	stateDirectory, err := filepath.Abs(filepath.Dir(configTarget))
+	if err != nil {
+		return nil, false, fmt.Errorf("resolve config restore target: %w", err)
+	}
+	cfg, err := decodeConfigDocumentAt(document, configTarget)
 	if err != nil {
 		return nil, false, err
 	}
@@ -38,11 +49,11 @@ func RetargetSQLiteDatabase(document []byte, target string) ([]byte, bool, error
 		return append([]byte(nil), document...), false, nil
 	}
 
-	updated, err := patchDatabaseDSN(document, targetPath)
+	updated, err := patchDatabaseDSN(document, statePath(targetPath, stateDirectory))
 	if err != nil {
 		return nil, false, err
 	}
-	if _, err := decodeConfigDocument(updated); err != nil {
+	if _, err := decodeConfigDocumentAt(updated, configTarget); err != nil {
 		return nil, false, fmt.Errorf("validate retargeted config: %w", err)
 	}
 	return updated, true, nil

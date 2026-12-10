@@ -12,7 +12,10 @@ import (
 	"github.com/spf13/viper"
 )
 
-func TestWriteConfigAnchorsGeneratedStateToConfigDirectory(t *testing.T) {
+// Setup writes the state it keeps beside config.toml relative to it, so the
+// state directory can be moved or restored elsewhere, and loading the file
+// resolves the paths against its directory again.
+func TestWriteConfigWritesStatePathsRelativeToTheConfigDirectory(t *testing.T) {
 	root := t.TempDir()
 	configDir := filepath.Join(root, "state", ".depsilo")
 	path := filepath.Join(configDir, "config.toml")
@@ -33,11 +36,10 @@ func TestWriteConfigAnchorsGeneratedStateToConfigDirectory(t *testing.T) {
 	if err := v.ReadConfig(bytes.NewReader(document)); err != nil {
 		t.Fatalf("read generated TOML: %v", err)
 	}
-	dataDir := filepath.Join(configDir, "data")
 	wants := map[string]string{
 		"server.host":  "127.0.0.1",
-		"database.dsn": filepath.Join(dataDir, "depsilo.db"),
-		"storage.path": filepath.Join(dataDir, "cache"),
+		"database.dsn": "data/depsilo.db",
+		"storage.path": "data/cache",
 	}
 	for key, want := range wants {
 		if !v.InConfig(key) {
@@ -47,70 +49,74 @@ func TestWriteConfigAnchorsGeneratedStateToConfigDirectory(t *testing.T) {
 		if got := v.GetString(key); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
 		}
-		if strings.HasSuffix(key, ".path") || key == "database.dsn" {
-			if !filepath.IsAbs(v.GetString(key)) {
-				t.Errorf("%s = %q, want an absolute path", key, v.GetString(key))
-			}
-		}
 	}
 	// The compiler cache stays at its defaults (off, store beside the file),
 	// so enabling it later adds a table instead of editing a written one.
 	if v.InConfig("compile_cache") {
 		t.Fatal("generated config writes a [compile_cache] table")
 	}
+
+	t.Chdir(t.TempDir())
+	cfg, err := decodeConfigDocumentAt(document, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dataDir := filepath.Join(configDir, "data")
+	if cfg.Database.DSN != filepath.Join(dataDir, "depsilo.db") || cfg.Storage.Path != filepath.Join(dataDir, "cache") {
+		t.Fatalf("database.dsn = %q, storage.path = %q; want them in %s", cfg.Database.DSN, cfg.Storage.Path, dataDir)
+	}
 }
 
-func TestWriteConfigPreservesEffectiveDatabaseDSNForSetupRestart(t *testing.T) {
+// The effective DSN is the database setup committed the administrator to, so
+// a clean restart must open the same file: with its options, its whitespace,
+// and a file inside the state directory written relative to it.
+func TestWriteConfigKeepsTheEffectiveDatabaseForSetupRestart(t *testing.T) {
 	root := t.TempDir()
 	configPath := filepath.Join(root, ".depsilo", "config.toml")
-	effectiveDSN := filepath.Join(root, "external", "committed.db")
-	req := SetupRequest{}
-	req.Database.Driver = "sqlite"
-	req.Database.DSN = effectiveDSN
-	req.Server.Port = 23333
-	req.Storage.Path = filepath.Join(root, "cache")
+	stateData := filepath.Join(root, ".depsilo", "data")
+	outside := filepath.Join(root, "external", "committed.db")
+	for _, test := range []struct {
+		name, effective, written string
+	}{
+		{"outside the state directory", outside, outside},
+		{"in the state directory", filepath.Join(stateData, "depsilo.db"), "data/depsilo.db"},
+		{"with connection options", filepath.Join(stateData, "depsilo.db") + "?_pragma=foreign_keys(1)", "data/depsilo.db?_pragma=foreign_keys(1)"},
+		{"with space in the file name", filepath.Join(stateData, "database with spaces.db"), "data/database with spaces.db"},
+		{"as a file: URI", "file:" + filepath.ToSlash(filepath.Join(stateData, "depsilo.db")) + "?cache=shared", "file:data/depsilo.db?cache=shared"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			req := SetupRequest{}
+			req.Database.Driver = "sqlite"
+			req.Database.DSN = test.effective
+			req.Server.Port = 23333
+			req.Storage.Path = filepath.Join(root, "cache")
 
-	if err := WriteConfig(configPath, req); err != nil {
-		t.Fatalf("WriteConfig: %v", err)
-	}
-	document, err := os.ReadFile(configPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	v := viper.New()
-	v.SetConfigType("toml")
-	if err := v.ReadConfig(bytes.NewReader(document)); err != nil {
-		t.Fatal(err)
-	}
-	if got := v.GetString("database.driver"); got != "sqlite" {
-		t.Fatalf("database.driver = %q, want sqlite", got)
-	}
-	if got := v.GetString("database.dsn"); got != effectiveDSN {
-		t.Fatalf("database.dsn = %q, want effective DSN %q", got, effectiveDSN)
-	}
-}
-
-func TestWriteConfigPreservesWhitespaceInEffectiveDatabaseDSN(t *testing.T) {
-	root := t.TempDir()
-	configPath := filepath.Join(root, "config.toml")
-	effectiveDSN := filepath.Join(root, "database with spaces.db") + " "
-	req := SetupRequest{}
-	req.Database.DSN = effectiveDSN
-
-	if err := WriteConfig(configPath, req); err != nil {
-		t.Fatalf("WriteConfig: %v", err)
-	}
-	document, err := os.ReadFile(configPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	v := viper.New()
-	v.SetConfigType("toml")
-	if err := v.ReadConfig(bytes.NewReader(document)); err != nil {
-		t.Fatal(err)
-	}
-	if got := v.GetString("database.dsn"); got != effectiveDSN {
-		t.Fatalf("database.dsn = %q, want byte-for-byte effective DSN %q", got, effectiveDSN)
+			if err := WriteConfig(configPath, req); err != nil {
+				t.Fatalf("WriteConfig: %v", err)
+			}
+			document, err := os.ReadFile(configPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			v := viper.New()
+			v.SetConfigType("toml")
+			if err := v.ReadConfig(bytes.NewReader(document)); err != nil {
+				t.Fatal(err)
+			}
+			if got := v.GetString("database.driver"); got != "sqlite" {
+				t.Fatalf("database.driver = %q, want sqlite", got)
+			}
+			if got := v.GetString("database.dsn"); got != test.written {
+				t.Fatalf("database.dsn = %q, want %q", got, test.written)
+			}
+			cfg, err := decodeConfigDocumentAt(document, configPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Database.DSN != test.effective {
+				t.Fatalf("the written config opens %q, want the effective DSN %q byte for byte", cfg.Database.DSN, test.effective)
+			}
+		})
 	}
 }
 
@@ -194,8 +200,7 @@ func TestWriteConfigPreservesAbsoluteStoragePath(t *testing.T) {
 	if got := v.GetString("storage.path"); got != storagePath {
 		t.Fatalf("storage.path = %q, want preserved absolute path %q", got, storagePath)
 	}
-	stateDataDir := filepath.Join(root, ".depsilo", "data")
-	if got, want := v.GetString("database.dsn"), filepath.Join(stateDataDir, "depsilo.db"); got != want {
+	if got, want := v.GetString("database.dsn"), "data/depsilo.db"; got != want {
 		t.Fatalf("database.dsn = %q, want %q", got, want)
 	}
 }

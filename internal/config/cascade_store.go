@@ -189,7 +189,7 @@ func (s *Store) UpdateCascadeConfig(ctx context.Context, patch CascadeConfigPatc
 	if err != nil {
 		return CascadeConfigUpdate{}, &StoreError{Code: StoreInvalidSetting, Err: err}
 	}
-	updatedConfig, err := decodeConfigDocument(updatedDocument)
+	updatedConfig, err := decodeConfigDocumentAt(updatedDocument, s.path)
 	if err != nil {
 		return CascadeConfigUpdate{}, &StoreError{Code: StoreInvalidSetting, Err: err}
 	}
@@ -398,7 +398,7 @@ func (s *Store) readConfigDocument() (*Config, []byte, fs.FileMode, error) {
 		}
 		mode = info.Mode().Perm()
 	}
-	cfg, err := decodeConfigDocument(document)
+	cfg, err := decodeConfigDocumentAt(document, s.path)
 	if err != nil {
 		return nil, nil, 0, err
 	}

@@ -96,7 +96,7 @@ func (s *Store) captureAuthenticationSourceBaseline() {
 	if err != nil {
 		return
 	}
-	cfg, err := decodeConfigDocument(document)
+	cfg, err := decodeConfigDocumentAt(document, s.path)
 	if err != nil {
 		return
 	}
@@ -161,7 +161,7 @@ func (s *Store) RestoreAuthenticationSource(ctx context.Context, id string) (Aut
 	if err != nil {
 		return AuthenticationSourceState{}, oidcStoreError(StoreConfigReadOnly, "cannot restore this authentication document shape")
 	}
-	if _, err := decodeConfigDocument(updated); err != nil {
+	if _, err := decodeConfigDocumentAt(updated, s.path); err != nil {
 		return AuthenticationSourceState{}, oidcStoreError(StoreInvalidSetting, "restored authentication configuration is invalid")
 	}
 	if source.ClientSecret != "" || source.LDAP != nil && source.LDAP.BindPassword != "" {

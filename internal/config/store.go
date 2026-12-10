@@ -151,11 +151,11 @@ func (s *Store) Update(ctx context.Context, patch SettingsPatch) (SettingsUpdate
 		return SettingsUpdateResult{}, &StoreError{Code: StoreInvalidSetting, Err: err}
 	}
 
-	updatedDocument, updatedExplicit, err := patchSettingsDocument(document, patchFromEntries(changedEntries))
+	updatedDocument, updatedExplicit, err := patchSettingsDocument(document, s.path, patchFromEntries(changedEntries))
 	if err != nil {
 		return SettingsUpdateResult{}, &StoreError{Code: StoreInvalidSetting, Err: err}
 	}
-	updatedConfig, err := decodeConfigDocument(updatedDocument)
+	updatedConfig, err := decodeConfigDocumentAt(updatedDocument, s.path)
 	if err != nil {
 		return SettingsUpdateResult{}, &StoreError{Code: StoreInvalidSetting, Err: err}
 	}
@@ -223,7 +223,7 @@ func (s *Store) readCurrent() (SettingsSnapshot, map[SettingPath]bool, []byte, f
 		}
 		mode = info.Mode().Perm()
 	}
-	cfg, err := decodeConfigDocument(document)
+	cfg, err := decodeConfigDocumentAt(document, s.path)
 	if err != nil {
 		return SettingsSnapshot{}, nil, nil, 0, err
 	}

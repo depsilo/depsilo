@@ -47,7 +47,7 @@ func TestValidateDocumentAllowsLiteralDottedShapesInsideCustom(t *testing.T) {
 		{name: "root dotted custom value", document: "custom.\"feature.flag\" = true\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := ValidateDocument([]byte(tt.document)); err != nil {
+			if err := ValidateDocument([]byte(tt.document), ""); err != nil {
 				t.Fatalf("ValidateDocument rejected [custom] content:\n%s\nerror: %v", tt.document, err)
 			}
 		})
@@ -69,7 +69,7 @@ func TestDecodeRejectsFutureVersionBeforeLiteralDottedSyntax(t *testing.T) {
 func TestPatchSettingsDocumentPreservesUntouchedBytes(t *testing.T) {
 	input := []byte("# operator header\r\n[server]\r\nhost  = '127.0.0.1' # keep\r\nlog_level = \"info\" # level\r\n\r\n[cache]\r\nmax_size_gb = 20\r\n# metadata policy\r\nmetadata_ttl   = \"5m\"\r\nlru_threshold = 90\r\n\r\n[custom]\r\nverbatim = { x = 1 }\r\n")
 	level, ttl := "warn", "10m"
-	got, explicit, err := patchSettingsDocument(input, SettingsPatch{Server: &SettingsServerPatch{LogLevel: &level}, Cache: &SettingsCachePatch{MetadataTTL: &ttl}})
+	got, explicit, err := patchSettingsDocument(input, "", SettingsPatch{Server: &SettingsServerPatch{LogLevel: &level}, Cache: &SettingsCachePatch{MetadataTTL: &ttl}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestPatchSettingsDocumentPreservesUntouchedBytes(t *testing.T) {
 func TestPatchSettingsDocumentAddsOnlyMissingKeys(t *testing.T) {
 	input := []byte("[server]\nhost = \"0.0.0.0\"\n\n[custom]\nkeep = true\n")
 	level, ttl := "debug", "24h"
-	got, _, err := patchSettingsDocument(input, SettingsPatch{Server: &SettingsServerPatch{LogLevel: &level}, Auth: &SettingsAuthPatch{TokenTTL: &ttl}})
+	got, _, err := patchSettingsDocument(input, "", SettingsPatch{Server: &SettingsServerPatch{LogLevel: &level}, Auth: &SettingsAuthPatch{TokenTTL: &ttl}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestPatchSettingsDocumentAddsOnlyMissingKeys(t *testing.T) {
 
 func TestPatchSettingsDocumentRejectsMalformedCurrentTOML(t *testing.T) {
 	level := "warn"
-	if _, _, err := patchSettingsDocument([]byte("[server\n"), SettingsPatch{Server: &SettingsServerPatch{LogLevel: &level}}); err == nil {
+	if _, _, err := patchSettingsDocument([]byte("[server\n"), "", SettingsPatch{Server: &SettingsServerPatch{LogLevel: &level}}); err == nil {
 		t.Fatal("expected parse error")
 	}
 }
@@ -105,7 +105,7 @@ func TestPatchSettingsDocumentRejectsMalformedCurrentTOML(t *testing.T) {
 func TestPatchSettingsDocumentReplacesRootDottedKey(t *testing.T) {
 	input := []byte("server.log_level = 'info' # keep\n[custom]\nkeep = true\n")
 	level := "error"
-	got, explicit, err := patchSettingsDocument(input, SettingsPatch{Server: &SettingsServerPatch{LogLevel: &level}})
+	got, explicit, err := patchSettingsDocument(input, "", SettingsPatch{Server: &SettingsServerPatch{LogLevel: &level}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestPatchSettingsDocumentReplacesRootDottedKey(t *testing.T) {
 func TestPatchSettingsDocumentRejectsRootLiteralDottedKey(t *testing.T) {
 	input := []byte("\"server.log_level\" = \"custom\"\n")
 	level := "warn"
-	_, _, err := patchSettingsDocument(input, SettingsPatch{Server: &SettingsServerPatch{LogLevel: &level}})
+	_, _, err := patchSettingsDocument(input, "", SettingsPatch{Server: &SettingsServerPatch{LogLevel: &level}})
 	if err == nil {
 		t.Fatal("patchSettingsDocument accepted a root literal dotted key")
 	}
@@ -238,7 +238,7 @@ func TestValidateDocumentRejectsLiteralDottedKeyShapes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := ValidateDocument([]byte(tt.document))
+			err := ValidateDocument([]byte(tt.document), "")
 			if err == nil {
 				t.Fatalf("ValidateDocument accepted literal dotted key:\n%s", tt.document)
 			}
@@ -273,7 +273,7 @@ func TestValidateDocumentRejectsLiteralDottedTableBlocks(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := ValidateDocument([]byte(tt.block))
+			err := ValidateDocument([]byte(tt.block), "")
 			if err == nil {
 				t.Fatalf("ValidateDocument accepted literal dotted table:\n%s", tt.block)
 			}
@@ -287,7 +287,7 @@ func TestValidateDocumentRejectsLiteralDottedTableBlocks(t *testing.T) {
 func TestPatchSettingsDocumentAddsMissingKeyBeforeTrailingSectionComments(t *testing.T) {
 	input := []byte("[cache]\nmax_size_gb = 20\n# retained for operator\n\n[custom]\nkeep = true\n")
 	ttl := "10m"
-	got, _, err := patchSettingsDocument(input, SettingsPatch{Cache: &SettingsCachePatch{MetadataTTL: &ttl}})
+	got, _, err := patchSettingsDocument(input, "", SettingsPatch{Cache: &SettingsCachePatch{MetadataTTL: &ttl}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +300,7 @@ func TestPatchSettingsDocumentAddsMissingKeyBeforeTrailingSectionComments(t *tes
 func TestPatchSettingsDocumentReplacesInlineTableScalar(t *testing.T) {
 	input := []byte("cache = { metadata_ttl = '5m', max_size_gb = 20 } # keep\n")
 	ttl := "10m"
-	got, explicit, err := patchSettingsDocument(input, SettingsPatch{Cache: &SettingsCachePatch{MetadataTTL: &ttl}})
+	got, explicit, err := patchSettingsDocument(input, "", SettingsPatch{Cache: &SettingsCachePatch{MetadataTTL: &ttl}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +313,7 @@ func TestPatchSettingsDocumentReplacesInlineTableScalar(t *testing.T) {
 func TestPatchSettingsDocumentRejectsMissingChildOfInlineTable(t *testing.T) {
 	input := []byte("cache = { max_size_gb = 20 }\n")
 	ttl := "5m"
-	if _, _, err := patchSettingsDocument(input, SettingsPatch{Cache: &SettingsCachePatch{MetadataTTL: &ttl}}); err == nil {
+	if _, _, err := patchSettingsDocument(input, "", SettingsPatch{Cache: &SettingsCachePatch{MetadataTTL: &ttl}}); err == nil {
 		t.Fatal("expected sealed inline table error")
 	}
 }
@@ -321,7 +321,7 @@ func TestPatchSettingsDocumentRejectsMissingChildOfInlineTable(t *testing.T) {
 func TestPatchSettingsDocumentAddsAfterSectionWithoutFinalNewline(t *testing.T) {
 	input := []byte("[server]\nhost = \"0.0.0.0\"")
 	level := "warn"
-	got, _, err := patchSettingsDocument(input, SettingsPatch{Server: &SettingsServerPatch{LogLevel: &level}})
+	got, _, err := patchSettingsDocument(input, "", SettingsPatch{Server: &SettingsServerPatch{LogLevel: &level}})
 	if err != nil {
 		t.Fatal(err)
 	}
