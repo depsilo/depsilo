@@ -15,4 +15,12 @@ RUN hf download prajjwal1/bert-tiny --local-dir /tmp/m \
     && python -c "import json; cfg = json.load(open('/tmp/m/config.json')); \
                   assert cfg.get('hidden_size') == 128, cfg; print('config.json OK')"
 
+# A client whose token Hugging Face would refuse still gets a public model:
+# Depsilo answers without the token first and sends it only to an Upstream
+# trusted with credentials (huggingface.co), only when that public attempt
+# cannot serve the request.
+RUN HF_TOKEN=hf_invalid000000 hf download prajjwal1/bert-tiny --local-dir /tmp/m-token \
+    && cmp /tmp/m/config.json /tmp/m-token/config.json \
+    && echo "public model with an unusable HF_TOKEN OK"
+
 CMD ["echo", "depsilo huggingface E2E passed"]

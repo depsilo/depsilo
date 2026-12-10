@@ -1,0 +1,8 @@
+
+# Helm has no built-in chart repository: the real-client server appends this
+# one to config.example.toml (see test-e2e-server in the Makefile), and the
+# Dockerfile beside it pulls a chart of this repository through Depsilo.
+[[helm.upstreams]]
+name     = "bitnami"
+url      = "https://charts.bitnami.com/bitnami"
+priority = 10

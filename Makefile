@@ -206,10 +206,11 @@ TEST_DOCKER_ALL_ECOS    := pypi apt npm go cargo maven rubygems composer nuget c
 TEST_DOCKER_ALL_TARGETS := $(addprefix test-docker-,$(TEST_DOCKER_ALL_ECOS))
 TEST_DOCKER_ECOS        := $(TEST_DOCKER_ALL_ECOS) docker
 override E2E_STATE_DIR       := $(CURDIR)/.test-e2e-state
-# E2E_ORIGIN_FIRST=1 tries each ecosystem's official registry before the
-# example's regional mirrors (CI runners sit outside mainland China).
-E2E_ORIGIN_FIRST             ?= 0
-override E2E_CONFIG          := $(if $(filter 1,$(E2E_ORIGIN_FIRST)),$(E2E_STATE_DIR)/config.toml,config.example.toml)
+# The server reads config.example.toml, whose built-in Upstreams serve from
+# the fastest member on each network, plus the chart repository the Helm
+# fixture names: Helm has no built-in repository.
+override E2E_CONFIG          := $(E2E_STATE_DIR)/config.toml
+override E2E_HELM_UPSTREAM   := $(TEST_DIR)/docker-helm/upstream.toml
 override E2E_HOME            := $(E2E_STATE_DIR)/home
 override E2E_DATA_DIR        := $(E2E_STATE_DIR)/data
 override E2E_DATABASE        := $(E2E_DATA_DIR)/depsilo.db
@@ -226,7 +227,7 @@ test-e2e-server: build-dev-server  # internal: start only the backend the real-c
 		bash scripts/e2e-state.sh guard "$(E2E_STATE_DIR)"; \
 		bash scripts/dev-service.sh stop "./$(BIN)" "$(E2E_PID_FILE)"; \
 		bash scripts/e2e-state.sh prepare "$(E2E_STATE_DIR)"; \
-		if [ "$(E2E_ORIGIN_FIRST)" = 1 ]; then python3 -I scripts/e2e-origin-first.py config.example.toml "$(E2E_CONFIG)"; fi; \
+		cat config.example.toml "$(E2E_HELM_UPSTREAM)" > "$(E2E_CONFIG)"; \
 		trap 'bash scripts/dev-service.sh stop "./$(BIN)" "$(E2E_PID_FILE)" >/dev/null 2>&1 || true; bash scripts/e2e-state.sh clean "$(E2E_STATE_DIR)"' EXIT INT TERM; \
 		HOME="$(E2E_HOME)" DEPSILO_CONFIG="$(E2E_CONFIG)" \
 			DEPSILO_DEV_JWT_FILE="$(E2E_JWT_SECRET)" \
@@ -235,6 +236,7 @@ test-e2e-server: build-dev-server  # internal: start only the backend the real-c
 			DEPSILO_COMPILE_CACHE_STORAGE_PATH="$(E2E_COMPILE_STORAGE)" \
 			bash scripts/dev-service.sh start "./$(BIN)" "$(E2E_CONFIG)" \
 			"$(E2E_PID_FILE)" "$(E2E_LOG)" "$(DEV_URL)" --port "$(PORT)"; \
+		bash scripts/wait-upstreams-observed.sh "$(DEV_URL)" 60; \
 		trap - EXIT INT TERM
 
 $(TEST_DOCKER_ALL_TARGETS): test-docker-%: test-e2e-server

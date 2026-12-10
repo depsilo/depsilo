@@ -67,8 +67,8 @@ carries them ([deployment](../deployment.md#upstream-network-egress)). With
 its TUN mode off, set `DEPSILO_EGRESS_UPSTREAM_PROXY` to the proxy
 software's HTTP port in the environment of `make` instead, for example
 `DEPSILO_EGRESS_UPSTREAM_PROXY=http://127.0.0.1:7890 make test-docker-docker`.
-The test server reads the tracked `config.example.toml` and takes the variable
-from that environment; registries without their own proxy then send their
+The test server reads a copy of the tracked `config.example.toml` and takes
+the variable from that environment; registries without their own proxy then send their
 hosts with public and fake-IP answers through it (hosts with private answers
 stay direct), and the proxy resolves the fake-IP names. IPv6 fake-IP from a
 unique-local range, such as `fdfe:dcba:9876::/48`, `fd00:6152::/32` or
@@ -83,11 +83,15 @@ compiler-cache, and S3 to the 14 package clients. The tag-triggered release
 workflow requires that run and a passed CI run for the same commit, and runs
 neither again. The weekly run keeps the package-client matrix only.
 
-In CI the clients run with `make test-e2e E2E_ORIGIN_FIRST=1`, which gives
-the server a copy of `config.example.toml` whose upstreams are tried in
-reverse priority, so official registries come before the mainland-China
-mirrors that GitHub's runners reach slowly. Locally `make test-e2e` uses
-`config.example.toml` as it is.
+The real-client server reads a copy of `config.example.toml`, which serves the
+built-in Upstreams of every ecosystem, with the chart repository of
+`testground/docker-helm/upstream.toml` appended, because Helm has no built-in
+repository. Each ecosystem's built-ins form one measured group, so the server
+waits up to 60 seconds for the first probe of every Upstream
+(`scripts/wait-upstreams-observed.sh`) before the clients start: a GitHub
+runner then serves from the official sources and a host in mainland China
+from the mirrors. Run `make test-e2e` from both networks before tagging a
+release; the workflow covers only the first.
 
 ## Change-to-check matrix
 

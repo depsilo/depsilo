@@ -1,25 +1,37 @@
-# testground — 真实客户端端到端测试
+# testground — real-client end-to-end tests
 
-该目录保存真实包管理器的 Docker 测试夹具。每个
-`docker-<ecosystem>/Dockerfile` 都通过 `ARG DEPSILO_URL` 接收服务地址，
-再使用该生态的官方客户端向 Depsilo 发起安装或下载请求。
+This directory holds the Docker fixtures of real package managers. Each
+`docker-<ecosystem>/Dockerfile` takes the service address as
+`ARG DEPSILO_URL` and runs that ecosystem's official client against Depsilo.
 
-这些测试会访问真实上游，需要 Docker 和可用网络。服务按
-`config.example.toml` 启动，状态隔离在 `.test-e2e-state/` 下，不读取本地
-开发配置。它们不属于离线 `make verify`。
+These tests reach real upstreams, so they need Docker and a network. The
+service runs from a copy of `config.example.toml`, which serves the built-in
+Upstreams of every ecosystem that has them, plus the chart repository in
+`docker-helm/upstream.toml`, because Helm has none. Its state stays under
+`.test-e2e-state/`, apart from the local development configuration. The tests
+are not part of the offline `make verify`.
 
-## 运行全部包管理器
+Upstreams with the same priority form a group that serves from the member its
+probes measure fastest, so the clients start only after
+`scripts/wait-upstreams-observed.sh` has seen every Upstream probed, for at
+most 60 seconds. A run outside mainland China therefore exercises the official
+sources, and a run inside it the mirrors: before a release, run the suite from
+both networks.
+
+## Run every package manager
 
 ```bash
 make test-e2e
 ```
 
-该命令会启动本地 Depsilo，并依次验证 14 个夹具：PyPI、APT、npm、Go、
-Cargo、Maven、RubyGems、Composer、NuGet、Conda、CRAN、Alpine、Helm 和
-Hugging Face。
+This starts a local Depsilo and checks the 14 fixtures in turn: PyPI, APT
+(Ubuntu, and Debian with `debian-security`), npm, Go, Cargo, Maven, RubyGems,
+Composer, NuGet, Conda, CRAN, Alpine, Helm and Hugging Face (anonymously, and
+again with a token Hugging Face would refuse).
 
-完整真实客户端流程只在 GitHub Actions 的定时或手动工作流中运行，不加入
-普通 push/PR 验证；本地仍可用同一个 `make test-e2e` 入口复现。
+The full real-client run happens only in the scheduled or manual GitHub
+Actions workflow, not in ordinary push and pull-request checks; the same
+`make test-e2e` reproduces it locally.
 
 ## 只运行一个生态
 

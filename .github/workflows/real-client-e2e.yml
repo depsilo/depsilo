@@ -36,10 +36,12 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      # GitHub's runners sit outside mainland China, where the example's
-      # mirror-first order can be slow enough to time a client out.
+      # The built-in Upstreams of each ecosystem form one measured group:
+      # after the first probes, a runner outside mainland China serves from
+      # the official sources and a host inside it from the mirrors. Run it
+      # from both networks before a release.
       - name: Run real package-manager clients
-        run: make test-e2e E2E_ORIGIN_FIRST=1
+        run: make test-e2e
 
       - name: Upload server log
         if: failure()

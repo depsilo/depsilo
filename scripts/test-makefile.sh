@@ -58,14 +58,32 @@ for ecosystem in "${ecosystems[@]}"; do
 
     dockerfile="$ROOT/testground/docker-${ecosystem}/Dockerfile"
     [[ -f "$dockerfile" ]] || fail "missing fixture: $dockerfile"
-    args=$(grep -E '^ARG ' "$dockerfile" || true)
+    # Every stage of a multi-stage fixture declares the same argument.
+    args=$(grep -E '^ARG ' "$dockerfile" | sort -u || true)
     [[ "$args" == "ARG DEPSILO_URL" ]] || fail "$target must expose only ARG DEPSILO_URL"
 done
 
+# The real-client server reads config.example.toml, which must serve the
+# built-in Upstreams of every ecosystem that has them, plus the chart
+# repository of the Helm fixture: Helm has no built-in one.
+serves_builtin_upstreams() {
+    awk -v table="[$1]" '
+        $0 == table { inside = 1; next }
+        /^\[/ { inside = 0 }
+        inside && /^builtin_upstreams[[:space:]]*=[[:space:]]*true([[:space:]]|$)/ { found = 1 }
+        END { exit !found }
+    ' "$ROOT/config.example.toml"
+}
 for ecosystem in "${default_ecosystems[@]}"; do
-    grep -Fq "[[$ecosystem.upstreams]]" "$ROOT/config.example.toml" \
-        || fail "config.example.toml must explicitly configure $ecosystem for real-client E2E"
+    [[ "$ecosystem" != helm ]] || continue
+    serves_builtin_upstreams "$ecosystem" \
+        || fail "config.example.toml must serve the built-in $ecosystem Upstreams for real-client E2E"
 done
+if grep -Eq '^\[(helm|\[helm\.upstreams\])\]' "$ROOT/config.example.toml"; then
+    fail "config.example.toml must leave Helm off: it has no built-in chart repository"
+fi
+grep -Fxq '[[helm.upstreams]]' "$ROOT/testground/docker-helm/upstream.toml" \
+    || fail "the Helm fixture must name the chart repository the real-client server serves"
 if grep -Eq '^[[:space:]]*proxy[[:space:]]*=[[:space:]]*"http://127\.0\.0\.1:7890"' \
     "$ROOT/config.example.toml"; then
     fail "config.example.toml must not require an operator loopback proxy"
@@ -135,8 +153,18 @@ for ecosystem in "${default_ecosystems[@]}"; do
     assert_contains "$all_dry_run" "-t depsilo-test-${ecosystem} testground/docker-${ecosystem}"
 done
 assert_contains "$all_dry_run" 'scripts/dev-service.sh start'
-assert_contains "$all_dry_run" 'DEPSILO_CONFIG="config.example.toml"'
 e2e_state_dir="$ROOT/.test-e2e-state"
+e2e_config="cat config.example.toml \"testground/docker-helm/upstream.toml\" > \"$e2e_state_dir/config.toml\""
+assert_contains "$all_dry_run" "$e2e_config"
+assert_contains "$all_dry_run" "DEPSILO_CONFIG=\"$e2e_state_dir/config.toml\""
+assert_before "$all_dry_run" "bash scripts/e2e-state.sh prepare \"$e2e_state_dir\"" "$e2e_config"
+# Measured groups pick their member from the first probes, so the clients
+# start only after them.
+assert_before "$all_dry_run" 'scripts/dev-service.sh start' \
+    "bash scripts/wait-upstreams-observed.sh \"${DEV_URL:-http://localhost:${PORT:-23333}}\" 60"
+if [[ "$all_dry_run" == *'e2e-origin-first'* ]]; then
+    fail "real-client E2E must serve the measured built-in groups, not a reordered copy"
+fi
 assert_contains "$all_dry_run" "bash scripts/e2e-state.sh prepare \"$e2e_state_dir\""
 assert_contains "$all_dry_run" "HOME=\"$e2e_state_dir/home\""
 assert_contains "$all_dry_run" "DEPSILO_DEV_JWT_FILE=\"$e2e_state_dir/.dev-jwt-secret\""

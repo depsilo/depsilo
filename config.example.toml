@@ -24,7 +24,7 @@ dsn    = "./data/depsilo.db"
 type = "local"              # local | s3
 path = "./data/cache"
 
-# S3 配置（type = "s3" 时生效）
+# S3 settings, used when type = "s3".
 # bucket   = "depsilo"
 # endpoint = "http://minio:9000"
 # region   = "us-east-1"
@@ -32,69 +32,104 @@ path = "./data/cache"
 # secret_key = ""
 
 [cache]
-max_size_gb  = 20
-ttl_index    = "1h"         # 索引元数据刷新间隔（过期后同步刷新，最多等 10 秒；上游失败或超时时返回旧索引）
-ttl_blob     = "72h"        # wheel / .deb 文件
-lru_threshold = 90          # 使用率超过此百分比触发 LRU 清理
+# 0 sizes the cache at every start: half of the space available to it, which
+# is the free space on the cache disk plus what the cache already holds; when
+# that half is under 10 GiB, 10 GiB or 80% of the available space, whichever
+# is smaller; at most 1 TiB. S3 storage gets 100 GiB, and a disk whose free
+# space cannot be read 20 GiB. A positive value is a fixed size in GiB. The
+# "cache size" line of the startup log shows the size in effect.
+max_size_gb   = 0
+ttl_index     = "1h"        # index metadata freshness; a stale index refreshes synchronously, waiting at most 10 seconds, and the old index is served when the upstream fails or times out
+ttl_blob      = "72h"       # wheel / .deb files
+lru_threshold = 90          # cleanup starts when usage passes this percentage
 
-# 级联部署（多级缓存）：本机可把部分上游的出口流量交给另一台 Depsilo，
-# 由父节点回源并缓存，局域网内的其他设备再从父节点缓存读取。
-# 详见 docs/cascade.md。最快的方式是配对：在父节点 Admin → 上游源 → 级联
-# 生成配对码（或 depsilo cascade pair），在子节点粘贴（或 depsilo cascade join），
-# 两边都立即生效、无需重启。这些值也可以在该页面编辑，保存写回本文件并立即
-# 生效；token 只写不读，页面不会回显已保存的值。
+# Shares of the cache size, in percent of it (1-100; 100 is no share). An
+# ecosystem over its share loses its least recently used files at the next
+# cleanup, so large model files cannot push every package out of the cache,
+# and a Hugging Face file larger than its share is served without being
+# cached.
+[cache.ecosystem_share_percent]
+huggingface = 60
+
+# Cascade (multi-level caching): this instance can hand the egress of some
+# upstreams to another Depsilo, the parent, which fetches and caches them; the
+# other devices on the LAN then read from the parent's cache. See
+# docs/cascade.md. Pairing is the fastest setup: on the parent, Admin →
+# Upstreams → Cascade creates a pairing code (or `depsilo cascade pair`);
+# paste it on the child (or `depsilo cascade join`). Both sides apply it at
+# once, without a restart. That page edits these values too: saving writes
+# them back to this file and applies them immediately. The token is
+# write-only, and the page never shows a saved value.
 # [cascade]
 # enabled = true
 # token = "replace-with-a-random-shared-secret"
-# max_hops = 4              # 允许经过的级联节点层数
-# max_ttl = "168h"          # 父节点缓存新鲜度上限
-# allow_insecure_http = false  # 非回环地址使用 http:// peer 时必须显式开启
-# direct_fallback = true    # 父节点不可用时直接回源；设为 false 则请求失败
+# max_hops = 4              # cascade nodes a request may pass through
+# max_ttl = "168h"          # cap on the freshness of the parent's cache
+# allow_insecure_http = false  # must be on for an http:// peer at a non-loopback address
+# direct_fallback = true    # fetch directly while the parent is unavailable; false fails the request
 #
 # [[cascade.peers]]
 # name = "home"
 # url  = "http://192.168.1.10:23333"
-# token = ""                # 缺省复用 [cascade].token；可单独覆盖
-# forward_credentials = false  # 开启后上游 Authorization 会转发给该 peer
+# token = ""                # defaults to [cascade].token; set to override it for this peer
+# forward_credentials = false  # when on, upstream Authorization is forwarded to this peer
 
-# 上游出站网络（重启生效，详见 docs/deployment.md#upstream-network-egress）。
-# 本机代理软件开启 TUN/fake-IP 时，公网域名会被解析到 198.18.0.0/15
-# （开启 IPv6 fake-IP 时还有 2001:2::/48 等 IPv6 地址段）。
-# 和本机其他程序一样，Depsilo 默认直接连接这类地址，由代理软件的 TUN 接管
-# （先连 IPv4 地址，每个地址最多等 5 秒）；URL 里直接写的这类地址、
-# 混有其他地址的应答，以及含本机网卡地址（例如 TUN 自身地址）的应答仍会被拒绝。
-# 没有 TUN 接管时（例如只把系统 DNS 指向代理软件），请打开代理软件的 TUN 模式，
-# 或把 upstream_proxy 设为代理软件的 HTTP 端口。
-# 经 TUN 连接时，这些域名实际连到哪里由代理软件的 DNS 和规则决定，可能是回环或内网地址：
-# 请在代理软件里拒绝回环、链路本地、云元数据和不该访问的内网目标，和配置代理时一样。
-# allow_fake_ip = false 时 Depsilo 不自己连接 fake-IP 地址，只有经代理的请求可用。
-# upstream_proxy 是所有未单独配置代理、也未走级联的包上游，以及未单独配置 proxy 的
-# Docker registry 的默认代理；no_proxy 中的上游和 registry 主机保持直连，
-# IP 和 CIDR 只匹配 URL 里直接写 IP 地址的上游和 registry。
-# 走默认代理的 registry 按每个请求的主机（registry、Bearer realm、重定向目标）
-# 在本机的 DNS 应答分流：私网或回环地址直连，公网和 fake-IP 应答走代理，
-# 所以解析到私网地址的私有 registry 不必写进 no_proxy。fake-IP 模式下，
-# 用代理软件的 fake-ip-filter 让私有 registry 的域名得到真实的私网应答即可，
-# 改完后重启 Depsilo。只有代理能到达、或要让全部流量都经代理时，
-# 给该 registry 单独配置 proxy。保持直连的 registry 和没有代理的 registry 一样
-# 自己连接 fake-IP 地址；没有 TUN 接管时，需要真实的 DNS 应答。
-# URL 写 localhost 或回环地址的始终直连。
-# 代理软件的 IPv6 fake-IP 地址段请设为 2001:2::/48，或关闭 IPv6 fake-IP：
-# fdfe:dcba:9876::/48、fd00:6152::/32、fc00::/18 这类唯一本地地址段
-# 无法与私网区分，Depsilo 一律拒绝，经代理的 Docker registry 也不例外。
-# Tailscale / Headscale / NetBird 节点地址在 100.64.0.0/10，
-# 需要在 private_ranges 中声明后才能作为上游或级联父节点
-# （Docker registry 不使用 private_ranges）。
-# 这四项也可以用环境变量设置，环境变量优先于本文件：DEPSILO_EGRESS_UPSTREAM_PROXY、
-# DEPSILO_EGRESS_NO_PROXY、DEPSILO_EGRESS_PRIVATE_RANGES（这两项用逗号分隔）、
-# DEPSILO_EGRESS_ALLOW_FAKE_IP（true 或 false）。
-# 在容器里 127.0.0.1 指的是容器自己，代理在宿主机上时要填宿主机的地址，
-# 例如 http://host.docker.internal:7890（Linux 上的写法见上面的文档链接）。
+# Outbound network for Upstreams (applies on restart; see
+# docs/deployment.md#upstream-network-egress).
+# When proxy software on this machine runs in TUN/fake-IP mode, public host
+# names resolve into 198.18.0.0/15 (and, with IPv6 fake-IP, into ranges such
+# as 2001:2::/48). Like every other program on the machine, Depsilo connects to
+# such addresses itself by default and the proxy software's TUN carries the
+# connection (IPv4 addresses first, at most 5 seconds each). Such an address
+# written in a URL, an answer that mixes them with other addresses, and an
+# answer that holds an address of this machine's interfaces (such as the
+# TUN's own) are still refused.
+# Without a TUN (for example when only the system DNS points at the proxy
+# software), turn on the proxy software's TUN mode, or set upstream_proxy to
+# its HTTP port.
+# Through a TUN, where these names really connect is decided by the proxy
+# software's DNS and rules, and can be a loopback or internal address: deny
+# loopback, link-local, cloud metadata and other unintended internal targets
+# in the proxy software, as you would for a proxy.
+# With allow_fake_ip = false, Depsilo does not connect to fake-IP addresses
+# itself, and only requests through a proxy work.
+# upstream_proxy is the default proxy of every package Upstream that has
+# neither its own proxy nor a cascade parent, of every Docker registry without
+# its own proxy, and of the OSV scanner and the blocklist sync unless
+# [security] or [supply_chain.blocklist] sets a proxy of its own. Upstream and
+# registry hosts listed in no_proxy stay direct; an IP address or CIDR range
+# there matches only an Upstream or registry whose URL is written with an
+# address.
+# A registry under the default proxy is routed per request host (registry,
+# Bearer realm, redirect target) by this machine's DNS answer: a private or
+# loopback answer connects directly, public and fake-IP answers go through the
+# proxy, so a private registry that resolves to a private address needs no
+# no_proxy entry. In fake-IP mode, let the proxy software's fake-ip-filter give
+# the private registry's name its real private answer, then restart Depsilo.
+# Give a registry its own proxy only when nothing but the proxy reaches it, or
+# to send all of its traffic through a proxy. A registry kept direct connects
+# to fake-IP addresses itself, like a registry without a proxy; without a TUN
+# it needs real DNS answers.
+# A URL that names localhost or a loopback address always connects directly.
+# Set the proxy software's IPv6 fake-IP range to 2001:2::/48, or turn IPv6
+# fake-IP off: unique-local ranges such as fdfe:dcba:9876::/48,
+# fd00:6152::/32 and fc00::/18 cannot be told apart from private networks, so
+# Depsilo always refuses them, for a Docker registry behind a proxy too.
+# Tailscale / Headscale / NetBird node addresses sit in 100.64.0.0/10 and must
+# be declared in private_ranges before they can serve as an Upstream or a
+# cascade parent (Docker registries do not use private_ranges).
+# Environment variables set these four keys too and win over this file:
+# DEPSILO_EGRESS_UPSTREAM_PROXY, DEPSILO_EGRESS_NO_PROXY and
+# DEPSILO_EGRESS_PRIVATE_RANGES (both comma-separated), and
+# DEPSILO_EGRESS_ALLOW_FAKE_IP (true or false).
+# In a container 127.0.0.1 is the container itself: for a proxy on the host,
+# use the host's address, for example http://host.docker.internal:7890 (see
+# the guide linked above for Linux).
 # [egress]
 # upstream_proxy = "http://127.0.0.1:7890"
 # no_proxy = ["mirror.lan", "192.168.0.0/16"]
 # private_ranges = ["100.64.0.0/10"]
-# allow_fake_ip = false   # 默认 true
+# allow_fake_ip = false   # default true
 
 # Package-policy snapshot refresh behavior. A stale, last-known-good snapshot
 # is preferred when the policy store is temporarily unavailable; change to
@@ -102,15 +137,19 @@ lru_threshold = 90          # 使用率超过此百分比触发 LRU 清理
 [policy]
 on_load_error = "use_stale_then_allow"
 
-# 可选：为下游 ccache / sccache 提供本机或团队共享的编译产物缓存。
-# 该存储必须与上面的包缓存隔离；启用后通过 Admin API 创建 namespace 凭据。
-# 当前只支持单 Depsilo 实例，多个实例不能共享下面的目录/bucket 和容量账本。
+# Optional: a cache of compiler output for ccache / sccache, on this machine or
+# shared by a team. Its storage must be separate from the package cache above;
+# once it is enabled, create namespace credentials through the Admin API.
+# Only a single Depsilo instance is supported: several instances cannot share
+# the directory/bucket below or its capacity ledger.
 [compile_cache]
 enabled = false
-# 编译缓存客户端实际访问的外部 origin。远程部署建议填 TLS 反向代理地址，
-# 并确保 Depsilo 后端 HTTP 端口只对该代理或受信网络开放。
+# The external origin that compiler-cache clients use. For a remote
+# deployment, use the address of a TLS reverse proxy, and open Depsilo's
+# backend HTTP port only to that proxy or a trusted network.
 public_url = "http://127.0.0.1:23333"
-# 仅在可信 LAN/VPN 且明确接受 bearer 明文传输风险时开启。
+# Turn on only on a trusted LAN/VPN, accepting that bearer tokens then travel
+# in plain text.
 allow_insecure_http = false
 max_size_gb = 20
 max_entries = 500000
@@ -118,22 +157,27 @@ max_entry_size_mb = 512
 namespace_max_size_gb = 20
 namespace_max_entries = 250000
 max_concurrent_uploads = 8
-# 并发槽位之外最多允许等待的上传；队列满时快速返回 503。
+# Uploads that may wait beyond the concurrent slots; a full queue answers 503
+# at once.
 max_queued_uploads = 32
-# 单次上传的最长时间；超时会关闭请求体并释放上传槽位。
+# The longest one upload may take; on timeout the request body is closed and
+# the upload slot is released.
 upload_timeout = "15m"
-# 慢速下载的并发与最长传输时间，防止长期占用文件或 S3 响应体。
+# Concurrency and longest transfer time of slow downloads, so that they cannot
+# hold files or S3 response bodies for long.
 max_concurrent_downloads = 64
 download_timeout = "15m"
-# 所有并发上传的暂存数据总上限，且不能小于 max_entry_size_mb。
+# Total staged data of all concurrent uploads; no smaller than
+# max_entry_size_mb.
 max_inflight_upload_size_mb = 1024
 lru_threshold = 90
 
 [compile_cache.storage]
 type = "local"              # local | s3
 path = "./data/compile-cache"
-# 这里的 S3 仅是 Depsilo 内部对象存储，不会向客户端暴露 S3 API。
-# S3 必须使用独立 bucket，不能与包缓存共用；关闭 versioning 或配置版本生命周期。
+# S3 here is only Depsilo's internal object store; clients never see an S3 API.
+# S3 needs a bucket of its own, never the package cache's; turn versioning off
+# or set a lifecycle rule for old versions.
 # bucket = "depsilo-compile-cache"
 # endpoint = "http://minio:9000"
 # region = "us-east-1"
@@ -146,36 +190,43 @@ path = "./data/compile-cache"
 # pip on /pypi/simple/. Transfers are not incremental yet.
 [distribution]
 enabled = false
-max_size_bytes = 21474836480       # 20 GiB；满额时拒绝新增内容，不自动淘汰
-max_object_bytes = 1073741824      # 1 GiB；单个对象的上传上限
-# 导出端：专用的 Ed25519 传输签名私钥（PKCS#8 PEM），与 SBOM/JWT/URL 签名密钥分开。
-# 用 `depsilo distribution keygen --out FILE` 生成。
+max_size_bytes = 21474836480       # 20 GiB; when full, new content is refused and nothing is evicted
+max_object_bytes = 1073741824      # 1 GiB; upload limit of a single object
+# Exporting side: a dedicated Ed25519 transfer-signing private key (PKCS#8
+# PEM), separate from the SBOM, JWT and URL signing keys. Generate it with
+# `depsilo distribution keygen --out FILE`.
 # transfer_signing_key_file = "/etc/depsilo/transfer-signing-key.pem"
-# 导入端：只接受这些公钥签名的传输包。修改后需重启；格式错误或重复会导致启动失败。
+# Importing side: accept only transfer bundles signed by these public keys.
+# Changes need a restart; a malformed or duplicate key fails the start.
 # trusted_transfer_keys = ["ed25519:..."]
 
 [distribution.storage]
 type = "local"                    # local | s3
-# 相对路径与其他 storage.path 一样，相对于服务的工作目录。
-# 必须是独立目录，不得与包缓存或编译缓存目录重叠、互相包含。
+# A relative path resolves against the service's working directory, like the
+# other storage paths. It must be a directory of its own that neither
+# overlaps nor contains the package or compiler cache directory.
 path = "./data/distribution"
-# S3 bucket 名必须与包缓存和编译缓存不同，即使 endpoint 不同也不能同名。
-# 不能只靠前缀隔离；禁用 versioning 或配置版本生命周期。
+# The S3 bucket name must differ from the package and compiler cache buckets,
+# even on another endpoint. A prefix alone does not isolate it; turn
+# versioning off or set a lifecycle rule for old versions.
 # bucket = "depsilo-distribution"
 # endpoint = "http://minio:9000"
 # region = "us-east-1"
 # access_key = ""
 # secret_key = ""
 
-# 隔离网络模式（重启生效，详见 docs/distribution.md#isolated-mode）。
-# 开启后 /pypi/simple/ 只提供已激活的依赖集，其他包路由返回 503，
-# 不再启动上游健康检查、blocklist/漏洞数据同步和元数据更新。
-# 需要同时开启 [distribution]，且不能与 [cascade] 同时开启。
+# Isolated network mode (applies on restart; see
+# docs/distribution.md#isolated-mode). When it is on, /pypi/simple/ serves only
+# the activated dependency set, the other package routes answer 503, and the
+# upstream health checks, the blocklist and vulnerability data sync, and the
+# metadata updates do not start. It needs [distribution] on and cannot be
+# combined with [cascade].
 [offline]
 enabled = false
 
-# 对已缓存且具备 HTTP 验证器的 PyPI 兼容元数据主动执行条件检查。
-# 不支持可靠变更判定的生态继续依赖正常 TTL 刷新；此任务绝不预拉取制品。
+# Run conditional checks on cached PyPI-compatible metadata that carries HTTP
+# validators. Ecosystems without a reliable change signal keep the normal TTL
+# refresh; this job never prefetches artifacts.
 [upstream_updates]
 enabled = true
 check_interval = "1h"
@@ -205,7 +256,7 @@ rollup_retention_days = 365    # dated rollup horizon; older days become archive
 # with no surrounding whitespace. Changing the key invalidates browser JWTs
 # and signed npm / extra PyPI artifact URLs.
 # jwt_secret = "<your-generated-instance-secret>"
-token_ttl  = "168h"         # 7天
+token_ttl  = "168h"         # 7 days
 
 # Optional authentication sources. No external source is enabled or assumed by
 # default. Add sources by protocol; currently only OpenID Connect (OIDC) is
@@ -241,151 +292,6 @@ token_ttl  = "168h"         # 7天
 # write-only in Admin; environment-only credentials are never written to TOML.
 # Browser editing requires explicit source tables, not inline/dotted-key forms.
 
-# On the first start, Depsilo imports ordinary ecosystem upstreams into the
-# database and records the active ecosystems. After that seed, Admin and
-# the database are authoritative: deleting or editing an upstream is not overwritten
-# by later restarts. Adding upstreams in config for a previously inactive supported
-# ecosystem activates it on the next restart. Docker registries and extra indexes
-# remain config-owned and are not managed by Admin Upstream CRUD.
-
-[[pypi.upstreams]]
-name     = "tuna"
-url      = "https://pypi.tuna.tsinghua.edu.cn"
-priority = 1
-
-[[pypi.upstreams]]
-name     = "official"
-url      = "https://pypi.org"
-priority = 2
-# proxy    = "http://your-proxy:7890"   # 可选，单独给此上游配 HTTP 代理
-
-[[apt.upstreams]]
-name     = "tuna"
-url      = "https://mirrors.tuna.tsinghua.edu.cn"
-priority = 1
-
-[[apt.upstreams]]
-name     = "aliyun"
-url      = "https://mirrors.aliyun.com"
-priority = 2
-
-[[npm.upstreams]]
-name     = "npmmirror"
-url      = "https://registry.npmmirror.com"
-priority = 1
-# via      = "home"          # 可选：该上游通过名为 home 的级联节点出口
-
-[[npm.upstreams]]
-name     = "official"
-url      = "https://registry.npmjs.org"
-priority = 2
-# proxy  = "http://127.0.0.1:7890"
-
-[[go.upstreams]]
-name     = "goproxy-cn"
-url      = "https://goproxy.cn"
-priority = 1
-
-[[go.upstreams]]
-name     = "official"
-url      = "https://proxy.golang.org"
-priority = 2
-# proxy  = "http://127.0.0.1:7890"
-
-[[cargo.upstreams]]
-name     = "rsproxy"
-url      = "https://rsproxy.cn/index/"
-priority = 1
-
-[[cargo.upstreams]]
-name     = "crates-io"
-url      = "https://index.crates.io"
-priority = 2
-# proxy  = "http://127.0.0.1:7890"
-
-[[maven.upstreams]]
-name     = "aliyun"
-url      = "https://maven.aliyun.com/repository/public"
-priority = 1
-
-[[maven.upstreams]]
-name     = "central"
-url      = "https://repo.maven.apache.org/maven2/"
-priority = 2
-# proxy  = "http://127.0.0.1:7890"
-
-[[rubygems.upstreams]]
-name     = "tuna"
-url      = "https://mirrors.tuna.tsinghua.edu.cn/rubygems/"
-priority = 1
-
-[[rubygems.upstreams]]
-name     = "rubygems"
-url      = "https://rubygems.org"
-priority = 2
-# proxy  = "http://127.0.0.1:7890"
-
-[[composer.upstreams]]
-name     = "aliyun"
-url      = "https://mirrors.aliyun.com/composer/"
-priority = 1
-
-[[composer.upstreams]]
-name     = "packagist"
-url      = "https://repo.packagist.org"
-priority = 2
-# proxy  = "http://127.0.0.1:7890"
-
-[[nuget.upstreams]]
-name     = "nuget"
-url      = "https://api.nuget.org"
-priority = 1
-# proxy  = "http://127.0.0.1:7890"
-
-[[conda.upstreams]]
-name     = "tuna"
-url      = "https://mirrors.tuna.tsinghua.edu.cn/anaconda"
-priority = 1
-
-[[conda.upstreams]]
-name     = "official"
-url      = "https://repo.anaconda.com"
-priority = 2
-# proxy  = "http://127.0.0.1:7890"
-
-[[cran.upstreams]]
-name     = "tuna"
-url      = "https://mirrors.tuna.tsinghua.edu.cn/CRAN"
-priority = 1
-
-[[cran.upstreams]]
-name     = "cloud-r"
-url      = "https://cloud.r-project.org"
-priority = 2
-# proxy  = "http://127.0.0.1:7890"
-
-[[alpine.upstreams]]
-name     = "tuna"
-url      = "https://mirrors.tuna.tsinghua.edu.cn/alpine"
-priority = 1
-
-[[alpine.upstreams]]
-name     = "official"
-url      = "https://dl-cdn.alpinelinux.org/alpine"
-priority = 2
-# proxy  = "http://127.0.0.1:7890"
-
-[[helm.upstreams]]
-name     = "azure-cn"
-url      = "https://mirror.azure.cn/kubernetes/charts"
-priority = 1
-
-[[helm.upstreams]]
-name     = "bitnami"
-url      = "https://charts.bitnami.com/bitnami"
-priority = 2
-# proxy  = "http://127.0.0.1:7890"
-
 # Optional directory source; see docs/ldap.md. Use actual endpoint, DNs and CA.
 # [auth.sources.directory]
 # protocol = "ldap"
@@ -405,16 +311,140 @@ priority = 2
 # groups_attribute = "memberOf"
 # ca_cert_pem = "" # optional public CA certificates; no private keys
 
-# ─── Hugging Face Hub ─────────────────────────────────────
-[[huggingface.upstreams]]
-name     = "hf-mirror"
-url      = "https://hf-mirror.com"
-priority = 1
+# ─── Package ecosystems ───────────────────────────────────
+# builtin_upstreams = true serves an ecosystem from Depsilo's built-in
+# Upstreams: a mirror in mainland China and the official source, or the
+# official source alone where no mirror is built in. Depsilo keeps those rows
+# equal to the running release at every start, so a release that moves a
+# built-in source updates them. Changing a built-in's name, URL, priority,
+# repositories or credential trust in Admin turns it into an ordinary
+# Upstream that releases leave alone; its proxy, via and probe settings can
+# change without that. A deleted built-in stays deleted until Admin →
+# Upstreams → Restore built-in upstreams.
+#
+# Upstreams with the same priority form a group that Depsilo measures with
+# its probes. The first-declared member (the built-ins first, in release
+# order) serves while it is healthy, and another member takes over only when
+# its probe average is at most half of the serving member's and at least
+# 50 ms lower. A group therefore serves from the fastest source on each
+# network: the mirror in mainland China, the official source elsewhere. A
+# lower priority number is always tried first; the built-ins use 10.
+#
+# Upstreams listed under [[<ecosystem>.upstreams]] add to the built-ins, or
+# replace them without builtin_upstreams. On the first start Depsilo imports
+# them into the database. After that, Admin and the database own every
+# Upstream: editing or deleting an Upstream here changes nothing, and a
+# supported ecosystem that this instance does not serve yet starts serving on
+# the next restart once it is configured here. Docker registries and extra
+# indexes stay owned by this file. A row takes name, url and priority, and
+# optionally proxy (an HTTP proxy for this Upstream only), via (the cascade
+# peer that carries its requests), probe_mode ("active" or "passive") and
+# probe_interval.
 
-[[huggingface.upstreams]]
-name     = "official"
-url      = "https://huggingface.co"
-priority = 2
+[pypi]
+builtin_upstreams = true    # TUNA and pypi.org
+
+# A mirror pinned ahead of the built-ins: priority 1 is always tried first.
+# [[pypi.upstreams]]
+# name     = "campus"
+# url      = "https://pypi.mirrors.example.edu"
+# priority = 1
+# proxy    = "http://your-proxy:7890"   # optional HTTP proxy for this Upstream only
+
+# Clients name the repository in the first path segment: /apt/debian/,
+# /apt/debian-security/, /apt/ubuntu/ and /apt/ubuntu-ports/. A mirror serves
+# every repository; an official source serves only the repositories in its
+# repos list, and the others never reach it.
+[apt]
+builtin_upstreams = true    # TUNA, Aliyun, deb.debian.org, archive.ubuntu.com and ports.ubuntu.com
+
+# A mirror of your own that carries only the Ubuntu repositories:
+# [[apt.upstreams]]
+# name     = "campus"
+# url      = "https://mirrors.example.edu"
+# priority = 10
+# repos    = ["ubuntu", "ubuntu-ports"]
+
+[npm]
+builtin_upstreams = true    # npmmirror and registry.npmjs.org
+
+# [[npm.upstreams]]
+# name     = "company"
+# url      = "https://npm.example.com"
+# priority = 10
+# via      = "home"          # optional: this Upstream's requests leave through the cascade peer "home"
+
+[go]
+builtin_upstreams = true    # goproxy.cn and proxy.golang.org
+
+[cargo]
+builtin_upstreams = true    # rsproxy.cn and index.crates.io
+
+[maven]
+builtin_upstreams = true    # Aliyun and Maven Central
+
+[rubygems]
+builtin_upstreams = true    # TUNA and rubygems.org
+
+[composer]
+builtin_upstreams = true    # Aliyun and repo.packagist.org
+
+[nuget]
+builtin_upstreams = true    # api.nuget.org
+
+# The Conda built-ins serve Anaconda's defaults channels (pkgs/main, pkgs/r)
+# from TUNA and repo.anaconda.com. Anaconda's terms of service require a paid
+# license for organizations of 200 or more people that use those channels,
+# mirrors included. conda-forge needs no license. To serve it instead, list
+# Upstreams that carry conda-forge in place of builtin_upstreams before the
+# first start (on a running instance, change the Upstreams in Admin), and
+# point clients at the channel <Depsilo URL>/conda/conda-forge.
+[conda]
+builtin_upstreams = true    # TUNA and repo.anaconda.com
+
+# [[conda.upstreams]]
+# name     = "tuna-cloud"
+# url      = "https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud"
+# priority = 10
+#
+# [[conda.upstreams]]
+# name     = "anaconda-org"
+# url      = "https://conda.anaconda.org"
+# priority = 10
+
+[cran]
+builtin_upstreams = true    # TUNA and cloud.r-project.org
+
+[alpine]
+builtin_upstreams = true    # TUNA and dl-cdn.alpinelinux.org
+
+# Helm has no built-in chart repository and stays off until you list one.
+# Depsilo serves one chart repository at /helm; further Helm Upstreams should
+# mirror the same repository.
+# [[helm.upstreams]]
+# name     = "bitnami"
+# url      = "https://charts.bitnami.com/bitnami"
+# priority = 10
+
+# ─── Hugging Face Hub ─────────────────────────────────────
+# Served from hf-mirror.com and huggingface.co. Public files come from the
+# shared cache, also for clients that send a token. Depsilo sends a client's
+# token (HF_TOKEN) only to an Upstream with forward_credentials = true, and
+# only when the public, token-free attempt cannot serve the request, as for a
+# gated or private repository. forward_credentials defaults to true for
+# https://huggingface.co alone, so hf-mirror.com never receives tokens.
+[huggingface]
+builtin_upstreams = true    # hf-mirror.com and huggingface.co
+
+# Another Hub-compatible host can be trusted with client tokens as well. It
+# then sees the Hugging Face token of every client and can use it on
+# huggingface.co as that user, so Depsilo logs a warning at every start while
+# one is set. It needs https, or plain http to a loopback host.
+# [[huggingface.upstreams]]
+# name                = "team-hub"
+# url                 = "https://hf.team.example"
+# priority            = 10
+# forward_credentials = true
 # proxy = "http://127.0.0.1:7890"   # optional per-upstream HTTP proxy
 # A configured proxy resolves redirected artifact hostnames. Its egress policy
 # should block loopback/link-local/private targets unless intentionally needed.
@@ -502,7 +532,7 @@ enabled = true
 osv_api_url = "https://api.osv.dev"
 scan_interval = "24h"
 check_ttl = "24h"
-# proxy = "http://127.0.0.1:7890"
+# proxy = "http://127.0.0.1:7890"   # defaults to [egress] upstream_proxy
 
 # ─── Minimum release age — npm, PyPI, Composer, NuGet, Cargo, RubyGems ──
 #
@@ -605,7 +635,7 @@ enabled       = true
 sync_interval = "6h"
 # mode          = "block"
 # mirror_url  = "https://osv-vulnerabilities.storage.googleapis.com"
-# proxy       = "http://127.0.0.1:7890"   # required in mainland China
+# proxy       = "http://127.0.0.1:7890"   # defaults to [egress] upstream_proxy; mainland China needs one
 
 # ── Compliance (CRA-mode SBOM technical file) ─────────────────────────
 # The per-project SBOM export always emits purl and version. Adding

@@ -9,6 +9,8 @@ import (
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
+
+	"depsilo/internal/ecosystem"
 )
 
 func setTestJWTSecret(t *testing.T) {
@@ -439,29 +441,20 @@ func TestConfigExampleLoadsWithCurrentSchema(t *testing.T) {
 		t.Fatalf("config.example.toml has %d minimum-release-age entries, want default plus 15 ecosystems", len(cfg.SupplyChain.MinReleaseAge))
 	}
 
-	currentDefaultUpstreams := []struct {
-		ecosystem string
-		upstreams []UpstreamConfig
-		index     int
-		name      string
-		url       string
-		priority  int
-	}{
-		{ecosystem: "cargo", upstreams: cfg.Cargo.Upstreams, index: 0, name: "rsproxy", url: "https://rsproxy.cn/index/", priority: 1},
-		{ecosystem: "maven", upstreams: cfg.Maven.Upstreams, index: 1, name: "central", url: "https://repo.maven.apache.org/maven2/", priority: 2},
-		{ecosystem: "rubygems", upstreams: cfg.RubyGems.Upstreams, index: 0, name: "tuna", url: "https://mirrors.tuna.tsinghua.edu.cn/rubygems/", priority: 1},
-		{ecosystem: "composer", upstreams: cfg.Composer.Upstreams, index: 0, name: "aliyun", url: "https://mirrors.aliyun.com/composer/", priority: 1},
+	// Every ecosystem with built-in Upstreams serves them; Helm, which has
+	// none, stays off.
+	for _, definition := range ecosystem.StandardUpstreamDefinitions() {
+		hasBuiltins := len(ecosystem.DefaultUpstreams(definition.Name)) > 0
+		builtin, explicit := cfg.BuiltinUpstreams(definition.Name), cfg.ExplicitUpstreamEcosystems[definition.Name]
+		if builtin != hasBuiltins || explicit != hasBuiltins {
+			t.Errorf("config.example.toml %s: builtin_upstreams %t, declared %t; want %t", definition.Name, builtin, explicit, hasBuiltins)
+		}
 	}
-	for _, expected := range currentDefaultUpstreams {
-		t.Run(expected.ecosystem+"/"+expected.name, func(t *testing.T) {
-			if len(expected.upstreams) <= expected.index {
-				t.Fatalf("%s defaults contain %d upstreams, want index %d", expected.ecosystem, len(expected.upstreams), expected.index)
-			}
-			upstream := expected.upstreams[expected.index]
-			if upstream.Name != expected.name || upstream.URL != expected.url || upstream.Priority != expected.priority {
-				t.Fatalf("%s default upstream %d = %#v, want name=%q url=%q priority=%d", expected.ecosystem, expected.index, upstream, expected.name, expected.url, expected.priority)
-			}
-		})
+	if len(cfg.Helm.Upstreams) != 0 {
+		t.Fatalf("config.example.toml lists Helm Upstreams %#v; Helm has no built-in repository and stays off", cfg.Helm.Upstreams)
+	}
+	if cfg.Cache.MaxSizeGB != 0 || cfg.Cache.EcosystemSharePercent["huggingface"] != 60 {
+		t.Fatalf("config.example.toml cache = %d GiB with shares %v, want automatic with a 60%% Hugging Face share", cfg.Cache.MaxSizeGB, cfg.Cache.EcosystemSharePercent)
 	}
 }
 

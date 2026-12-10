@@ -5,9 +5,11 @@ A pushed release tag does not run the checks again. Its first job,
 tagged commit that already passed: the CI workflow (offline verification,
 including the Windows lifecycle and ARM64 cross-build) and a release
 qualification run of the real-client workflow. Qualification exercises all 14
-package-manager clients (official registries first; see `E2E_ORIGIN_FIRST` in
-`docs/development/testing.md`), Docker OCI, pinned ccache and sccache clients,
-and real S3 storage behavior. Dispatch it on the commit to tag:
+package-manager clients (from a GitHub runner, where the measured built-in
+groups serve from the official sources; run `make test-e2e` from a host in
+mainland China too, see `docs/development/testing.md`), Docker OCI, pinned
+ccache and sccache clients, and real S3 storage behavior. Dispatch it on the
+commit to tag:
 
 ```bash
 gh workflow run real-client-e2e.yml --ref <branch> -f release_qualification=true
