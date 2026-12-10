@@ -85,8 +85,9 @@ docker exec depsilo depsilo setup token
 上游源可以在初始化页面调整，也可以之后在 Admin 的 **上游源** 页面修改；
 Admin 的 **接入客户端** 可以确认每个客户端的请求与缓存结果。
 
-`depsilo-data` 这个 Volume 保存配置、凭据、数据库和缓存。首次启动后不久，Depsilo 会在后台下载已知恶意包名单，
-因此即使尚未缓存任何包，这个 Volume 也约占 150 MB。长期部署时，请用明确的发行版本替换 `latest`，
+`depsilo-data` 这个 Volume 保存配置、凭据、数据库和缓存。Depsilo 在首次提供某个生态的软件包时下载该生态的已知恶意包数据，
+只下载一次且可断点续传：PyPI 约 12 MB，npm 约 200 MB。此后每小时检查一次变更，每天的流量约为几 MB。
+在该生态的数据下载完成之前，其软件包照常提供，但不经过恶意包检查。长期部署时，请用明确的发行版本替换 `latest`，
 远程访问应通过[提供 TLS 的反向代理](deployment.md#reverse-proxy-and-tls)。
 Compose、自定义端口与目录、备份和升级见[部署指南](deployment.md)。
 

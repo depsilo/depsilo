@@ -98,12 +98,14 @@ Admin, and **Connect a client** confirms each client's requests and cache
 results.
 
 The `depsilo-data` volume keeps configuration, credentials, the database and
-the cache. Shortly after the first start Depsilo downloads the list of
-known-malicious packages, so the volume holds about 150 MB before anything is
-cached. For a lasting deployment, pin a release tag instead of `latest` and use
-a [TLS reverse proxy](docs/deployment.md#reverse-proxy-and-tls) for remote
-access. The [deployment guide](docs/deployment.md) covers Compose, custom ports
-and directories, backups and upgrades.
+the cache. Depsilo downloads an ecosystem's known-malicious package data the
+first time it serves a package from that ecosystem, once and resumably: about
+12 MB for PyPI and about 200 MB for npm. Afterwards it checks hourly for
+changes, a few MB a day. Until an ecosystem's data has arrived, its packages
+are served unchecked. For a lasting deployment, pin a release tag instead of
+`latest` and use a [TLS reverse proxy](docs/deployment.md#reverse-proxy-and-tls)
+for remote access. The [deployment guide](docs/deployment.md) covers Compose,
+custom ports and directories, backups and upgrades.
 
 <details>
 <summary>Prefer a binary? Linux / macOS</summary>

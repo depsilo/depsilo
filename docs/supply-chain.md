@@ -72,7 +72,11 @@ than the stored versions. When many records changed at once, the archive's
 `MAL-` block is streamed again instead. Once a week the whole feed is read to
 reconcile deletions. In steady state all eight ecosystems together download
 about 2.5 MB a day, most of it npm's weekly feed read and its new records; a
-Python-only instance about 0.25 MB.
+Python-only instance about 0.25 MB. The sync counts these bytes itself, and
+the Malware blocklist view in Admin shows them per ecosystem. They are not
+package traffic: like the OSV scanner's requests, they stay out of the
+Overview's upstream, background and saved figures and the Prometheus
+upstream counters.
 
 An advisory version is applied only when it is newer than the stored one, so
 an older copy served by a cache never undoes a newer change, and a withdrawn

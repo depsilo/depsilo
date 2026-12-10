@@ -101,10 +101,12 @@ huggingface = 60
 # upstream_proxy is the default proxy of every package Upstream that has
 # neither its own proxy nor a cascade parent, of every Docker registry without
 # its own proxy, and of the OSV scanner and the blocklist sync unless
-# [security] or [supply_chain.blocklist] sets a proxy of its own. Upstream and
-# registry hosts listed in no_proxy stay direct; an IP address or CIDR range
-# there matches only an Upstream or registry whose URL is written with an
-# address.
+# [security] or [supply_chain.blocklist] sets a proxy of its own. Hosts listed
+# in no_proxy stay direct, the scanner's and the blocklist's sources included;
+# an IP address or CIDR range there matches only a URL written with an
+# address. When upstream_proxy is unset, the OSV scanner and the blocklist
+# sync, and only they, read HTTPS_PROXY, HTTP_PROXY and NO_PROXY from the
+# environment; package Upstreams and Docker registries never do.
 # A registry under the default proxy is routed per request host (registry,
 # Bearer realm, redirect target) by this machine's DNS answer: a private or
 # loopback answer connects directly, public and fake-IP answers go through the
@@ -532,12 +534,18 @@ enabled = true
 #   PYTORCH_CHANNEL=cpu
 #   pip install torch --index-url http://HOST:PORT/pypi-torch/${PYTORCH_CHANNEL}/simple/
 
+# OSV vulnerability scanner. osv_api_url must be an absolute http(s) URL
+# without a query or fragment. Its proxy is this proxy key, otherwise
+# [egress] upstream_proxy (no_proxy applies), otherwise HTTPS_PROXY,
+# HTTP_PROXY and NO_PROXY from the environment, otherwise a direct
+# connection. A proxy must be an http:// or https:// URL; one written
+# without a scheme, such as 127.0.0.1:7890, stops startup.
 [security]
 enabled = true
 osv_api_url = "https://api.osv.dev"
 scan_interval = "24h"
 check_ttl = "24h"
-# proxy = "http://127.0.0.1:7890"   # defaults to [egress] upstream_proxy
+# proxy = "http://127.0.0.1:7890"   # set only to use a proxy other than [egress] upstream_proxy
 
 # ─── Minimum release age — npm, PyPI, Composer, NuGet, Cargo, RubyGems ──
 #
@@ -620,12 +628,21 @@ apt      = "0"
 # Syncs OSV MAL-* records for npm, pypi, cargo, rubygems, composer, nuget,
 # go, and maven. Explicit version lists and all-version advisories are
 # imported; bounded ranges without a version list are skipped.
+# Only the ecosystems this instance serves sync, and each downloads its data
+# when it is first used (its first package request) or on Admin Sync now:
+# once, resumable, and only the MAL- members of OSV's archive, about 12 MB
+# for PyPI and about 200 MB for npm. Until then its packages are served
+# unchecked. Afterwards each checks OSV's change feed every sync_interval
+# (default 1h, minimum 15m; a few MB a day for all eight) and fetches only
+# the advisories that changed. An isolated instance downloads nothing.
 # PyPI resolves legacy archive filenames (.zip, .egg, .tar.bz2, …) through
 # the declaring package's simple index, and RubyGems resolves the exact gem
-# (including platform artifacts) through the compact index. An artifact whose
-# identity cannot be proven is refused while the dataset covers it, so a
-# non-standard filename cannot bypass the blocklist. Upstreams for those two
-# ecosystems must serve the corresponding index metadata.
+# (including platform artifacts) through the compact index, so Upstreams for
+# those two ecosystems should serve the corresponding index metadata. An
+# artifact whose identity the index cannot prove is checked under every
+# reading of its filename: it is refused when a reading is known-malicious,
+# when snapshot-only mode excludes every reading, or while a positive minimum
+# release age covers its ecosystem, and served otherwise.
 # Records may carry GHSA aliases.
 # The quarantine allow-list CANNOT bypass a malware match — the only
 # exemption is an audited admin override that expires after 24h.
@@ -635,12 +652,22 @@ apt      = "0"
 # Enabled by default; sync failures degrade per ecosystem (a failed
 # ecosystem's last good data keeps blocking while the others refresh, an
 # empty local store blocks nothing) and never break the proxy itself.
+# mirror_url names a copy of the OSV bucket with the same per-ecosystem
+# layout, {Ecosystem}/modified_id.csv, {Ecosystem}/{ID}.json and
+# {Ecosystem}/all.zip ({Ecosystem} is OSV's directory name, such as npm,
+# PyPI or crates.io); it must be an absolute http(s) URL without a query or
+# fragment.
+# The sync's proxy is this proxy key, otherwise [egress] upstream_proxy
+# (no_proxy applies), otherwise HTTPS_PROXY, HTTP_PROXY and NO_PROXY from the
+# environment, otherwise a direct connection. A proxy must be an http:// or
+# https:// URL; one written without a scheme, such as 127.0.0.1:7890, stops
+# startup.
 [supply_chain.blocklist]
 enabled       = true
-sync_interval = "6h"
+sync_interval = "1h"
 # mode          = "block"
 # mirror_url  = "https://osv-vulnerabilities.storage.googleapis.com"
-# proxy       = "http://127.0.0.1:7890"   # defaults to [egress] upstream_proxy; mainland China needs one
+# proxy       = "http://127.0.0.1:7890"   # [egress] upstream_proxy, or HTTPS_PROXY in the environment, also carries this sync; set proxy only to use a different one
 
 # ── Compliance (CRA-mode SBOM technical file) ─────────────────────────
 # The per-project SBOM export always emits purl and version. Adding
