@@ -2910,7 +2910,7 @@ const zh = {
       cache_size_error: '请输入 1 至 100000 之间的整数 GB。',
       egress_proxy: '出站代理（可选）',
       egress_proxy_url: '代理地址',
-      egress_proxy_hint: '留空表示直接连接。设置后，包上游、恶意包黑名单同步和 OSV 扫描均通过此代理连接（[egress] upstream_proxy）。',
+      egress_proxy_hint: '包上游、恶意包黑名单同步和 OSV 扫描均通过此代理连接（[egress] upstream_proxy）。留空表示直接连接；如果服务的环境变量设置了 HTTPS_PROXY，恶意包黑名单同步和 OSV 扫描仍会使用它。',
       egress_proxy_error: '请输入带主机名的 http 或 https 代理地址，例如 http://127.0.0.1:7890。',
       restarting: '正在重启服务',
       restarting_hint: '正在等待 {{url}} 就绪，成功后将自动跳转。',

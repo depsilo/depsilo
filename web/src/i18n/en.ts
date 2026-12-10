@@ -2903,7 +2903,7 @@ const en = {
       cache_size_error: 'Enter a whole number of GB between 1 and 100000.',
       egress_proxy: 'Outbound proxy (optional)',
       egress_proxy_url: 'Proxy URL',
-      egress_proxy_hint: 'Leave empty for direct connections. Package upstreams, the blocklist sync and the OSV scanner then connect through this proxy ([egress] upstream_proxy).',
+      egress_proxy_hint: 'Package upstreams, the blocklist sync and the OSV scanner connect through this proxy ([egress] upstream_proxy). Leave it empty to connect directly; the blocklist sync and the OSV scanner still use HTTPS_PROXY from the service environment when it is set.',
       egress_proxy_error: 'Enter an http or https proxy URL with a host, such as http://127.0.0.1:7890.',
       restarting: 'Restarting service',
       restarting_hint: 'Waiting for {{url}} to become ready. You will be redirected automatically.',
