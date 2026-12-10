@@ -80,7 +80,7 @@ func TestComposerDistUsesSourceBoundPublishTime(t *testing.T) {
 	handler := New(
 		manager,
 		upstream.NewPassiveRecoverySelector(pool),
-		config.CacheConfig{TTLIndex: time.Hour, TTLBlob: time.Hour},
+		config.CacheConfig{MetadataTTL: time.Hour},
 		database,
 	)
 	router := gin.New()

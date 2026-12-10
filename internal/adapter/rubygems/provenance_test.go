@@ -102,7 +102,7 @@ func requestGem(t *testing.T, handler http.Handler, filename string) *httptest.R
 func TestRubyGemsDownloadUsesCompactIndexCreatedAt(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	upstreamServer, _ := rubyGemsTestFixture(t, time.Now().UTC())
-	scoped, _ := newRubyGemsTestHandler(t, upstreamServer.URL, config.CacheConfig{TTLIndex: time.Hour, TTLBlob: time.Hour})
+	scoped, _ := newRubyGemsTestHandler(t, upstreamServer.URL, config.CacheConfig{MetadataTTL: time.Hour})
 
 	young := requestGem(t, scoped, "acme-demo-1.0.0.gem")
 	if young.Code != http.StatusUnavailableForLegalReasons ||
@@ -132,9 +132,9 @@ func TestRubyGemsDownloadUsesCompactIndexCreatedAt(t *testing.T) {
 func TestRubyGemsProvenanceMemoizesInfoLookups(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	upstreamServer, infoHits := rubyGemsTestFixture(t, time.Now().UTC())
-	// TTLIndex 0 expires metadata immediately, so a second resolution would
+	// MetadataTTL 0 expires metadata immediately, so a second resolution would
 	// hit the upstream again without the in-process memo.
-	scoped, _ := newRubyGemsTestHandler(t, upstreamServer.URL, config.CacheConfig{TTLIndex: 0, TTLBlob: time.Hour})
+	scoped, _ := newRubyGemsTestHandler(t, upstreamServer.URL, config.CacheConfig{MetadataTTL: 0})
 
 	for attempt := 0; attempt < 2; attempt++ {
 		response := requestGem(t, scoped, "acme-demo-2.0.0.gem")
@@ -155,7 +155,7 @@ func TestRubyGemsProvenanceIsReadFromThePool(t *testing.T) {
 	fixture, _ := rubyGemsTestFixture(t, time.Now().UTC())
 	env := adaptertest.NewProvenanceEnv(t, fixture.URL, "rubygems", adaptertest.BoundProvenance)
 	failing := &adaptertest.Origin{Status: http.StatusInternalServerError}
-	handler := New(env.Manager, adaptertest.NewPoolSelector(t, failing, fixture.Config.Handler), config.CacheConfig{TTLIndex: time.Hour, TTLBlob: time.Hour}, env.DB)
+	handler := New(env.Manager, adaptertest.NewPoolSelector(t, failing, fixture.Config.Handler), config.CacheConfig{MetadataTTL: time.Hour}, env.DB)
 	handler.SetProvenanceRequired(true)
 	router := gin.New()
 	handler.Register(router.Group("/rubygems"))

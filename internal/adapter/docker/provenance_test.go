@@ -91,7 +91,7 @@ func newDockerTestHandler(t *testing.T, upstreamURL string, threshold string) (h
 			t.Errorf("close cache manager: %v", err)
 		}
 	})
-	handler := New(manager, config.CacheConfig{TTLIndex: time.Hour, TTLBlob: time.Hour}, database, config.DockerConfig{
+	handler := New(manager, config.CacheConfig{MetadataTTL: time.Hour}, database, config.DockerConfig{
 		DefaultRegistry: "mock",
 		Registries:      []config.RegistryConfig{{Name: "mock", URL: upstreamURL}},
 	}, egress.Policy{}, nil)

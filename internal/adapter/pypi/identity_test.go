@@ -104,8 +104,7 @@ func newPoolTestHandler(t *testing.T, options Options, members ...config.Upstrea
 		t.Fatal(err)
 	}
 	handler, err := NewWithOptions(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{
-		TTLIndex: time.Hour,
-		TTLBlob:  time.Hour,
+		MetadataTTL: time.Hour,
 	}, database, options)
 	if err != nil {
 		t.Fatal(err)

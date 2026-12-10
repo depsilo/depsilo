@@ -99,7 +99,7 @@ func newLocalFixture(t *testing.T, offline bool, scope *adapter.RequestScope) *l
 	if _, err := store.Activate(ctx, f.set.ID); err != nil {
 		t.Fatal(err)
 	}
-	handler := New(manager, adaptertest.NewPoolSelector(t, f.origin), config.CacheConfig{TTLIndex: time.Hour, TTLBlob: time.Hour}, database)
+	handler := New(manager, adaptertest.NewPoolSelector(t, f.origin), config.CacheConfig{MetadataTTL: time.Hour}, database)
 	handler.SetLocalSets(store, offline)
 	router := gin.New()
 	handler.Register(router.Group("/pypi"))

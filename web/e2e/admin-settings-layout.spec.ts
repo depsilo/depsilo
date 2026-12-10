@@ -95,7 +95,7 @@ test('scopes config-file read-only feedback to configuration tabs', async ({ pag
   await expect(configReadOnly).toBeVisible()
   await expect(page.locator('[data-admin-page-actions]').getByRole('button', { name: /^保存全部变更$/ })).toBeDisabled()
   await page.getByRole('tab', { name: /缓存策略/ }).click()
-  await expect(page.getByLabel(/索引 TTL/)).toBeDisabled()
+  await expect(page.getByLabel(/元数据刷新间隔/)).toBeDisabled()
 
   await page.getByRole('tab', { name: /Webhook/ }).click()
 
@@ -110,13 +110,13 @@ test('formats English setting field lists without Chinese punctuation', async ({
   await setUiPreferences(page, 'dark', 'en')
   await mockAdminApi(page, {
     'GET /api/v1/admin/settings': settingsResponse({
-      pending_restart: ['cache.ttl_index', 'cache.ttl_blob'],
+      pending_restart: ['cache.max_size_gb', 'cache.metadata_ttl'],
     }),
   })
   await page.goto('/admin/settings')
 
   const restartCopy = page.getByText(
-    /^Configured values waiting for a restart: Index TTL and File TTL$/,
+    /^Configured values waiting for a restart: Max Cache Size \(GB\) and Metadata refresh interval$/,
   )
   await expect(restartCopy).toBeVisible()
   expect(await restartCopy.textContent()).not.toContain('、')

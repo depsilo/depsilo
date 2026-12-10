@@ -122,7 +122,7 @@ func TestNuGetFlatContainerGateUsesRegistrationPublishedTime(t *testing.T) {
 	handler := New(
 		manager,
 		upstream.NewPassiveRecoverySelector(pool),
-		config.CacheConfig{TTLIndex: time.Hour, TTLBlob: time.Hour},
+		config.CacheConfig{MetadataTTL: time.Hour},
 		database,
 	)
 	handler.SetProvenanceRequired(true)
@@ -208,12 +208,12 @@ func TestNuGetProvenanceMemoizesRegistrationLookups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// TTLIndex 0 expires metadata immediately, so a second provenance lookup
+	// MetadataTTL 0 expires metadata immediately, so a second provenance lookup
 	// would hit the upstream again without the in-process memo.
 	handler := New(
 		manager,
 		upstream.NewPassiveRecoverySelector(pool),
-		config.CacheConfig{TTLIndex: 0, TTLBlob: time.Hour},
+		config.CacheConfig{MetadataTTL: 0},
 		database,
 	)
 	handler.SetProvenanceRequired(true)

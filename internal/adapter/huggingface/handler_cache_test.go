@@ -2184,7 +2184,7 @@ func newCachingTestHandler(t *testing.T, originURL string) (*Handler, *cache.Man
 	handler := New(
 		manager,
 		upstream.NewPassiveRecoverySelector(pool),
-		config.CacheConfig{TTLIndex: 5 * time.Minute, TTLBlob: 72 * time.Hour},
+		config.CacheConfig{MetadataTTL: 5 * time.Minute},
 		database,
 	)
 	return handler, manager, database

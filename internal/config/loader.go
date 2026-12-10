@@ -326,19 +326,15 @@ func decodeViper(v *viper.Viper) (*Config, error) {
 		return nil, err
 	}
 
-	if raw := v.GetString("cache.ttl_index"); raw != "" {
+	if raw := v.GetString("cache.metadata_ttl"); raw != "" {
 		d, err := time.ParseDuration(raw)
 		if err != nil {
-			return nil, fmt.Errorf("parse cache.ttl_index: %w", err)
+			return nil, fmt.Errorf("parse cache.metadata_ttl: %w", err)
 		}
-		cfg.Cache.TTLIndex = d
-	}
-	if raw := v.GetString("cache.ttl_blob"); raw != "" {
-		d, err := time.ParseDuration(raw)
-		if err != nil {
-			return nil, fmt.Errorf("parse cache.ttl_blob: %w", err)
+		if d <= 0 {
+			return nil, fmt.Errorf("cache.metadata_ttl must be positive, got %s", raw)
 		}
-		cfg.Cache.TTLBlob = d
+		cfg.Cache.MetadataTTL = d
 	}
 	if raw := v.GetString("auth.token_ttl"); raw != "" {
 		d, err := time.ParseDuration(raw)
@@ -597,8 +593,7 @@ func setDefaults(v *viper.Viper) {
 	// 0 sizes the cache from the free space of its disk at every start.
 	v.SetDefault("cache.max_size_gb", 0)
 	v.SetDefault("cache.ecosystem_share_percent.huggingface", 60)
-	v.SetDefault("cache.ttl_index", "5m")
-	v.SetDefault("cache.ttl_blob", "72h")
+	v.SetDefault("cache.metadata_ttl", "5m")
 	v.SetDefault("cache.lru_threshold", 90)
 	v.SetDefault("compile_cache.enabled", false)
 	v.SetDefault("compile_cache.public_url", "")

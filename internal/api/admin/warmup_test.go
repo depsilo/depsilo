@@ -68,7 +68,7 @@ func TestWarmupMissPersistsNonEmptyBodyBeforeCompleting(t *testing.T) {
 	closeWarmupTestManager(t, manager)
 	runner := &captureTaskRunner{}
 	handler := NewWarmupHandler(runner, manager, map[string]*upstream.Pool{"pypi": pool}, &config.Config{
-		Cache: config.CacheConfig{TTLIndex: time.Hour},
+		Cache: config.CacheConfig{MetadataTTL: time.Hour},
 	}, nil)
 
 	runWarmupThroughHandler(t, handler, runner, "pypi", "requests==2.32.0")
@@ -138,7 +138,7 @@ func TestWarmupNPMUsesAdapterKeyAndRewritesTarballs(t *testing.T) {
 	manager := cache.NewManager(storage, database, cache.NewEventBus(), cache.Options{})
 	closeWarmupTestManager(t, manager)
 	runner := &captureTaskRunner{}
-	handler := NewWarmupHandler(runner, manager, map[string]*upstream.Pool{"npm": pool}, &config.Config{Cache: config.CacheConfig{TTLIndex: time.Hour}}, nil)
+	handler := NewWarmupHandler(runner, manager, map[string]*upstream.Pool{"npm": pool}, &config.Config{Cache: config.CacheConfig{MetadataTTL: time.Hour}}, nil)
 
 	runWarmupThroughHandler(t, handler, runner, "npm", "@scope/widget@1.2.3")
 

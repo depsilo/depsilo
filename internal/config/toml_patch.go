@@ -270,7 +270,7 @@ func isEditableSection(section string) bool {
 
 func renderSettingValue(entry settingPatchEntry) []byte {
 	switch entry.path {
-	case SettingServerLogLevel, SettingCacheTTLIndex, SettingCacheTTLBlob, SettingAuthTokenTTL:
+	case SettingServerLogLevel, SettingCacheMetadataTTL, SettingAuthTokenTTL:
 		return []byte(strconv.Quote(entry.value.(string)))
 	case SettingCacheMaxSizeGB, SettingCacheLRUThreshold:
 		return []byte(strconv.Itoa(entry.value.(int)))

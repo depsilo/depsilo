@@ -24,7 +24,7 @@ func TestPackageUpstreamFailuresAreRecordedInTheAccessLog(t *testing.T) {
 	manager, database, _ := adaptertest.NewManager(t)
 	scope := adapter.NewRequestScope(nil, nil, nil, nil)
 
-	handler := New(manager, adaptertest.UnavailableSelector{}, config.CacheConfig{TTLIndex: time.Hour, TTLBlob: 72 * time.Hour}, database)
+	handler := New(manager, adaptertest.UnavailableSelector{}, config.CacheConfig{MetadataTTL: time.Hour}, database)
 	router := gin.New()
 	handler.Register(router.Group("/composer"))
 	for _, target := range []string{
@@ -76,7 +76,7 @@ func TestPackagesJSONURLsTakeOnlyAnHTTPSchemeFromForwardedProto(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{TTLIndex: time.Hour, TTLBlob: time.Hour}, database)
+	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{MetadataTTL: time.Hour}, database)
 	router := gin.New()
 	handler.Register(router.Group("/composer"))
 
@@ -115,7 +115,7 @@ func TestPackagesJSONURLsTakeOnlyAnHTTPSchemeFromForwardedProto(t *testing.T) {
 
 func newPoolComposerRouter(t *testing.T, selector upstream.Selector) (http.Handler, *gorm.DB) {
 	manager, database, _ := adaptertest.NewManager(t)
-	handler := New(manager, selector, config.CacheConfig{TTLIndex: time.Hour, TTLBlob: 72 * time.Hour}, database)
+	handler := New(manager, selector, config.CacheConfig{MetadataTTL: time.Hour}, database)
 	router := gin.New()
 	handler.Register(router.Group("/composer"))
 	return router, database

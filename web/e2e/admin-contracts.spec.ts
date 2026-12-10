@@ -108,36 +108,36 @@ const settings: AdminSettingsResponse = {
     server: { host: '127.0.0.1', port: 23333, log_level: 'info' },
     database: { driver: 'sqlite' },
     storage: { type: 'local', path: './data/cache' },
-    cache: { max_size_gb: 20, ttl_index: '5m', ttl_blob: '96h', lru_threshold: 90 },
+    cache: { max_size_gb: 20, metadata_ttl: '10m', lru_threshold: 90 },
     auth: { token_ttl: '168h' },
   },
   effective: {
     server: { host: '127.0.0.1', port: 23333, log_level: 'info' },
     database: { driver: 'sqlite' },
     storage: { type: 'local', path: './data/cache' },
-    cache: { max_size_gb: 20, ttl_index: '5m', ttl_blob: '72h', lru_threshold: 90 },
+    cache: { max_size_gb: 20, metadata_ttl: '5m', lru_threshold: 90 },
     auth: { token_ttl: '168h' },
   },
-  pending_restart: ['cache.ttl_blob'],
+  pending_restart: ['cache.metadata_ttl'],
   overrides: {},
   sources: {
     'server.host': 'file', 'server.port': 'file', 'server.log_level': 'file',
     'database.driver': 'file', 'storage.type': 'file', 'storage.path': 'file',
-    'cache.max_size_gb': 'file', 'cache.ttl_index': 'file', 'cache.ttl_blob': 'file',
+    'cache.max_size_gb': 'file', 'cache.metadata_ttl': 'file',
     'cache.lru_threshold': 'file', 'auth.token_ttl': 'file',
   },
-  editable: ['server.log_level', 'cache.max_size_gb', 'cache.ttl_index', 'cache.ttl_blob', 'cache.lru_threshold', 'auth.token_ttl'],
+  editable: ['server.log_level', 'cache.max_size_gb', 'cache.metadata_ttl', 'cache.lru_threshold', 'auth.token_ttl'],
   config_writable: true,
 }
 
-const settingsPatch = { cache: { ttl_blob: '120h' } } satisfies UpdateAdminSettingsRequest
+const settingsPatch = { cache: { metadata_ttl: '15m' } } satisfies UpdateAdminSettingsRequest
 const settingsUpdate = {
   ...settings,
-  configured: { ...settings.configured, cache: { ...settings.configured.cache, ttl_blob: '120h' } },
-  pending_restart: ['cache.ttl_blob'],
-  changed: ['cache.ttl_blob'],
+  configured: { ...settings.configured, cache: { ...settings.configured.cache, metadata_ttl: '15m' } },
+  pending_restart: ['cache.metadata_ttl'],
+  changed: ['cache.metadata_ttl'],
   applied_now: [],
-  restart_required: ['cache.ttl_blob'],
+  restart_required: ['cache.metadata_ttl'],
   blocked_by_override: [],
 } satisfies UpdateAdminSettingsResponse
 

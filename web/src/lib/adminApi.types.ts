@@ -104,7 +104,7 @@ export interface CreateAPITokenRequest { name: string; permissions: TokenPermiss
 
 export interface UpdateAdminSettingsRequest {
   server?: { log_level?: AdminSettingsLogLevel }
-  cache?: { max_size_gb?: number; ttl_index?: string; ttl_blob?: string; lru_threshold?: number }
+  cache?: { max_size_gb?: number; metadata_ttl?: string; lru_threshold?: number }
   auth?: { token_ttl?: string }
 }
 

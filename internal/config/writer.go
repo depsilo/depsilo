@@ -161,8 +161,7 @@ func writeConfig(path string, req SetupRequest, writer atomicFileWriter) error {
 	b.WriteString("[cache]\n")
 	b.WriteString("# 0 = automatic: half of the free space on the cache disk plus what the cache holds\n")
 	b.WriteString(fmt.Sprintf("max_size_gb = %d\n", maxSizeGB))
-	b.WriteString("ttl_index = \"5m\"\n")
-	b.WriteString("ttl_blob = \"72h\"\n")
+	b.WriteString("metadata_ttl = \"5m\"\n")
 	b.WriteString("lru_threshold = 90\n")
 	b.WriteString("\n")
 	// Hugging Face files are large; its share keeps room for every other

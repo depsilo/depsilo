@@ -78,7 +78,7 @@ const configured = {
   server: { host: '127.0.0.1', port: 23333, log_level: 'info' as const },
   database: { driver: 'sqlite' },
   storage: { type: 'local', path: './data/cache' },
-  cache: { max_size_gb: 20, ttl_index: '5m', ttl_blob: '96h', lru_threshold: 90 },
+  cache: { max_size_gb: 20, metadata_ttl: '5m', lru_threshold: 90 },
   auth: { token_ttl: '168h' },
 }
 
@@ -90,8 +90,7 @@ const sources = {
   'storage.type': 'file',
   'storage.path': 'file',
   'cache.max_size_gb': 'file',
-  'cache.ttl_index': 'file',
-  'cache.ttl_blob': 'file',
+  'cache.metadata_ttl': 'file',
   'cache.lru_threshold': 'file',
   'auth.token_ttl': 'file',
 } as const
@@ -99,8 +98,7 @@ const sources = {
 const editable = [
   'server.log_level',
   'cache.max_size_gb',
-  'cache.ttl_index',
-  'cache.ttl_blob',
+  'cache.metadata_ttl',
   'cache.lru_threshold',
   'auth.token_ttl',
 ] as const
@@ -117,12 +115,12 @@ const snapshot = {
 
 const updateResponse = {
   ...snapshot,
-  configured: { ...configured, cache: { ...configured.cache, ttl_index: '10m' } },
+  configured: { ...configured, cache: { ...configured.cache, metadata_ttl: '10m' } },
   effective: configured,
-  pending_restart: ['cache.ttl_index'] as const,
-  changed: ['cache.ttl_index'] as const,
+  pending_restart: ['cache.metadata_ttl'] as const,
+  changed: ['cache.metadata_ttl'] as const,
   applied_now: [] as const,
-  restart_required: ['cache.ttl_index'] as const,
+  restart_required: ['cache.metadata_ttl'] as const,
   blocked_by_override: [] as const,
 }
 
@@ -139,14 +137,14 @@ test('sends only dirty settings and renders server-authored restart status', asy
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(updateResponse) })
   })
   await openCacheSettings(page)
-  await page.getByLabel(/索引 TTL/).fill('10m')
+  await page.getByLabel(/元数据刷新间隔/).fill('10m')
   await page.getByRole('button', { name: /^保存全部变更$/ }).click()
-  expect(requestBody).toEqual({ cache: { ttl_index: '10m' } })
+  expect(requestBody).toEqual({ cache: { metadata_ttl: '10m' } })
   // One restart notice, not a second "pending restart" banner as well.
   const pageContent = page.locator('[data-admin-page-content]')
   await expect(pageContent.getByText(/^重启后生效$/)).toHaveCount(1)
   await expect(pageContent.getByText(/^等待重启$/)).toHaveCount(0)
-  await expect(page.getByLabel(/索引 TTL/)).toHaveValue('10m')
+  await expect(page.getByLabel(/元数据刷新间隔/)).toHaveValue('10m')
 })
 
 test('keeps dirty input and never reports success after 422', async ({ page }) => {
@@ -155,7 +153,7 @@ test('keeps dirty input and never reports success after 422', async ({ page }) =
     'PUT /api/v1/admin/settings': { status: 422, body: { code: 'INVALID_SETTING', message: 'bad ttl' } },
   })
   await openCacheSettings(page)
-  const ttl = page.getByLabel(/索引 TTL/)
+  const ttl = page.getByLabel(/元数据刷新间隔/)
   await ttl.fill('999999999999999999999999h')
   await page.getByRole('button', { name: /^保存全部变更$/ }).click()
   await expect(page.getByRole('alert')).toContainText('bad ttl')
@@ -175,23 +173,20 @@ test('validates cache constraints locally and focuses the first invalid field', 
 
   const maxSize = page.getByLabel(/最大缓存容量|Max Cache Size/)
   const threshold = page.getByLabel(/清理阈值|Cleanup Threshold/)
-  const indexTTL = page.getByLabel(/索引 TTL|Index TTL/)
-  const blobTTL = page.getByLabel(/文件 TTL|File TTL/)
+  const metadataTTL = page.getByLabel(/元数据刷新间隔|Metadata refresh interval/)
   await maxSize.fill('-1')
   await threshold.fill('101')
-  await indexTTL.fill('7d')
-  await blobTTL.fill('')
+  await metadataTTL.fill('7d')
   await page.getByRole('button', { name: /^保存全部变更$|^Save all changes$/ }).click()
 
   expect(updateRequests).toBe(0)
   await expect(maxSize).toBeFocused()
   await expect(maxSize).toHaveAttribute('aria-invalid', 'true')
   await expect(threshold).toHaveAttribute('aria-invalid', 'true')
-  await expect(indexTTL).toHaveAttribute('aria-invalid', 'true')
-  await expect(blobTTL).toHaveAttribute('aria-invalid', 'true')
+  await expect(metadataTTL).toHaveAttribute('aria-invalid', 'true')
   await expect(page.getByText(/请输入整数；0 表示自动容量|0 for an automatic size/)).toBeVisible()
   await expect(page.getByText(/请输入 1 到 100 之间的整数|whole number from 1 to 100/)).toBeVisible()
-  await expect(page.getByText(/请输入有效的 Go duration|valid Go duration/)).toHaveCount(2)
+  await expect(page.getByText(/请输入大于零的时长|duration greater than zero/)).toHaveCount(1)
 
   await maxSize.fill('24')
   await expect(maxSize).not.toHaveAttribute('aria-invalid', 'true')
@@ -295,7 +290,7 @@ test('disables settings changes for an admin using a readonly API token', async 
   })
   await openCacheSettings(page)
   await expect(page.getByText(/当前账号为只读/)).toBeVisible()
-  await expect(page.getByLabel(/索引 TTL/)).toBeDisabled()
+  await expect(page.getByLabel(/元数据刷新间隔/)).toBeDisabled()
   await expect(page.getByRole('button', { name: /^保存全部变更$/ })).toBeDisabled()
 })
 
@@ -355,7 +350,7 @@ test('rebases untouched draft fields before building a patch after refetch', asy
     },
   })
   await openCacheSettings(page)
-  await page.getByLabel(/索引 TTL/).fill('10m')
+  await page.getByLabel(/元数据刷新间隔/).fill('10m')
   await page.evaluate(() => {
     window.dispatchEvent(new Event('offline'))
     window.dispatchEvent(new Event('online'))
@@ -363,7 +358,7 @@ test('rebases untouched draft fields before building a patch after refetch', asy
   await expect.poll(() => getRequests).toBeGreaterThan(1)
   await expect(page.getByLabel(/最大缓存容量/)).toHaveValue('30')
   await page.getByRole('button', { name: /^保存全部变更$/ }).click()
-  expect(requestBody).toEqual({ cache: { ttl_index: '10m' } })
+  expect(requestBody).toEqual({ cache: { metadata_ttl: '10m' } })
 })
 
 test('uses a 180px vertical tab rail at 768px', async ({ page }) => {

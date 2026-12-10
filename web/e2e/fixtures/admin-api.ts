@@ -50,12 +50,12 @@ const configuredSettings: AdminSettingsSnapshot = {
   server: { host: '127.0.0.1', port: 23333, log_level: 'info' },
   database: { driver: 'sqlite' },
   storage: { type: 'local', path: './data/cache' },
-  cache: { max_size_gb: 20, ttl_index: '5m', ttl_blob: '96h', lru_threshold: 90 },
+  cache: { max_size_gb: 20, metadata_ttl: '15m', lru_threshold: 90 },
   auth: { token_ttl: '168h' },
 }
 const effectiveSettings: AdminSettingsSnapshot = {
   ...configuredSettings,
-  cache: { ...configuredSettings.cache, ttl_blob: '72h' },
+  cache: { ...configuredSettings.cache, metadata_ttl: '5m' },
 }
 
 export const authenticationSettings = {
@@ -66,12 +66,12 @@ export const authenticationSettings = {
 const settingSources: AdminSettingsResponse['sources'] = {
   'server.host': 'file', 'server.port': 'file', 'server.log_level': 'file',
   'database.driver': 'file', 'storage.type': 'file', 'storage.path': 'file',
-  'cache.max_size_gb': 'file', 'cache.ttl_index': 'file', 'cache.ttl_blob': 'file',
+  'cache.max_size_gb': 'file', 'cache.metadata_ttl': 'file',
   'cache.lru_threshold': 'file', 'auth.token_ttl': 'file',
 }
 const editableSettings: AdminSettingsResponse['editable'] = [
-  'server.log_level', 'cache.max_size_gb', 'cache.ttl_index',
-  'cache.ttl_blob', 'cache.lru_threshold', 'auth.token_ttl',
+  'server.log_level', 'cache.max_size_gb', 'cache.metadata_ttl',
+  'cache.lru_threshold', 'auth.token_ttl',
 ]
 
 const existingAdminApiDefaults: Record<string, JsonValue> = {
@@ -244,7 +244,7 @@ const canonicalAdminApiDefaults = {
   'GET /api/v1/admin/settings': {
     configured: configuredSettings,
     effective: effectiveSettings,
-    pending_restart: ['cache.ttl_blob'],
+    pending_restart: ['cache.metadata_ttl'],
     overrides: {},
     sources: settingSources,
     editable: editableSettings,

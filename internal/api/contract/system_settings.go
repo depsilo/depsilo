@@ -11,8 +11,7 @@ const (
 	SettingPathStorageType       SettingPath = "storage.type"
 	SettingPathStoragePath       SettingPath = "storage.path"
 	SettingPathCacheMaxSizeGB    SettingPath = "cache.max_size_gb"
-	SettingPathCacheTTLIndex     SettingPath = "cache.ttl_index"
-	SettingPathCacheTTLBlob      SettingPath = "cache.ttl_blob"
+	SettingPathCacheMetadataTTL  SettingPath = "cache.metadata_ttl"
 	SettingPathCacheLRUThreshold SettingPath = "cache.lru_threshold"
 	SettingPathAuthTokenTTL      SettingPath = "auth.token_ttl"
 )
@@ -24,8 +23,7 @@ type EditableSettingPath string
 const (
 	EditableSettingPathServerLogLevel    EditableSettingPath = "server.log_level"
 	EditableSettingPathCacheMaxSizeGB    EditableSettingPath = "cache.max_size_gb"
-	EditableSettingPathCacheTTLIndex     EditableSettingPath = "cache.ttl_index"
-	EditableSettingPathCacheTTLBlob      EditableSettingPath = "cache.ttl_blob"
+	EditableSettingPathCacheMetadataTTL  EditableSettingPath = "cache.metadata_ttl"
 	EditableSettingPathCacheLRUThreshold EditableSettingPath = "cache.lru_threshold"
 	EditableSettingPathAuthTokenTTL      EditableSettingPath = "auth.token_ttl"
 )
@@ -68,11 +66,12 @@ type AdminSettingsStorage struct {
 }
 
 // AdminSettingsCache is the cache section of a settings snapshot. Durations
-// are Go duration strings in their shortest form, such as "72h".
+// are Go duration strings in their shortest form, such as "5m".
+// MetadataTTL is how long mutable metadata answers before it is
+// revalidated; artifacts never expire.
 type AdminSettingsCache struct {
 	MaxSizeGB    int    `json:"max_size_gb"`
-	TTLIndex     string `json:"ttl_index"`
-	TTLBlob      string `json:"ttl_blob"`
+	MetadataTTL  string `json:"metadata_ttl"`
 	LRUThreshold int    `json:"lru_threshold"`
 }
 

@@ -82,7 +82,7 @@ func cargoGroupRouter(t *testing.T, urls ...string) http.Handler {
 		t.Fatal(err)
 	}
 	manager, database, _ := adaptertest.NewManager(t)
-	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{TTLIndex: time.Hour, TTLBlob: time.Hour}, database)
+	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{MetadataTTL: time.Hour}, database)
 	router := gin.New()
 	handler.Register(router.Group("/crates"))
 	return router
@@ -181,7 +181,7 @@ func TestAChecksumTemplateUsesTheMembersOwnIndex(t *testing.T) {
 }
 
 func TestAnHTTPSRegistryCannotDowngradeDownloadsToHTTP(t *testing.T) {
-	handler := &Handler{cfg: config.CacheConfig{TTLIndex: time.Hour}}
+	handler := &Handler{cfg: config.CacheConfig{MetadataTTL: time.Hour}}
 	member := &upstream.Upstream{ID: 1, Name: "m", URL: "https://index.example"}
 	handler.dl.entries = map[string]dlEntry{"1\x00https://index.example": {template: "http://static.example/crates", expiresAt: time.Now().Add(time.Hour)}}
 	if _, err := handler.fetchCrate(context.Background(), member, "serde", "1.0.0"); !errors.Is(err, errUnsafeDL) {

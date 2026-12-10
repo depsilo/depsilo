@@ -64,7 +64,7 @@ func TestTagListPreservesQueryAndIsolatesCachedPages(t *testing.T) {
 			t.Errorf("close cache manager: %v", err)
 		}
 	})
-	handler := New(manager, config.CacheConfig{TTLIndex: time.Hour}, database, config.DockerConfig{
+	handler := New(manager, config.CacheConfig{MetadataTTL: time.Hour}, database, config.DockerConfig{
 		DefaultRegistry: "test",
 		Registries: []config.RegistryConfig{{
 			Name: "test",
@@ -133,7 +133,7 @@ func TestManifestBoundsUpstreamErrorBody(t *testing.T) {
 			t.Errorf("close cache manager: %v", err)
 		}
 	})
-	handler := New(manager, config.CacheConfig{TTLIndex: time.Hour}, database, config.DockerConfig{
+	handler := New(manager, config.CacheConfig{MetadataTTL: time.Hour}, database, config.DockerConfig{
 		DefaultRegistry: "test",
 		Registries:      []config.RegistryConfig{{Name: "test", URL: registry.URL}},
 	}, egress.Policy{}, nil)
@@ -202,7 +202,7 @@ func TestManifestHeadAnswersFromCacheWhileTheRegistryIsUnreachable(t *testing.T)
 		_ = manager.Close(ctx)
 	})
 	// An expired index TTL makes every offline read take the stale path.
-	handler := New(manager, config.CacheConfig{TTLIndex: time.Millisecond, TTLBlob: time.Hour}, database, config.DockerConfig{
+	handler := New(manager, config.CacheConfig{MetadataTTL: time.Millisecond}, database, config.DockerConfig{
 		DefaultRegistry: "test",
 		Registries:      []config.RegistryConfig{{Name: "test", URL: registry.URL}},
 	}, egress.Policy{}, nil)
@@ -266,7 +266,7 @@ func newRoutedDockerRouter(
 		_ = manager.Close(ctx)
 	})
 	dockerCfg := config.DockerConfig{DefaultRegistry: registry.Name, Registries: []config.RegistryConfig{registry}}
-	handler := New(manager, config.CacheConfig{TTLIndex: time.Hour, TTLBlob: time.Hour}, database, dockerCfg, policy, nil)
+	handler := New(manager, config.CacheConfig{MetadataTTL: time.Hour}, database, dockerCfg, policy, nil)
 	handler.resolver = newResolver(dockerCfg, policy, lookup, dialContext)
 	handler.SetProvenanceRequired(observationRequired)
 	router := gin.New()

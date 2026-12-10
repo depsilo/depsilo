@@ -21,8 +21,7 @@ type UpdateAdminSettingsRequest struct {
 	} `json:"server"`
 	Cache *struct {
 		MaxSizeGB    *int    `json:"max_size_gb"`
-		TTLIndex     *string `json:"ttl_index"`
-		TTLBlob      *string `json:"ttl_blob"`
+		MetadataTTL  *string `json:"metadata_ttl"`
 		LRUThreshold *int    `json:"lru_threshold"`
 	} `json:"cache"`
 	Auth *struct {
@@ -188,7 +187,7 @@ func settingsJSONMemberAllowed(objectPath, member string) (bool, bool) {
 	case "server":
 		return true, member == "log_level"
 	case "cache":
-		return true, member == "max_size_gb" || member == "ttl_index" || member == "ttl_blob" || member == "lru_threshold"
+		return true, member == "max_size_gb" || member == "metadata_ttl" || member == "lru_threshold"
 	case "auth":
 		return true, member == "token_ttl"
 	default:
@@ -208,11 +207,10 @@ func (r UpdateAdminSettingsRequest) settingsPatch() config.SettingsPatch {
 	if r.Server != nil && r.Server.LogLevel != nil {
 		patch.Server = &config.SettingsServerPatch{LogLevel: r.Server.LogLevel}
 	}
-	if r.Cache != nil && (r.Cache.MaxSizeGB != nil || r.Cache.TTLIndex != nil || r.Cache.TTLBlob != nil || r.Cache.LRUThreshold != nil) {
+	if r.Cache != nil && (r.Cache.MaxSizeGB != nil || r.Cache.MetadataTTL != nil || r.Cache.LRUThreshold != nil) {
 		patch.Cache = &config.SettingsCachePatch{
 			MaxSizeGB:    r.Cache.MaxSizeGB,
-			TTLIndex:     r.Cache.TTLIndex,
-			TTLBlob:      r.Cache.TTLBlob,
+			MetadataTTL:  r.Cache.MetadataTTL,
 			LRUThreshold: r.Cache.LRUThreshold,
 		}
 	}
@@ -268,8 +266,8 @@ func settingsSnapshotContract(s config.SettingsSnapshot) contract.AdminSettingsS
 		Database: contract.AdminSettingsDatabase{Driver: s.Database.Driver},
 		Storage:  contract.AdminSettingsStorage{Type: s.Storage.Type, Path: s.Storage.Path},
 		Cache: contract.AdminSettingsCache{
-			MaxSizeGB: s.Cache.MaxSizeGB, TTLIndex: s.Cache.TTLIndex,
-			TTLBlob: s.Cache.TTLBlob, LRUThreshold: s.Cache.LRUThreshold,
+			MaxSizeGB: s.Cache.MaxSizeGB, MetadataTTL: s.Cache.MetadataTTL,
+			LRUThreshold: s.Cache.LRUThreshold,
 		},
 		Auth: contract.AdminSettingsAuth{TokenTTL: s.Auth.TokenTTL},
 	}

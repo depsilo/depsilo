@@ -3,7 +3,6 @@ package goproxy
 import (
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -50,11 +49,11 @@ func (h *Handler) handleRequest(c *gin.Context) {
 	switch {
 	case strings.HasSuffix(path, "/@v/list"):
 		module := strings.TrimSuffix(path, "/@v/list")
-		h.proxyWithCache(c, ListCacheKey(module), path, h.cfg.TTLIndex)
+		h.proxyWithCache(c, ListCacheKey(module), path)
 
 	case strings.HasSuffix(path, "/@latest"):
 		module := strings.TrimSuffix(path, "/@latest")
-		h.proxyWithCache(c, LatestCacheKey(module), path, h.cfg.TTLIndex)
+		h.proxyWithCache(c, LatestCacheKey(module), path)
 
 	case strings.HasSuffix(path, ".info"):
 		h.proxyVersionFile(c, path, "info")
@@ -102,10 +101,11 @@ func (h *Handler) proxyVersionFile(c *gin.Context, path, ext string) {
 		cacheKey = ZipCacheKey(module, version)
 	}
 
-	// Version-specific files are immutable -> long TTL
-	h.proxyWithCache(c, cacheKey, path, h.cfg.TTLBlob)
+	// A canonical version's files never change; a branch or revision query
+	// revalidates. packagekey.Classify tells them apart.
+	h.proxyWithCache(c, cacheKey, path)
 }
 
-func (h *Handler) proxyWithCache(c *gin.Context, cacheKey, upstreamPath string, ttl time.Duration) {
+func (h *Handler) proxyWithCache(c *gin.Context, cacheKey, upstreamPath string) {
 	h.proxy.Serve(c, adapter.TransparentPlan{Path: upstreamPath, CacheKey: cacheKey})
 }

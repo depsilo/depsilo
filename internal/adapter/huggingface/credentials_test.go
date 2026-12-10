@@ -97,7 +97,7 @@ func newCredentialFixture(t *testing.T, mirrorURL, officialURL string, scope ...
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{TTLIndex: 5 * time.Minute, TTLBlob: 72 * time.Hour}, database)
+	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{MetadataTTL: 5 * time.Minute}, database)
 	router := gin.New()
 	handler.Register(router.Group("/huggingface"))
 	var served http.Handler = router

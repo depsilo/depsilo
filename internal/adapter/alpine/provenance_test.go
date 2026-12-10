@@ -48,7 +48,7 @@ func alpineTestFixture(t *testing.T, now time.Time) (*httptest.Server, *atomic.I
 func newAlpineTestHandler(t *testing.T, upstreamURL string) http.Handler {
 	t.Helper()
 	env := adaptertest.NewProvenanceEnv(t, upstreamURL, "alpine", adaptertest.ApproximateProvenance)
-	handler := New(env.Manager, env.Selector, config.CacheConfig{TTLIndex: time.Hour, TTLBlob: time.Hour}, env.DB)
+	handler := New(env.Manager, env.Selector, config.CacheConfig{MetadataTTL: time.Hour}, env.DB)
 	handler.SetProvenanceRequired(true)
 	router := gin.New()
 	handler.Register(router.Group("/alpine"))

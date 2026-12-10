@@ -67,17 +67,17 @@ func TestDecodeRejectsFutureVersionBeforeLiteralDottedSyntax(t *testing.T) {
 }
 
 func TestPatchSettingsDocumentPreservesUntouchedBytes(t *testing.T) {
-	input := []byte("# operator header\r\n[server]\r\nhost  = '127.0.0.1' # keep\r\nlog_level = \"info\" # level\r\n\r\n[cache]\r\nmax_size_gb = 20\r\nttl_index = \"5m\"\r\n# blob policy\r\nttl_blob   = \"72h\"\r\nlru_threshold = 90\r\n\r\n[custom]\r\nverbatim = { x = 1 }\r\n")
-	level, blob := "warn", "96h"
-	got, explicit, err := patchSettingsDocument(input, SettingsPatch{Server: &SettingsServerPatch{LogLevel: &level}, Cache: &SettingsCachePatch{TTLBlob: &blob}})
+	input := []byte("# operator header\r\n[server]\r\nhost  = '127.0.0.1' # keep\r\nlog_level = \"info\" # level\r\n\r\n[cache]\r\nmax_size_gb = 20\r\n# metadata policy\r\nmetadata_ttl   = \"5m\"\r\nlru_threshold = 90\r\n\r\n[custom]\r\nverbatim = { x = 1 }\r\n")
+	level, ttl := "warn", "10m"
+	got, explicit, err := patchSettingsDocument(input, SettingsPatch{Server: &SettingsServerPatch{LogLevel: &level}, Cache: &SettingsCachePatch{MetadataTTL: &ttl}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []byte("# operator header\r\n[server]\r\nhost  = '127.0.0.1' # keep\r\nlog_level = \"warn\" # level\r\n\r\n[cache]\r\nmax_size_gb = 20\r\nttl_index = \"5m\"\r\n# blob policy\r\nttl_blob   = \"96h\"\r\nlru_threshold = 90\r\n\r\n[custom]\r\nverbatim = { x = 1 }\r\n")
+	want := []byte("# operator header\r\n[server]\r\nhost  = '127.0.0.1' # keep\r\nlog_level = \"warn\" # level\r\n\r\n[cache]\r\nmax_size_gb = 20\r\n# metadata policy\r\nmetadata_ttl   = \"10m\"\r\nlru_threshold = 90\r\n\r\n[custom]\r\nverbatim = { x = 1 }\r\n")
 	if !bytes.Equal(got, want) {
 		t.Fatalf("patched document:\n%s\nwant:\n%s", got, want)
 	}
-	if !explicit[SettingServerLogLevel] || !explicit[SettingCacheTTLBlob] {
+	if !explicit[SettingServerLogLevel] || !explicit[SettingCacheMetadataTTL] {
 		t.Fatalf("explicit = %#v", explicit)
 	}
 }
@@ -287,25 +287,25 @@ func TestValidateDocumentRejectsLiteralDottedTableBlocks(t *testing.T) {
 func TestPatchSettingsDocumentAddsMissingKeyBeforeTrailingSectionComments(t *testing.T) {
 	input := []byte("[cache]\nmax_size_gb = 20\n# retained for operator\n\n[custom]\nkeep = true\n")
 	ttl := "10m"
-	got, _, err := patchSettingsDocument(input, SettingsPatch{Cache: &SettingsCachePatch{TTLIndex: &ttl}})
+	got, _, err := patchSettingsDocument(input, SettingsPatch{Cache: &SettingsCachePatch{MetadataTTL: &ttl}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "[cache]\nmax_size_gb = 20\nttl_index = \"10m\"\n# retained for operator\n\n[custom]\nkeep = true\n"
+	want := "[cache]\nmax_size_gb = 20\nmetadata_ttl = \"10m\"\n# retained for operator\n\n[custom]\nkeep = true\n"
 	if string(got) != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
 
 func TestPatchSettingsDocumentReplacesInlineTableScalar(t *testing.T) {
-	input := []byte("cache = { ttl_blob = '72h', max_size_gb = 20 } # keep\n")
-	blob := "48h"
-	got, explicit, err := patchSettingsDocument(input, SettingsPatch{Cache: &SettingsCachePatch{TTLBlob: &blob}})
+	input := []byte("cache = { metadata_ttl = '5m', max_size_gb = 20 } # keep\n")
+	ttl := "10m"
+	got, explicit, err := patchSettingsDocument(input, SettingsPatch{Cache: &SettingsCachePatch{MetadataTTL: &ttl}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "cache = { ttl_blob = \"48h\", max_size_gb = 20 } # keep\n"
-	if string(got) != want || !explicit[SettingCacheTTLBlob] {
+	want := "cache = { metadata_ttl = \"10m\", max_size_gb = 20 } # keep\n"
+	if string(got) != want || !explicit[SettingCacheMetadataTTL] {
 		t.Fatalf("got/explicit:\n%s\n%#v", got, explicit)
 	}
 }
@@ -313,7 +313,7 @@ func TestPatchSettingsDocumentReplacesInlineTableScalar(t *testing.T) {
 func TestPatchSettingsDocumentRejectsMissingChildOfInlineTable(t *testing.T) {
 	input := []byte("cache = { max_size_gb = 20 }\n")
 	ttl := "5m"
-	if _, _, err := patchSettingsDocument(input, SettingsPatch{Cache: &SettingsCachePatch{TTLIndex: &ttl}}); err == nil {
+	if _, _, err := patchSettingsDocument(input, SettingsPatch{Cache: &SettingsCachePatch{MetadataTTL: &ttl}}); err == nil {
 		t.Fatal("expected sealed inline table error")
 	}
 }

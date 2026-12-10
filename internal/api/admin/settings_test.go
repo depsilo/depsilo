@@ -33,8 +33,7 @@ type = "local"
 path = "./data/cache"
 [cache]
 max_size_gb = 20
-ttl_index = "5m"
-ttl_blob = "72h"
+metadata_ttl = "5m"
 lru_threshold = 90
 [auth]
 jwt_secret = "test-secret"
@@ -138,7 +137,7 @@ func TestSettingsGetReturnsCompleteConfiguredEffectiveContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data = bytes.Replace(data, []byte(`ttl_blob = "72h"`), []byte(`ttl_blob = "96h"`), 1)
+	data = bytes.Replace(data, []byte(`metadata_ttl = "5m"`), []byte(`metadata_ttl = "10m"`), 1)
 	if err := os.WriteFile(path, data, 0o640); err != nil {
 		t.Fatal(err)
 	}
@@ -154,18 +153,18 @@ func TestSettingsGetReturnsCompleteConfiguredEffectiveContract(t *testing.T) {
 	if response.Configured.Server.Host != "127.0.0.1" || response.Configured.Server.Port != 23333 || response.Configured.Database.Driver != "sqlite" || response.Configured.Storage.Type != "local" || response.Configured.Storage.Path != "./data/cache" {
 		t.Fatalf("configured identity = %+v", response.Configured)
 	}
-	if response.Configured.Cache.TTLBlob != "96h" || response.Effective.Cache.TTLBlob != "72h" || response.Configured.Auth.TokenTTL != "168h" {
+	if response.Configured.Cache.MetadataTTL != "10m" || response.Effective.Cache.MetadataTTL != "5m" || response.Configured.Auth.TokenTTL != "168h" {
 		t.Fatalf("configured/effective = %+v / %+v", response.Configured, response.Effective)
 	}
-	assertSettingPaths(t, response.PendingRestart, []contract.EditableSettingPath{contract.EditableSettingPathCacheTTLBlob})
-	if response.Sources == nil || response.Overrides == nil || response.Editable == nil || len(response.Sources) != 11 || len(response.Editable) != 6 || !response.ConfigWritable {
+	assertSettingPaths(t, response.PendingRestart, []contract.EditableSettingPath{contract.EditableSettingPathCacheMetadataTTL})
+	if response.Sources == nil || response.Overrides == nil || response.Editable == nil || len(response.Sources) != 10 || len(response.Editable) != 5 || !response.ConfigWritable {
 		t.Fatalf("metadata = %+v", response)
 	}
 }
 
 func TestSettingsPutReturnsCompleteAppliedAndRestartContract(t *testing.T) {
 	router, path, level := newSettingsHandlerFixture(t)
-	body := `{"server":{"log_level":"debug"},"cache":{"ttl_blob":"96h"}}`
+	body := `{"server":{"log_level":"debug"},"cache":{"metadata_ttl":"10m"}}`
 	recorder := performSettingsRequest(router, http.MethodPut, body)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
@@ -174,15 +173,15 @@ func TestSettingsPutReturnsCompleteAppliedAndRestartContract(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
-	assertSettingPaths(t, response.Changed, []contract.EditableSettingPath{contract.EditableSettingPathServerLogLevel, contract.EditableSettingPathCacheTTLBlob})
+	assertSettingPaths(t, response.Changed, []contract.EditableSettingPath{contract.EditableSettingPathServerLogLevel, contract.EditableSettingPathCacheMetadataTTL})
 	assertSettingPaths(t, response.AppliedNow, []contract.EditableSettingPath{contract.EditableSettingPathServerLogLevel})
-	assertSettingPaths(t, response.RestartRequired, []contract.EditableSettingPath{contract.EditableSettingPathCacheTTLBlob})
+	assertSettingPaths(t, response.RestartRequired, []contract.EditableSettingPath{contract.EditableSettingPathCacheMetadataTTL})
 	assertSettingPaths(t, response.BlockedByOverride, []contract.EditableSettingPath{})
-	assertSettingPaths(t, response.PendingRestart, []contract.EditableSettingPath{contract.EditableSettingPathCacheTTLBlob})
-	if response.Configured.Server.LogLevel != "debug" || response.Effective.Server.LogLevel != "debug" || response.Configured.Cache.TTLBlob != "96h" || response.Effective.Cache.TTLBlob != "72h" {
+	assertSettingPaths(t, response.PendingRestart, []contract.EditableSettingPath{contract.EditableSettingPathCacheMetadataTTL})
+	if response.Configured.Server.LogLevel != "debug" || response.Effective.Server.LogLevel != "debug" || response.Configured.Cache.MetadataTTL != "10m" || response.Effective.Cache.MetadataTTL != "5m" {
 		t.Fatalf("response = %+v", response)
 	}
-	if response.Configured.Server.Host != "127.0.0.1" || response.Configured.Database.Driver != "sqlite" || response.Configured.Storage.Path != "./data/cache" || response.Configured.Auth.TokenTTL != "168h" || len(response.Sources) != 11 || len(response.Editable) != 6 {
+	if response.Configured.Server.Host != "127.0.0.1" || response.Configured.Database.Driver != "sqlite" || response.Configured.Storage.Path != "./data/cache" || response.Configured.Auth.TokenTTL != "168h" || len(response.Sources) != 10 || len(response.Editable) != 5 {
 		t.Fatalf("incomplete response = %+v", response)
 	}
 	if level.Level() != zap.DebugLevel {
@@ -192,7 +191,7 @@ func TestSettingsPutReturnsCompleteAppliedAndRestartContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(data, []byte(`log_level = "debug"`)) || !bytes.Contains(data, []byte(`ttl_blob = "96h"`)) || !bytes.Contains(data, []byte(`keep = "untouched"`)) {
+	if !bytes.Contains(data, []byte(`log_level = "debug"`)) || !bytes.Contains(data, []byte(`metadata_ttl = "10m"`)) || !bytes.Contains(data, []byte(`keep = "untouched"`)) {
 		t.Fatalf("disk =\n%s", data)
 	}
 }
@@ -202,18 +201,20 @@ func TestSettingsPutRejectsEmptyUnknownAndTrailingJSON(t *testing.T) {
 		`{}`,
 		`null`,
 		`{"auth":{"enabled":false}}`,
+		`{"cache":{"ttl_blob":"96h"}}`,
+		`{"cache":{"ttl_index":"5m"}}`,
 		`{"server":{"host":"0.0.0.0"}}`,
 		`{"Server":{"log_level":"debug"}}`,
 		`{"server":{"LOG_LEVEL":"debug"}}`,
-		`{"cache":{"TTL_BLOB":"96h"}}`,
+		`{"cache":{"METADATA_TTL":"10m"}}`,
 		`{"auth":{"TOKEN_TTL":"24h"}}`,
 		`{"server":{"log_level":"debug","LOG_LEVEL":"info"}}`,
-		`{"server":null,"cache":{"ttl_blob":"96h"}}`,
-		`{"server":{"log_level":null},"cache":{"ttl_blob":"96h"}}`,
-		`{"cache":{"ttl_blob":"96h"},"cache":{"ttl_blob":"24h"}}`,
-		`{"cache":{"ttl_blob":"96h","ttl_blob":"24h"}}`,
-		`{"cache":{"ttl_blob":{"value":"96h","value":"24h"}}}`,
-		`{"cache":{"ttl_blob":"96h"}} {"cache":{"ttl_blob":"24h"}}`,
+		`{"server":null,"cache":{"metadata_ttl":"10m"}}`,
+		`{"server":{"log_level":null},"cache":{"metadata_ttl":"10m"}}`,
+		`{"cache":{"metadata_ttl":"10m"},"cache":{"metadata_ttl":"20m"}}`,
+		`{"cache":{"metadata_ttl":"10m","metadata_ttl":"20m"}}`,
+		`{"cache":{"metadata_ttl":{"value":"10m","value":"20m"}}}`,
+		`{"cache":{"metadata_ttl":"10m"}} {"cache":{"metadata_ttl":"20m"}}`,
 		`{`,
 	}
 	for _, body := range tests {
@@ -277,7 +278,8 @@ func TestSettingsPutRejectsDuplicateKeysAtEveryDepth(t *testing.T) {
 
 func TestSettingsPutRejectsInvalidValuesWithoutDiskMutation(t *testing.T) {
 	tests := []string{
-		`{"cache":{"ttl_index":"bad"}}`,
+		`{"cache":{"metadata_ttl":"bad"}}`,
+		`{"cache":{"metadata_ttl":"0s"}}`,
 		`{"cache":{"max_size_gb":-1}}`,
 		`{"cache":{"lru_threshold":101}}`,
 		`{"auth":{"token_ttl":"never"}}`,

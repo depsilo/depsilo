@@ -37,8 +37,7 @@ type TabKey = 'basic' | 'cache' | 'storage' | 'auth' | 'webhooks'
 interface SettingsDraft {
   logLevel: AdminSettingsSnapshot['server']['log_level']
   maxSizeGB: string
-  ttlIndex: string
-  ttlBlob: string
+  metadataTTL: string
   lruThreshold: string
   tokenTTL: string
 }
@@ -48,21 +47,21 @@ type SettingsValidationMessage =
   | 'settings.validation.nonNegativeInteger'
   | 'settings.validation.thresholdRange'
   | 'settings.validation.duration'
+  | 'settings.validation.positiveDuration'
   | 'settings.validation.tokenNever'
 type SettingsValidationErrors = Partial<Record<ValidatedDraftKey, SettingsValidationMessage>>
 
 const goDurationPattern = /^(?:0|[+-]?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:ns|us|µs|μs|ms|s|m|h))+)$/
-const validationOrder: ValidatedDraftKey[] = ['maxSizeGB', 'lruThreshold', 'ttlIndex', 'ttlBlob', 'tokenTTL']
+const validationOrder: ValidatedDraftKey[] = ['maxSizeGB', 'lruThreshold', 'metadataTTL', 'tokenTTL']
 const validationLocations: Record<ValidatedDraftKey, { tab: TabKey; id: string }> = {
   maxSizeGB: { tab: 'cache', id: 'setting-cache-max-size' },
   lruThreshold: { tab: 'cache', id: 'setting-cache-lru-threshold' },
-  ttlIndex: { tab: 'cache', id: 'setting-cache-ttl-index' },
-  ttlBlob: { tab: 'cache', id: 'setting-cache-ttl-blob' },
+  metadataTTL: { tab: 'cache', id: 'setting-cache-metadata-ttl' },
   tokenTTL: { tab: 'auth', id: 'setting-auth-token-ttl' },
 }
 const draftPaths: Record<keyof SettingsDraft, EditableSettingPath> = {
-  logLevel: 'server.log_level', maxSizeGB: 'cache.max_size_gb', ttlIndex: 'cache.ttl_index',
-  ttlBlob: 'cache.ttl_blob', lruThreshold: 'cache.lru_threshold', tokenTTL: 'auth.token_ttl',
+  logLevel: 'server.log_level', maxSizeGB: 'cache.max_size_gb', metadataTTL: 'cache.metadata_ttl',
+  lruThreshold: 'cache.lru_threshold', tokenTTL: 'auth.token_ttl',
 }
 const tabIcons = { basic: 'tune', cache: 'cached', storage: 'database', auth: 'shield', webhooks: 'notifications' } as const
 const tabLabels: Record<TabKey, string> = { basic: 'settings.basic', cache: 'settings.cachePolicy', storage: 'settings.storageBackend', auth: 'settings.authSecurity', webhooks: 'settings.webhooks' }
@@ -92,8 +91,10 @@ function validateDraft(draft: SettingsDraft): SettingsValidationErrors {
   if (!draft.lruThreshold.trim() || !Number.isInteger(threshold) || threshold < 1 || threshold > 100) {
     errors.lruThreshold = 'settings.validation.thresholdRange'
   }
-  if (!goDurationPattern.test(draft.ttlIndex)) errors.ttlIndex = 'settings.validation.duration'
-  if (!goDurationPattern.test(draft.ttlBlob)) errors.ttlBlob = 'settings.validation.duration'
+  // A positive duration has a non-zero digit and no minus sign.
+  if (!goDurationPattern.test(draft.metadataTTL) || draft.metadataTTL.startsWith('-') || !/[1-9]/.test(draft.metadataTTL)) {
+    errors.metadataTTL = 'settings.validation.positiveDuration'
+  }
   if (draft.tokenTTL === 'never') {
     errors.tokenTTL = 'settings.validation.tokenNever'
   } else if (!goDurationPattern.test(draft.tokenTTL)) {
@@ -105,8 +106,7 @@ function validateDraft(draft: SettingsDraft): SettingsValidationErrors {
 const draftFrom = (settings: AdminSettingsSnapshot): SettingsDraft => ({
   logLevel: settings.server.log_level,
   maxSizeGB: String(settings.cache.max_size_gb),
-  ttlIndex: settings.cache.ttl_index,
-  ttlBlob: settings.cache.ttl_blob,
+  metadataTTL: settings.cache.metadata_ttl,
   lruThreshold: String(settings.cache.lru_threshold),
   tokenTTL: settings.auth.token_ttl,
 })
@@ -119,8 +119,7 @@ function rebaseDraft(
   return {
     logLevel: draft.logLevel !== previous.server.log_level ? draft.logLevel : next.server.log_level,
     maxSizeGB: draft.maxSizeGB !== String(previous.cache.max_size_gb) ? draft.maxSizeGB : String(next.cache.max_size_gb),
-    ttlIndex: draft.ttlIndex !== previous.cache.ttl_index ? draft.ttlIndex : next.cache.ttl_index,
-    ttlBlob: draft.ttlBlob !== previous.cache.ttl_blob ? draft.ttlBlob : next.cache.ttl_blob,
+    metadataTTL: draft.metadataTTL !== previous.cache.metadata_ttl ? draft.metadataTTL : next.cache.metadata_ttl,
     lruThreshold: draft.lruThreshold !== String(previous.cache.lru_threshold) ? draft.lruThreshold : String(next.cache.lru_threshold),
     tokenTTL: draft.tokenTTL !== previous.auth.token_ttl ? draft.tokenTTL : next.auth.token_ttl,
   }
@@ -131,8 +130,7 @@ function buildPatch(draft: SettingsDraft, base: AdminSettingsSnapshot): UpdateAd
   if (draft.logLevel !== base.server.log_level) request.server = { log_level: draft.logLevel }
   const cache: NonNullable<UpdateAdminSettingsRequest['cache']> = {}
   if (draft.maxSizeGB !== String(base.cache.max_size_gb)) cache.max_size_gb = Number(draft.maxSizeGB)
-  if (draft.ttlIndex !== base.cache.ttl_index) cache.ttl_index = draft.ttlIndex
-  if (draft.ttlBlob !== base.cache.ttl_blob) cache.ttl_blob = draft.ttlBlob
+  if (draft.metadataTTL !== base.cache.metadata_ttl) cache.metadata_ttl = draft.metadataTTL
   if (draft.lruThreshold !== String(base.cache.lru_threshold)) cache.lru_threshold = Number(draft.lruThreshold)
   if (Object.keys(cache).length) request.cache = cache
   if (draft.tokenTTL !== base.auth.token_ttl) request.auth = { token_ttl: draft.tokenTTL }
@@ -148,8 +146,7 @@ function valueAt(snapshot: AdminSettingsSnapshot, path: SettingPath): string {
     case 'storage.type': return snapshot.storage.type
     case 'storage.path': return snapshot.storage.path
     case 'cache.max_size_gb': return String(snapshot.cache.max_size_gb)
-    case 'cache.ttl_index': return snapshot.cache.ttl_index
-    case 'cache.ttl_blob': return snapshot.cache.ttl_blob
+    case 'cache.metadata_ttl': return snapshot.cache.metadata_ttl
     case 'cache.lru_threshold': return String(snapshot.cache.lru_threshold)
     case 'auth.token_ttl': return snapshot.auth.token_ttl
   }
@@ -437,15 +434,10 @@ export default function Settings() {
           <Input aria-invalid={Boolean(fieldError('lruThreshold')) || undefined} id="setting-cache-lru-threshold" type="number" min={1} max={100} step={1} required value={draft.lruThreshold} onChange={event => updateDraft('lruThreshold', event.target.value)} disabled={isDisabled('cache.lru_threshold')} />
           {(fieldError('lruThreshold')) ? <FieldError match>{fieldError('lruThreshold')}</FieldError> : (fieldHint('cache.lru_threshold')) ? <FieldDescription>{fieldHint('cache.lru_threshold')}</FieldDescription> : null}
         </Field>
-        <Field invalid={Boolean(fieldError('ttlIndex'))} disabled={isDisabled('cache.ttl_index')}>
-          <FieldLabel>{fieldLabel('cache.ttl_index')}</FieldLabel>
-          <Input aria-invalid={Boolean(fieldError('ttlIndex')) || undefined} className="font-mono" id="setting-cache-ttl-index" required value={draft.ttlIndex} onChange={event => updateDraft('ttlIndex', event.target.value)} disabled={isDisabled('cache.ttl_index')} />
-          {(fieldError('ttlIndex')) ? <FieldError match>{fieldError('ttlIndex')}</FieldError> : (fieldHint('cache.ttl_index', t('settings.durationHint'))) ? <FieldDescription>{fieldHint('cache.ttl_index', t('settings.durationHint'))}</FieldDescription> : null}
-        </Field>
-        <Field invalid={Boolean(fieldError('ttlBlob'))} disabled={isDisabled('cache.ttl_blob')}>
-          <FieldLabel>{fieldLabel('cache.ttl_blob')}</FieldLabel>
-          <Input aria-invalid={Boolean(fieldError('ttlBlob')) || undefined} className="font-mono" id="setting-cache-ttl-blob" required value={draft.ttlBlob} onChange={event => updateDraft('ttlBlob', event.target.value)} disabled={isDisabled('cache.ttl_blob')} />
-          {(fieldError('ttlBlob')) ? <FieldError match>{fieldError('ttlBlob')}</FieldError> : (fieldHint('cache.ttl_blob', t('settings.durationHint'))) ? <FieldDescription>{fieldHint('cache.ttl_blob', t('settings.durationHint'))}</FieldDescription> : null}
+        <Field invalid={Boolean(fieldError('metadataTTL'))} disabled={isDisabled('cache.metadata_ttl')}>
+          <FieldLabel>{fieldLabel('cache.metadata_ttl')}</FieldLabel>
+          <Input aria-invalid={Boolean(fieldError('metadataTTL')) || undefined} className="font-mono" id="setting-cache-metadata-ttl" required value={draft.metadataTTL} onChange={event => updateDraft('metadataTTL', event.target.value)} disabled={isDisabled('cache.metadata_ttl')} />
+          {(fieldError('metadataTTL')) ? <FieldError match>{fieldError('metadataTTL')}</FieldError> : (fieldHint('cache.metadata_ttl', t('settings.metadataTTLHint'))) ? <FieldDescription>{fieldHint('cache.metadata_ttl', t('settings.metadataTTLHint'))}</FieldDescription> : null}
         </Field>
       </>))),
     },

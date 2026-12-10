@@ -28,7 +28,7 @@ func TestPackageUpstreamFailureIsRecordedInTheAccessLog(t *testing.T) {
 	manager, database, _ := adaptertest.NewManager(t)
 	scope := adapter.NewRequestScope(nil, nil, nil, nil)
 
-	handler := New(manager, adaptertest.UnavailableSelector{}, config.CacheConfig{TTLIndex: time.Hour, TTLBlob: 72 * time.Hour}, database)
+	handler := New(manager, adaptertest.UnavailableSelector{}, config.CacheConfig{MetadataTTL: time.Hour}, database)
 	router := gin.New()
 	handler.Register(router.Group("/nuget"))
 	response := httptest.NewRecorder()
@@ -70,7 +70,7 @@ func TestPassthroughPreservesRawQueryAndIsolatesCachedResponses(t *testing.T) {
 	handler := New(
 		manager,
 		upstream.NewPassiveRecoverySelector(pool),
-		config.CacheConfig{TTLIndex: time.Hour, TTLBlob: 72 * time.Hour},
+		config.CacheConfig{MetadataTTL: time.Hour},
 		database,
 	)
 	router := gin.New()
@@ -134,7 +134,7 @@ func TestServiceIndexURLsTakeOnlyAnHTTPSchemeFromForwardedProto(t *testing.T) {
 	handler := New(
 		manager,
 		upstream.NewPassiveRecoverySelector(pool),
-		config.CacheConfig{TTLIndex: time.Hour, TTLBlob: 72 * time.Hour},
+		config.CacheConfig{MetadataTTL: time.Hour},
 		database,
 	)
 	router := gin.New()
@@ -176,7 +176,7 @@ func TestServiceIndexURLsTakeOnlyAnHTTPSchemeFromForwardedProto(t *testing.T) {
 
 func newPoolNugetRouter(t *testing.T, selector upstream.Selector) (http.Handler, *gorm.DB) {
 	manager, database, _ := adaptertest.NewManager(t)
-	handler := New(manager, selector, config.CacheConfig{TTLIndex: time.Hour, TTLBlob: 72 * time.Hour}, database)
+	handler := New(manager, selector, config.CacheConfig{MetadataTTL: time.Hour}, database)
 	router := gin.New()
 	handler.Register(router.Group("/nuget"))
 	return router, database
@@ -234,7 +234,7 @@ func TestServiceIndexRoutesACustomFeedThroughTheProxy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{TTLIndex: time.Hour, TTLBlob: 72 * time.Hour}, database)
+	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{MetadataTTL: time.Hour}, database)
 	router := gin.New()
 	handler.Register(router.Group("/nuget"))
 

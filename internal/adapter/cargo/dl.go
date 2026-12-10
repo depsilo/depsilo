@@ -59,7 +59,7 @@ func (h *Handler) memberDLTemplate(ctx context.Context, member *upstream.Upstrea
 	h.dl.mu.Unlock()
 
 	template, err := fetchDLTemplate(ctx, member)
-	ttl := h.cfg.TTLIndex
+	ttl := h.cfg.MetadataTTL
 	if err != nil || template == "" {
 		if err != nil {
 			zap.L().Info("cargo registry config.json unavailable; downloading from the index URL",

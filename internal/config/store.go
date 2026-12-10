@@ -57,8 +57,7 @@ var settingEnvNames = map[SettingPath]string{
 	SettingStorageType:       "DEPSILO_STORAGE_TYPE",
 	SettingStoragePath:       "DEPSILO_STORAGE_PATH",
 	SettingCacheMaxSizeGB:    "DEPSILO_CACHE_MAX_SIZE_GB",
-	SettingCacheTTLIndex:     "DEPSILO_CACHE_TTL_INDEX",
-	SettingCacheTTLBlob:      "DEPSILO_CACHE_TTL_BLOB",
+	SettingCacheMetadataTTL:  "DEPSILO_CACHE_METADATA_TTL",
 	SettingCacheLRUThreshold: "DEPSILO_CACHE_LRU_THRESHOLD",
 	SettingAuthTokenTTL:      "DEPSILO_AUTH_TOKEN_TTL",
 }
@@ -282,10 +281,8 @@ func applySettingEntries(snapshot *SettingsSnapshot, entries []settingPatchEntry
 			snapshot.Server.LogLevel = entry.value.(string)
 		case SettingCacheMaxSizeGB:
 			snapshot.Cache.MaxSizeGB = entry.value.(int)
-		case SettingCacheTTLIndex:
-			snapshot.Cache.TTLIndex = entry.value.(string)
-		case SettingCacheTTLBlob:
-			snapshot.Cache.TTLBlob = entry.value.(string)
+		case SettingCacheMetadataTTL:
+			snapshot.Cache.MetadataTTL = entry.value.(string)
 		case SettingCacheLRUThreshold:
 			snapshot.Cache.LRUThreshold = entry.value.(int)
 		case SettingAuthTokenTTL:
@@ -316,10 +313,8 @@ func settingValuesEqual(left, right SettingsSnapshot, path SettingPath) bool {
 		return left.Storage.Path == right.Storage.Path
 	case SettingCacheMaxSizeGB:
 		return left.Cache.MaxSizeGB == right.Cache.MaxSizeGB
-	case SettingCacheTTLIndex:
-		return durationValuesEqual(left.Cache.TTLIndex, right.Cache.TTLIndex)
-	case SettingCacheTTLBlob:
-		return durationValuesEqual(left.Cache.TTLBlob, right.Cache.TTLBlob)
+	case SettingCacheMetadataTTL:
+		return durationValuesEqual(left.Cache.MetadataTTL, right.Cache.MetadataTTL)
 	case SettingCacheLRUThreshold:
 		return left.Cache.LRUThreshold == right.Cache.LRUThreshold
 	case SettingAuthTokenTTL:

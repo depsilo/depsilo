@@ -16,8 +16,7 @@ const (
 	SettingStorageType       SettingPath = "storage.type"
 	SettingStoragePath       SettingPath = "storage.path"
 	SettingCacheMaxSizeGB    SettingPath = "cache.max_size_gb"
-	SettingCacheTTLIndex     SettingPath = "cache.ttl_index"
-	SettingCacheTTLBlob      SettingPath = "cache.ttl_blob"
+	SettingCacheMetadataTTL  SettingPath = "cache.metadata_ttl"
 	SettingCacheLRUThreshold SettingPath = "cache.lru_threshold"
 	SettingAuthTokenTTL      SettingPath = "auth.token_ttl"
 )
@@ -30,8 +29,7 @@ var allSettingPaths = []SettingPath{
 	SettingStorageType,
 	SettingStoragePath,
 	SettingCacheMaxSizeGB,
-	SettingCacheTTLIndex,
-	SettingCacheTTLBlob,
+	SettingCacheMetadataTTL,
 	SettingCacheLRUThreshold,
 	SettingAuthTokenTTL,
 }
@@ -39,16 +37,14 @@ var allSettingPaths = []SettingPath{
 var editableSettingPaths = []SettingPath{
 	SettingServerLogLevel,
 	SettingCacheMaxSizeGB,
-	SettingCacheTTLIndex,
-	SettingCacheTTLBlob,
+	SettingCacheMetadataTTL,
 	SettingCacheLRUThreshold,
 	SettingAuthTokenTTL,
 }
 
 var restartSettingPaths = []SettingPath{
 	SettingCacheMaxSizeGB,
-	SettingCacheTTLIndex,
-	SettingCacheTTLBlob,
+	SettingCacheMetadataTTL,
 	SettingCacheLRUThreshold,
 	SettingAuthTokenTTL,
 }
@@ -91,8 +87,7 @@ type SettingsStorageSnapshot struct {
 
 type SettingsCacheSnapshot struct {
 	MaxSizeGB    int    `json:"max_size_gb"`
-	TTLIndex     string `json:"ttl_index"`
-	TTLBlob      string `json:"ttl_blob"`
+	MetadataTTL  string `json:"metadata_ttl"`
 	LRUThreshold int    `json:"lru_threshold"`
 }
 
@@ -112,8 +107,7 @@ type SettingsServerPatch struct {
 
 type SettingsCachePatch struct {
 	MaxSizeGB    *int
-	TTLIndex     *string
-	TTLBlob      *string
+	MetadataTTL  *string
 	LRUThreshold *int
 }
 
@@ -161,8 +155,7 @@ func SettingsSnapshotFromConfig(c *Config) SettingsSnapshot {
 		Storage:  SettingsStorageSnapshot{Type: c.Storage.Type, Path: c.Storage.Path},
 		Cache: SettingsCacheSnapshot{
 			MaxSizeGB:    c.Cache.MaxSizeGB,
-			TTLIndex:     compactDuration(c.Cache.TTLIndex),
-			TTLBlob:      compactDuration(c.Cache.TTLBlob),
+			MetadataTTL:  compactDuration(c.Cache.MetadataTTL),
 			LRUThreshold: c.Cache.LRUThreshold,
 		},
 		Auth: SettingsAuthSnapshot{TokenTTL: compactDuration(c.Auth.TokenTTL)},
@@ -178,11 +171,10 @@ func ValidateSettingsSnapshot(s SettingsSnapshot) error {
 	if s.Cache.MaxSizeGB < 0 {
 		return fmt.Errorf("cache.max_size_gb must not be negative (0 sizes the cache automatically)")
 	}
-	if _, err := time.ParseDuration(s.Cache.TTLIndex); err != nil {
-		return fmt.Errorf("cache.ttl_index must be a Go duration: %w", err)
-	}
-	if _, err := time.ParseDuration(s.Cache.TTLBlob); err != nil {
-		return fmt.Errorf("cache.ttl_blob must be a Go duration: %w", err)
+	if ttl, err := time.ParseDuration(s.Cache.MetadataTTL); err != nil {
+		return fmt.Errorf("cache.metadata_ttl must be a Go duration: %w", err)
+	} else if ttl <= 0 {
+		return fmt.Errorf("cache.metadata_ttl must be positive")
 	}
 	if s.Cache.LRUThreshold < 1 || s.Cache.LRUThreshold > 100 {
 		return fmt.Errorf("cache.lru_threshold must be between 1 and 100")
@@ -212,11 +204,8 @@ func (p SettingsPatch) entries() []settingPatchEntry {
 		if p.Cache.MaxSizeGB != nil {
 			entries = append(entries, settingPatchEntry{SettingCacheMaxSizeGB, *p.Cache.MaxSizeGB})
 		}
-		if p.Cache.TTLIndex != nil {
-			entries = append(entries, settingPatchEntry{SettingCacheTTLIndex, *p.Cache.TTLIndex})
-		}
-		if p.Cache.TTLBlob != nil {
-			entries = append(entries, settingPatchEntry{SettingCacheTTLBlob, *p.Cache.TTLBlob})
+		if p.Cache.MetadataTTL != nil {
+			entries = append(entries, settingPatchEntry{SettingCacheMetadataTTL, *p.Cache.MetadataTTL})
 		}
 		if p.Cache.LRUThreshold != nil {
 			entries = append(entries, settingPatchEntry{SettingCacheLRUThreshold, *p.Cache.LRUThreshold})
@@ -244,18 +233,12 @@ func patchFromEntries(entries []settingPatchEntry) SettingsPatch {
 				out.Cache = &SettingsCachePatch{}
 			}
 			out.Cache.MaxSizeGB = &value
-		case SettingCacheTTLIndex:
+		case SettingCacheMetadataTTL:
 			value := entry.value.(string)
 			if out.Cache == nil {
 				out.Cache = &SettingsCachePatch{}
 			}
-			out.Cache.TTLIndex = &value
-		case SettingCacheTTLBlob:
-			value := entry.value.(string)
-			if out.Cache == nil {
-				out.Cache = &SettingsCachePatch{}
-			}
-			out.Cache.TTLBlob = &value
+			out.Cache.MetadataTTL = &value
 		case SettingCacheLRUThreshold:
 			value := entry.value.(int)
 			if out.Cache == nil {

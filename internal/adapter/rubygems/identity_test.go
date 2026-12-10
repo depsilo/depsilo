@@ -46,7 +46,7 @@ func newRubyGemsDatasetHandler(t *testing.T, upstreamURL string, blocklist quara
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{TTLIndex: time.Hour, TTLBlob: time.Hour}, database)
+	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{MetadataTTL: time.Hour}, database)
 	handler.SetProvenanceRequired(true)
 	router := gin.New()
 	handler.Register(router.Group("/rubygems"))

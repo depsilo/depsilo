@@ -116,7 +116,7 @@ func TestHelmIndexSendsChartDownloadsThroughTheProxy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{TTLIndex: time.Hour, TTLBlob: time.Hour}, database)
+	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{MetadataTTL: time.Hour}, database)
 	router := gin.New()
 	handler.Register(router.Group("/helm"))
 	handler.Register(router.Group("/p/team/helm"))
@@ -159,7 +159,7 @@ func TestHelmIdentityLookupFillsTheRewrittenIndex(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	mirror := newHelmMirror(t)
 	env := adaptertest.NewProvenanceEnv(t, mirror.server.URL+"/charts", "helm", adaptertest.ApproximateProvenance)
-	handler := New(env.Manager, env.Selector, config.CacheConfig{TTLIndex: time.Hour, TTLBlob: time.Hour}, env.DB)
+	handler := New(env.Manager, env.Selector, config.CacheConfig{MetadataTTL: time.Hour}, env.DB)
 	handler.SetProvenanceRequired(true)
 	router := gin.New()
 	handler.Register(router.Group("/helm"))
@@ -224,7 +224,7 @@ func TestHelmChartFromAFailedOverIndexReachesTheMemberThatListedIt(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{TTLIndex: time.Hour, TTLBlob: time.Hour}, database)
+	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{MetadataTTL: time.Hour}, database)
 	router := gin.New()
 	handler.Register(router.Group("/helm"))
 

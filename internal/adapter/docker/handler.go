@@ -186,16 +186,11 @@ func (h *Handler) handleManifest(c *gin.Context, reg *Registry, imageName, endpo
 		}
 	}
 
-	ttl := h.cacheCfg.TTLIndex
-	if strings.HasPrefix(reference, "sha256:") {
-		ttl = h.cacheCfg.TTLBlob
-	}
-
 	cacheKey := ManifestCacheKey(reg.Name, imageName, reference)
 	scope := fmt.Sprintf("repository:%s:pull", imageName)
 
 	if c.Request.Method == "HEAD" {
-		h.handleHead(c, reg, imageName, "manifests/"+resolved, scope, cacheKey, ttl, start)
+		h.handleHead(c, reg, imageName, "manifests/"+resolved, scope, cacheKey, start)
 		return
 	}
 
@@ -302,10 +297,10 @@ func (h *Handler) resolveManifestDigest(ctx context.Context, reg *Registry, imag
 	return digest, 0, nil
 }
 
-func (h *Handler) handleHead(c *gin.Context, reg *Registry, imageName, endpoint, scope, cacheKey string, ttl time.Duration, start time.Time) {
+func (h *Handler) handleHead(c *gin.Context, reg *Registry, imageName, endpoint, scope, cacheKey string, start time.Time) {
 	token, err := h.auth.GetToken(c.Request.Context(), reg.Client, reg.URL, reg.Name, reg.Username, reg.Password, scope)
 	if err != nil {
-		if h.headFromCache(c, reg, cacheKey, ttl, start, err) {
+		if h.headFromCache(c, reg, cacheKey, start, err) {
 			return
 		}
 		// A HEAD answer has no body, so only the log carries the reason.
@@ -334,7 +329,7 @@ func (h *Handler) handleHead(c *gin.Context, reg *Registry, imageName, endpoint,
 	resp, err := reg.Client.Do(req)
 	if err != nil {
 		failure := transportFailure(stageManifestHead, req, resp, err)
-		if h.headFromCache(c, reg, cacheKey, ttl, start, failure) {
+		if h.headFromCache(c, reg, cacheKey, start, failure) {
 			return
 		}
 		zap.L().Error("docker manifest HEAD failed", requestIDField(c), zap.String("image", imageName), zap.String("endpoint", redactLogURL(endpoint)), logError(failure))
@@ -347,7 +342,7 @@ func (h *Handler) handleHead(c *gin.Context, reg *Registry, imageName, endpoint,
 	if resp.StatusCode != http.StatusOK {
 		failure := statusFailure(stageManifestHead, req, resp)
 		if resp.StatusCode >= http.StatusInternalServerError {
-			if h.headFromCache(c, reg, cacheKey, ttl, start, failure) {
+			if h.headFromCache(c, reg, cacheKey, start, failure) {
 				return
 			}
 			// The registry's own 5xx passes on without a body, so only the
@@ -382,7 +377,7 @@ const maxCachedManifestBytes = 4 << 20
 // pulling images cached before the outage. It never fetches: a manifest GET
 // counts against registry pull limits where a HEAD does not. It reports false
 // when nothing is cached.
-func (h *Handler) headFromCache(c *gin.Context, reg *Registry, cacheKey string, ttl time.Duration, start time.Time, cause error) bool {
+func (h *Handler) headFromCache(c *gin.Context, reg *Registry, cacheKey string, start time.Time, cause error) bool {
 	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "docker", func(context.Context) (io.ReadCloser, string, int64, string, error) {
 		return nil, "", 0, reg.Name, cause
 	})

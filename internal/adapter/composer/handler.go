@@ -46,11 +46,11 @@ func (h *Handler) handleRequest(c *gin.Context) {
 	case path == "packages.json":
 		h.handlePackagesJSON(c)
 	case strings.HasPrefix(path, "p2/"):
-		h.proxyPassthrough(c, path, h.cfg.TTLIndex) // metadata, short TTL
+		h.proxyPassthrough(c, path)
 	case strings.HasPrefix(path, "dist/"):
 		h.handleDist(c, path) // dist archives via the injected mirror template
 	default:
-		h.proxyPassthrough(c, path, h.cfg.TTLIndex)
+		h.proxyPassthrough(c, path)
 	}
 }
 
@@ -284,7 +284,7 @@ func (h *Handler) fetchMetadataDoc(ctx context.Context, vendor, pkg string, dev 
 }
 
 // proxyPassthrough proxies a request to the upstream with caching, no content modification.
-func (h *Handler) proxyPassthrough(c *gin.Context, path string, ttl time.Duration) {
+func (h *Handler) proxyPassthrough(c *gin.Context, path string) {
 	start := time.Now()
 	cacheKey := "composer/" + path
 

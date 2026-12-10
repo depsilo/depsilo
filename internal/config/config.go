@@ -229,8 +229,8 @@ type SupplyChainConfig struct {
 	// convention as the fields above (config carries the raw operator
 	// shape; the domain package owns semantics and defaults).
 	Blocklist BlocklistConfig `mapstructure:"blocklist"`
-	// TamperDetection: content-integrity tracking of immutable
-	// artifacts. Enabled by default.
+	// TamperDetection keeps the first-seen hash of immutable artifacts and
+	// alerts when one fetched again differs. Enabled by default.
 	TamperDetection TamperConfig `mapstructure:"tamper_detection"`
 }
 
@@ -246,28 +246,15 @@ type BlocklistConfig struct {
 }
 
 // TamperConfig is [supply_chain.tamper_detection] (DIRECTION T1).
-// Enabled defaults to true; disabling detaches persistence, comparison,
-// and alerting. The shared storage reader still computes its streaming hash.
+// Enabled defaults to true; disabling it stops recording first-seen hashes
+// and raising tamper alerts. Integrity verification against the digests a
+// key, its metadata or a response declares always runs.
 type TamperConfig struct {
 	Enabled *bool `mapstructure:"enabled"`
-	// ImmutableThresholdSeconds overrides the TTL at/above which an
-	// artifact is treated as immutable for tamper detection. 0 (unset)
-	// means "derive from cache.ttl_blob" — see server assembly. Tests
-	// and unusual deployments set it explicitly.
-	ImmutableThresholdSeconds int `mapstructure:"immutable_threshold_seconds"`
 }
 
 // IsEnabled applies the default-true semantics.
 func (c TamperConfig) IsEnabled() bool { return c.Enabled == nil || *c.Enabled }
-
-// ImmutableThresholdOverride returns the configured override, or 0 when
-// unset (meaning the server should derive the default from ttl_blob).
-func (c TamperConfig) ImmutableThresholdOverride() time.Duration {
-	if c.ImmutableThresholdSeconds > 0 {
-		return time.Duration(c.ImmutableThresholdSeconds) * time.Second
-	}
-	return 0
-}
 
 type WebhookConfig struct {
 	Name     string `mapstructure:"name"`
@@ -299,12 +286,14 @@ type StorageConfig struct {
 	SecretKey string `mapstructure:"secret_key"`
 }
 
+// CacheConfig is [cache]. Versioned, content-addressed and commit-pinned
+// artifacts never expire and leave only by LRU eviction or a purge;
+// MetadataTTL is how long mutable metadata answers before it is revalidated.
 type CacheConfig struct {
 	// MaxSizeGB is the package cache size; 0 sizes it automatically from the
 	// free space of the cache disk at every start (EffectiveCacheBytes).
 	MaxSizeGB    int           `mapstructure:"max_size_gb"`
-	TTLIndex     time.Duration `mapstructure:"ttl_index"`
-	TTLBlob      time.Duration `mapstructure:"ttl_blob"`
+	MetadataTTL  time.Duration `mapstructure:"metadata_ttl"`
 	LRUThreshold int           `mapstructure:"lru_threshold"`
 	// EcosystemSharePercent caps an ecosystem at a percentage of the cache
 	// size, so one ecosystem with very large files (Hugging Face) cannot evict

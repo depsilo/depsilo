@@ -26,7 +26,7 @@ func TestPackageUpstreamFailuresAreRecordedInTheAccessLog(t *testing.T) {
 	manager, database, _ := adaptertest.NewManager(t)
 	scope := adapter.NewRequestScope(nil, nil, nil, nil)
 
-	handler := New(manager, adaptertest.UnavailableSelector{}, config.CacheConfig{TTLIndex: time.Hour, TTLBlob: 72 * time.Hour}, database)
+	handler := New(manager, adaptertest.UnavailableSelector{}, config.CacheConfig{MetadataTTL: time.Hour}, database)
 	router := gin.New()
 	handler.Register(router.Group("/crates"))
 	for _, target := range []string{
@@ -72,7 +72,7 @@ func TestConfigDownloadURLTakesOnlyAnHTTPSchemeFromForwardedProto(t *testing.T) 
 		_, _ = io.WriteString(w, `{"dl":"https://static.crates.io/crates","api":"https://crates.io"}`)
 	}))
 	t.Cleanup(upstreamServer.Close)
-	handler, _ := newCargoTestHandler(t, upstreamServer.URL, config.CacheConfig{TTLIndex: time.Hour, TTLBlob: time.Hour})
+	handler, _ := newCargoTestHandler(t, upstreamServer.URL, config.CacheConfig{MetadataTTL: time.Hour})
 
 	for _, test := range []struct {
 		forwarded string
@@ -103,7 +103,7 @@ func TestConfigDownloadURLTakesOnlyAnHTTPSchemeFromForwardedProto(t *testing.T) 
 
 func newPoolCargoRouter(t *testing.T, selector upstream.Selector) (http.Handler, *gorm.DB) {
 	manager, database, _ := adaptertest.NewManager(t)
-	handler := New(manager, selector, config.CacheConfig{TTLIndex: time.Hour, TTLBlob: 72 * time.Hour}, database)
+	handler := New(manager, selector, config.CacheConfig{MetadataTTL: time.Hour}, database)
 	router := gin.New()
 	handler.Register(router.Group("/crates"))
 	return router, database
@@ -147,7 +147,7 @@ func TestStaleIndexCoversALater404(t *testing.T) {
 		_, _ = io.WriteString(w, body)
 	})
 	manager, database, _ := adaptertest.NewManager(t, cache.Options{MetadataTTL: time.Nanosecond})
-	handler := New(manager, adaptertest.NewPoolSelector(t, origin), config.CacheConfig{TTLIndex: 0, TTLBlob: time.Hour}, database)
+	handler := New(manager, adaptertest.NewPoolSelector(t, origin), config.CacheConfig{MetadataTTL: 0}, database)
 	router := gin.New()
 	handler.Register(router.Group("/crates"))
 	request := func() *httptest.ResponseRecorder {

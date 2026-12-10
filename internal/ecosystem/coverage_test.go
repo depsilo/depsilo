@@ -55,7 +55,7 @@ func TestEveryStandardEcosystemClassifiesItsCacheKeys(t *testing.T) {
 			continue
 		}
 		// An ecosystem without a case falls through to "artifact", which would
-		// let its index outlive ttl_index and skip synchronous refresh.
+		// let its index never revalidate.
 		if got := db.ClassifyCacheKind(definition.Name, sample.metadata); got != db.CacheKindMetadata {
 			t.Errorf("db.ClassifyCacheKind(%q, %q) = %q, want %q", definition.Name, sample.metadata, got, db.CacheKindMetadata)
 		}

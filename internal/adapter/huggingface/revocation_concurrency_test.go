@@ -551,7 +551,7 @@ func TestRepositoryRevocationWaitsForCachedResponseStream(t *testing.T) {
 	handler := New(
 		manager,
 		nil,
-		config.CacheConfig{TTLBlob: time.Hour},
+		config.CacheConfig{},
 		database,
 	)
 	router := gin.New()

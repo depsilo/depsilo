@@ -87,7 +87,7 @@ func cranTestFixture(t *testing.T, now time.Time) (*httptest.Server, *atomic.Int
 func newCranTestHandler(t *testing.T, upstreamURL string) http.Handler {
 	t.Helper()
 	env := adaptertest.NewProvenanceEnv(t, upstreamURL, "cran", adaptertest.ApproximateProvenance)
-	handler := New(env.Manager, env.Selector, config.CacheConfig{TTLIndex: time.Hour, TTLBlob: time.Hour}, env.DB)
+	handler := New(env.Manager, env.Selector, config.CacheConfig{MetadataTTL: time.Hour}, env.DB)
 	handler.SetProvenanceRequired(true)
 	router := gin.New()
 	handler.Register(router.Group("/cran"))

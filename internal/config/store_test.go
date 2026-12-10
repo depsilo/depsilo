@@ -33,8 +33,7 @@ path = "./data/cache"
 
 [cache]
 max_size_gb = 20
-ttl_index = "5m"
-ttl_blob = "72h"
+metadata_ttl = "5m"
 lru_threshold = 90
 
 [auth]
@@ -48,7 +47,7 @@ untouched = "preserve me" # keep custom comment
 var settingsEnvironmentNames = []string{
 	"DEPSILO_SERVER_HOST", "DEPSILO_SERVER_PORT", "DEPSILO_SERVER_LOG_LEVEL",
 	"DEPSILO_DATABASE_DRIVER", "DEPSILO_STORAGE_TYPE", "DEPSILO_STORAGE_PATH",
-	"DEPSILO_CACHE_MAX_SIZE_GB", "DEPSILO_CACHE_TTL_INDEX", "DEPSILO_CACHE_TTL_BLOB",
+	"DEPSILO_CACHE_MAX_SIZE_GB", "DEPSILO_CACHE_METADATA_TTL",
 	"DEPSILO_CACHE_LRU_THRESHOLD", "DEPSILO_AUTH_TOKEN_TTL",
 }
 
@@ -128,20 +127,20 @@ func (w committedErrorWriter) Write(path string, data []byte, mode fs.FileMode) 
 
 func TestStoreUpdatePersistsClassifiesAndPreservesComments(t *testing.T) {
 	path, store, level := newStoreFixture(t)
-	logLevel, blobTTL := "debug", "96h"
+	logLevel, metadataTTL := "debug", "10m"
 	result, err := store.Update(context.Background(), SettingsPatch{
 		Server: &SettingsServerPatch{LogLevel: &logLevel},
-		Cache:  &SettingsCachePatch{TTLBlob: &blobTTL},
+		Cache:  &SettingsCachePatch{MetadataTTL: &metadataTTL},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertPaths(t, result.Changed, []SettingPath{SettingServerLogLevel, SettingCacheTTLBlob})
+	assertPaths(t, result.Changed, []SettingPath{SettingServerLogLevel, SettingCacheMetadataTTL})
 	assertPaths(t, result.AppliedNow, []SettingPath{SettingServerLogLevel})
-	assertPaths(t, result.RestartRequired, []SettingPath{SettingCacheTTLBlob})
+	assertPaths(t, result.RestartRequired, []SettingPath{SettingCacheMetadataTTL})
 	assertPaths(t, result.BlockedByOverride, []SettingPath{})
-	assertPaths(t, result.PendingRestart, []SettingPath{SettingCacheTTLBlob})
-	if result.Configured.Cache.TTLBlob != "96h" || result.Effective.Cache.TTLBlob != "72h" || result.Effective.Server.LogLevel != "debug" {
+	assertPaths(t, result.PendingRestart, []SettingPath{SettingCacheMetadataTTL})
+	if result.Configured.Cache.MetadataTTL != "10m" || result.Effective.Cache.MetadataTTL != "5m" || result.Effective.Server.LogLevel != "debug" {
 		t.Fatalf("result = %+v", result)
 	}
 	if level.Level() != zap.DebugLevel {
@@ -169,9 +168,9 @@ func TestStoreUpdateRejectsInvalidPatchWithoutWriting(t *testing.T) {
 		patch func() SettingsPatch
 	}{
 		{"max size", func() SettingsPatch { value := -1; return SettingsPatch{Cache: &SettingsCachePatch{MaxSizeGB: &value}} }},
-		{"index ttl", func() SettingsPatch {
+		{"metadata ttl", func() SettingsPatch {
 			value := "bad"
-			return SettingsPatch{Cache: &SettingsCachePatch{TTLIndex: &value}}
+			return SettingsPatch{Cache: &SettingsCachePatch{MetadataTTL: &value}}
 		}},
 		{"lru", func() SettingsPatch {
 			value := 101

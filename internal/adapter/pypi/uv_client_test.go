@@ -72,7 +72,7 @@ func TestSignedArtifactRouteWithUV(t *testing.T) {
 	handler, err := NewWithOptions(
 		manager,
 		upstream.NewPassiveRecoverySelector(pool),
-		config.CacheConfig{TTLIndex: time.Hour, TTLBlob: time.Hour},
+		config.CacheConfig{MetadataTTL: time.Hour},
 		database,
 		Options{
 			PathPrefix:         "/pypi-test-wheels",

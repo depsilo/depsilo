@@ -108,7 +108,7 @@ func TestCargoDownloadUsesIndexPubTime(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	now := time.Now().UTC()
 	upstreamServer, _ := cargoTestFixture(t, now)
-	scoped, _ := newCargoTestHandler(t, upstreamServer.URL, config.CacheConfig{TTLIndex: time.Hour, TTLBlob: time.Hour})
+	scoped, _ := newCargoTestHandler(t, upstreamServer.URL, config.CacheConfig{MetadataTTL: time.Hour})
 
 	young := requestCrate(t, scoped, "1.0.0")
 	if young.Code != http.StatusUnavailableForLegalReasons ||
@@ -130,9 +130,9 @@ func TestCargoProvenanceMemoizesIndexLookups(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	now := time.Now().UTC()
 	upstreamServer, indexHits := cargoTestFixture(t, now)
-	// TTLIndex 0 expires metadata immediately, so a second resolution would
+	// MetadataTTL 0 expires metadata immediately, so a second resolution would
 	// hit the upstream again without the in-process memo.
-	scoped, _ := newCargoTestHandler(t, upstreamServer.URL, config.CacheConfig{TTLIndex: 0, TTLBlob: time.Hour})
+	scoped, _ := newCargoTestHandler(t, upstreamServer.URL, config.CacheConfig{MetadataTTL: 0})
 
 	for attempt := 0; attempt < 2; attempt++ {
 		response := requestCrate(t, scoped, "2.0.0")

@@ -54,12 +54,12 @@ func TestDistEntryMemoSkipsRepeatedMetadataParsing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// TTLIndex 0 expires metadata immediately, so a second resolution would
+	// MetadataTTL 0 expires metadata immediately, so a second resolution would
 	// hit the upstream again without the in-process memo.
 	handler := New(
 		manager,
 		upstream.NewPassiveRecoverySelector(pool),
-		config.CacheConfig{TTLIndex: 0, TTLBlob: time.Hour},
+		config.CacheConfig{MetadataTTL: 0},
 		database,
 	)
 	router := gin.New()

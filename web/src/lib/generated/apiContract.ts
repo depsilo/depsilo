@@ -2913,22 +2913,20 @@ export const SettingPathDatabaseDriver = "database.driver";
 export const SettingPathStorageType = "storage.type";
 export const SettingPathStoragePath = "storage.path";
 export const SettingPathCacheMaxSizeGB = "cache.max_size_gb";
-export const SettingPathCacheTTLIndex = "cache.ttl_index";
-export const SettingPathCacheTTLBlob = "cache.ttl_blob";
+export const SettingPathCacheMetadataTTL = "cache.metadata_ttl";
 export const SettingPathCacheLRUThreshold = "cache.lru_threshold";
 export const SettingPathAuthTokenTTL = "auth.token_ttl";
-export type SettingPath = typeof SettingPathServerHost | typeof SettingPathServerPort | typeof SettingPathServerLogLevel | typeof SettingPathDatabaseDriver | typeof SettingPathStorageType | typeof SettingPathStoragePath | typeof SettingPathCacheMaxSizeGB | typeof SettingPathCacheTTLIndex | typeof SettingPathCacheTTLBlob | typeof SettingPathCacheLRUThreshold | typeof SettingPathAuthTokenTTL;
+export type SettingPath = typeof SettingPathServerHost | typeof SettingPathServerPort | typeof SettingPathServerLogLevel | typeof SettingPathDatabaseDriver | typeof SettingPathStorageType | typeof SettingPathStoragePath | typeof SettingPathCacheMaxSizeGB | typeof SettingPathCacheMetadataTTL | typeof SettingPathCacheLRUThreshold | typeof SettingPathAuthTokenTTL;
 /**
  * EditableSettingPath is the subset of SettingPath that PUT /admin/settings
  * accepts. Every path list in a settings body holds only these.
  */
 export const EditableSettingPathServerLogLevel = "server.log_level";
 export const EditableSettingPathCacheMaxSizeGB = "cache.max_size_gb";
-export const EditableSettingPathCacheTTLIndex = "cache.ttl_index";
-export const EditableSettingPathCacheTTLBlob = "cache.ttl_blob";
+export const EditableSettingPathCacheMetadataTTL = "cache.metadata_ttl";
 export const EditableSettingPathCacheLRUThreshold = "cache.lru_threshold";
 export const EditableSettingPathAuthTokenTTL = "auth.token_ttl";
-export type EditableSettingPath = typeof EditableSettingPathServerLogLevel | typeof EditableSettingPathCacheMaxSizeGB | typeof EditableSettingPathCacheTTLIndex | typeof EditableSettingPathCacheTTLBlob | typeof EditableSettingPathCacheLRUThreshold | typeof EditableSettingPathAuthTokenTTL;
+export type EditableSettingPath = typeof EditableSettingPathServerLogLevel | typeof EditableSettingPathCacheMaxSizeGB | typeof EditableSettingPathCacheMetadataTTL | typeof EditableSettingPathCacheLRUThreshold | typeof EditableSettingPathAuthTokenTTL;
 /**
  * SettingSource is where a setting's configured value comes from.
  */
@@ -2967,12 +2965,13 @@ export interface AdminSettingsStorage {
 }
 /**
  * AdminSettingsCache is the cache section of a settings snapshot. Durations
- * are Go duration strings in their shortest form, such as "72h".
+ * are Go duration strings in their shortest form, such as "5m".
+ * MetadataTTL is how long mutable metadata answers before it is
+ * revalidated; artifacts never expire.
  */
 export interface AdminSettingsCache {
   max_size_gb: number /* int */;
-  ttl_index: string;
-  ttl_blob: string;
+  metadata_ttl: string;
   lru_threshold: number /* int */;
 }
 /**

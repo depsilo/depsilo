@@ -106,7 +106,7 @@ func newSumDBRoute(t *testing.T, ttl config.CacheConfig, members ...*sumDBMirror
 func newSumDBRelay(t *testing.T, ttl config.CacheConfig, members ...*sumDBMirror) (*gin.Engine, *gorm.DB, *cache.Manager) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	manager, database, _ := adaptertest.NewManager(t, cache.Options{MetadataTTL: ttl.TTLIndex})
+	manager, database, _ := adaptertest.NewManager(t, cache.Options{MetadataTTL: ttl.MetadataTTL})
 	upstreams := make([]config.UpstreamConfig, 0, len(members))
 	for i, member := range members {
 		upstreams = append(upstreams, config.UpstreamConfig{
@@ -150,7 +150,7 @@ func (records *sumDBRecords) Record(event accesslog.Event) {
 func (*sumDBRecords) Flush(context.Context) error { return nil }
 func (*sumDBRecords) Close(context.Context) error { return nil }
 
-var sumDBTTL = config.CacheConfig{TTLIndex: 5 * time.Minute, TTLBlob: 72 * time.Hour}
+var sumDBTTL = config.CacheConfig{MetadataTTL: 5 * time.Minute}
 
 func TestSumDBRelaysEveryEndpointToTheModuleProxy(t *testing.T) {
 	mirror := newSumDBMirror(t)
@@ -228,7 +228,7 @@ func TestSumDBKeepsRecordsAndTilesAndRevalidatesTheRest(t *testing.T) {
 			}
 		} else if entry.ExpiresAt == nil {
 			t.Errorf("%s never expires, want the metadata TTL", key)
-		} else if lifetime, want := time.Until(*entry.ExpiresAt), sumDBTTL.TTLIndex; lifetime > want || lifetime < want-time.Minute {
+		} else if lifetime, want := time.Until(*entry.ExpiresAt), sumDBTTL.MetadataTTL; lifetime > want || lifetime < want-time.Minute {
 			t.Errorf("%s expires in %v, want %v", key, lifetime.Round(time.Second), want)
 		}
 		if entry.PackageName != "" {
@@ -368,7 +368,7 @@ func TestSumDBSupportedFollowsAPoolThatStopsMirroring(t *testing.T) {
 	const lookup = "/go/sumdb/sum.golang.org/lookup/example.com/mod@v1.0.0"
 	expired := func(t *testing.T) (*gin.Engine, *sumDBMirror) {
 		mirror := newSumDBMirror(t)
-		engine, _ := newSumDBRoute(t, config.CacheConfig{TTLIndex: 20 * time.Millisecond, TTLBlob: 20 * time.Millisecond}, mirror)
+		engine, _ := newSumDBRoute(t, config.CacheConfig{MetadataTTL: 20 * time.Millisecond}, mirror)
 		for _, path := range []string{supported, lookup} {
 			if response := getSumDB(engine, path); response.Code != http.StatusOK {
 				t.Fatalf("GET %s = %d, want 200", path, response.Code)
@@ -419,7 +419,7 @@ func TestSumDBRevalidatesTheTreeHeadAndKeepsRecordsWithoutATamperAlert(t *testin
 	const lookup = "/go/sumdb/sum.golang.org/lookup/example.com/mod@v1.0.0"
 	const tile = "/go/sumdb/sum.golang.org/tile/8/0/000"
 	mirror := newSumDBMirror(t)
-	engine, database, manager := newSumDBRelay(t, config.CacheConfig{TTLIndex: ttl, TTLBlob: ttl}, mirror)
+	engine, database, manager := newSumDBRelay(t, config.CacheConfig{MetadataTTL: ttl}, mirror)
 	manager.SetTamperRecorder(tamper.NewRecorder(database))
 
 	expect := func(when string, bodies map[string]string) {

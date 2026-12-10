@@ -595,10 +595,10 @@ func TestStartupReportsInvalidConfigurationInOnePlainLine(t *testing.T) {
 	// The decoder reports its findings as a heading, an empty line and one
 	// line per setting; joined, they must read as one sentence.
 	t.Run("setting the decoder rejects/serve", func(t *testing.T) {
-		output := runStartup(t, t.TempDir(), []string{"DEPSILO_CACHE_TTL_INDEX=forever"}, "serve")
+		output := runStartup(t, t.TempDir(), []string{"DEPSILO_CACHE_METADATA_TTL=forever"}, "serve")
 		if strings.Count(output, "\n") != 1 || !strings.HasPrefix(output, "Error: decode config schema: ") ||
-			!strings.Contains(output, ": 'cache.ttl_index' ") || strings.Contains(output, ":;") || strings.Contains(output, "; ;") {
-			t.Fatalf("serve printed %q, want one line that names cache.ttl_index without empty parts", output)
+			!strings.Contains(output, ": 'cache.metadata_ttl' ") || strings.Contains(output, ":;") || strings.Contains(output, "; ;") {
+			t.Fatalf("serve printed %q, want one line that names cache.metadata_ttl without empty parts", output)
 		}
 	})
 

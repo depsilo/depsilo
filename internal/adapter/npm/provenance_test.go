@@ -186,7 +186,7 @@ func newNPMProvenanceRouterFactory(
 		handler := newHandlerWithSigner(
 			manager,
 			selector,
-			config.CacheConfig{TTLIndex: time.Hour, TTLBlob: time.Hour},
+			config.CacheConfig{MetadataTTL: time.Hour},
 			database,
 			activeSigner,
 		)

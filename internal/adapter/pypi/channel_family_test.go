@@ -30,7 +30,7 @@ func newTestChannelFamily(t *testing.T, upstreamURL string) (*ChannelFamily, *gi
 	family, err := NewChannelFamily(
 		manager,
 		upstream.NewPassiveRecoverySelector(pool),
-		config.CacheConfig{TTLIndex: time.Hour, TTLBlob: time.Hour},
+		config.CacheConfig{MetadataTTL: time.Hour},
 		database,
 		Options{
 			PathPrefix:         "/pypi-torch",

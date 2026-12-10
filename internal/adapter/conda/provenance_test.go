@@ -48,7 +48,7 @@ func condaTestFixture(t *testing.T, now time.Time) (*httptest.Server, *atomic.In
 func newCondaTestHandler(t *testing.T, upstreamURL string) (http.Handler, *quarantine.Checker) {
 	t.Helper()
 	env := adaptertest.NewProvenanceEnv(t, upstreamURL, "conda", adaptertest.ApproximateProvenance)
-	handler := New(env.Manager, env.Selector, config.CacheConfig{TTLIndex: time.Hour, TTLBlob: time.Hour}, env.DB)
+	handler := New(env.Manager, env.Selector, config.CacheConfig{MetadataTTL: time.Hour}, env.DB)
 	handler.SetProvenanceRequired(true)
 	router := gin.New()
 	handler.Register(router.Group("/conda"))

@@ -176,7 +176,7 @@ func TestScanHelmIndexResolvesAmbiguousFilenames(t *testing.T) {
 func TestHelmChartGateUsesIndexIdentityAndLastModified(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	upstreamServer, _, _ := helmTestFixture(t, time.Now().UTC())
-	scoped, database := newHelmTestHandler(t, upstreamServer.URL, config.CacheConfig{TTLIndex: time.Hour, TTLBlob: time.Hour})
+	scoped, database := newHelmTestHandler(t, upstreamServer.URL, config.CacheConfig{MetadataTTL: time.Hour})
 
 	young := requestHelmArtifact(t, scoped, "acme-demo-1.0.0.tgz")
 	if young.Code != http.StatusUnavailableForLegalReasons ||
@@ -234,8 +234,8 @@ func TestHelmChartGateUsesIndexIdentityAndLastModified(t *testing.T) {
 func TestHelmIdentityMemoizesIndexScans(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	upstreamServer, indexHits, headHits := helmTestFixture(t, time.Now().UTC())
-	// TTLIndex stays zero so the cached index body cannot hide a missing memo.
-	scoped, _ := newHelmTestHandler(t, upstreamServer.URL, config.CacheConfig{TTLIndex: 0, TTLBlob: time.Hour})
+	// MetadataTTL stays zero so the cached index body cannot hide a missing memo.
+	scoped, _ := newHelmTestHandler(t, upstreamServer.URL, config.CacheConfig{MetadataTTL: 0})
 
 	for attempt := 0; attempt < 2; attempt++ {
 		response := requestHelmArtifact(t, scoped, "acme-demo-2.0.0.tgz")

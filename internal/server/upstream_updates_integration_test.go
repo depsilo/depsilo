@@ -70,8 +70,7 @@ path = %q
 
 [cache]
 max_size_gb = 1
-ttl_index = "1h"
-ttl_blob = "72h"
+metadata_ttl = "1h"
 lru_threshold = 90
 
 [access_log]

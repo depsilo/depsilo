@@ -41,7 +41,7 @@ func TestPackageIndexUpstreamFailureIsRecordedInTheAccessLog(t *testing.T) {
 	manager, database, _ := adaptertest.NewManager(t)
 	scope := adapter.NewRequestScope(nil, nil, nil, nil)
 
-	handler := New(manager, adaptertest.UnavailableSelector{}, config.CacheConfig{TTLIndex: time.Hour}, database)
+	handler := New(manager, adaptertest.UnavailableSelector{}, config.CacheConfig{MetadataTTL: time.Hour}, database)
 	router := gin.New()
 	handler.Register(router.Group("/pypi"))
 	response := httptest.NewRecorder()
@@ -64,7 +64,7 @@ func TestPackageIndexUpstreamFailureIsRecordedInTheAccessLog(t *testing.T) {
 
 func newPoolPyPIRouter(t *testing.T, selector upstream.Selector) (http.Handler, *gorm.DB) {
 	manager, database, _ := adaptertest.NewManager(t)
-	handler := New(manager, selector, config.CacheConfig{TTLIndex: time.Hour}, database)
+	handler := New(manager, selector, config.CacheConfig{MetadataTTL: time.Hour}, database)
 	router := gin.New()
 	handler.Register(router.Group("/pypi"))
 	return router, database
@@ -143,7 +143,7 @@ func TestPackageIndexUsesTTLAndSupportsForcedConditionalRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{TTLIndex: time.Hour, TTLBlob: 72 * time.Hour}, database)
+	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{MetadataTTL: time.Hour}, database)
 	router := gin.New()
 	handler.Register(router.Group("/pypi"))
 
@@ -216,8 +216,7 @@ func TestOptionsUseConfiguredUpstreamSimplePath(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler, err := NewWithOptions(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{
-		TTLIndex: time.Hour,
-		TTLBlob:  72 * time.Hour,
+		MetadataTTL: time.Hour,
 	}, database, Options{
 		PathPrefix:         "/pypi-torch-cu128",
 		AdapterID:          "extra:pytorch-cu128",
@@ -299,7 +298,7 @@ func TestExtraIndexSigningKeyRotationDoesNotReuseSignedIndex(t *testing.T) {
 		handler, handlerErr := NewWithOptions(
 			manager,
 			upstream.NewPassiveRecoverySelector(pool),
-			config.CacheConfig{TTLIndex: time.Millisecond, TTLBlob: time.Hour},
+			config.CacheConfig{MetadataTTL: time.Millisecond},
 			database,
 			Options{
 				PathPrefix:         "/pypi-torch-cu128",
@@ -407,8 +406,7 @@ func TestExternalArtifactDownloadIsCachedAndSupportsPEP658Metadata(t *testing.T)
 	metadataSelector := &countingSelector{upstream: pool.Snapshot()[0]}
 	artifactSelector := &countingSelector{upstream: pool.Snapshot()[0]}
 	handler, err := NewWithOptions(manager, metadataSelector, config.CacheConfig{
-		TTLIndex: time.Hour,
-		TTLBlob:  72 * time.Hour,
+		MetadataTTL: time.Hour,
 	}, database, Options{
 		PathPrefix:         "/pypi-torch-cu128",
 		AdapterID:          "extra:pytorch-cu128",
@@ -552,7 +550,7 @@ func TestExternalArtifactGateReceivesSourceBoundProvenance(t *testing.T) {
 	handler, err := NewWithOptions(
 		manager,
 		upstream.NewPassiveRecoverySelector(pool),
-		config.CacheConfig{TTLBlob: time.Hour},
+		config.CacheConfig{},
 		database,
 		Options{
 			PathPrefix:         "/pypi",
@@ -709,7 +707,7 @@ func TestPackageIndexLinksTakeOnlyAnHTTPSchemeFromForwardedProto(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{TTLIndex: time.Hour, TTLBlob: 72 * time.Hour}, database)
+	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{MetadataTTL: time.Hour}, database)
 	router := gin.New()
 	handler.Register(router.Group("/pypi"))
 

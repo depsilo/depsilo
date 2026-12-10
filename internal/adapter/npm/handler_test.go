@@ -24,7 +24,7 @@ func TestMetadataUpstreamFailureIsRecordedInTheAccessLog(t *testing.T) {
 	manager, database, _ := adaptertest.NewManager(t)
 	scope := adapter.NewRequestScope(nil, nil, nil, nil)
 
-	handler := New(manager, adaptertest.UnavailableSelector{}, config.CacheConfig{TTLIndex: time.Hour}, database, testNPMTarballSigningKey)
+	handler := New(manager, adaptertest.UnavailableSelector{}, config.CacheConfig{MetadataTTL: time.Hour}, database, testNPMTarballSigningKey)
 	router := gin.New()
 	handler.Register(router.Group("/npm"))
 	response := httptest.NewRecorder()
@@ -62,7 +62,7 @@ func TestMetadataCacheDoesNotCrossLegacyPackageNameCase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{TTLIndex: time.Hour}, database, testNPMTarballSigningKey)
+	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{MetadataTTL: time.Hour}, database, testNPMTarballSigningKey)
 	router := gin.New()
 	handler.Register(router.Group("/npm"))
 
@@ -124,7 +124,7 @@ func TestMetadataAcceptRepresentationsHaveIndependentCaches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{TTLIndex: time.Hour}, database, testNPMTarballSigningKey)
+	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{MetadataTTL: time.Hour}, database, testNPMTarballSigningKey)
 	router := gin.New()
 	handler.Register(router.Group("/npm"))
 
@@ -241,7 +241,7 @@ func TestMetadataReportsThePoolAnswer(t *testing.T) {
 	adaptertest.CheckPoolAnswers(t, adaptertest.MetadataPoolAnswers, "/npm/is-number", `{"name":"is-number","versions":{}}`,
 		func(t *testing.T, selector upstream.Selector) (http.Handler, *gorm.DB) {
 			manager, database, _ := adaptertest.NewManager(t)
-			handler := New(manager, selector, config.CacheConfig{TTLIndex: time.Hour}, database, testNPMTarballSigningKey)
+			handler := New(manager, selector, config.CacheConfig{MetadataTTL: time.Hour}, database, testNPMTarballSigningKey)
 			router := gin.New()
 			handler.Register(router.Group("/npm"))
 			return router, database

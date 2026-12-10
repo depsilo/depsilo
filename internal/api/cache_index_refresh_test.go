@@ -210,8 +210,7 @@ func TestCacheIndexRefresherForcesFreshPyPIEntryThroughProxy(t *testing.T) {
 		}
 	})
 	handler := pypi.New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{
-		TTLIndex: 5 * time.Minute,
-		TTLBlob:  72 * time.Hour,
+		MetadataTTL: 5 * time.Minute,
 	}, database)
 	router := gin.New()
 	handler.Register(router.Group("/pypi"))
@@ -329,8 +328,7 @@ func TestCacheIndexRefresherHonorsPackageDenyRules(t *testing.T) {
 		}
 	})
 	handler := pypi.New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{
-		TTLIndex: 5 * time.Minute,
-		TTLBlob:  72 * time.Hour,
+		MetadataTTL: 5 * time.Minute,
 	}, database)
 	router := gin.New()
 	router.Use(rules.Middleware(rules.NewEngine(ruleStore)))
@@ -392,8 +390,7 @@ func TestCacheIndexRefresherReturnsProxyFailureWithoutTouchingExpiry(t *testing.
 		}
 	})
 	handler := pypi.New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{
-		TTLIndex: 5 * time.Minute,
-		TTLBlob:  72 * time.Hour,
+		MetadataTTL: 5 * time.Minute,
 	}, database)
 	router := gin.New()
 	handler.Register(router.Group("/pypi"))

@@ -307,7 +307,7 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 
 	// Initialize event bus and cache manager
 	eventBus := cache.NewEventBus()
-	cacheMgr = cache.NewManager(storage, database, eventBus, cache.Options{MetadataTTL: cfg.Cache.TTLIndex})
+	cacheMgr = cache.NewManager(storage, database, eventBus, cache.Options{MetadataTTL: cfg.Cache.MetadataTTL})
 	resources.cacheManager = cacheMgr
 	cacheSize := resolveCacheSizing(database, cfg)
 	retentionPolicy := cache.DefaultRetentionPolicy(cacheSize.maxBytes, cfg.Cache.LRUThreshold)
