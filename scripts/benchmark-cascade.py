@@ -158,8 +158,7 @@ type = "local"
 path = "/tmp/depsilo-benchmark/cache"
 [cache]
 max_size_gb = 1
-ttl_index = "1h"
-ttl_blob = "24h"
+metadata_ttl = "1h"
 [auth]
 jwt_secret = "{secrets.token_hex(32)}"
 [supply_chain]

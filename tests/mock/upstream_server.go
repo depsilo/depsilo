@@ -4,10 +4,14 @@ import (
 	"archive/zip"
 	"bytes"
 	"crypto/rand"
+	"crypto/sha1"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,11 +25,13 @@ import (
 )
 
 // RecordedRequest stores details of an HTTP request received by the mock.
+// IfNoneMatch is the validator a conditional request carried.
 type RecordedRequest struct {
-	Method   string
-	Path     string
-	RawQuery string
-	Time     time.Time
+	Method      string
+	Path        string
+	RawQuery    string
+	IfNoneMatch string
+	Time        time.Time
 	// Authorization is the request's Authorization header, so a test can
 	// prove which upstream received a client credential.
 	Authorization string
@@ -38,6 +44,7 @@ type MockUpstream struct {
 	mu         sync.Mutex
 	requests   []RecordedRequest
 	tamperBody atomic.Value // string; the current bytes served at /tamperpkg/-/tamperpkg-1.0.0.tgz
+	mavenJar   atomic.Value // string; the current bytes of org.example:swapped's jar
 	goSumDBKey string
 	// delay holds every answer back, in nanoseconds, so selection tests
 	// can make one member measurably slower than another.
@@ -56,7 +63,8 @@ func NewMockUpstream() *MockUpstream {
 		m.mu.Lock()
 		m.requests = append(m.requests, RecordedRequest{
 			Method: r.Method, Path: r.URL.Path, RawQuery: r.URL.RawQuery,
-			Time: time.Now(), Authorization: r.Header.Get("Authorization"),
+			IfNoneMatch: r.Header.Get("If-None-Match"), Time: time.Now(),
+			Authorization: r.Header.Get("Authorization"),
 		})
 		m.mu.Unlock()
 		if delay := time.Duration(m.delay.Load()); delay > 0 {
@@ -104,6 +112,42 @@ func (m *MockUpstream) RequestCount() int {
 	return len(m.requests)
 }
 
+// MetadataETag is the ETag the mock sends with a revalidatable metadata body.
+func MetadataETag(body string) string {
+	sum := sha256.Sum256([]byte(body))
+	return `"` + hex.EncodeToString(sum[:8]) + `"`
+}
+
+// serveRevalidatable answers like a mirror that sends validators: an ETag and
+// a Last-Modified time, and 304 Not Modified without a body when the request's
+// If-None-Match names the current ETag.
+func serveRevalidatable(w http.ResponseWriter, r *http.Request, contentType, body string) {
+	etag := MetadataETag(body)
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Last-Modified", "Mon, 07 Dec 2026 00:00:00 GMT")
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	_, _ = io.WriteString(w, body)
+}
+
+// NpmDigests returns the dist.integrity (SRI SHA-512) and dist.shasum (SHA-1
+// hex) a registry declares for an npm tarball body.
+func NpmDigests(body string) (integrity, shasum string) {
+	sha512Sum := sha512.Sum512([]byte(body))
+	sha1Sum := sha1.Sum([]byte(body))
+	return "sha512-" + base64.StdEncoding.EncodeToString(sha512Sum[:]), hex.EncodeToString(sha1Sum[:])
+}
+
+// MavenMetadataBody is the maven-metadata.xml the mock serves for
+// org.example:test.
+const MavenMetadataBody = `<metadata><groupId>org.example</groupId><artifactId>test</artifactId><versioning><latest>1.0.0</latest><versions><version>1.0.0</version></versions></versioning></metadata>`
+
+// AptReleaseBody is the Release file the mock serves for jammy.
+const AptReleaseBody = "Origin: Ubuntu\nLabel: Ubuntu\nSuite: jammy\nCodename: jammy\n"
+
 // --- Register mock responses for each ecosystem ---
 
 // RegisterPyPI adds PyPI-compatible endpoints.
@@ -139,8 +183,7 @@ func (m *MockUpstream) RegisterPyPICoreMetadata() {
 // RegisterAPT adds APT repository endpoints.
 func (m *MockUpstream) RegisterAPT() {
 	m.mux.HandleFunc("/ubuntu/dists/jammy/Release", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/plain")
-		fmt.Fprint(w, "Origin: Ubuntu\nLabel: Ubuntu\nSuite: jammy\nCodename: jammy\n")
+		serveRevalidatable(w, r, "text/plain", AptReleaseBody)
 	})
 	m.mux.HandleFunc("/ubuntu/dists/jammy/main/binary-amd64/Packages.gz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/gzip")
@@ -154,9 +197,11 @@ func (m *MockUpstream) RegisterAPT() {
 
 // RegisterNpm adds npm registry endpoints.
 func (m *MockUpstream) RegisterNpm() {
+	const tarball = "FAKE_NPM_TARBALL"
+	integrity, shasum := NpmDigests(tarball)
 	m.mux.HandleFunc("/testpkg", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"name":"testpkg","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"testpkg","version":"1.0.0","dist":{"tarball":"%s/testpkg/-/testpkg-1.0.0.tgz","shasum":"abc123","integrity":"sha512-test"}}}}`, m.URL())
+		fmt.Fprintf(w, `{"name":"testpkg","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"testpkg","version":"1.0.0","dist":{"tarball":"%s/testpkg/-/testpkg-1.0.0.tgz","shasum":%q,"integrity":%q}}}}`, m.URL(), shasum, integrity)
 	})
 	m.mux.HandleFunc("/accept-fixture", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -169,7 +214,7 @@ func (m *MockUpstream) RegisterNpm() {
 	})
 	m.mux.HandleFunc("/testpkg/-/testpkg-1.0.0.tgz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/gzip")
-		w.Write([]byte("FAKE_NPM_TARBALL"))
+		_, _ = io.WriteString(w, tarball)
 	})
 	// Deliberately map several declared versions to one arbitrary archive name.
 	// Depsilo must carry the versions map key into its authenticated tarball
@@ -324,8 +369,11 @@ func (m *MockUpstream) RegisterMaven() {
 		w.Write([]byte("FAKE_JAR"))
 	})
 	m.mux.HandleFunc("/org/example/test/maven-metadata.xml", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/xml")
-		fmt.Fprint(w, `<metadata><groupId>org.example</groupId><artifactId>test</artifactId><versioning><latest>1.0.0</latest><versions><version>1.0.0</version></versions></versioning></metadata>`)
+		serveRevalidatable(w, r, "application/xml", MavenMetadataBody)
+	})
+	// A release that no other test touches, for the immutability test.
+	m.mux.HandleFunc("/org/example/immutable/1.0.0/immutable-1.0.0.jar", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "IMMUTABLE_JAR")
 	})
 }
 
@@ -533,21 +581,35 @@ func (m *MockUpstream) RegisterDocker() {
 	})
 }
 
-// SetTamperBody swaps the bytes the tamper test endpoint serves, so a
-// test can simulate an upstream silently changing an immutable artifact.
+// TamperOriginalBytes are the bytes tamperpkg's metadata declares digests for.
+const TamperOriginalBytes = "ORIGINAL-BYTES"
+
+// SetTamperBody swaps the bytes tamperpkg's tarball serves while its metadata
+// keeps declaring the digests of TamperOriginalBytes, as a mirror serving
+// corrupt or substituted bytes would.
 func (m *MockUpstream) SetTamperBody(s string) { m.tamperBody.Store(s) }
 
-// RegisterTamper serves a fixed npm-shaped metadata doc plus a tarball
-// whose bytes are controlled by SetTamperBody.
+// SetMavenJarBody swaps the bytes of org.example:swapped's 1.0.0 jar, a
+// name-addressed file without a declared digest, as an upstream republishing
+// a release in place would.
+func (m *MockUpstream) SetMavenJarBody(s string) { m.mavenJar.Store(s) }
+
+// RegisterTamper serves the swappable artifacts: an npm package whose
+// metadata declares digests, and a Maven release whose does not.
 func (m *MockUpstream) RegisterTamper() {
-	m.tamperBody.Store("ORIGINAL-BYTES")
+	m.tamperBody.Store(TamperOriginalBytes)
+	m.mavenJar.Store("ORIGINAL-JAR")
+	integrity, shasum := NpmDigests(TamperOriginalBytes)
 	m.mux.HandleFunc("/tamperpkg", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"name":"tamperpkg","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"tamperpkg","version":"1.0.0","dist":{"tarball":"%s/tamperpkg/-/tamperpkg-1.0.0.tgz","shasum":"x","integrity":"sha512-x"}}}}`, m.URL())
+		fmt.Fprintf(w, `{"name":"tamperpkg","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"tamperpkg","version":"1.0.0","dist":{"tarball":"%s/tamperpkg/-/tamperpkg-1.0.0.tgz","shasum":%q,"integrity":%q}}}}`, m.URL(), shasum, integrity)
 	})
 	m.mux.HandleFunc("/tamperpkg/-/tamperpkg-1.0.0.tgz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/gzip")
 		_, _ = w.Write([]byte(m.tamperBody.Load().(string)))
+	})
+	m.mux.HandleFunc("/org/example/swapped/1.0.0/swapped-1.0.0.jar", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, m.mavenJar.Load().(string))
 	})
 }
 

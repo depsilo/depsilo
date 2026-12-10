@@ -86,9 +86,8 @@ func TestNpm_AcceptRepresentationsAreIsolated(t *testing.T) {
 }
 
 func TestNpm_LegacyDirectTarballRejected(t *testing.T) {
-	// Use a path no other test downloads. Reusing testpkg would race the
-	// parent's background tamper re-verification of its 2s-TTL blob entry,
-	// which legitimately fetches the same upstream path.
+	// Use a path no other test downloads, so every upstream request for it
+	// belongs to this test.
 	const upstreamPath = "/legacy-reject-fixture/-/legacy-reject-fixture-1.0.0.tgz"
 	before := mockRequestCountForPath(upstreamPath)
 	resp := httpGet(t, depsiloURL+"/npm"+upstreamPath)
@@ -116,7 +115,7 @@ func TestNpm_LegacyDirectTarballRejected(t *testing.T) {
 
 func TestNpm_RejectedTarballReachesAdminLogs(t *testing.T) {
 	// The access-log batch is written every few seconds. Waiting for it between
-	// sequential tests would let the 2s blob TTL expire under the cache-hit
+	// sequential tests would let the 2s metadata TTL expire under the cache-hit
 	// tests, so this one runs after them.
 	t.Parallel()
 

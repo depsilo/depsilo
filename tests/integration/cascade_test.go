@@ -49,8 +49,7 @@ path = %q
 
 [cache]
 max_size_gb = 1
-ttl_index = "1h"
-ttl_blob = "1h"
+metadata_ttl = "1h"
 lru_threshold = 90
 
 [auth]
@@ -264,8 +263,9 @@ func TestCascadeConcurrentRequestsShareParentFill(t *testing.T) {
 			req.Header.Set(cascade.HeaderChain, fmt.Sprintf("worker-%d", worker))
 			req.Header.Set(cascade.HeaderTarget, origin.URL+"/same-artifact")
 			req.Header.Set(cascade.HeaderSource, origin.URL)
+			// An artifact travels without a TTL: the parent keeps it until
+			// LRU evicts it.
 			req.Header.Set(cascade.HeaderKind, cascade.KindArtifact)
-			req.Header.Set(cascade.HeaderTTL, "3600")
 			response, err := http.DefaultClient.Do(req)
 			if err != nil {
 				results <- err
@@ -312,6 +312,101 @@ func TestCascadeConcurrentRequestsShareParentFill(t *testing.T) {
 	}
 	if got := cascadeMetric(t, parent, `depsilo_upstream_response_bytes_total{route="direct"}`); got != float64(len(payload)) {
 		t.Errorf("parent direct bytes = %v, want one full artifact (%d)", got, len(payload))
+	}
+}
+
+// nodeAdminToken logs in to a cascade node as the administrator every
+// integration node starts with.
+func nodeAdminToken(t *testing.T, nodeURL string) string {
+	t.Helper()
+	body := strings.NewReader(`{"username":"admin","password":"` + integrationAdminPassword + `"}`)
+	response, err := http.Post(nodeURL+"/api/v1/auth/login", "application/json", body)
+	if err != nil {
+		t.Fatalf("log in to %s: %v", nodeURL, err)
+	}
+	raw := readBody(t, response)
+	var login struct {
+		Token string `json:"token"`
+	}
+	if response.StatusCode != http.StatusOK || json.Unmarshal([]byte(raw), &login) != nil || login.Token == "" {
+		t.Fatalf("log in to %s: status %d, body %s", nodeURL, response.StatusCode, raw)
+	}
+	return login.Token
+}
+
+// A child that purges a package asks its parent to revalidate the purged
+// files on its next fetch of each; otherwise the parent, which keeps artifacts
+// until LRU evicts them, would answer the refill with the purged bytes.
+func TestCascadeChildPurgeRevalidatesTheParentCopy(t *testing.T) {
+	var published atomic.Value
+	published.Store("first published bytes")
+	var tarballRequests atomic.Int64
+	var origin *httptest.Server
+	origin = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/purge-fixture":
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"name":"purge-fixture","versions":{"1.0.0":{"name":"purge-fixture","version":"1.0.0","dist":{"tarball":"%s/purge-fixture/-/purge-fixture-1.0.0.tgz"}}}}`, origin.URL)
+		case "/purge-fixture/-/purge-fixture-1.0.0.tgz":
+			tarballRequests.Add(1)
+			w.Header().Set("Content-Type", "application/gzip")
+			_, _ = io.WriteString(w, published.Load().(string))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(origin.Close)
+	parent := startCascadeNode(t, origin.URL, "", false)
+	child := startCascadeNode(t, origin.URL, parent, false)
+	fetchArtifact := func() string {
+		t.Helper()
+		var packument struct {
+			Versions map[string]struct {
+				Dist struct {
+					Tarball string `json:"tarball"`
+				} `json:"dist"`
+			} `json:"versions"`
+		}
+		if err := json.Unmarshal([]byte(cascadeFetch(t, child+"/npm/purge-fixture")), &packument); err != nil {
+			t.Fatalf("decode child npm metadata: %v", err)
+		}
+		return cascadeFetch(t, packument.Versions["1.0.0"].Dist.Tarball)
+	}
+
+	if body := fetchArtifact(); body != "first published bytes" {
+		t.Fatalf("first fetch = %q", body)
+	}
+	published.Store("republished bytes")
+	if body := fetchArtifact(); body != "first published bytes" {
+		t.Fatalf("cached fetch = %q", body)
+	}
+	if got := tarballRequests.Load(); got != 1 {
+		t.Fatalf("origin artifact requests = %d before the purge, want 1", got)
+	}
+
+	request, err := http.NewRequest(http.MethodPost, child+"/api/v1/admin/cache/packages/purge",
+		strings.NewReader(`{"ecosystem":"npm","package":"purge-fixture"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "Bearer "+nodeAdminToken(t, child))
+	request.Header.Set("Content-Type", "application/json")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw := readBody(t, response); response.StatusCode != http.StatusOK {
+		t.Fatalf("child purge: status %d, body %s", response.StatusCode, raw)
+	}
+
+	if body := fetchArtifact(); body != "republished bytes" {
+		t.Fatalf("refill after the purge = %q, want the parent to revalidate its copy", body)
+	}
+	if body := fetchArtifact(); body != "republished bytes" {
+		t.Fatalf("cached refill = %q", body)
+	}
+	if got := tarballRequests.Load(); got != 2 {
+		t.Fatalf("origin artifact requests = %d, want 2: one fill and one revalidation", got)
 	}
 }
 

@@ -54,9 +54,8 @@ func TestOnboardingStatusTracksRealMissThenHit(t *testing.T) {
 		t.Fatalf("first onboarding artifact body = %q", body)
 	}
 
-	// Make the second request before polling the eventually persisted access log.
-	// This keeps the cache read inside the short integration blob TTL even on a
-	// slow runner while the status endpoint remains the only observation seam.
+	// Make the second request before polling the eventually persisted access
+	// log, so the status endpoint, the only observation seam, sees both.
 	second := httpGet(t, proxyURL)
 	assertStatus(t, second, http.StatusOK)
 	if body := readBody(t, second); body != "FAKE_ONBOARDING_NPM_TARBALL" {
