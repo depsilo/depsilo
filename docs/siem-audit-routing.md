@@ -17,10 +17,10 @@ request) are not audit events. They are request history in the access log
 (`access_logs`, kept for `access_log.retention_days`, plus rollups) and are
 neither chained nor forwarded.
 
-Alert-style events (malware block, quarantine, tamper, upstream down) keep
-their own webhook channel; a `generic` webhook already posts those payloads to
-any HTTP intake. Audit routing is the continuous record stream, not the alert
-path.
+Alert-style events (malware block, quarantine, tamper, integrity mismatch,
+upstream down) keep their own webhook channel; a `generic` webhook already
+posts those payloads to any HTTP intake. Audit routing is the continuous
+record stream, not the alert path.
 
 ## Delivery model
 
