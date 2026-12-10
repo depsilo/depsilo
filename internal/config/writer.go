@@ -93,7 +93,6 @@ func writeConfig(path string, req SetupRequest, writer atomicFileWriter) error {
 		// normalize it here: whitespace can be part of a SQLite filename or URI.
 		dbPath = req.Database.DSN
 	}
-	compileCachePath := filepath.Join(stateDataDir, "compile-cache")
 
 	jwtSecret := req.Auth.JWTSecret
 	if req.Auth.Managed && jwtSecret == "" {
@@ -151,16 +150,9 @@ func writeConfig(path string, req SetupRequest, writer atomicFileWriter) error {
 	b.WriteString("on_load_error = \"use_stale_then_allow\"\n")
 	b.WriteString("\n")
 
-	// Compiler artifacts use a separate namespace but share the same durable
-	// data root. Keeping the disabled default explicit prevents a later opt-in
-	// from silently placing objects relative to the process working directory.
-	b.WriteString("[compile_cache]\n")
-	b.WriteString("enabled = false\n")
-	b.WriteString("\n")
-	b.WriteString("[compile_cache.storage]\n")
-	b.WriteString("type = \"local\"\n")
-	b.WriteString(fmt.Sprintf("path = %q\n", compileCachePath))
-	b.WriteString("\n")
+	// The compiler cache is left out: it is off by default and its store
+	// defaults to data/compile-cache beside this file, so an operator enables
+	// it by adding a [compile_cache] table without a duplicate-table error.
 
 	// Auth section
 	b.WriteString("[auth]\n")

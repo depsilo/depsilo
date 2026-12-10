@@ -35,11 +35,9 @@ func TestWriteConfigAnchorsGeneratedStateToConfigDirectory(t *testing.T) {
 	}
 	dataDir := filepath.Join(configDir, "data")
 	wants := map[string]string{
-		"server.host":                "127.0.0.1",
-		"database.dsn":               filepath.Join(dataDir, "depsilo.db"),
-		"storage.path":               filepath.Join(dataDir, "cache"),
-		"compile_cache.storage.type": "local",
-		"compile_cache.storage.path": filepath.Join(dataDir, "compile-cache"),
+		"server.host":  "127.0.0.1",
+		"database.dsn": filepath.Join(dataDir, "depsilo.db"),
+		"storage.path": filepath.Join(dataDir, "cache"),
 	}
 	for key, want := range wants {
 		if !v.InConfig(key) {
@@ -55,11 +53,10 @@ func TestWriteConfigAnchorsGeneratedStateToConfigDirectory(t *testing.T) {
 			}
 		}
 	}
-	if !v.InConfig("compile_cache.enabled") {
-		t.Fatal("generated config does not explicitly disable the compiler cache")
-	}
-	if v.GetBool("compile_cache.enabled") {
-		t.Fatal("generated config enables the compiler cache")
+	// The compiler cache stays at its defaults (off, store beside the file),
+	// so enabling it later adds a table instead of editing a written one.
+	if v.InConfig("compile_cache") {
+		t.Fatal("generated config writes a [compile_cache] table")
 	}
 }
 
@@ -200,9 +197,6 @@ func TestWriteConfigPreservesAbsoluteStoragePath(t *testing.T) {
 	stateDataDir := filepath.Join(root, ".depsilo", "data")
 	if got, want := v.GetString("database.dsn"), filepath.Join(stateDataDir, "depsilo.db"); got != want {
 		t.Fatalf("database.dsn = %q, want %q", got, want)
-	}
-	if got, want := v.GetString("compile_cache.storage.path"), filepath.Join(stateDataDir, "compile-cache"); got != want {
-		t.Fatalf("compile_cache.storage.path = %q, want %q", got, want)
 	}
 }
 
