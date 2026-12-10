@@ -17,7 +17,7 @@ func IndexCacheKey(prefix, packageName string) string {
 func signedIndexCacheKey(prefix, packageName string, signingKey []byte) string {
 	digest := sha256.Sum256(signingKey)
 	return prefix + "/simple/" + canonicalProjectName(packageName) +
-		"/_signed/" + externalArtifactTokenVersionV2 + "/" + hex.EncodeToString(digest[:]) + "/index.html"
+		"/_signed/" + externalArtifactTokenVersion + "/" + hex.EncodeToString(digest[:]) + "/index.html"
 }
 
 // canonicalProjectName applies the PEP 503 identity rule used by PyPI: ASCII
@@ -98,8 +98,14 @@ func FileCacheKey(prefix, filepath string) string {
 
 // ExternalFileCacheKey gives a fixed external target one compact cache
 // identity without storing its full URL (or a reversible token) in cache
-// metadata and storage paths.
-func ExternalFileCacheKey(prefix, targetURL string) string {
+// metadata and storage paths. When the index declared the file's SHA-256 the
+// key ends in it, so the cache verifies the download against its own key and
+// a republished file under the same URL gets a new key.
+func ExternalFileCacheKey(prefix, targetURL, declaredSHA256 string) string {
 	digest := sha256.Sum256([]byte(targetURL))
-	return prefix + "/files/_external/sha256/" + hex.EncodeToString(digest[:])
+	key := prefix + "/files/_external/sha256/" + hex.EncodeToString(digest[:])
+	if validLowerHexSHA256(declaredSHA256) {
+		key += "/" + declaredSHA256
+	}
+	return key
 }

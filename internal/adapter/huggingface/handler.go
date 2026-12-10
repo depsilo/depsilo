@@ -20,6 +20,7 @@ import (
 	"depsilo/internal/adapter/packagekey"
 	"depsilo/internal/cache"
 	"depsilo/internal/config"
+	"depsilo/internal/digest"
 	"depsilo/internal/upstream"
 )
 
@@ -453,6 +454,9 @@ func (h *Handler) serve(c *gin.Context, parsed Parsed, path string, outcome *ser
 			// so an upstream Vary no longer describes downstream behavior.
 			resolved.Header.Del("Vary")
 			body := cache.WithResponseMetadata(resolved.Body, resolved.Header)
+			if immutable {
+				body = cache.WithResponseDigests(body, linkedDigests(resolved.Header)...)
+			}
 			return body,
 				resolved.Header.Get("Content-Type"),
 				resolved.Size,
@@ -774,6 +778,19 @@ func (h *Handler) writeCacheError(c *gin.Context, err error) string {
 	zap.L().Warn("Hugging Face cache request failed", zap.Error(err))
 	failLocal(c, http.StatusBadGateway, "Hugging Face upstream request failed")
 	return ""
+}
+
+// linkedDigests reads the digest the Hub declares for a commit-pinned file:
+// X-Linked-Etag is the SHA-256 of an LFS or Xet file, or the Git blob SHA-1
+// of a regular one together with X-Linked-Size. huggingface_hub checks only
+// the size, so this is the one content check a download gets; a malformed
+// value is ignored rather than enforced.
+func linkedDigests(headers http.Header) []digest.Digest {
+	size, ok := parseResponseSize(headers.Get("X-Linked-Size"))
+	if !ok {
+		size = -1
+	}
+	return digest.ParseLinkedEtag(headers.Get("X-Linked-Etag"), size)
 }
 
 type proxyFailure struct {

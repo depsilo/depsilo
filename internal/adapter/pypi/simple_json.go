@@ -132,6 +132,11 @@ func rewriteSignedJSONIndex(
 			return nil, err
 		}
 		claims := externalArtifactClaims{Target: target.String(), Source: sourceID}
+		if hashes, ok := file["hashes"].(map[string]any); ok {
+			if sha, ok := hashes["sha256"].(string); ok {
+				claims.SHA256 = declaredSHA256(sha)
+			}
+		}
 		if uploadTime, ok := file["upload-time"].(string); ok && uploadTime != "" {
 			if _, err := time.Parse(time.RFC3339, uploadTime); err != nil {
 				return nil, errors.New("PyPI simple index upload-time is invalid")

@@ -8,19 +8,20 @@ import (
 	"testing"
 )
 
-func TestExternalArtifactTokenV2CarriesSourceAndUploadTime(t *testing.T) {
+func TestExternalArtifactTokenV3CarriesSourceUploadTimeAndDigest(t *testing.T) {
 	t.Parallel()
 	claims := externalArtifactClaims{
 		Target:     "https://cdn.example/demo-1.0-py3-none-any.whl",
 		Source:     "c291cmNlLWJvdW5k",
 		UploadTime: "2026-09-01T12:30:45Z",
+		SHA256:     strings.Repeat("ab", 32),
 	}
 	token, err := encodeExternalArtifactToken(testArtifactSigningKey, "pypi", claims)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(token, externalArtifactTokenVersionV2+".") {
-		t.Fatalf("token = %q, want v2 prefix", token)
+	if !strings.HasPrefix(token, "v3.") {
+		t.Fatalf("token = %q, want v3 prefix", token)
 	}
 	decoded, err := decodeExternalArtifactToken(testArtifactSigningKey, "pypi", token)
 	if err != nil {
@@ -34,20 +35,49 @@ func TestExternalArtifactTokenV2CarriesSourceAndUploadTime(t *testing.T) {
 	}); err == nil {
 		t.Fatal("encoded an unparseable upload time")
 	}
+	if _, err := encodeExternalArtifactToken(testArtifactSigningKey, "pypi", externalArtifactClaims{
+		Target: claims.Target, SHA256: "not-a-digest",
+	}); err == nil {
+		t.Fatal("encoded a malformed digest")
+	}
 }
 
-func TestExternalArtifactTokenStillDecodesLegacyV1(t *testing.T) {
+// Tokens of earlier formats no longer resolve: 0.16.0 resets their cache
+// keys, so an index rendered before it is refetched.
+func TestExternalArtifactTokenRefusesEarlierFormats(t *testing.T) {
 	t.Parallel()
 	target := "https://cdn.example/legacy-1.0-py3-none-any.whl"
-	payload := base64.RawURLEncoding.EncodeToString([]byte(target))
-	mac := externalArtifactMAC(testArtifactSigningKey, "pypi", externalArtifactTokenVersion, payload)
-	token := externalArtifactTokenVersion + "." + payload + "." + base64.RawURLEncoding.EncodeToString(mac)
-	decoded, err := decodeExternalArtifactToken(testArtifactSigningKey, "pypi", token)
+	for _, version := range []string{"v1", "v2"} {
+		payload := base64.RawURLEncoding.EncodeToString([]byte(`{"target":"` + target + `"}`))
+		mac := externalArtifactMAC(testArtifactSigningKey, "pypi", version, payload)
+		token := version + "." + payload + "." + base64.RawURLEncoding.EncodeToString(mac)
+		if decoded, err := decodeExternalArtifactToken(testArtifactSigningKey, "pypi", token); err == nil {
+			t.Fatalf("%s token decoded as %#v", version, decoded)
+		}
+	}
+}
+
+func TestSignedRewriteCarriesTheDeclaredFragmentDigest(t *testing.T) {
+	t.Parallel()
+	sha := strings.Repeat("cd", 32)
+	html := `<a href="https://files.example/demo-1.0-py3-none-any.whl#sha256=` + strings.ToUpper(sha) + `">demo</a>` +
+		`<a href="https://files.example/other-1.0-py3-none-any.whl#md5=00">other</a>`
+	rewritten, err := rewriteSignedArtifactURLs(html, "", "/pypi", "https://index.example/simple/demo/", "pypi", "", testArtifactSigningKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if decoded.Target != target || decoded.Source != "" || decoded.UploadTime != "" {
-		t.Fatalf("legacy decoded = %#v", decoded)
+	var digests []string
+	for _, match := range hrefRe.FindAllStringSubmatch(rewritten, -1) {
+		href := hrefFromMatch(match)
+		token := strings.SplitN(strings.TrimPrefix(href, "/pypi/files/_external/"), "/", 2)[0]
+		claims, err := decodeExternalArtifactToken(testArtifactSigningKey, "pypi", token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		digests = append(digests, claims.SHA256)
+	}
+	if len(digests) != 2 || digests[0] != sha || digests[1] != "" {
+		t.Fatalf("declared digests = %q, want the sha256 fragment only", digests)
 	}
 }
 

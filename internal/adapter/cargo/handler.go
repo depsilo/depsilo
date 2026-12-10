@@ -16,6 +16,7 @@ import (
 	"depsilo/internal/adapter"
 	"depsilo/internal/cache"
 	"depsilo/internal/config"
+	"depsilo/internal/digest"
 	"depsilo/internal/requestorigin"
 	"depsilo/internal/upstream"
 )
@@ -227,12 +228,18 @@ func (h *Handler) handleDownload(c *gin.Context) {
 	// Quarantine gate. (crate, version) come pre-parsed from the
 	// /api/v1/crates/<crate>/<version>/download path by
 	// handleRequest above — no extra parsing needed here.
+	requestCtx := c.Request.Context()
 	if h.provenanceRequired {
 		provenance := adapter.QuarantineProvenance{}
 		if published, cksum, ok := h.publishedProvenance(c.Request.Context(), crateName, version); ok {
 			provenance = adapter.QuarantineProvenance{
 				SourceID:  cargoArtifactSourceID(crateName, version, cksum),
 				PublishAt: published,
+			}
+			// The index declares the crate's SHA-256: the cache verifies the
+			// download against it, and refills a stored copy it contradicts.
+			if declared, valid := digest.ParseHex(digest.SHA256, cksum); valid {
+				requestCtx = cache.WithExpectedDigests(requestCtx, declared)
 			}
 		}
 		if blocked := adapter.QuarantineGateWithProvenance(c, "cargo", crateName, version, provenance); blocked {
@@ -244,7 +251,7 @@ func (h *Handler) handleDownload(c *gin.Context) {
 	cacheKey := CrateCacheKey(crateName, version)
 	start := time.Now()
 
-	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "cargo", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.cacheMgr.Get(requestCtx, cacheKey, "cargo", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		ups, err := h.selector.Select(ctx)
 		if err != nil {
 			return nil, "", 0, "", err

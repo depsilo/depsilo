@@ -114,10 +114,11 @@ type ProvenanceEnv struct {
 }
 
 // NewProvenanceEnv returns a ProvenanceEnv whose selector targets upstreamURL
-// and whose checker gates ecosystem with the given provenance.
-func NewProvenanceEnv(t testing.TB, upstreamURL, ecosystem string, provenance Provenance) ProvenanceEnv {
+// and whose checker gates ecosystem with the given provenance. An optional
+// cache.Options configures the manager.
+func NewProvenanceEnv(t testing.TB, upstreamURL, ecosystem string, provenance Provenance, options ...cache.Options) ProvenanceEnv {
 	t.Helper()
-	manager, database, _ := NewManager(t)
+	manager, database, _ := NewManager(t, options...)
 	pool, err := upstream.NewPool([]config.UpstreamConfig{{
 		Name: "mock", URL: upstreamURL, Priority: 1, ProbeMode: "passive",
 	}})

@@ -21,6 +21,7 @@ import (
 	"depsilo/internal/adapter/packagekey"
 	"depsilo/internal/cache"
 	"depsilo/internal/config"
+	"depsilo/internal/digest"
 	"depsilo/internal/requestorigin"
 	"depsilo/internal/traffic"
 	"depsilo/internal/upstream"
@@ -436,8 +437,15 @@ func (h *Handler) handleFileDownload(c *gin.Context) {
 		}
 	}
 	cacheKey := FileCacheKey(h.cacheIdentity(), filepath)
+	requestCtx := c.Request.Context()
 	if external {
-		cacheKey = ExternalFileCacheKey(h.cacheIdentity(), externalTarget.url)
+		// The key carries the SHA-256 the index declared for the file, so the
+		// cache verifies the download against it; a request whose claim
+		// differs from the stored copy refills instead of serving it.
+		cacheKey = ExternalFileCacheKey(h.cacheIdentity(), externalTarget.url, externalTarget.sha256)
+		if declared, ok := digest.ParseHex(digest.SHA256, externalTarget.sha256); ok {
+			requestCtx = cache.WithExpectedDigests(requestCtx, declared)
+		}
 	}
 	start := time.Now()
 
@@ -445,7 +453,7 @@ func (h *Handler) handleFileDownload(c *gin.Context) {
 	if external {
 		transferName = externalTarget.filename
 	}
-	cacheContext := cache.WithFetchTimeout(traffic.WithTransferName(c.Request.Context(), transferName), 0)
+	cacheContext := cache.WithFetchTimeout(traffic.WithTransferName(requestCtx, transferName), 0)
 	cacheContext = cache.WithFetchIdleTimeout(cacheContext, h.artifactIdleTimeout)
 	result, err := h.cacheMgr.Get(cacheContext, cacheKey, h.adapterID, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		downloadSelector := h.selector
@@ -525,6 +533,10 @@ type externalArtifactTarget struct {
 	filename   string
 	source     string
 	uploadTime time.Time
+	// sha256 is the digest the index declared for the distribution file. A
+	// PEP 658 core-metadata twin reuses the file's token, so it never
+	// carries the file's digest.
+	sha256 string
 }
 
 var errInvalidExternalArtifactReference = errors.New("invalid external artifact reference")
@@ -553,6 +565,7 @@ func (h *Handler) resolveExternalArtifact(filepath string) (externalArtifactTarg
 		return externalArtifactTarget{}, true, errInvalidExternalArtifactReference
 	}
 	artifactFilename := expectedFilename
+	declared := claims.SHA256
 	switch {
 	case requestedFilename == expectedFilename:
 	case !strings.HasSuffix(strings.ToLower(expectedFilename), ".metadata") && requestedFilename == expectedFilename+".metadata":
@@ -560,6 +573,7 @@ func (h *Handler) resolveExternalArtifact(filepath string) (externalArtifactTarg
 		if target.RawPath != "" {
 			target.RawPath += ".metadata"
 		}
+		declared = ""
 	default:
 		return externalArtifactTarget{}, true, errInvalidExternalArtifactReference
 	}
@@ -577,6 +591,7 @@ func (h *Handler) resolveExternalArtifact(filepath string) (externalArtifactTarg
 		filename:   artifactFilename,
 		source:     claims.Source,
 		uploadTime: uploadTime,
+		sha256:     declared,
 	}, true, nil
 }
 

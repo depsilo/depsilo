@@ -17,6 +17,7 @@ import (
 	"depsilo/internal/adapter"
 	"depsilo/internal/cache"
 	"depsilo/internal/config"
+	"depsilo/internal/digest"
 	"depsilo/internal/requestorigin"
 	"depsilo/internal/upstream"
 )
@@ -308,7 +309,7 @@ func (h *Handler) proxyTarball(
 	}
 	start := time.Now()
 
-	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "npm", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.cacheMgr.Get(tarballExpectation(c.Request.Context(), claims), cacheKey, "npm", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		zap.L().Info("fetching npm tarball from upstream",
 			zap.String("package", claims.Package),
 			zap.String("version", claims.Version),
@@ -359,4 +360,15 @@ func npmRouteContext(c *gin.Context) (routePrefix, audience string) {
 		return "/p/" + url.PathEscape(slug) + "/npm", "project:" + slug
 	}
 	return "/npm", "global"
+}
+
+// tarballExpectation declares the digest the packument published for a
+// tarball: its SRI integrity, or its hex shasum when the integrity yields
+// nothing usable. The cache verifies the download against it before it
+// commits the tarball; npm verifies it again on install.
+func tarballExpectation(ctx context.Context, claims tarballClaims) context.Context {
+	if integrity := digest.ParseSRI(claims.Integrity); len(integrity) > 0 {
+		return cache.WithExpectation(ctx, integrity...)
+	}
+	return cache.WithExpectation(ctx, digest.ParseSHA1Hex(claims.Shasum)...)
 }

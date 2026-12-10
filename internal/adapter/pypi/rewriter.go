@@ -15,14 +15,17 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"depsilo/internal/digest"
 )
 
 const (
-	externalArtifactTokenVersion   = "v1"
-	externalArtifactTokenVersionV2 = "v2"
-	maxArtifactURLLength           = 4096
-	maxArtifactFilenameLength      = 512
-	maxExternalArtifactTokenLen    = 6400
+	// externalArtifactTokenVersion is the only accepted token format. v3
+	// added the sha256 claim; earlier formats are refused.
+	externalArtifactTokenVersion = "v3"
+	maxArtifactURLLength         = 4096
+	maxArtifactFilenameLength    = 512
+	maxExternalArtifactTokenLen  = 6400
 )
 
 var hrefRe = regexp.MustCompile(`(?i)href\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))`)
@@ -121,6 +124,7 @@ func rewriteSignedArtifactURLs(
 		token, tokenErr := encodeExternalArtifactToken(signingKey, adapterID, externalArtifactClaims{
 			Target: target.String(),
 			Source: sourceID,
+			SHA256: fragmentSHA256(fragment),
 		})
 		if tokenErr != nil {
 			rewriteErr = tokenErr
@@ -207,11 +211,33 @@ func artifactFilename(target *url.URL) (string, error) {
 // externalArtifactClaims is the authenticated payload of a PyPI artifact
 // reference. Source and UploadTime stay empty for legacy HTML indexes that
 // cannot prove release provenance; the quarantine gate fails closed for a
-// bound ecosystem when they are missing.
+// bound ecosystem when they are missing. SHA256 is the digest the index
+// declared for the distribution file, when it declared one.
 type externalArtifactClaims struct {
 	Target     string `json:"target"`
 	Source     string `json:"source,omitempty"`
 	UploadTime string `json:"upload_time,omitempty"`
+	SHA256     string `json:"sha256,omitempty"`
+}
+
+// fragmentSHA256 returns the lowercase SHA-256 a PEP 503 link fragment
+// ("sha256=<hex>") declares, or "" for any other fragment.
+func fragmentSHA256(fragment string) string {
+	value, ok := strings.CutPrefix(fragment, "sha256=")
+	if !ok {
+		return ""
+	}
+	return declaredSHA256(value)
+}
+
+// declaredSHA256 normalizes a declared hex SHA-256, or returns "" when the
+// value is malformed. A malformed declaration is ignored, never enforced.
+func declaredSHA256(value string) string {
+	d, ok := digest.ParseHex(digest.SHA256, value)
+	if !ok {
+		return ""
+	}
+	return d.Hex
 }
 
 func encodeExternalArtifactToken(signingKey []byte, adapterID string, claims externalArtifactClaims) (string, error) {
@@ -223,13 +249,16 @@ func encodeExternalArtifactToken(signingKey []byte, adapterID string, claims ext
 			return "", errors.New("invalid external artifact upload time")
 		}
 	}
+	if claims.SHA256 != "" && declaredSHA256(claims.SHA256) != claims.SHA256 {
+		return "", errors.New("invalid external artifact digest")
+	}
 	payloadJSON, err := json.Marshal(claims)
 	if err != nil {
 		return "", errors.New("encode external artifact claims")
 	}
 	payload := base64.RawURLEncoding.EncodeToString(payloadJSON)
-	mac := externalArtifactMAC(signingKey, adapterID, externalArtifactTokenVersionV2, payload)
-	token := externalArtifactTokenVersionV2 + "." + payload + "." + base64.RawURLEncoding.EncodeToString(mac)
+	mac := externalArtifactMAC(signingKey, adapterID, externalArtifactTokenVersion, payload)
+	token := externalArtifactTokenVersion + "." + payload + "." + base64.RawURLEncoding.EncodeToString(mac)
 	if len(token) > maxExternalArtifactTokenLen {
 		return "", errors.New("external artifact token is too long")
 	}
@@ -256,15 +285,6 @@ func decodeExternalArtifactToken(signingKey []byte, adapterID, token string) (ex
 			return externalArtifactClaims{}, errors.New("invalid external artifact token")
 		}
 		payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-		if err != nil || len(payload) == 0 || len(payload) > maxArtifactURLLength {
-			return externalArtifactClaims{}, errors.New("invalid external artifact token")
-		}
-		claims.Target = string(payload)
-	case externalArtifactTokenVersionV2:
-		if !hmac.Equal(providedMAC, externalArtifactMAC(signingKey, adapterID, externalArtifactTokenVersionV2, parts[1])) {
-			return externalArtifactClaims{}, errors.New("invalid external artifact token")
-		}
-		payload, err := base64.RawURLEncoding.DecodeString(parts[1])
 		if err != nil || len(payload) == 0 || len(payload) > maxArtifactURLLength+512 {
 			return externalArtifactClaims{}, errors.New("invalid external artifact token")
 		}
@@ -282,6 +302,9 @@ func decodeExternalArtifactToken(signingKey []byte, adapterID, token string) (ex
 			if _, err := time.Parse(time.RFC3339, claims.UploadTime); err != nil {
 				return externalArtifactClaims{}, errors.New("invalid external artifact token")
 			}
+		}
+		if claims.SHA256 != "" && declaredSHA256(claims.SHA256) != claims.SHA256 {
+			return externalArtifactClaims{}, errors.New("invalid external artifact token")
 		}
 	default:
 		return externalArtifactClaims{}, errors.New("invalid external artifact token")

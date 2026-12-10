@@ -172,11 +172,11 @@ func (p *Producer) check(ctx context.Context) error {
 
 // candidates deliberately describes a narrower capability than
 // CacheKindMetadata. That cache kind also includes mutable binary objects such
-// as Maven SNAPSHOT artifacts, and most adapters currently do not issue
-// conditional requests. Only PyPI-compatible handlers persist and replay HTTP
-// validators today, so only their validated entries can produce an honest
-// updated/unchanged result without downloading artifacts or reporting every
-// successful HTTP 200 as a change.
+// as Maven SNAPSHOT artifacts. Every revalidated entry is refreshed on use with
+// conditional requests; the proactive check covers PyPI-compatible project
+// pages, whose validated entries produce an honest updated/unchanged result
+// without downloading artifacts or reporting every successful HTTP 200 as a
+// change.
 func (p *Producer) candidates(ctx context.Context) *gorm.DB {
 	return p.database.WithContext(ctx).
 		Model(&db.CacheEntry{}).

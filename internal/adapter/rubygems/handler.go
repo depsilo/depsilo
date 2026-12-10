@@ -11,6 +11,7 @@ import (
 	"depsilo/internal/adapter"
 	"depsilo/internal/cache"
 	"depsilo/internal/config"
+	"depsilo/internal/digest"
 	"depsilo/internal/upstream"
 )
 
@@ -63,6 +64,7 @@ func (h *Handler) handleRequest(c *gin.Context) {
 	}
 
 	cacheKey := CacheKey(path)
+	var expect []digest.Digest
 
 	// A .gem download only carries the combined name-version[-platform]
 	// filename. When the known-malicious dataset or the release-age gate
@@ -92,10 +94,15 @@ func (h *Handler) handleRequest(c *gin.Context) {
 				PublishAt: resolution.published,
 			}
 		}
+		// The compact index declares the gem's SHA-256: the cache verifies
+		// the download against it, and refills a stored copy it contradicts.
+		if declared, ok := digest.ParseHex(digest.SHA256, resolution.cksum); ok {
+			expect = append(expect, declared)
+		}
 		if blocked := adapter.QuarantineGateWithProvenance(c, "rubygems", resolution.gem, resolution.version, provenance); blocked {
 			return
 		}
 	}
 
-	h.proxy.Serve(c, adapter.TransparentPlan{Path: path, CacheKey: cacheKey})
+	h.proxy.Serve(c, adapter.TransparentPlan{Path: path, CacheKey: cacheKey, Expect: expect})
 }

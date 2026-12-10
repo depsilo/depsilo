@@ -13,6 +13,7 @@ import (
 
 	"depsilo/internal/adapter"
 	"depsilo/internal/adapter/adaptertest"
+	"depsilo/internal/cache"
 	"depsilo/internal/config"
 	"depsilo/internal/quarantine"
 )
@@ -85,7 +86,7 @@ func cargoTestFixture(t *testing.T, now time.Time) (*httptest.Server, *atomic.In
 
 func newCargoTestHandler(t *testing.T, upstreamURL string, cacheConfig config.CacheConfig) (http.Handler, *quarantine.Checker) {
 	t.Helper()
-	env := adaptertest.NewProvenanceEnv(t, upstreamURL, "cargo", adaptertest.BoundProvenance)
+	env := adaptertest.NewProvenanceEnv(t, upstreamURL, "cargo", adaptertest.BoundProvenance, cache.Options{MetadataTTL: cacheConfig.MetadataTTL})
 	handler := New(env.Manager, env.Selector, cacheConfig, env.DB)
 	handler.SetProvenanceRequired(true)
 	router := gin.New()
@@ -130,9 +131,9 @@ func TestCargoProvenanceMemoizesIndexLookups(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	now := time.Now().UTC()
 	upstreamServer, indexHits := cargoTestFixture(t, now)
-	// MetadataTTL 0 expires metadata immediately, so a second resolution would
-	// hit the upstream again without the in-process memo.
-	scoped, _ := newCargoTestHandler(t, upstreamServer.URL, config.CacheConfig{MetadataTTL: 0})
+	// A one-nanosecond metadata TTL expires the index immediately, so a second
+	// resolution would hit the upstream again without the in-process memo.
+	scoped, _ := newCargoTestHandler(t, upstreamServer.URL, config.CacheConfig{MetadataTTL: time.Nanosecond})
 
 	for attempt := 0; attempt < 2; attempt++ {
 		response := requestCrate(t, scoped, "2.0.0")
