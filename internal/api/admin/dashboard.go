@@ -21,18 +21,18 @@ type DashboardHandler struct {
 	pools      map[string]*upstream.Pool
 	ecosystems []string
 	useRollup  bool
-	maxSizeGB  int
+	maxBytes   int64
 	now        func() time.Time
 	usage      accesslog.UsageReader
 }
 
-func NewDashboardHandler(database *gorm.DB, pools map[string]*upstream.Pool, ecosystems []string, useRollup bool, maxSizeGB int, usageReaders ...accesslog.UsageReader) *DashboardHandler {
+func NewDashboardHandler(database *gorm.DB, pools map[string]*upstream.Pool, ecosystems []string, useRollup bool, maxBytes int64, usageReaders ...accesslog.UsageReader) *DashboardHandler {
 	handler := &DashboardHandler{
 		db:         database,
 		pools:      pools,
 		ecosystems: ecosystems,
 		useRollup:  useRollup,
-		maxSizeGB:  maxSizeGB,
+		maxBytes:   maxBytes,
 		now:        time.Now,
 	}
 	if len(usageReaders) > 0 {
@@ -271,7 +271,7 @@ func (h *DashboardHandler) GetDashboard(c *gin.Context) {
 		prev := windowPayload(prevWindowAgg)
 		response.Prev = &prev
 	}
-	if h.maxSizeGB > 0 {
+	if h.maxBytes > 0 {
 		var totalSize int64
 		result := database.Model(&db.CacheEntry{}).
 			Select("COALESCE(SUM(size), 0)").
@@ -280,8 +280,7 @@ func (h *DashboardHandler) GetDashboard(c *gin.Context) {
 			dashboardDatabaseError(c, result.Error)
 			return
 		}
-		const bytesPerGiB = 1024 * 1024 * 1024
-		percent := float64(totalSize) / (float64(h.maxSizeGB) * bytesPerGiB) * 100
+		percent := float64(totalSize) / float64(h.maxBytes) * 100
 		response.CacheUsagePercent = &percent
 	}
 

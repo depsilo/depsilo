@@ -11,6 +11,7 @@ package sysmetrics
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"time"
@@ -194,6 +195,24 @@ func (s *Sampler) diskLocked() Disk {
 		return Disk{Capability: Capability{Supported: false, Reason: err.Error()}, Path: s.diskPath}
 	}
 	return Disk{Capability: Capability{Supported: true}, Path: s.diskPath, TotalBytes: total, FreeBytes: free}
+}
+
+// DiskSpace returns the total and available bytes of the filesystem that
+// holds path. A path that does not exist yet, such as a cache directory
+// before its first write, is measured at its nearest existing ancestor.
+// Platforms without statfs (Windows) return an error.
+func DiskSpace(path string) (total, free int64, err error) {
+	current := filepath.Clean(path)
+	for {
+		if _, statErr := os.Stat(current); statErr == nil {
+			return platformDisk(current)
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return platformDisk(current)
+		}
+		current = parent
+	}
 }
 
 // Snapshot returns the most recent sample.

@@ -102,6 +102,12 @@ type Deps struct {
 	DependencyUsage accesslog.UsageReader
 	// Runtime is the shared process/storage sampler owned by the server.
 	Runtime *sysmetrics.Sampler
+
+	// CacheMaxBytes is the package cache size of this run, automatic or
+	// fixed; CacheSizeAutomatic says which. Zero falls back to the fixed
+	// [cache] max_size_gb.
+	CacheMaxBytes      int64
+	CacheSizeAutomatic bool
 }
 
 // CompileCacheRouteDependencies is the coherent handler-facing view of the
@@ -112,6 +118,17 @@ type CompileCacheRouteDependencies struct {
 	PublicURL  string
 	Service    *compilecache.Service
 	Authorizer *compilecache.Authorizer
+}
+
+// cacheMaxBytes is the package cache size the server runs with.
+func (deps Deps) cacheMaxBytes() int64 {
+	if deps.CacheMaxBytes > 0 {
+		return deps.CacheMaxBytes
+	}
+	if deps.Config != nil && deps.Config.Cache.MaxSizeGB > 0 {
+		return int64(deps.Config.Cache.MaxSizeGB) << 30
+	}
+	return 0
 }
 
 func RegisterRoutes(r *gin.Engine, deps Deps) {
@@ -265,7 +282,7 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	adminWrite.POST("/docker/bootstrap", dockerBootstrapHandler.Enable)
 
 	// Dashboard
-	dashHandler := admin.NewDashboardHandler(deps.DB, deps.Pools, deps.Ecosystems, deps.Config.AccessLog.RollupEnabled, deps.Config.Cache.MaxSizeGB, deps.DependencyUsage)
+	dashHandler := admin.NewDashboardHandler(deps.DB, deps.Pools, deps.Ecosystems, deps.Config.AccessLog.RollupEnabled, deps.cacheMaxBytes(), deps.DependencyUsage)
 	adminRead.GET("/dashboard", dashHandler.GetDashboard)
 	adminRead.GET("/dashboard/recent-downloads", dashHandler.GetRecentDownloads)
 	adminRead.GET("/dashboard/trends", dashHandler.GetTrends)
@@ -277,7 +294,7 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 		deps.Runtime,
 		deps.Config.Storage.Type,
 		deps.Config.Storage.Path,
-		deps.Config.Cache.MaxSizeGB,
+		deps.cacheMaxBytes(),
 	)
 	adminRead.GET("/runtime", runtimeHandler.Get)
 
@@ -292,7 +309,7 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	adminRead.GET("/bandwidth", bandwidthHandler.GetReport)
 
 	// Cache management
-	cacheHandler := admin.NewCacheHandler(deps.DB, deps.CacheRetention, deps.Config.Cache.MaxSizeGB)
+	cacheHandler := admin.NewCacheHandler(deps.DB, deps.CacheRetention, deps.cacheMaxBytes())
 	cacheHandler.SetIndexRefresher(deps.IndexRefresher)
 	if deps.CacheMgr != nil {
 		cacheHandler.SetTransferReader(deps.CacheMgr.TransferSnapshots)

@@ -172,7 +172,7 @@ func newDashboardResponseTestServer(t *testing.T, useRollup bool, maxSizeGB int)
 		t.Fatalf("migrate dashboard database: %v", err)
 	}
 
-	handler := NewDashboardHandler(database, nil, nil, useRollup, maxSizeGB)
+	handler := NewDashboardHandler(database, nil, nil, useRollup, int64(maxSizeGB)<<30)
 	router := gin.New()
 	router.GET("/dashboard", handler.GetDashboard)
 	return database, router

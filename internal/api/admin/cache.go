@@ -32,7 +32,7 @@ type CacheHandler struct {
 	transferReader func() []traffic.Transfer
 	db             *gorm.DB
 	retention      *cache.Retention
-	maxSizeGB      int
+	maxBytes       int64
 	indexRefresher upstreamupdates.Refresher
 	plansMu        sync.Mutex
 	plans          map[string]cleanupPlan
@@ -171,8 +171,8 @@ func (h *CacheHandler) ListIndexes(c *gin.Context) {
 	})
 }
 
-func NewCacheHandler(database *gorm.DB, retention *cache.Retention, maxSizeGB int) *CacheHandler {
-	return &CacheHandler{db: database, retention: retention, maxSizeGB: maxSizeGB, plans: make(map[string]cleanupPlan)}
+func NewCacheHandler(database *gorm.DB, retention *cache.Retention, maxBytes int64) *CacheHandler {
+	return &CacheHandler{db: database, retention: retention, maxBytes: maxBytes, plans: make(map[string]cleanupPlan)}
 }
 
 // SetIndexRefresher configures the callback used by RefreshIndex. It is
@@ -775,7 +775,7 @@ func (h *CacheHandler) GetDistribution(c *gin.Context) {
 		return
 	}
 
-	maxSize := int64(h.maxSizeGB) * 1024 * 1024 * 1024
+	maxSize := h.maxBytes
 	usagePercent := float64(0)
 	if maxSize > 0 {
 		usagePercent = float64(totalSize) / float64(maxSize) * 100

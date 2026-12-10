@@ -319,8 +319,9 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	}
 	cacheMgr = cache.NewManager(storage, database, eventBus, immutableThreshold)
 	resources.cacheManager = cacheMgr
+	cacheSize := resolveCacheSizing(database, cfg)
 	cacheRetention, err := cache.NewRetention(cacheMgr, cache.DefaultRetentionPolicy(
-		int64(cfg.Cache.MaxSizeGB)*1024*1024*1024,
+		cacheSize.maxBytes,
 		cfg.Cache.LRUThreshold,
 	))
 	if err != nil {
@@ -727,6 +728,8 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		ServedEcosystems:           servedEcosystems,
 		CacheMgr:                   cacheMgr,
 		CacheRetention:             cacheRetention,
+		CacheMaxBytes:              cacheSize.maxBytes,
+		CacheSizeAutomatic:         cacheSize.automatic,
 		CompileCache:               compilerCache.handlerDependencies(),
 		IndexRefresher:             indexRefresher,
 		EventBus:                   eventBus,

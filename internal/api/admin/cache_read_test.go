@@ -21,7 +21,7 @@ func TestCacheReadFailuresDoNotBecomeEmptyInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	// No cache table: both read interfaces must preserve the database failure.
-	h := NewCacheHandler(database, nil, 20)
+	h := NewCacheHandler(database, nil, 20<<30)
 	router := gin.New()
 	router.GET("/cache", h.List)
 	router.GET("/distribution", h.GetDistribution)
@@ -51,7 +51,7 @@ func TestCacheInventoryFiltersByPersistedKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	router := gin.New()
-	router.GET("/cache", NewCacheHandler(database, nil, 20).List)
+	router.GET("/cache", NewCacheHandler(database, nil, 20<<30).List)
 	for _, kind := range []string{"artifact", "metadata"} {
 		recorder := httptest.NewRecorder()
 		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/cache?cache_kind="+kind, nil))
@@ -84,7 +84,7 @@ func TestCacheIndexesDescribeRefreshCapability(t *testing.T) {
 	if err := database.Create(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
-	h := NewCacheHandler(database, nil, 20)
+	h := NewCacheHandler(database, nil, 20<<30)
 	router := gin.New()
 	router.GET("/indexes", h.ListIndexes)
 	for _, configured := range []bool{false, true} {

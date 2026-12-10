@@ -121,7 +121,7 @@ func newAdminRetentionTestHandlerWithHandler(
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := NewCacheHandler(database, retention, 1)
+	handler := NewCacheHandler(database, retention, 1<<30)
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
 		principal := middleware.Principal{ID: 1, CanWrite: true}

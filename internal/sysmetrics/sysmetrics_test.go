@@ -50,3 +50,24 @@ func TestSamplerReportsLocalDiskCapacity(t *testing.T) {
 		t.Fatalf("disk totals = total %d free %d", snapshot.Disk.TotalBytes, snapshot.Disk.FreeBytes)
 	}
 }
+
+func TestDiskSpaceMeasuresTheNearestExistingAncestor(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		if _, _, err := DiskSpace(t.TempDir()); err == nil {
+			t.Fatal("DiskSpace on windows returned no error")
+		}
+		return
+	}
+	root := t.TempDir()
+	total, free, err := DiskSpace(root + "/not/created/yet/cache")
+	if err != nil {
+		t.Fatalf("DiskSpace for a path that does not exist yet: %v", err)
+	}
+	wantTotal, _, err := DiskSpace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != wantTotal || free < 0 || total <= 0 {
+		t.Fatalf("DiskSpace = total %d free %d; the existing ancestor has total %d", total, free, wantTotal)
+	}
+}

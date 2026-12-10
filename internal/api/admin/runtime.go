@@ -38,7 +38,7 @@ type RuntimeHandler struct {
 	sampler     *sysmetrics.Sampler
 	storageType string
 	storagePath string
-	maxSizeGB   int
+	maxBytes    int64
 
 	mu          sync.Mutex
 	inventory   *cacheInventory
@@ -46,13 +46,13 @@ type RuntimeHandler struct {
 	now         func() time.Time
 }
 
-func NewRuntimeHandler(database *gorm.DB, sampler *sysmetrics.Sampler, storageType, storagePath string, maxSizeGB int) *RuntimeHandler {
+func NewRuntimeHandler(database *gorm.DB, sampler *sysmetrics.Sampler, storageType, storagePath string, maxBytes int64) *RuntimeHandler {
 	return &RuntimeHandler{
 		db:          database,
 		sampler:     sampler,
 		storageType: storageType,
 		storagePath: storagePath,
-		maxSizeGB:   maxSizeGB,
+		maxBytes:    maxBytes,
 		now:         time.Now,
 	}
 }
@@ -81,8 +81,8 @@ func (h *RuntimeHandler) Get(c *gin.Context) {
 		cache.Entries = &inventory.Entries
 		cache.Packages = &inventory.Packages
 	}
-	if h.maxSizeGB > 0 {
-		quota := int64(h.maxSizeGB) * 1024 * 1024 * 1024
+	if h.maxBytes > 0 {
+		quota := h.maxBytes
 		cache.QuotaBytes = &quota
 	}
 

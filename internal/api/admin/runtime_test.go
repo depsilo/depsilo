@@ -36,7 +36,7 @@ func newRuntimeTestHandler(t *testing.T) (*RuntimeHandler, *gorm.DB) {
 	if err := database.AutoMigrate(&db.CacheEntry{}); err != nil {
 		t.Fatalf("migrate runtime db: %v", err)
 	}
-	return NewRuntimeHandler(database, nil, "local", "./data/cache", 20), database
+	return NewRuntimeHandler(database, nil, "local", "./data/cache", 20<<30), database
 }
 
 func readRuntimeCache(t *testing.T, handler *RuntimeHandler) runtimeCacheBody {

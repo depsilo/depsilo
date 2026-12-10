@@ -278,7 +278,7 @@ func TestSettingsPutRejectsDuplicateKeysAtEveryDepth(t *testing.T) {
 func TestSettingsPutRejectsInvalidValuesWithoutDiskMutation(t *testing.T) {
 	tests := []string{
 		`{"cache":{"ttl_index":"bad"}}`,
-		`{"cache":{"max_size_gb":0}}`,
+		`{"cache":{"max_size_gb":-1}}`,
 		`{"cache":{"lru_threshold":101}}`,
 		`{"auth":{"token_ttl":"never"}}`,
 	}
