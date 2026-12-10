@@ -8,6 +8,8 @@ import StatusBand from '@/portal/components/StatusBand'
 import { LANGUAGES } from '@/lib/ecosystemData'
 import { isLoopbackServiceOrigin, resolveServiceOrigin } from '@/lib/packageManagerConfig'
 import { readLocalStorage, writeLocalStorage } from '@/lib/storage'
+import { servedEcosystems } from '@/lib/servedEcosystems'
+import { usePortalStats } from '@/portal/portalStats'
 
 /** The catalog entry a visitor last opened; a first visit opens AI setup. */
 const SELECTION_KEY = 'depsilo.portal.quickstart-selection.v1'
@@ -28,6 +30,11 @@ export default function QuickStart({ pytorchIndexPath }: Props) {
   const { t } = useTranslation()
   const endpoint = resolveServiceOrigin()
   const [selected, setSelected] = useState(readSelection)
+  // The guides of ecosystems this instance does not serve say how an
+  // administrator enables them instead of showing commands that would fail.
+  const { data: stats } = usePortalStats()
+  const served = servedEcosystems(stats)
+  const isolated = stats?.service.offline === true
 
   const leading: CatalogEntry[] = [
     { id: AI_ENTRY, name: t('quickstart.catalog.ai'), subtitle: t('quickstart.catalog.aiSubtitle'), icon: 'lightbulb' },
@@ -87,7 +94,7 @@ export default function QuickStart({ pytorchIndexPath }: Props) {
             border: '1px solid var(--border-strong)',
           }}
         >
-          <EcosystemCatalog selected={selected} onSelect={select} leading={leading} optional={optional} />
+          <EcosystemCatalog selected={selected} onSelect={select} leading={leading} optional={optional} served={served} />
           {selected === AI_ENTRY ? (
             <AIIntegrationPane />
           ) : selected === COMPILE_CACHE_ENTRY ? (
@@ -98,6 +105,8 @@ export default function QuickStart({ pytorchIndexPath }: Props) {
               languageId={selected}
               endpoint={endpoint}
               pytorchIndexPath={pytorchIndexPath}
+              served={served}
+              isolated={isolated}
               flush
             />
           )}

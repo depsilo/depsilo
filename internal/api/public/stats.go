@@ -29,6 +29,7 @@ type StatsHandler struct {
 	extraIndexes []config.ExtraIndexConfig
 	useRollup    bool
 	isolated     bool
+	served       []string
 }
 
 func NewStatsHandler(database *gorm.DB, storage cache.Storage, pools map[string]*upstream.Pool, ecosystems []string, extraIndexes []config.ExtraIndexConfig, useRollup bool) *StatsHandler {
@@ -53,6 +54,13 @@ func (h *StatsHandler) StartTime() time.Time { return h.startTime }
 // reports every Upstream as not checked and derives the service status
 // without them.
 func (h *StatsHandler) SetIsolated(isolated bool) { h.isolated = isolated }
+
+// SetServedEcosystems records the ecosystems whose package routes answer
+// from this instance, so the Portal can tell a client guide for an
+// ecosystem this instance does not serve from one it does.
+func (h *StatsHandler) SetServedEcosystems(names []string) {
+	h.served = append([]string(nil), names...)
+}
 
 // kpiSeries returns 12 five-minute buckets covering the last hour,
 // aggregated from the access_logs table.
@@ -353,6 +361,7 @@ func (h *StatsHandler) snapshot(now time.Time) contract.StatsResponse {
 			Status:        serviceStatus,
 			Offline:       h.isolated,
 		},
+		Ecosystems: append(make([]string, 0, len(h.served)), h.served...),
 		Today: contract.StatsToday{
 			TotalRequests: totalRequests,
 			HitCount:      hitCount,

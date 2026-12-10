@@ -20,6 +20,11 @@ export interface ManagerConfig {
   id: string
   name: string
   hint: string
+  /**
+   * The adapter whose route the manager uses, when it is not its language's:
+   * Conda sits under Python but uses /conda/.
+   */
+  adapter?: EcosystemType
   quick: { lang: string; body: string }
   /** A transparent persistent setup command when the manager provides one. */
   configure?: { lang: string; body: string }
@@ -251,6 +256,7 @@ const LANGUAGE_DEFINITIONS: Language[] = [
       },
       {
         id: 'conda', name: 'Conda', hint: 'Anaconda channels',
+        adapter: 'conda',
         quick:      { lang: 'sh', body: 'conda config --set repodata_use_zst false\nconda install --override-channels -c {URL}/conda/pkgs/main numpy' },
         methods: [
           { label: 'quickstart.method.cmdline', lang: 'sh', body: 'conda config --set repodata_use_zst false\nconda install --override-channels -c {URL}/conda/pkgs/main numpy' },
@@ -898,6 +904,16 @@ export function managerHintKey(managerId: string): string {
     letter.toUpperCase(),
   )
   return `quickstart.managerHints.${normalized}`
+}
+
+/** The adapter whose route a manager's configuration points at. */
+export function managerAdapter(language: Language, manager: ManagerConfig): EcosystemType {
+  return manager.adapter ?? language.iconAdapter
+}
+
+/** Every adapter a language's managers use, in catalog order. */
+export function languageAdapters(language: Language): EcosystemType[] {
+  return [...new Set(language.managers.map(manager => managerAdapter(language, manager)))]
 }
 
 /**

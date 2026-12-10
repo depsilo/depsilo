@@ -1950,6 +1950,12 @@ export interface StatsExtraIndex {
  */
 export interface StatsResponse {
   service: StatsService;
+  /**
+   * Ecosystems names the package ecosystems whose routes answer from this
+   * instance, by adapter name (pypi, npm, docker, huggingface, ...), in
+   * display order. An isolated instance serves pypi alone.
+   */
+  ecosystems: string[];
   today: StatsToday;
   week: StatsWeek;
   cache: StatsCache;

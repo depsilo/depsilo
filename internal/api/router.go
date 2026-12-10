@@ -156,6 +156,8 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	// so both interfaces keep one response contract without HTTP self-fetching.
 	statsHandler := public.NewStatsHandler(deps.DB, deps.Storage, deps.Pools, deps.Ecosystems, deps.Config.ExtraIndexes, deps.Config.AccessLog.RollupEnabled)
 	statsHandler.SetIsolated(offline)
+	statsHandler.SetServedEcosystems(deps.ServedEcosystems)
+	statsHandler.SetServedEcosystems(deps.ServedEcosystems)
 	apiV1.GET("/stats", statsHandler.GetStats)
 	apiV1.GET("/latency-series", statsHandler.GetLatencySeries)
 

@@ -85,7 +85,9 @@ export default function StatusBand({ onOpenEcosystem }: Props) {
   const unavailable = isError && !stats
   const health = isPending || unavailable ? 'unknown' : serviceHealth(stats)
   const upstreams = stats?.upstreams ?? []
-  const failing = upstreams.filter(upstream => upstreamStatus(upstream) === 'failed')
+  // An isolated instance contacts no Upstream, so none can be failing.
+  const isolated = stats?.service.offline === true
+  const failing = isolated ? [] : upstreams.filter(upstream => upstreamStatus(upstream) === 'failed')
   const number = (value: number) => value.toLocaleString(i18n.language)
   const percent = (rate: number) => `${(rate * 100).toFixed(1)}%`
   const headline = isPending
@@ -103,7 +105,14 @@ export default function StatusBand({ onOpenEcosystem }: Props) {
       <div className="status-band-state" data-tone={health}>
         <StatusDot status={health} size={8} live={health === 'healthy' && !isError} />
         <div className="status-band-state-text">
-          <span className="status-band-state-head" role="status">{headline}</span>
+          <span className="status-band-state-head" role="status">
+            {headline}
+            {isolated && (
+              <span className="status-band-mode" data-status-band-mode="isolated" title={t('quickstart.status.isolatedHint')}>
+                {t('quickstart.status.isolated')}
+              </span>
+            )}
+          </span>
           {unavailable ? (
             <button type="button" className="status-band-retry stripe-focus-ring" onClick={() => void refetch()}>
               <Icon name="refresh" size="sm" />
@@ -148,14 +157,16 @@ export default function StatusBand({ onOpenEcosystem }: Props) {
         detail={stats?.cache ? t('quickstart.status.cacheFiles', { files: number(stats.cache.total_files) }) : undefined}
         optional
       />
-      <div className="status-band-cell status-band-upstreams" data-tone={stats ? (failing.length ? 'warn' : 'ok') : undefined}>
+      <div className="status-band-cell status-band-upstreams" data-tone={stats && !isolated ? (failing.length ? 'warn' : 'ok') : undefined}>
         <span className="status-band-label">
           {stats && upstreams.length > 0
             ? t('quickstart.status.upstreamsTotal', { count: upstreams.length })
             : t('quickstart.status.upstreams')}
         </span>
         <span className="status-band-value">
-          {isPending ? <span className="status-band-skeleton" /> : !stats ? '—' : (
+          {isPending ? <span className="status-band-skeleton" /> : !stats ? '—' : isolated ? (
+            t('quickstart.status.upstreamsIsolated')
+          ) : (
             <>
               <Icon name={failing.length ? 'warning' : 'check_circle'} size="sm" />
               {failing.length

@@ -156,7 +156,11 @@ type StatsExtraIndex struct {
 // StatsResponse answers the anonymous GET /api/v1/stats and is the MCP
 // depsilo://stats resource.
 type StatsResponse struct {
-	Service      StatsService      `json:"service"`
+	Service StatsService `json:"service"`
+	// Ecosystems names the package ecosystems whose routes answer from this
+	// instance, by adapter name (pypi, npm, docker, huggingface, ...), in
+	// display order. An isolated instance serves pypi alone.
+	Ecosystems   []string          `json:"ecosystems"`
 	Today        StatsToday        `json:"today"`
 	Week         StatsWeek         `json:"week"`
 	Cache        StatsCache        `json:"cache"`

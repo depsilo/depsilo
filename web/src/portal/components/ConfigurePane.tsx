@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import CodeBlock from '@/portal/components/CodeBlock'
 import EcosystemIcon from '@/components/EcosystemIcon'
 import Icon from '@/components/Icon'
-import { LANGUAGES, managerHintKey, type ManagerConfig } from '@/lib/ecosystemData'
+import { LANGUAGES, managerAdapter, managerHintKey, type ManagerConfig } from '@/lib/ecosystemData'
 import { renderManagerNotes, renderManagerTemplate, resolveServiceOrigin } from '@/lib/packageManagerConfig'
 import { AIIntegrationSteps } from '@/portal/components/AIIntegration'
 import PyTorchIndexNotice from '@/portal/components/PyTorchIndexNotice'
@@ -19,9 +19,43 @@ interface Props {
   endpoint: string
   pytorchIndexPath?: string
   /**
+   * The ecosystems this instance serves, by adapter name. A manager whose
+   * adapter is missing gets how to enable it instead of commands that would
+   * fail; undefined shows every guide.
+   */
+  served?: ReadonlySet<string>
+  /** The instance runs in isolated mode and serves PyPI alone. */
+  isolated?: boolean
+  /**
    * When true, the parent surface owns the border and radius.
    */
   flush?: boolean
+}
+
+type NotServedReason = 'isolated' | 'docker' | 'huggingface' | 'other'
+
+/** Says that this instance does not serve the ecosystem, and why or how to enable it. */
+function NotServedNotice({ name, reason }: { name: string; reason: NotServedReason }) {
+  const { t } = useTranslation()
+  return (
+    <section
+      data-quickstart-not-served={reason}
+      aria-labelledby="quickstart-not-served-title"
+      className="rounded-md px-4 py-3"
+      style={{ border: '1px solid var(--border)', background: 'var(--muted)' }}
+    >
+      <h4
+        id="quickstart-not-served-title"
+        className="m-0 flex items-center gap-2 text-[14px] font-[600] leading-[1.35] text-[var(--foreground)]"
+      >
+        <Icon name="info" size="sm" className="shrink-0 text-[var(--muted-foreground)]" />
+        {t('quickstart.notServed.title', { name })}
+      </h4>
+      <p className="m-0 mt-1.5 max-w-[72ch] text-[13px] leading-[1.5] text-[var(--muted-foreground)]">
+        {t(`quickstart.notServed.${reason}`)}
+      </p>
+    </section>
+  )
 }
 
 function ManagerChoice({
@@ -195,6 +229,8 @@ export default function ConfigurePane({
   languageId,
   endpoint,
   pytorchIndexPath,
+  served,
+  isolated = false,
   flush = false,
 }: Props) {
   const { t } = useTranslation()
@@ -225,6 +261,15 @@ export default function ConfigurePane({
 
   const fill = (source: string) => renderManagerTemplate(source, resolvedEndpoint)
   const notes = renderManagerNotes(manager.notes, resolvedEndpoint)
+  const adapter = managerAdapter(language, manager)
+  const notServedReason: NotServedReason | null =
+    served === undefined || served.has(adapter)
+      ? null
+      : isolated
+        ? 'isolated'
+        : adapter === 'docker' || adapter === 'huggingface'
+          ? adapter
+          : 'other'
 
   return (
     <div
@@ -282,6 +327,10 @@ export default function ConfigurePane({
         {showAI ? (
           <div key={AI_TAB} className="manager-config-swap flex flex-col gap-7">
             <AIIntegrationSteps scope={{ id: language.id, name: language.name }} />
+          </div>
+        ) : notServedReason ? (
+          <div key={manager.id} className="manager-config-swap flex flex-col gap-7">
+            <NotServedNotice name={manager.adapter ? manager.name : language.name} reason={notServedReason} />
           </div>
         ) : (
         <div key={manager.id} className="manager-config-swap flex flex-col gap-7">

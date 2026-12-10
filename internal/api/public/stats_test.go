@@ -241,6 +241,26 @@ func TestStatsReportsUncheckedUpstreamsAndIsolatedMode(t *testing.T) {
 	}
 }
 
+// The Portal labels a client guide by whether this instance serves its
+// ecosystem, so the stats name exactly the served ecosystems, in order, and
+// an empty list is [] rather than null.
+func TestStatsNameTheServedEcosystems(t *testing.T) {
+	database := newStatsTestDB(t)
+	if err := database.AutoMigrate(&db.AccessLog{}, &db.CacheEntry{}); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewStatsHandler(database, nil, map[string]*upstream.Pool{}, nil, nil, false)
+	if got := handler.snapshot(time.Now()).Ecosystems; got == nil || len(got) != 0 {
+		t.Errorf("ecosystems before any is served = %#v, want an empty list", got)
+	}
+	served := []string{"pypi", "npm", "docker"}
+	handler.SetServedEcosystems(served)
+	served[0] = "changed"
+	if got := handler.snapshot(time.Now()).Ecosystems; fmt.Sprint(got) != "[pypi npm docker]" {
+		t.Errorf("ecosystems = %v, want [pypi npm docker]", got)
+	}
+}
+
 // Rollup rows are keyed by the request's UTC date. "Today" has to be that
 // same UTC day wherever the host's clock is: local midnight converted to UTC
 // names the previous date on a UTC+8 host from 08:00 local, and the next

@@ -6,7 +6,7 @@ import EcosystemIcon from '@/components/EcosystemIcon'
 import Icon, { type IconName } from '@/components/Icon'
 import { Input } from '@/components/ui/input'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
-import { LANGUAGES, ecosystemLabelKey, groupLabelKey, type Language, type LanguageGroup } from '@/lib/ecosystemData'
+import { LANGUAGES, ecosystemLabelKey, groupLabelKey, languageAdapters, type Language, type LanguageGroup } from '@/lib/ecosystemData'
 
 /** A catalog entry that is not a package ecosystem, e.g. AI setup. */
 export interface CatalogEntry {
@@ -23,6 +23,11 @@ interface Props {
   leading?: CatalogEntry[]
   /** Listed last, under the "Optional" group. */
   optional?: CatalogEntry[]
+  /**
+   * The ecosystems this instance serves, by adapter name. A language none of
+   * whose managers is served reads as not enabled; undefined labels nothing.
+   */
+  served?: ReadonlySet<string>
 }
 
 interface EntryButtonProps {
@@ -38,6 +43,8 @@ interface EntryButtonProps {
    * row.
    */
   rail?: boolean
+  /** Set when this instance does not serve the entry: the label says so. */
+  notServedLabel?: string
 }
 
 const GROUP_ORDER: LanguageGroup[] = ['os', 'lang', 'data', 'infra']
@@ -52,8 +59,10 @@ function EntryButton({
   onSelect,
   compact = false,
   rail = false,
+  notServedLabel,
 }: EntryButtonProps) {
   const active = id === selected
+  const notServed = notServedLabel !== undefined
 
   return (
     <Toggle
@@ -61,7 +70,8 @@ function EntryButton({
       pressed={active}
       data-active={active ? 'true' : undefined}
       data-catalog-entry={id}
-      title={name}
+      data-not-served={notServed ? 'true' : undefined}
+      title={notServed ? `${name} · ${notServedLabel}` : name}
       onPressedChange={() => onSelect(id)}
       className="stripe-focus-ring active:scale-[0.98] min-h-[40px]"
       style={{
@@ -116,7 +126,9 @@ function EntryButton({
           style={{
             display: 'block',
             overflow: 'hidden',
-            color: active ? 'var(--brand-text)' : 'var(--foreground)',
+            // A language this instance does not serve stays selectable, so
+            // its guide can say how to enable it, but reads as secondary.
+            color: active ? 'var(--brand-text)' : notServed ? 'var(--muted-foreground)' : 'var(--foreground)',
             fontSize: rail ? 13 : compact ? 12.5 : 14,
             fontWeight: active ? 600 : 500,
             lineHeight: 1.25,
@@ -125,6 +137,7 @@ function EntryButton({
           }}
         >
           {name}
+          {notServed && <span className="sr-only">{`, ${notServedLabel}`}</span>}
         </span>
         {/* The phone rail and the compact grid are icon + name only: a
             second line costs more height than the extra words are worth
@@ -154,7 +167,7 @@ function matches(query: string, ...fields: string[]): boolean {
   return fields.join(' ').toLocaleLowerCase().includes(query)
 }
 
-export default function EcosystemCatalog({ selected, onSelect, leading = [], optional = [] }: Props) {
+export default function EcosystemCatalog({ selected, onSelect, leading = [], optional = [], served }: Props) {
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
   // Phones get one scrollable row instead of the full grouped directory:
@@ -182,6 +195,11 @@ export default function EcosystemCatalog({ selected, onSelect, leading = [], opt
 
   function entryIcon(entry: CatalogEntry) {
     return <Icon name={entry.icon} size="sm" className="text-[var(--brand-text)]" />
+  }
+
+  function notServedLabel(language: Language): string | undefined {
+    if (!served || languageAdapters(language).some(adapter => served.has(adapter))) return undefined
+    return t('quickstart.catalog.notEnabled')
   }
 
   function languageIcon(language: Language, size: number) {
@@ -246,6 +264,7 @@ export default function EcosystemCatalog({ selected, onSelect, leading = [], opt
                   selected={selected}
                   onSelect={onSelect}
                   compact
+                  notServedLabel={notServedLabel(language)}
                 />
               </li>
             ))}
@@ -274,6 +293,7 @@ export default function EcosystemCatalog({ selected, onSelect, leading = [], opt
             selected={selected}
             onSelect={onSelect}
             rail
+            notServedLabel={notServedLabel(language)}
           />
         ))}
         {optional.map(entry => (

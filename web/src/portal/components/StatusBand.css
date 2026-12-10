@@ -28,6 +28,19 @@
 .status-band-state-head { font-size: 15px; font-weight: 600; line-height: 1.2; color: var(--ok-text); white-space: nowrap; }
 .status-band-state[data-tone='failed'] .status-band-state-head { color: var(--danger-text); }
 .status-band-state[data-tone='unknown'] .status-band-state-head { color: var(--muted-foreground); }
+/* Isolated mode: a neutral tag beside the state, not a warning. */
+.status-band-mode {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  vertical-align: 1px;
+}
 
 .status-band-cell,
 .status-band-hour {
