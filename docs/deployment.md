@@ -1448,8 +1448,10 @@ configured by name under that name, even when it resolves into a listed
 range. Like an Upstream's own proxy, the proxy then resolves and connects to
 every host that Upstream uses, so its egress rules become part of the
 boundary, and a plain-HTTP Upstream sends its requests, credentials included,
-through the proxy unencrypted. The cascade relay and vulnerability or
-blocklist sync keep their own settings.
+through the proxy unencrypted. The OSV vulnerability scanner and the
+blocklist sync go through `upstream_proxy` too, unless `[security] proxy` or
+`[supply_chain.blocklist] proxy` sets a proxy of their own or `no_proxy`
+lists their host; the cascade relay keeps its own settings.
 
 Depsilo never resolves the host names of a package Upstream that a proxy
 carries; the proxy does. `upstream_proxy` therefore also carries an Upstream

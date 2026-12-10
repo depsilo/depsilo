@@ -459,11 +459,15 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	var blocklistStore *blocklist.Store
 	var blocklistSyncer *blocklist.Syncer
 	blocklistMode := quarantine.ModeBlock
+	blocklistMirror := cfg.SupplyChain.Blocklist.MirrorURL
+	if blocklistMirror == "" {
+		blocklistMirror = blocklist.DefaultMirrorURL
+	}
 	blCfg := blocklist.Config{
 		Enabled:      cfg.SupplyChain.Blocklist.Enabled,
 		SyncInterval: cfg.SupplyChain.Blocklist.SyncInterval,
 		MirrorURL:    cfg.SupplyChain.Blocklist.MirrorURL,
-		Proxy:        cfg.SupplyChain.Blocklist.Proxy,
+		Proxy:        feedProxy(cfg.SupplyChain.Blocklist.Proxy, blocklistMirror, egressPolicy),
 		Mode:         cfg.SupplyChain.Blocklist.Mode,
 	}
 	if blCfg.IsEnabled() {
@@ -595,7 +599,7 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		secCfg.CheckTTL = 24 * time.Hour
 	}
 
-	osvFetcher = security.NewFetcher(secCfg.OSVURL, secCfg.Proxy)
+	osvFetcher = security.NewFetcher(secCfg.OSVURL, feedProxy(secCfg.Proxy, secCfg.OSVURL, egressPolicy))
 	securityCatalog, err := security.NewAdvisoryCatalog(database, secCfg.CheckTTL)
 	if err != nil {
 		return nil, fmt.Errorf("configure security intelligence catalog: %w", err)
