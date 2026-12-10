@@ -201,7 +201,7 @@ func TestDoctorCallsAnUpstreamSlowAtTheSharedOneSecondLine(t *testing.T) {
 				"/ready":               `{"status":"ready"}`,
 				"/api/v1/setup/status": `{"needs_setup":false,"token_required":false}`,
 				"/api/v1/stats": fmt.Sprintf(`{"service":{"uptime_seconds":7200},"upstreams":[`+
-					`{"name":"official","adapter":"pypi","healthy":true,"avg_latency_ms":%d,"has_observations":true},`+
+					`{"name":"official","adapter":"pypi","healthy":true,"avg_latency_ms":%d,"has_observations":true,"in_use":true},`+
 					`{"name":"mirror","adapter":"npm","healthy":true,"avg_latency_ms":40,"has_observations":true}]}`, test.latencyMs),
 			})
 			report, output, _ := runDoctorJSON(t)
@@ -215,6 +215,63 @@ func TestDoctorCallsAnUpstreamSlowAtTheSharedOneSecondLine(t *testing.T) {
 				return
 			}
 			t.Fatalf("doctor reported no upstream health check; output=%s", output)
+		})
+	}
+}
+
+// A mainland instance cannot reach proxy.golang.org or huggingface.co, which
+// stand by beside their mirrors. Doctor fails only an ecosystem that has no
+// healthy member, and only members in use can be slow.
+func TestDoctorFailsOnlyAnEcosystemWithoutAHealthyUpstream(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		upstreams string
+		wantFail  bool
+		want      map[string]string
+	}{
+		{
+			name: "unreachable and slow standbys",
+			upstreams: `{"name":"goproxy-cn","adapter":"go","healthy":true,"avg_latency_ms":90,"has_observations":true,"in_use":true},` +
+				`{"name":"official","adapter":"go","healthy":false,"has_observations":true},` +
+				`{"name":"hf-mirror","adapter":"huggingface","healthy":true,"avg_latency_ms":120,"has_observations":true,"in_use":true},` +
+				`{"name":"official","adapter":"huggingface","healthy":true,"avg_latency_ms":4000,"has_observations":true}`,
+			want: map[string]string{
+				"Upstream health":   "ok",
+				"Standby upstreams": "info",
+			},
+		},
+		{
+			name: "an ecosystem without a healthy member",
+			upstreams: `{"name":"goproxy-cn","adapter":"go","healthy":false,"has_observations":true},` +
+				`{"name":"official","adapter":"go","healthy":false,"has_observations":true},` +
+				`{"name":"tuna","adapter":"pypi","healthy":true,"avg_latency_ms":90,"has_observations":true,"in_use":true}`,
+			wantFail: true,
+			want:     map[string]string{"Upstream health": "fail"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			newFakeDepsilo(t, map[string]string{
+				"/health":              `{"status":"healthy","version":"dev","uptime":"1m"}`,
+				"/ready":               `{"status":"ready"}`,
+				"/api/v1/setup/status": `{"needs_setup":false,"token_required":false}`,
+				"/api/v1/stats":        `{"service":{"uptime_seconds":7200},"upstreams":[` + test.upstreams + `]}`,
+			})
+			report, output, exitCode := runDoctorJSON(t)
+			if (exitCode != 0) != test.wantFail || report.OK == test.wantFail {
+				t.Fatalf("doctor exit=%d ok=%v, want failing=%v; output=%s", exitCode, report.OK, test.wantFail, output)
+			}
+			levels := map[string]string{}
+			for _, check := range report.Checks {
+				levels[check.Name] = check.Level
+			}
+			for name, level := range test.want {
+				if levels[name] != level {
+					t.Fatalf("%s = %q, want %q; output=%s", name, levels[name], level, output)
+				}
+			}
+			if test.wantFail && !strings.Contains(output, "no healthy upstream for go") {
+				t.Fatalf("doctor does not name the unserved ecosystem; output=%s", output)
+			}
 		})
 	}
 }
@@ -244,7 +301,7 @@ func TestDoctorDoesNotCallAnUncheckedUpstreamHealthy(t *testing.T) {
 		},
 		{
 			name: "a slow one beside an unchecked one",
-			upstreams: `{"name":"official","adapter":"pypi","healthy":true,"avg_latency_ms":1500,"has_observations":true},` +
+			upstreams: `{"name":"official","adapter":"pypi","healthy":true,"avg_latency_ms":1500,"has_observations":true,"in_use":true},` +
 				`{"name":"mirror","adapter":"npm","healthy":true,"has_observations":false}`,
 			wantLevel:   "warn",
 			wantMessage: "0 healthy, 1 slow, 1 not checked yet: pypi/official (1500ms)",

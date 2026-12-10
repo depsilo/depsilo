@@ -47,6 +47,9 @@ type statsUpstream struct {
 	AvgLatencyMs    int64   `json:"avg_latency_ms"`
 	SuccessRate     float64 `json:"success_rate"`
 	HasObservations bool    `json:"has_observations"`
+	// InUse marks the member an ecosystem tries first or that served within
+	// the hour; the others are standbys.
+	InUse bool `json:"in_use"`
 }
 
 // checked reports whether the Upstream's figures are results. Nothing has
@@ -198,8 +201,12 @@ func runStatus(args []string) int {
 				icon = "✗"
 			}
 			latency := time.Duration(u.AvgLatencyMs) * time.Millisecond
-			fmt.Printf("  %s %s/%-20s %8s  %.0f%% success\n",
-				icon, u.Adapter, u.Name, latency.Round(time.Millisecond), u.SuccessRate*100)
+			role := "standby"
+			if u.InUse {
+				role = "in use"
+			}
+			fmt.Printf("  %s %s/%-20s %8s  %.0f%% success  %s\n",
+				icon, u.Adapter, u.Name, latency.Round(time.Millisecond), u.SuccessRate*100, role)
 		}
 	}
 

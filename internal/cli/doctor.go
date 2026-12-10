@@ -238,22 +238,40 @@ func runDoctor(args []string) int {
 			Hint:    "add upstreams in config.toml or via /admin/upstreams",
 		})
 	default:
+		// Only an ecosystem without a healthy member fails, and only the
+		// members in use count as slow: an unreachable standby, such as an
+		// official source a mainland instance does not use, is information.
 		healthy := 0
 		degraded := 0
 		unchecked := 0
 		failed := []string{}
 		highLatency := []string{}
+		ecosystems := []string{}
+		ecosystemHealthy := map[string]bool{}
 		for _, u := range stats.Upstreams {
+			if _, seen := ecosystemHealthy[u.Adapter]; !seen {
+				ecosystems = append(ecosystems, u.Adapter)
+				ecosystemHealthy[u.Adapter] = false
+			}
+			if u.Healthy {
+				ecosystemHealthy[u.Adapter] = true
+			}
 			switch {
 			case !u.Healthy:
 				failed = append(failed, u.Adapter+"/"+u.Name)
 			case !u.checked(false):
 				unchecked++
-			case u.AvgLatencyMs >= slowUpstreamLatencyMs:
+			case u.InUse && u.AvgLatencyMs >= slowUpstreamLatencyMs:
 				degraded++
 				highLatency = append(highLatency, fmt.Sprintf("%s/%s (%dms)", u.Adapter, u.Name, u.AvgLatencyMs))
 			default:
 				healthy++
+			}
+		}
+		unserved := []string{}
+		for _, name := range ecosystems {
+			if !ecosystemHealthy[name] {
+				unserved = append(unserved, name)
 			}
 		}
 		total := len(stats.Upstreams)
@@ -261,9 +279,17 @@ func runDoctor(args []string) int {
 		if unchecked > 0 {
 			notChecked = fmt.Sprintf(", %d not checked yet", unchecked)
 		}
+		if len(failed) > 0 && len(unserved) == 0 {
+			checks = append(checks, doctorCheck{
+				Name:    "Standby upstreams",
+				Level:   levelInfo,
+				Message: fmt.Sprintf("%d unreachable, every ecosystem still has a healthy upstream: %s", len(failed), strings.Join(failed, ", ")),
+			})
+			failed = nil
+		}
 		switch {
-		case len(failed) > 0:
-			message := fmt.Sprintf("%d/%d failed: %s", len(failed), total, strings.Join(failed, ", "))
+		case len(unserved) > 0:
+			message := fmt.Sprintf("no healthy upstream for %s; %d/%d failed: %s", strings.Join(unserved, ", "), len(failed), total, strings.Join(failed, ", "))
 			codes, asked := upstreamFailureCodes(baseURL)
 			if len(codes) > 0 {
 				message += "; failure codes: " + formatFailureCodes(codes)
