@@ -29,9 +29,12 @@ import AdminPagination from '@/admin/components/AdminPagination'
 import { useAppToast } from '@/components/Toast'
 import { usePrincipal } from '@/hooks/usePrincipal'
 import { getApiError } from '@/lib/apiError'
-import { isAdminEcosystem, type BlocklistOverrideListResponse, type QuarantineApproval, type MalwareOverride, type QuarantineApprovalListResponse, type QuarantineEvent, type QuarantineEventListResponse } from '@/lib/adminApi.types'
+import { isAdminEcosystem, type BlocklistEcosystem, type BlocklistOverrideListResponse, type BlocklistSyncRequest, type QuarantineApproval, type MalwareOverride, type QuarantineApprovalListResponse, type QuarantineEvent, type QuarantineEventListResponse } from '@/lib/adminApi.types'
 import { maliciousBlocklistEcosystems } from '@/admin/operatorEcosystems'
 import { ecosystemLabel } from '@/admin/operatorEcosystems'
+import BlocklistEcosystems from '@/admin/blocklist/BlocklistEcosystems'
+import { formatInterval, syncAvailable, syncInFlight } from '@/admin/blocklist/syncStatus'
+import ConfirmActionDialog from '@/admin/components/ConfirmActionDialog'
 
 const ACTIONS = ['blocked', 'malware_blocked', 'tamper_detected', 'integrity_mismatch', 'served_eligible', 'bypassed', 'malware_bypassed', 'warned', 'malware_warned', 'approved', 'approval_revoked', 'override_created', 'override_revoked']
 const PAGE_SIZE = 20
@@ -574,13 +577,14 @@ function ApprovalsTab(props: {
 
 // ── Blocklist tab ──────────────────────────────────────────────────
 //
-// Sync status + entry counts + manual refresh, and the 24h-expiring
-// false-positive overrides. Blocked-request events show up in the
-// Events tab (action = malware_blocked) — this tab is about the
-// dataset and the exemptions, not the traffic.
+// The dataset's sync, per ecosystem (each downloads its data on first use
+// and then checks for changes), Sync now and Full check, and the
+// 24h-expiring false-positive overrides. Blocked-request events show up in
+// the Events tab (action = malware_blocked) — this tab is about the dataset
+// and the exemptions, not the traffic.
 
 function BlocklistTab() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const qc = useQueryClient()
   const { canWrite } = usePrincipal()
 
@@ -593,10 +597,13 @@ function BlocklistTab() {
   const [revokeReason, setRevokeReason] = useState('')
   const [mountedAt] = useState(() => Date.now())
 
+  const [fullCheckTarget, setFullCheckTarget] = useState<{ ecosystem?: BlocklistEcosystem } | null>(null)
+
   const statusQ = useQuery({
     queryKey: ['admin', 'blocklist', 'status'],
     queryFn: async ({ signal }) => (await adminApi.getBlocklistStatus({ signal })).data,
-    refetchInterval: 15_000,
+    // A download in flight reports its progress, so poll faster meanwhile.
+    refetchInterval: query => query.state.data?.enabled && syncInFlight(query.state.data) ? 3_000 : 15_000,
     retry: false,
   })
   const overridesQ = useQuery({
@@ -607,13 +614,16 @@ function BlocklistTab() {
   })
 
   const syncM = useMutation({
-    mutationFn: () => adminApi.triggerBlocklistSync(),
+    mutationFn: (request: BlocklistSyncRequest) => adminApi.triggerBlocklistSync(request),
     onSuccess: () => {
-      // The sync runs async server-side; refresh status shortly after
-      // so LastSyncAt flips while the operator is still looking.
+      setFullCheckTarget(null)
+      // The sync runs in the background; refresh the status shortly after so
+      // its progress shows while the operator is still looking.
       setTimeout(() => qc.invalidateQueries({ queryKey: ['admin', 'blocklist'] }), 1500)
     },
   })
+  const pendingSync: BlocklistSyncRequest | null = syncM.isPending ? syncM.variables ?? {} : null
+  const requestSync = (request: BlocklistSyncRequest) => { syncM.reset(); syncM.mutate(request) }
   const createM = useMutation({
     mutationFn: async () => (await adminApi.createBlocklistOverride({ ...form, package: form.package.trim(), version: allVersions ? '' : form.version.trim(), reason: form.reason.trim() })).data,
     onSuccess: (created) => {
@@ -642,14 +652,17 @@ function BlocklistTab() {
   const overrideList = overridesQ.data && 'items' in overridesQ.data ? overridesQ.data : undefined
   const overrides = overrideList?.items ?? []
   const now = overrideList?.now ? new Date(overrideList.now).getTime() : mountedAt
-  const reportedEcosystems = new Set(st?.enabled ? st.ecosystems : [])
+  const ecosystems = st?.enabled ? st.ecosystems : []
+  const reportedEcosystems = new Set(ecosystems.map(ecosystem => ecosystem.ecosystem))
   const overrideEcosystems = maliciousBlocklistEcosystems.filter(ecosystem => reportedEcosystems.has(ecosystem.id))
-  // Ecosystems sync independently. A failed one keeps blocking on its last
-  // good data only if it ever refreshed; one that never did blocks nothing.
-  const ecosystemSync = st?.enabled ? st.ecosystem_sync ?? {} : {}
-  const failedEcosystems = st?.enabled ? (st.ecosystems ?? []).filter(ecosystem => ecosystemSync[ecosystem]?.last_error) : []
-  const staleEcosystems = failedEcosystems.filter(ecosystem => ecosystemSync[ecosystem]?.last_success_at)
-  const noDataEcosystems = failedEcosystems.filter(ecosystem => !ecosystemSync[ecosystem]?.last_success_at)
+  // The status lists every dataset ecosystem; a new override starts on the
+  // first one this instance serves.
+  const servedEcosystems = new Set(ecosystems.filter(ecosystem => ecosystem.state !== 'not_served').map(ecosystem => ecosystem.ecosystem))
+  const defaultOverrideEcosystem = (overrideEcosystems.find(ecosystem => servedEcosystems.has(ecosystem.id)) ?? overrideEcosystems[0])?.id || ''
+  // Isolated mode never downloads, and nothing downloads for an instance that
+  // serves no dataset ecosystem; the sync buttons stay disabled then.
+  const canSync = canWrite && !!st?.enabled && syncAvailable(st)
+  const fullCheckLabel = fullCheckTarget?.ecosystem ? ecosystemLabel(fullCheckTarget.ecosystem.ecosystem) : ''
 
   return (
     <div className="space-y-5">
@@ -668,64 +681,64 @@ function BlocklistTab() {
       {st.mode === 'warn' && (
         <Alert variant={"warning"}><AlertDescription>{t('quarantine.blocklist.observe_warning')}</AlertDescription></Alert>
       )}
-      <div className="rounded-md border p-4 flex flex-wrap items-center gap-x-8 gap-y-3"
-           style={{ borderColor: 'var(--border)', background: 'var(--card)' }}>
-        <StatusItem label={t('quarantine.blocklist.mode')}>
-          <Badge variant={st.mode === 'warn' ? 'warning' : 'success'}>
-            {st.mode === 'warn' ? t('quarantine.blocklist.mode_observe') : t('quarantine.blocklist.mode_enforce')}
-          </Badge>
-        </StatusItem>
-        <StatusItem label={t('quarantine.blocklist.entries')}>
-          <span className="text-[22px] font-mono font-[600] tabular-nums">{st?.entry_count ?? 0}</span>
-        </StatusItem>
-        <StatusItem label={t('quarantine.blocklist.last_success')}>
-          <span className="text-[13px] font-mono" style={{ color: st?.last_success_at ? 'var(--foreground)' : 'var(--warn-text)' }}>
-            {st?.last_success_at ? formatTime(st.last_success_at) : st?.last_sync_at ? t('quarantine.blocklist.incomplete') : t('quarantine.blocklist.never')}
-          </span>
-        </StatusItem>
-        <StatusItem label={t('quarantine.blocklist.next_sync')}>
-          <span className="text-[13px] font-mono" style={{ color: 'var(--muted-foreground)' }}>
-            {st?.running
-              ? t('quarantine.blocklist.syncing')
-              : st?.next_sync_at
-                ? formatTime(st.next_sync_at)
-                : '—'}
-          </span>
-        </StatusItem>
-        <StatusItem label={t('quarantine.blocklist.coverage')}>
-          <span className="text-[12px] font-mono" style={{ color: 'var(--muted-foreground)' }}>
-            {(st?.ecosystems ?? []).join(' · ')}
-          </span>
-        </StatusItem>
-        {staleEcosystems.length > 0 && (
-          <StatusItem label={t('quarantine.blocklist.stale_ecosystems')}>
-            <span className="text-[12px] font-mono" style={{ color: 'var(--warn-text)' }}>
-              {staleEcosystems.join(' · ')}
+      <div className="rounded-md border p-4 space-y-3" style={{ borderColor: 'var(--border)', background: 'var(--card)' }}>
+        <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
+          <StatusItem label={t('quarantine.blocklist.mode')}>
+            <Badge variant={st.mode === 'warn' ? 'warning' : 'success'}>
+              {st.mode === 'warn' ? t('quarantine.blocklist.mode_observe') : t('quarantine.blocklist.mode_enforce')}
+            </Badge>
+          </StatusItem>
+          <StatusItem label={t('quarantine.blocklist.entries')}>
+            <span className="text-[22px] font-mono font-[600] tabular-nums">{st.entry_count.toLocaleString(i18n.language)}</span>
+          </StatusItem>
+          <StatusItem label={t('quarantine.blocklist.interval')}>
+            <span className="text-[13px] font-mono">{t('quarantine.blocklist.interval_value', { interval: formatInterval(st.sync_interval_seconds) })}</span>
+          </StatusItem>
+          {st.running && (
+            <StatusItem label={t('quarantine.blocklist.sync')}>
+              <Badge variant="secondary">{t('quarantine.blocklist.running')}</Badge>
+            </StatusItem>
+          )}
+          <StatusItem label={t('quarantine.blocklist.source')}>
+            <span className="break-all text-[12px] font-mono">{st.source || '—'}</span>
+          </StatusItem>
+          <StatusItem label={t('quarantine.blocklist.proxy')}>
+            <span className="break-all text-[12px] font-mono">
+              {!st.proxy_source ? '—' : st.proxy_source === 'direct' ? t('quarantine.blocklist.proxy_none') : st.proxy || '—'}
             </span>
+            {st.proxy_source && st.proxy_source !== 'direct' && (
+              <span className="text-[12px]" style={{ color: 'var(--muted-foreground)' }}>{t(`quarantine.blocklist.proxy_via.${st.proxy_source}`)}</span>
+            )}
           </StatusItem>
+          {canWrite && <div className="grid w-full grid-cols-1 gap-2 min-[400px]:grid-cols-3 sm:ml-auto sm:flex sm:w-auto">
+            <Button className="min-h-[40px] sm:min-h-9" variant="outline" onClick={() => { createM.reset(); setAllVersions(false); setForm({ ecosystem: defaultOverrideEcosystem, package: '', version: '', reason: '' }); setCreateOpen(true) }}>
+              <Icon name="add" size="sm" /> {t('quarantine.blocklist.add_override')}
+            </Button>
+            <Button className="min-h-[40px] sm:min-h-9" variant="outline" disabled={!canSync || pendingSync !== null} onClick={() => { syncM.reset(); setFullCheckTarget({}) }}>
+              <Icon name="rule" size="sm" /> {t('quarantine.blocklist.full_check')}
+            </Button>
+            <Button className="min-h-[40px] sm:min-h-9" onClick={() => requestSync({})} aria-busy={(pendingSync !== null && !pendingSync.ecosystem && !pendingSync.full) || undefined} disabled={!canSync || pendingSync !== null}>
+              <Icon name="sync" size="sm" /> {pendingSync !== null && !pendingSync.ecosystem && !pendingSync.full ? t('quarantine.blocklist.syncing') : t('quarantine.blocklist.sync_now')}
+            </Button>
+          </div>}
+        </div>
+        {st.offline ? (
+          <Alert variant="info"><AlertDescription>{t('quarantine.blocklist.offline_notice')}</AlertDescription></Alert>
+        ) : syncAvailable(st) ? (
+          <p className="text-[12px] leading-5" style={{ color: 'var(--muted-foreground)' }}>{t('quarantine.blocklist.first_use', { interval: formatInterval(st.sync_interval_seconds) })}</p>
+        ) : (
+          <p className="text-[12px] leading-5" style={{ color: 'var(--muted-foreground)' }}>{t('quarantine.blocklist.none_served')}</p>
         )}
-        {noDataEcosystems.length > 0 && (
-          <StatusItem label={t('quarantine.blocklist.no_data_ecosystems')}>
-            <span className="text-[12px] font-mono" style={{ color: 'var(--danger-text)' }}>
-              {noDataEcosystems.join(' · ')}
-            </span>
-          </StatusItem>
-        )}
-        {st?.last_error && (
-          <StatusItem label={t('quarantine.blocklist.last_error')}>
-            <span className="text-[12px]" style={{ color: 'var(--danger-text)' }}>{st.last_error}</span>
-          </StatusItem>
-        )}
-        {canWrite && <div className="grid w-full grid-cols-1 gap-2 min-[400px]:grid-cols-2 sm:ml-auto sm:flex sm:w-auto">
-          <Button className="min-h-[40px] sm:min-h-9" variant="outline" onClick={() => { createM.reset(); setAllVersions(false); setForm({ ecosystem: overrideEcosystems[0]?.id || '', package: '', version: '', reason: '' }); setCreateOpen(true) }}>
-            <Icon name="add" size="sm" /> {t('quarantine.blocklist.add_override')}
-          </Button>
-          <Button className="min-h-[40px] sm:min-h-9" onClick={() => syncM.mutate()} aria-busy={syncM.isPending || undefined} disabled={syncM.isPending || !!st?.running}>
-            <Icon name="sync" size="sm" /> {syncM.isPending || st?.running ? t('quarantine.blocklist.syncing') : t('quarantine.blocklist.sync_now')}
-          </Button>
-        </div>}
-        {syncM.isError && <div className="basis-full"><Alert variant={"destructive"}><AlertDescription>{getApiError(syncM.error).message}</AlertDescription></Alert></div>}
+        {syncM.isError && fullCheckTarget === null && <Alert variant={"destructive"}><AlertDescription>{getApiError(syncM.error).message}</AlertDescription></Alert>}
+        {syncM.isSuccess && <p role="status" className="text-[12px]" style={{ color: 'var(--ok-text)' }}>{t('quarantine.blocklist.requested')}</p>}
       </div>
+      <BlocklistEcosystems
+        ecosystems={ecosystems}
+        canSync={canSync}
+        pending={pendingSync}
+        onSync={ecosystem => requestSync({ ecosystem })}
+        onApplyDeletions={ecosystem => { syncM.reset(); setFullCheckTarget({ ecosystem }) }}
+      />
       </>
           ) : <Empty style={{ minHeight: 160 }}><EmptyHeader><EmptyMedia variant="icon"><Icon name={"gpp_bad"} size="sm" /></EmptyMedia><EmptyTitle>{t('noData')}</EmptyTitle></EmptyHeader></Empty>}
         </div>
@@ -953,6 +966,23 @@ function BlocklistTab() {
           )}
         </DialogContent>
       </Dialog>
+
+      {/* Full check confirmation */}
+      <ConfirmActionDialog
+        open={fullCheckTarget !== null && canWrite}
+        title={fullCheckTarget?.ecosystem ? t('quarantine.blocklist.full_check_title_one', { ecosystem: fullCheckLabel }) : t('quarantine.blocklist.full_check_title')}
+        description={fullCheckTarget?.ecosystem
+          ? t('quarantine.blocklist.full_check_body_one', { ecosystem: fullCheckLabel, count: fullCheckTarget.ecosystem.held_deletions })
+          : t('quarantine.blocklist.full_check_body')}
+        cancelLabel={t('cancel')}
+        confirmLabel={t('quarantine.blocklist.full_check_confirm')}
+        pendingLabel={t('quarantine.blocklist.requesting')}
+        confirmVariant="primary"
+        pending={syncM.isPending}
+        errorMessage={syncM.isError ? getApiError(syncM.error).message : null}
+        onClose={() => { setFullCheckTarget(null); syncM.reset() }}
+        onConfirm={() => requestSync(fullCheckTarget?.ecosystem ? { ecosystem: fullCheckTarget.ecosystem.ecosystem, full: true } : { full: true })}
+      />
     </div>
   )
 }

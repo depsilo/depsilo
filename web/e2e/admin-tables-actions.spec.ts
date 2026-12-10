@@ -5,7 +5,7 @@ import type {
   AdminUpstreamListResponse,
   AuditLogListResponse,
 } from '../src/lib/adminApi.types'
-import { expect, mockAdminApi, test } from './fixtures/admin-api'
+import { blocklistEcosystem, blocklistStatus, expect, mockAdminApi, test } from './fixtures/admin-api'
 
 const populated = {
   'GET /api/v1/admin/logs': {
@@ -403,7 +403,7 @@ test('quarantine uses direct mobile lists and preserves named desktop table regi
       items: [{ id: 2, ecosystem: 'pypi', package: 'trusted', version: '1.0.0', reason: 'reviewed', approved_by: 1, created_at: '2026-07-10T00:00:00Z' }],
       total: 1,
     },
-    'GET /api/v1/admin/blocklist/status': { enabled: true, count: 1, entry_count: 1, last_sync_at: null, last_success_at: null, last_error: '', duration_ms: 0, per_ecosystem: { pypi: 1 }, ecosystems: ['pypi'], running: false, next_sync_at: null },
+    'GET /api/v1/admin/blocklist/status': blocklistStatus({}, [blocklistEcosystem('pypi', { state: 'current', entries: 1, advisories: 1 })]),
     'GET /api/v1/admin/blocklist/overrides': {
       items: [{ id: 4, ecosystem: 'pypi', package: 'false-positive', version: '1.0.0', reason: 'reviewed', created_by: 1, created_at: '2026-07-10T00:00:00Z', expires_at: '2099-07-11T00:00:00Z' }],
     },

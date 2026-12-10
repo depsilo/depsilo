@@ -11,6 +11,8 @@ import type {
   AuditExporterListResponse,
   AuditIntegrityResponse,
   AuditLogListResponse,
+  BlocklistEcosystem,
+  BlocklistStatus,
   CapabilitySummary,
   CompileCacheCredentialList,
   CompileCacheStatusResponse,
@@ -73,6 +75,31 @@ const editableSettings: AdminSettingsResponse['editable'] = [
   'server.log_level', 'cache.max_size_gb', 'cache.metadata_ttl',
   'cache.lru_threshold', 'auth.token_ttl',
 ]
+
+const blocklistDatasetEcosystems = ['npm', 'pypi', 'cargo', 'rubygems', 'composer', 'nuget', 'go', 'maven'] as const
+
+/** One dataset ecosystem as the blocklist status reports it; fields not given read as never synced. */
+export function blocklistEcosystem(ecosystem: string, patch: Partial<BlocklistEcosystem> = {}): BlocklistEcosystem {
+  return {
+    ecosystem, state: 'not_served', layout: 'full', entries: 0, advisories: 0,
+    activated_at: null, imported_at: null, data_as_of: null, checked_at: null, last_full_check_at: null, next_check_at: null,
+    last_error: '', held_deletions: 0, bytes_last_run: 0, bytes_total: 0,
+    ...patch,
+  }
+}
+
+/** An enabled blocklist status listing all eight dataset ecosystems; one not given is not served. */
+export function blocklistStatus(patch: Partial<BlocklistStatus> = {}, rows: BlocklistEcosystem[] = []): BlocklistStatus & { enabled: true } {
+  const ecosystems = blocklistDatasetEcosystems.map(name => rows.find(row => row.ecosystem === name) ?? blocklistEcosystem(name))
+  return {
+    mode: 'block', offline: false, source: 'https://osv-vulnerabilities.storage.googleapis.com',
+    proxy_source: 'direct', running: false, sync_interval_seconds: 3600,
+    entry_count: ecosystems.reduce((sum, row) => sum + row.entries, 0),
+    ecosystems,
+    ...patch,
+    enabled: true,
+  }
+}
 
 const existingAdminApiDefaults: Record<string, JsonValue> = {
   'GET /ready': { status: 'ready', version: 'dev', checks: { database: 'ready', storage: 'ready' } },
@@ -224,7 +251,7 @@ const existingAdminApiDefaults: Record<string, JsonValue> = {
   'GET /api/v1/admin/bandwidth': { summary: {}, daily: [], by_ecosystem: [], top_packages: [], by_upstream: [] },
   'GET /api/v1/admin/quarantine/events': { items: [], total: 0 },
   'GET /api/v1/admin/quarantine/approvals': { items: [], total: 0 },
-  'GET /api/v1/admin/blocklist/status': { enabled: true, count: 0 },
+  'GET /api/v1/admin/blocklist/status': blocklistStatus({}, [blocklistEcosystem('npm', { state: 'waiting' }), blocklistEcosystem('pypi', { state: 'waiting' })]),
   'GET /api/v1/admin/blocklist/overrides': { items: [] },
   'GET /api/v1/admin/cache/transfers': { items: [], limit: 64 },
   'GET /api/v1/admin/cache/distribution': { total_size: 0, max_size: 1, by_type: [], top_packages: [] },

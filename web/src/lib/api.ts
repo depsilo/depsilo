@@ -91,6 +91,7 @@ import type {
   BlocklistOverridesResponse,
   BlocklistRevokeOverrideResponse,
   BlocklistStatusResponse,
+  BlocklistSyncRequest,
   BlocklistSyncResponse,
   CreatedMalwareOverride,
   RefreshResponse,
@@ -316,7 +317,8 @@ export const adminApi = {
 
   // Known-malicious blocklist (open-source, DIRECTION Task 2)
   getBlocklistStatus: (options: ApiGetOptions = {}) => api.get<BlocklistStatusResponse>('/admin/blocklist/status', options),
-  triggerBlocklistSync: () => api.post<BlocklistSyncResponse>('/admin/blocklist/sync'),
+  /** Checks one served ecosystem, or every one, now; full also reads the whole change feed. */
+  triggerBlocklistSync: (body: BlocklistSyncRequest = {}) => api.post<BlocklistSyncResponse>('/admin/blocklist/sync', body),
   listBlocklistOverrides: (options: ApiGetOptions = {}) => api.get<BlocklistOverridesResponse>('/admin/blocklist/overrides', options),
   createBlocklistOverride: (data: { ecosystem: string; package: string; version: string; reason: string }) =>
     api.post<CreatedMalwareOverride>('/admin/blocklist/overrides', data),

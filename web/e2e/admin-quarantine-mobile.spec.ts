@@ -2,6 +2,8 @@ import AxeBuilder from '@axe-core/playwright'
 import type { Request } from '@playwright/test'
 
 import {
+  blocklistEcosystem,
+  blocklistStatus,
   expect,
   mockAdminApi,
   setUiPreferences,
@@ -42,18 +44,17 @@ test('quarantine mobile lists keep decision context and available actions visibl
       }],
       total: 1,
     },
-    'GET /api/v1/admin/blocklist/status': {
-      enabled: true,
-      entry_count: 42,
-      last_sync_at: '2026-07-29T08:00:00Z',
-      last_success_at: '2026-07-29T08:00:00Z',
-      last_error: '',
-      duration_ms: 120,
-      per_ecosystem: { npm: 42 },
-      ecosystems: ['npm'],
-      running: false,
-      next_sync_at: '2026-07-29T09:00:00Z',
-    },
+    'GET /api/v1/admin/blocklist/status': blocklistStatus({}, [
+      blocklistEcosystem('npm', {
+        state: 'current', entries: 42, advisories: 40, activated_at: '2026-07-29T07:00:00Z', imported_at: '2026-07-29T07:05:00Z',
+        data_as_of: '2026-07-29T07:48:00Z', checked_at: '2026-07-29T08:00:00Z', next_check_at: '2026-07-29T09:00:00Z',
+        bytes_last_run: 312, bytes_total: 196_634_293,
+      }),
+      blocklistEcosystem('cargo', {
+        state: 'failing', activated_at: '2026-07-29T07:00:00Z', last_error: 'GET https://osv-vulnerabilities.storage.googleapis.com/crates.io/all.zip: dial tcp: lookup osv-vulnerabilities.storage.googleapis.com: i/o timeout',
+        error_kind: 'dns', next_check_at: '2026-07-29T08:15:00Z',
+      }),
+    ]),
     'GET /api/v1/admin/blocklist/overrides': {
       items: [{
         id: 3,
@@ -93,6 +94,11 @@ test('quarantine mobile lists keep decision context and available actions visibl
   await revokeDialog.getByRole('button', { name: 'Cancel' }).click()
 
   await page.getByRole('combobox', { name: /拦截视图|Blocking view/ }).selectOption('blocklist')
+  const ecosystemList = page.locator('[data-blocklist-mobile-list]')
+  await expect(ecosystemList).toBeVisible()
+  await expect(ecosystemList.locator('[data-blocklist-ecosystem="npm"]')).toContainText('Current')
+  await expect(ecosystemList.locator('[data-blocklist-failure="cargo"]')).toContainText('mainland China')
+  await expect(ecosystemList.getByRole('button', { name: 'Retry now: Cargo' })).toBeVisible()
   const overrideList = page.locator('[data-quarantine-mobile-list="overrides"]')
   await expect(overrideList).toBeVisible()
   await expect(overrideList.getByText('confirmed-false-positive-with-a-long-package-name', { exact: true })).toBeVisible()

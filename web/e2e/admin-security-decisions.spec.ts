@@ -1,4 +1,4 @@
-import { expect, mockAdminApi, test } from './fixtures/admin-api'
+import { blocklistEcosystem, blocklistStatus, expect, mockAdminApi, test } from './fixtures/admin-api'
 import type { Request } from '@playwright/test'
 
 const advisory = {
@@ -104,7 +104,7 @@ test('quarantine filters survive reload and readonly users can inspect evidence 
 test('malware override requires an explicit version or deliberate all-version scope', async ({ page }) => {
   let submitted: unknown
   await mockAdminApi(page, {
-    'GET /api/v1/admin/blocklist/status': { enabled: true, mode: 'block', entry_count: 5, ecosystems: ['pypi'], last_success_at: '2026-10-20T00:00:00Z' },
+    'GET /api/v1/admin/blocklist/status': blocklistStatus({}, [blocklistEcosystem('pypi', { state: 'current', entries: 5, advisories: 5, imported_at: '2026-10-20T00:00:00Z', checked_at: '2026-10-20T00:00:00Z' })]),
     'POST /api/v1/admin/blocklist/overrides': (request: Request) => { submitted = request.postDataJSON(); return { ...request.postDataJSON(), id: 4, created_at: '2026-10-22T00:00:00Z', expires_at: '2026-10-23T00:00:00Z' } },
   })
   await page.goto('/admin/quarantine?tab=blocklist')
@@ -152,24 +152,28 @@ test('mobile rule review preserves filters, complete reasons, and explicit delet
   await expect.poll(() => deleted).toBe(true)
 })
 
-test('malware blocklist separates ecosystems that kept their last good data from ones with no data yet', async ({ page }) => {
+test('malware blocklist separates ecosystems that keep their last data from ones with no data yet', async ({ page }) => {
   await mockAdminApi(page, {
-    'GET /api/v1/admin/blocklist/status': {
-      enabled: true, mode: 'block', entry_count: 5, ecosystems: ['npm', 'pypi', 'maven'],
-      last_sync_at: '2026-10-21T00:00:00Z', last_success_at: null,
-      last_error: 'maven: fetch Maven/all.zip: HTTP 404; pypi: fetch PyPI/all.zip: timeout',
-      ecosystem_sync: {
-        npm: { last_success_at: '2026-10-21T00:00:00Z', last_error: '' },
-        pypi: { last_success_at: '2026-10-20T00:00:00Z', last_error: 'fetch PyPI/all.zip: timeout' },
-        maven: { last_success_at: null, last_error: 'fetch Maven/all.zip: HTTP 404' },
-      },
-    },
+    'GET /api/v1/admin/blocklist/status': blocklistStatus({ proxy_source: 'egress', proxy: 'http://127.0.0.1:7890' }, [
+      blocklistEcosystem('npm', { state: 'current', entries: 5, advisories: 5, imported_at: '2026-10-21T00:00:00Z', checked_at: '2026-10-21T00:00:00Z' }),
+      blocklistEcosystem('pypi', {
+        state: 'failing', entries: 3, advisories: 3, imported_at: '2026-10-20T00:00:00Z', checked_at: '2026-10-20T00:00:00Z',
+        last_error: 'GET https://osv-vulnerabilities.storage.googleapis.com/PyPI/modified_id.csv: idle timeout', error_kind: 'timeout',
+      }),
+      blocklistEcosystem('maven', {
+        state: 'failing', activated_at: '2026-10-21T00:00:00Z',
+        last_error: 'GET https://mirror.example/Maven/modified_id.csv: HTTP 404', error_kind: 'missing_layout', http_status: 404,
+      }),
+    ]),
   })
   await page.goto('/admin/quarantine?tab=blocklist')
-  await expect(page.getByText('尚未完整同步')).toBeVisible()
-  await expect(page.getByText('沿用上次数据')).toBeVisible()
-  await expect(page.getByText('pypi', { exact: true })).toBeVisible()
-  await expect(page.getByText('尚无数据')).toBeVisible()
-  await expect(page.getByText('maven', { exact: true })).toBeVisible()
-  await expect(page.getByText('maven: fetch Maven/all.zip: HTTP 404; pypi: fetch PyPI/all.zip: timeout')).toBeVisible()
+  await expect(page.getByText('http://127.0.0.1:7890')).toBeVisible()
+  await expect(page.getByText('来自 [egress] upstream_proxy')).toBeVisible()
+  const table = page.getByRole('region', { name: '恶意封锁生态表格' })
+  await expect(table.locator('[data-blocklist-ecosystem="pypi"]')).toContainText('继续以已有数据拦截')
+  await expect(table.locator('[data-blocklist-ecosystem="maven"]')).toContainText('尚无数据，不拦截任何包')
+  await expect(table.locator('[data-blocklist-failure="pypi"]')).toContainText('中国大陆')
+  await expect(table.locator('[data-blocklist-failure="pypi"]')).toContainText('PyPI/modified_id.csv: idle timeout')
+  await expect(table.locator('[data-blocklist-failure="maven"]')).toContainText('{Eco}/modified_id.csv')
+  await expect(table.locator('[data-blocklist-failure="npm"]')).toHaveCount(0)
 })
