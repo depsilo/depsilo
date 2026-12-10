@@ -256,35 +256,64 @@ var schemaMigrations = []schemaMigration{
 	{version: baselineVersion, name: baselineName, apply: migrateBaseline},
 }
 
-// errPreBaselineDatabase refuses a database created before the schema
-// baseline: the earlier migrations were squashed into it while Depsilo had no
-// users to migrate.
-var errPreBaselineDatabase = errors.New("this database was created by a Depsilo release before the current schema baseline, and its upgrade path was removed; start from an empty state directory")
+// ErrPreBaselineDatabase marks a database created before the schema baseline:
+// the earlier migrations were squashed into it while Depsilo had no users to
+// migrate, so no release from the baseline on can upgrade it.
+var ErrPreBaselineDatabase = errors.New("database created before the current schema baseline")
+
+// preBaselineDatabaseError names the refused file and the guide section that
+// explains the way forward.
+type preBaselineDatabaseError struct{ path string }
+
+func (e preBaselineDatabaseError) Error() string {
+	database := "this database"
+	if e.path != "" {
+		database = "the database at " + e.path
+	}
+	return database + " was created by a Depsilo release before the current schema baseline, and its upgrade path was removed; " +
+		"start from an empty state directory, as the Upgrade section of the deployment guide describes: docs/deployment.md#upgrade"
+}
+
+func (e preBaselineDatabaseError) Unwrap() error { return ErrPreBaselineDatabase }
+
+// NewerSchemaError refuses a database that a newer binary migrated.
+type NewerSchemaError struct {
+	Recorded int
+}
+
+func (e *NewerSchemaError) Error() string {
+	return fmt.Sprintf("database schema version %d is newer than this binary supports (%d); upgrade Depsilo instead of downgrading the database",
+		e.Recorded, CurrentSchemaVersion)
+}
+
+// databaseFile names the file behind database, or returns "" for an
+// in-memory database and when SQLite cannot say.
+func databaseFile(database *gorm.DB) string {
+	var attached []struct {
+		Name string
+		File string
+	}
+	if err := database.Raw("PRAGMA database_list").Scan(&attached).Error; err != nil {
+		return ""
+	}
+	for _, entry := range attached {
+		if entry.Name == "main" {
+			return entry.File
+		}
+	}
+	return ""
+}
 
 // AutoMigrate applies each numbered schema migration exactly once, starting
 // with the baseline on a new database. A database created before the baseline,
 // or written by a newer binary, is refused instead of being changed.
 func AutoMigrate(database *gorm.DB) error {
-	var existingTables int64
-	if err := database.Raw("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> ?", schemaMigrationRecord{}.TableName()).Scan(&existingTables).Error; err != nil {
-		return fmt.Errorf("inspect initial database: %w", err)
-	}
-	if err := database.AutoMigrate(&schemaMigrationRecord{}); err != nil {
-		return fmt.Errorf("create schema migration ledger: %w", err)
-	}
-	current, err := RecordedSchemaVersion(database)
+	current, err := CheckSchemaVersion(database)
 	if err != nil {
 		return err
 	}
-	if current == 0 && existingTables > 0 {
-		return errPreBaselineDatabase
-	}
-	if current > CurrentSchemaVersion {
-		return fmt.Errorf(
-			"database schema version %d is newer than this binary supports (%d); upgrade Depsilo instead of downgrading the database",
-			current,
-			CurrentSchemaVersion,
-		)
+	if err := database.AutoMigrate(&schemaMigrationRecord{}); err != nil {
+		return fmt.Errorf("create schema migration ledger: %w", err)
 	}
 
 	for _, migration := range schemaMigrations {
@@ -302,6 +331,32 @@ func AutoMigrate(database *gorm.DB) error {
 		current = migration.version
 	}
 	return nil
+}
+
+// CheckSchemaVersion reports the schema version recorded in database without
+// creating or changing anything, and refuses a database this binary cannot
+// migrate: one created before the schema baseline (ErrPreBaselineDatabase)
+// and one a newer binary migrated (*NewerSchemaError). A database without any
+// table reports zero, the version of a new database; an older version from
+// the baseline on is what the next AutoMigrate upgrades.
+func CheckSchemaVersion(database *gorm.DB) (int, error) {
+	current, err := RecordedSchemaVersion(database)
+	if err != nil {
+		return 0, err
+	}
+	if current == 0 {
+		var existingTables int64
+		if err := database.Raw("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> ?", schemaMigrationRecord{}.TableName()).Scan(&existingTables).Error; err != nil {
+			return 0, fmt.Errorf("inspect initial database: %w", err)
+		}
+		if existingTables > 0 {
+			return 0, preBaselineDatabaseError{path: databaseFile(database)}
+		}
+	}
+	if current > CurrentSchemaVersion {
+		return current, &NewerSchemaError{Recorded: current}
+	}
+	return current, nil
 }
 
 // RecordedSchemaVersion reports the newest migration recorded in the
@@ -331,7 +386,7 @@ func RecordedSchemaVersion(database *gorm.DB) (int, error) {
 		return 0, fmt.Errorf("read database schema baseline: %w", err)
 	}
 	if baseline.Version != baselineVersion || baseline.Name != baselineName {
-		return 0, errPreBaselineDatabase
+		return 0, preBaselineDatabaseError{path: databaseFile(database)}
 	}
 	return current, nil
 }

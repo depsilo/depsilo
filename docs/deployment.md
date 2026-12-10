@@ -2222,10 +2222,10 @@ made after that backup are lost.
 **Releases before the schema baseline.** There is no upgrade path from 0.15.0
 or an earlier release: the database schema restarts from a baseline dated
 2026-12, and a database an earlier release created is refused. Depsilo stops
-at startup, and the error contains:
+at startup with an error that names the database file:
 
 ```text
-this database was created by a Depsilo release before the current schema baseline, and its upgrade path was removed; start from an empty state directory
+the database at <path> was created by a Depsilo release before the current schema baseline, and its upgrade path was removed; start from an empty state directory, as the Upgrade section of the deployment guide describes: docs/deployment.md#upgrade
 ```
 
 Start the new version on an empty state directory or volume and complete

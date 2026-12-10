@@ -104,13 +104,45 @@ func TestAutoMigrateRefusesDatabasesFromBeforeTheBaseline(t *testing.T) {
 			if err := seed(database); err != nil {
 				t.Fatal(err)
 			}
-			if err := AutoMigrate(database); !errors.Is(err, errPreBaselineDatabase) {
+			hadLedger := database.Migrator().HasTable(&schemaMigrationRecord{})
+			err := AutoMigrate(database)
+			if !errors.Is(err, ErrPreBaselineDatabase) {
 				t.Fatalf("AutoMigrate error = %v, want the pre-baseline refusal", err)
+			}
+			// The operator learns which file to move aside and where the
+			// way forward is described.
+			for _, want := range []string{"the database at ", string(filepath.Separator) + "depsilo.db was created by a Depsilo release before the current schema baseline",
+				"start from an empty state directory", "docs/deployment.md#upgrade"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error %q does not contain %q", err, want)
+				}
 			}
 			if database.Migrator().HasTable("users") {
 				t.Fatal("a refused database received the baseline schema")
 			}
+			if !hadLedger && database.Migrator().HasTable(&schemaMigrationRecord{}) {
+				t.Fatal("a refused database received a migration ledger")
+			}
+			if _, checkErr := CheckSchemaVersion(database); !errors.Is(checkErr, ErrPreBaselineDatabase) {
+				t.Fatalf("CheckSchemaVersion error = %v, want the pre-baseline refusal", checkErr)
+			}
 		})
+	}
+}
+
+func TestCheckSchemaVersionAcceptsNewAndBaselineDatabases(t *testing.T) {
+	database := openTestDatabase(t)
+	if version, err := CheckSchemaVersion(database); err != nil || version != 0 {
+		t.Fatalf("CheckSchemaVersion on an empty database = %d, %v; want 0, nil", version, err)
+	}
+	if database.Migrator().HasTable(&schemaMigrationRecord{}) {
+		t.Fatal("checking the schema version created the migration ledger")
+	}
+	if err := AutoMigrate(database); err != nil {
+		t.Fatal(err)
+	}
+	if version, err := CheckSchemaVersion(database); err != nil || version != CurrentSchemaVersion {
+		t.Fatalf("CheckSchemaVersion after AutoMigrate = %d, %v; want %d, nil", version, err, CurrentSchemaVersion)
 	}
 }
 
@@ -126,6 +158,10 @@ func TestAutoMigrateRejectsDatabaseFromNewerBinary(t *testing.T) {
 	err := AutoMigrate(database)
 	if err == nil || !strings.Contains(err.Error(), "newer than this binary supports") {
 		t.Fatalf("AutoMigrate error = %v, want actionable downgrade refusal", err)
+	}
+	var newerErr *NewerSchemaError
+	if !errors.As(err, &newerErr) || newerErr.Recorded != CurrentSchemaVersion+1 {
+		t.Fatalf("AutoMigrate error = %#v, want a NewerSchemaError for version %d", err, CurrentSchemaVersion+1)
 	}
 }
 
