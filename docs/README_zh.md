@@ -177,6 +177,12 @@ lockfile 是对着其他源生成的 Node 项目，需要先对 lockfile 做[一
 
 完整能力边界见[产品说明](../PRODUCT.md)。
 
+## 项目状态
+
+Depsilo 尚未发布 1.0。从 0.16.0 起，升级会保留数据：数据库在原地迁移，配置文件和
+HTTP API 的变更会提前一个版本公告，详见[兼容性策略](compatibility.md)。0.16.0
+之前的版本无法原地升级，请用空的状态目录启动 0.16.0。升级前请先运行 `depsilo backup`。
+
 ## 接下来做什么
 
 | 目标 | 指南 |
@@ -192,6 +198,12 @@ lockfile 是对着其他源生成的 Node 项目，需要先对 lockfile 做[一
 
 运维、API 和架构文档见[文档地图](README.md)；版本变化见[更新日志](../CHANGELOG.md)。
 
+## 反馈
+
+报告问题、请求支持新的生态或客户端，请填写 [Issue 表单](https://github.com/depsilo/depsilo/issues/new/choose)。
+提问、分享使用效果或提出想法，请到 [Discussions](https://github.com/depsilo/depsilo/discussions)。
+安全漏洞请按 [SECURITY.md](../SECURITY.md) 的说明私下报告。
+
 ## 参与贡献
 
 从[开发快速开始](development/quick-start.md)和[贡献指南](../CONTRIBUTING.md)开始。
@@ -199,4 +211,5 @@ lockfile 是对着其他源生成的 Node 项目，需要先对 lockfile 做[一
 
 ## 许可证
 
-[MIT](../LICENSE)。本 README 描述当前 `master` 分支；使用已发布版本时，请以该版本附带的文档为准。
+[MIT](../LICENSE)。本 README 描述当前 `master` 分支；使用已发布版本时，请阅读该版本标签下的文档，例如
+`https://github.com/depsilo/depsilo/tree/v0.16.0/docs`。

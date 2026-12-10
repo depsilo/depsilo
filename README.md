@@ -18,7 +18,7 @@ managers; only the download address changes.
 
 [Quick start](#quick-start) &bull;
 [Documentation](docs/README.md) &bull;
-[Website](https://depsilo.com) &bull;
+[Website](https://depsilo.com/en/) &bull;
 [中文](docs/README_zh.md)
 
 </div>
@@ -213,6 +213,15 @@ installs go through Depsilo.
 
 See [product scope](PRODUCT.md) for the full capability boundaries.
 
+## Project status
+
+Depsilo is pre-1.0. From 0.16.0, an upgrade keeps your data: the database
+migrates in place, and changes to the configuration file and the HTTP API
+are announced a release ahead, as the
+[compatibility policy](docs/compatibility.md) describes. Releases before
+0.16.0 cannot be upgraded in place; start 0.16.0 with an empty state
+directory. Run `depsilo backup` before an upgrade.
+
 ## Find the next step
 
 | I want to… | Guide |
@@ -229,6 +238,14 @@ See [product scope](PRODUCT.md) for the full capability boundaries.
 Browse the [documentation map](docs/README.md) for operations, APIs, and
 architecture, or the [changelog](CHANGELOG.md) for release history.
 
+## Feedback
+
+Report a problem or ask for an ecosystem or client through an
+[issue form](https://github.com/depsilo/depsilo/issues/new/choose). Ask
+questions, share your results or suggest ideas in
+[Discussions](https://github.com/depsilo/depsilo/discussions). Report a
+vulnerability privately, as [SECURITY.md](SECURITY.md) describes.
+
 ## Contributing
 
 Start with the [development quick start](docs/development/quick-start.md) and
@@ -237,4 +254,5 @@ Start with the [development quick start](docs/development/quick-start.md) and
 ## License
 
 [MIT](LICENSE). This README describes the current `master` branch; for an
-installed release, use the documentation bundled with that version.
+installed release, read the documentation at that release's tag, for example
+`https://github.com/depsilo/depsilo/tree/v0.16.0/docs`.

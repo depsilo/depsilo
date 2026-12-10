@@ -4,10 +4,14 @@
 > exit criterion 6. This file is the authority for what Depsilo promises to
 > keep working, for how long, and how a removal is announced.
 
-**Status: not in force yet.** Depsilo has no production users, and the
-surfaces below are not stable: any release may change them without the
-deprecation window. Each change is still listed in the changelog with what to
-do. The release that puts this policy in force says so in its release notes.
+**Status: in force from 0.16.0.** 0.16.0 is the last release that resets
+these surfaces without notice: it removes the upgrade path from 0.15.0 and
+earlier, and it removed configuration keys and API fields without a
+deprecation window. From 0.16.0 on, the surfaces below follow this policy:
+the database upgrades in place through numbered migrations from the 2026-12
+schema baseline, and the HTTP API and the configuration file change only
+after the [deprecation window](#deprecation-window). Changes made before
+0.16.0 are listed in the changelog with what to do.
 
 ## What this covers
 

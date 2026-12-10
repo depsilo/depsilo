@@ -2,8 +2,9 @@
 
 Choose a container or binary installation. A first run needs no repository
 checkout, configuration file, or database and cache environment variables.
-This guide follows the current branch; when operating a tagged release, use
-the documentation bundled with that release.
+This guide follows the current branch; when operating a tagged release, read
+this guide at that release's tag, for example
+`https://github.com/depsilo/depsilo/blob/v0.16.0/docs/deployment.md`.
 
 Depsilo keeps a zero-config installation under one state root. Persist that
 root in every deployment; S3 can move object data elsewhere, but the generated
