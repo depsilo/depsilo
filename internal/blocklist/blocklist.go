@@ -43,17 +43,24 @@ type Config struct {
 	// break the proxy.
 	Enabled *bool `mapstructure:"enabled"`
 
-	// SyncInterval between dataset refreshes. Default 6h.
+	// SyncInterval is how often each activated ecosystem checks its change
+	// feed. Default 1h, at least MinSyncInterval.
 	SyncInterval string `mapstructure:"sync_interval"`
 
-	// MirrorURL is the OSV bulk-data base. Default is the official
-	// bucket; operators behind restricted egress point this at an
-	// internal mirror.
+	// MirrorURL is the OSV data base. Default is the official bucket;
+	// operators behind restricted egress point this at an internal mirror,
+	// which serves OSV's per-ecosystem layout: {Ecosystem}/modified_id.csv
+	// (the change feed), {Ecosystem}/{ID}.json (one record) and
+	// {Ecosystem}/all.zip (every record). Without the feed an ecosystem is
+	// checked through its archive and never deletes; without the archive
+	// its first import fetches every record.
 	MirrorURL string `mapstructure:"mirror_url"`
 
-	// Proxy is an optional HTTP(S) proxy for the sync fetches —
-	// storage.googleapis.com is unreachable from mainland China
-	// without one.
+	// Proxy is the sync's own HTTP(S) proxy. Without it, [egress]
+	// upstream_proxy carries the sync when it is set (its no_proxy answers
+	// are final), then HTTPS_PROXY/HTTP_PROXY/NO_PROXY; otherwise the sync
+	// connects directly. storage.googleapis.com is unreachable from
+	// mainland China without a proxy or a mirror.
 	Proxy string `mapstructure:"proxy"`
 
 	// Mode controls whether a known-malicious match blocks (default)
@@ -67,8 +74,58 @@ func (c Config) IsEnabled() bool { return c.Enabled == nil || *c.Enabled }
 // DefaultMirrorURL is the official OSV bulk-data bucket.
 const DefaultMirrorURL = "https://osv-vulnerabilities.storage.googleapis.com"
 
-// DefaultSyncInterval between refreshes.
-const DefaultSyncInterval = 6 * time.Hour
+// DefaultSyncInterval is how often an activated ecosystem checks its change
+// feed: an unchanged feed costs one conditional request of about 0.3 KB.
+const DefaultSyncInterval = time.Hour
+
+// MinSyncInterval is the shortest sync_interval. The source's edge cache
+// keeps an object for up to an hour, so checking more often gains little.
+const MinSyncInterval = 15 * time.Minute
+
+const (
+	// fullCheckEvery is how often the whole change feed is read, which
+	// finds advisories that left the dataset.
+	fullCheckEvery = 7 * 24 * time.Hour
+	// feedOverlap is how far before the cursor a head check keeps reading,
+	// for changes that reached the feed late.
+	feedOverlap = 24 * time.Hour
+	// parserVersion changes when parsing an advisory changes; every
+	// activated ecosystem then streams its archive's block again.
+	parserVersion = 1
+	// recordWorkers fetch records concurrently, each request bounded by
+	// recordTimeout.
+	recordWorkers = 8
+	recordTimeout = 60 * time.Second
+	// idleTimeout ends a body that delivers no byte for this long.
+	idleTimeout = 2 * time.Minute
+	// bulkChunkMin and bulkChunkMax bound one Range request of the
+	// archive, and feedChunkMin and feedChunkMax one of the change feed.
+	bulkChunkMin = 256 << 10
+	bulkChunkMax = 8 << 20
+	feedChunkMin = 4 << 10
+	feedChunkMax = 1 << 20
+	// memberMaxBytes bounds one decompressed advisory.
+	memberMaxBytes = 8 << 20
+	// A full check deletes at most max(deletionCapMin, deletionCapFraction
+	// of the advisories with rows) unless an operator asked for it.
+	deletionCapMin      = 100
+	deletionCapFraction = 0.01
+	// archiveCostFactor: when the pending records would cost more than this
+	// share of the archive's block, the block is streamed instead.
+	archiveCostFactor = 0.7
+	// importSlice bounds one stretch of import work, so the checks of other
+	// ecosystems are never starved.
+	importSlice = 10 * time.Minute
+	// archiveOnlyCheckEvery is how often a source without a change feed is
+	// checked.
+	archiveOnlyCheckEvery = 24 * time.Hour
+	// unresolvedRuns is how many runs an unresolved record holds the
+	// cursor.
+	unresolvedRuns = 3
+)
+
+// osvName is the dataset's directory for an ecosystem.
+func osvName(ecosystem string) string { return ecosystemcatalog.OSVNameFor(ecosystem) }
 
 // SyncedEcosystems returns the depsilo ecosystem names the dataset
 // covers, in stable order (for status displays and tests).
@@ -79,6 +136,27 @@ func SyncedEcosystems() []string {
 		names = append(names, definition.Name)
 	}
 	return names
+}
+
+// ServedEcosystems returns the dataset ecosystems this instance serves, in
+// SyncedEcosystems order: the active adapters that have a dataset, plus pypi
+// when extra indexes exist, because every extra:* index canonicalizes to
+// pypi. The active set is fixed until restart.
+func ServedEcosystems(active []string, extraIndexes bool) []string {
+	activeSet := make(map[string]bool, len(active))
+	for _, ecosystem := range active {
+		activeSet[CanonicalEcosystem(ecosystem)] = true
+	}
+	if extraIndexes {
+		activeSet["pypi"] = true
+	}
+	served := make([]string, 0, len(activeSet))
+	for _, ecosystem := range SyncedEcosystems() {
+		if activeSet[ecosystem] {
+			served = append(served, ecosystem)
+		}
+	}
+	return served
 }
 
 // NormalizeName maps a valid package name through the same ecosystem dialect

@@ -3,7 +3,6 @@ package blocklist
 import (
 	"archive/zip"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -304,7 +303,6 @@ func (s *Syncer) fetchEcosystem(ctx context.Context, eco string) ([]db.Malicious
 	}
 	defer zr.Close()
 
-	importedAt := s.now()
 	var rows []db.MaliciousPackage
 	malformed := 0
 	for _, f := range zr.File {
@@ -315,7 +313,8 @@ func (s *Syncer) fetchEcosystem(ctx context.Context, eco string) ([]db.Malicious
 		if err != nil {
 			return nil, malformed, fmt.Errorf("open %s: %w", f.Name, err)
 		}
-		entryRows, err := parseAdvisory(rc, eco, osvName, importedAt)
+		parsed, err := parseAdvisory(rc, eco, osvName)
+		entryRows := parsed.Rows
 		rc.Close()
 		if err != nil {
 			// One malformed advisory shouldn't unprotect the rest of
@@ -345,145 +344,4 @@ func baseName(p string) string {
 		return p[i+1:]
 	}
 	return p
-}
-
-// osvAdvisory is the narrow slice of the OSV schema the importer
-// needs. https://ossf.github.io/osv-schema/
-type osvAdvisory struct {
-	ID        string     `json:"id"`
-	Summary   string     `json:"summary"`
-	Aliases   []string   `json:"aliases"`
-	Modified  time.Time  `json:"modified"`
-	Withdrawn *time.Time `json:"withdrawn"`
-	Affected  []struct {
-		Package struct {
-			Ecosystem string `json:"ecosystem"`
-			Name      string `json:"name"`
-		} `json:"package"`
-		Versions []string   `json:"versions"`
-		Ranges   []osvRange `json:"ranges"`
-	} `json:"affected"`
-}
-
-type osvRange struct {
-	Type   string `json:"type"`
-	Events []struct {
-		Introduced   string `json:"introduced"`
-		Fixed        string `json:"fixed"`
-		LastAffected string `json:"last_affected"`
-	} `json:"events"`
-}
-
-// parseAdvisory converts one MAL advisory into rows for the given
-// ecosystem. One advisory can affect several packages (typosquat
-// campaigns); each affected package becomes its own row.
-func parseAdvisory(r io.Reader, eco, osvName string, importedAt time.Time) ([]db.MaliciousPackage, error) {
-	var adv osvAdvisory
-	if err := json.NewDecoder(r).Decode(&adv); err != nil {
-		return nil, err
-	}
-
-	// A withdrawn advisory is the dataset itself saying "false
-	// positive, disregard" — importing it as an active block would
-	// hard-451 a vindicated package (v0.8.0 review finding: a
-	// withdrawn fastapi advisory exists in the live dataset).
-	if adv.Withdrawn != nil && !adv.Withdrawn.IsZero() {
-		return nil, nil
-	}
-
-	summary := adv.Summary
-	if len(summary) > 500 {
-		summary = summary[:500]
-	}
-	aliases := strings.Join(adv.Aliases, ",")
-	if len(aliases) > 500 {
-		aliases = aliases[:500]
-	}
-
-	var rows []db.MaliciousPackage
-	for _, aff := range adv.Affected {
-		// The per-ecosystem archive should only contain its own
-		// entries, but one advisory can span ecosystems — keep only
-		// the sections for the archive we're importing. OSV ecosystem
-		// values can carry suffixes ("Maven:https://…"), so match on
-		// the base token.
-		affEco := aff.Package.Ecosystem
-		if i := strings.IndexByte(affEco, ':'); i >= 0 {
-			affEco = affEco[:i]
-		}
-		if !strings.EqualFold(affEco, osvName) {
-			continue
-		}
-
-		var versions string // empty = every version is malicious
-		switch {
-		case len(aff.Versions) > 0 && !coversAllVersions(aff.Ranges):
-			normalizedVersions := make([]string, 0, len(aff.Versions))
-			for _, version := range aff.Versions {
-				normalized, err := normalizeVersionStrict(eco, version)
-				if err != nil {
-					return nil, fmt.Errorf("advisory %s package %q has invalid %s version %q: %w", adv.ID, aff.Package.Name, eco, version, err)
-				}
-				normalizedVersions = append(normalizedVersions, normalized)
-			}
-			b, err := json.Marshal(normalizedVersions)
-			if err != nil {
-				return nil, err
-			}
-			versions = string(b)
-		case coversAllVersions(aff.Ranges):
-			versions = ""
-		default:
-			// Bounded range (a fixed / last_affected event) with no
-			// explicit version enumeration. Without semver-range
-			// evaluation (out of scope) we cannot tell which versions
-			// are affected — and treating the row as all-versions
-			// hard-blocks packages that were compromised and FIXED
-			// (v0.8.0 review found real casualties in the live npm
-			// dataset: fsevents, @solana/web3.js). Skipping is the
-			// safe direction; the compromised window is years past
-			// the min-release-age horizon anyway.
-			zap.L().Debug("blocklist: skipping bounded-range advisory without version list",
-				zap.String("id", adv.ID), zap.String("package", aff.Package.Name))
-			continue
-		}
-
-		packageName, err := normalizeNameStrict(eco, aff.Package.Name)
-		if err != nil {
-			return nil, fmt.Errorf("advisory %s has invalid %s package identity %q: %w", adv.ID, eco, aff.Package.Name, err)
-		}
-		rows = append(rows, db.MaliciousPackage{
-			SourceID:  adv.ID,
-			Ecosystem: eco,
-			Package:   packageName,
-			Versions:  versions,
-			Aliases:   aliases,
-			Summary:   summary,
-		})
-	}
-	return rows, nil
-}
-
-// coversAllVersions reports whether any range says "introduced at 0,
-// never bounded" — the dataset's idiom for "the package itself is the
-// attack, every version counts." A fixed OR last_affected event bounds
-// the range (the advisory itself says later versions are clean), so
-// bounded ranges never count as all-versions.
-func coversAllVersions(ranges []osvRange) bool {
-	for _, r := range ranges {
-		introducedZero := false
-		bounded := false
-		for _, e := range r.Events {
-			if e.Introduced == "0" {
-				introducedZero = true
-			}
-			if e.Fixed != "" || e.LastAffected != "" {
-				bounded = true
-			}
-		}
-		if introducedZero && !bounded {
-			return true
-		}
-	}
-	return false
 }

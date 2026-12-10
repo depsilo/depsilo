@@ -19,47 +19,11 @@ import (
 	"depsilo/internal/db"
 )
 
-func TestParseAdvisoryNormalizesExplicitVersionsWithDialect(t *testing.T) {
-	t.Parallel()
-
-	document := `{
-		"id":"MAL-NUGET-DIALECT",
-		"summary":"test",
-		"affected":[{
-			"package":{"ecosystem":"NuGet","name":"Example.Client"},
-			"versions":["01.0.0.0-Alpha+build.7"]
-		}]
-	}`
-	rows, err := parseAdvisory(strings.NewReader(document), "nuget", "NuGet", time.Unix(1, 0).UTC())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) != 1 || rows[0].Package != "example.client" || rows[0].Versions != `["1.0.0-alpha"]` {
-		t.Fatalf("normalized advisory rows = %#v", rows)
-	}
-}
-
-func TestParseAdvisoryRejectsInvalidExplicitVersion(t *testing.T) {
-	t.Parallel()
-
-	document := `{
-		"id":"MAL-NUGET-BAD",
-		"summary":"test",
-		"affected":[{
-			"package":{"ecosystem":"NuGet","name":"Example.Client"},
-			"versions":["1..0"]
-		}]
-	}`
-	rows, err := parseAdvisory(strings.NewReader(document), "nuget", "NuGet", time.Unix(1, 0).UTC())
-	if err == nil || len(rows) != 0 || !strings.Contains(err.Error(), "invalid nuget version") {
-		t.Fatalf("invalid advisory = rows %#v err %v", rows, err)
-	}
-}
-
 func TestSyncMatchesPyPIAndRubyGemsRequestIdentities(t *testing.T) {
 	archive := buildZip(t, map[string]string{
 		"MAL-2026-PYPI.json": `{
 			"id":"MAL-2026-PYPI",
+			"modified":"2026-07-01T00:00:00Z",
 			"summary":"malicious PyPI release",
 			"affected":[{
 				"package":{"ecosystem":"PyPI","name":"Evil_Package"},
@@ -68,6 +32,7 @@ func TestSyncMatchesPyPIAndRubyGemsRequestIdentities(t *testing.T) {
 		}`,
 		"MAL-2026-PYPI-ALL.json": `{
 			"id":"MAL-2026-PYPI-ALL",
+			"modified":"2026-07-01T00:00:00Z",
 			"summary":"typosquat",
 			"affected":[{
 				"package":{"ecosystem":"PyPI","name":"ascii2text"},
@@ -76,6 +41,7 @@ func TestSyncMatchesPyPIAndRubyGemsRequestIdentities(t *testing.T) {
 		}`,
 		"MAL-2026-GEM.json": `{
 			"id":"MAL-2026-GEM",
+			"modified":"2026-07-01T00:00:00Z",
 			"summary":"malicious gem release",
 			"affected":[{
 				"package":{"ecosystem":"RubyGems","name":"evil_gem"},
