@@ -1,0 +1,44 @@
+name: Feature or ecosystem request
+description: Suggest an improvement, or support for another package ecosystem or client.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the problem before the solution: what you need matters more than a design. Ask usage questions in [GitHub Discussions](https://github.com/depsilo/depsilo/discussions).
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Request type
+      options:
+        - A package ecosystem or client Depsilo does not serve yet
+        - An ecosystem Depsilo already serves
+        - Admin, Portal or depsilo command
+        - Deployment, storage or operations
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: How should Depsilo behave? For an ecosystem or client, name the client and its version, the registry or protocol it uses, and the upstream Depsilo should cache.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: What do you do today instead, and what else have you considered?
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Scale (machines, packages, bandwidth), links, or how other tools handle it.

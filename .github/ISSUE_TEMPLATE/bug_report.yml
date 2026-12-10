@@ -1,0 +1,76 @@
+name: Bug report
+description: A package install, a depsilo command or the Admin or Portal does not work as documented.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. Search the [existing issues](https://github.com/depsilo/depsilo/issues) first.
+
+        Report a security vulnerability privately through [GitHub private vulnerability reporting](https://github.com/depsilo/depsilo/security/advisories/new), never in an issue. Remove tokens, passwords, private hostnames and private package names from everything you paste here.
+  - type: input
+    id: package-manager
+    attributes:
+      label: Package manager and version
+      description: The client that fails and its version, as its version command prints it. Write `none` when the problem is in the Admin, the Portal or a `depsilo` command.
+      placeholder: pip 25.3
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Exact command
+      description: The full command that fails, and how the client reaches Depsilo (environment variable, configuration file or flag). For a problem in the Admin or the Portal, list the steps instead.
+      placeholder: pip install --index-url https://depsilo.example/pypi/simple/ requests==2.32.3
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+      description: What you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result
+      description: What happened instead, with the client's error output.
+    validations:
+      required: true
+  - type: textarea
+    id: version
+    attributes:
+      label: depsilo version output
+      description: The output of `depsilo version`. In a container, run `docker exec <container> depsilo version`; the desktop tray app shows its version in its menu.
+      placeholder: "Depsilo X.Y.Z (commit: 1a2b3c4d, built: YYYY-MM-DDTHH:MM:SSZ)"
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment type
+      options:
+        - Binary (install.sh or a release archive)
+        - Docker or Docker Compose
+        - Desktop tray app
+        - Built from source
+        - Other (describe under Additional context)
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and diagnostic report
+      description: |
+        Server log lines around the failure: `docker logs <container>`, `~/.local/share/depsilo/depsilo.log` after `depsilo start --daemon`, or the terminal output of `depsilo serve`.
+
+        If you can, also run `depsilo diagnose --out depsilo-diagnostic.json` and paste the file. The report leaves out configuration, credentials, package names and client addresses; review it before you share it.
+      render: text
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Operating system and architecture, storage (local or S3), cascade or offline serving, proxies between the client and Depsilo, or screenshots.
