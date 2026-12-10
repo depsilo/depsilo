@@ -105,6 +105,6 @@ git push origin vX.Y.Z
 
 ## Known release gaps
 
-- Homebrew is not generated or published by the current GoReleaser config; the
-  legacy formula is not a supported delivery channel.
+- Homebrew is not a supported delivery channel: the GoReleaser config neither
+  generates nor publishes a formula, and the repository keeps none.
 - There is no Windows NSIS/tray installer job; Windows CLI zip archives are published.

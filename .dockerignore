@@ -72,7 +72,6 @@ tests/
 /docs/
 
 # ── Packaging configs (irrelevant to the server image) ─
-Formula/
 assets/linux/
 assets/macos/
 scripts/build-macos-app.sh
