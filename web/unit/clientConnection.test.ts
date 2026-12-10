@@ -433,12 +433,30 @@ exit 37
     })
   })
 
-  const hasPowerShell = spawnSync('pwsh', ['-NoProfile', '-Command', '$PSVersionTable.PSVersion.ToString()'], { timeout: 5000 }).status === 0
+  // Outside CI, the PowerShell cases skip when pwsh does not start. GitHub's
+  // Ubuntu runners ship pwsh, so under CI a failed probe fails these cases
+  // with its reason instead of reporting them as skipped. A cold pwsh start on
+  // a busy runner can take longer than five seconds, so the probe, each pwsh
+  // run and each PowerShell case get a generous limit.
+  const powerShellTimeout = 30_000
+  const powerShellCaseTimeout = powerShellTimeout + 10_000
+  const powerShellProbe = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', '$PSVersionTable.PSVersion.ToString()'], {
+    encoding: 'utf8', timeout: powerShellTimeout,
+  })
+  const powerShellFailure = powerShellProbe.status === 0
+    ? null
+    : powerShellProbe.error?.message ?? `pwsh exited with ${powerShellProbe.signal ?? powerShellProbe.status}: ${powerShellProbe.stderr.trim()}`
+  const skipPowerShell = powerShellFailure !== null && !process.env.CI
+  function requirePowerShell() {
+    if (powerShellFailure !== null) throw new Error(`PowerShell did not start under CI: ${powerShellFailure}`)
+  }
+
   for (const shell of ['posix', 'powershell'] as const) {
-    it.skipIf(shell === 'powershell' && !hasPowerShell).each([
+    it.skipIf(shell === 'powershell' && skipPowerShell).each([
       ["https://a'b.example", 0],
       ["http://a'b.example:23333", 29],
     ] as const)(`${shell} passes a quoted temporary source %s and cleans up on exit %i`, (origin, status) => {
+      if (shell === 'powershell') requirePowerShell()
       withDownloadFixture(fixture => {
         const connection = getClientConnection('python', 'pip', origin, { pipScope: 'temporary', shell })
         const command = connection?.test.command?.body
@@ -450,7 +468,7 @@ exit 37
             : ['-c', command], {
             cwd: fixture.project,
             env: { ...fixture.env, PIP_INDEX_URL: 'https://existing.example/simple/', DEPSILO_STUB_STATUS: String(status) },
-            encoding: 'utf8', timeout: 10000,
+            encoding: 'utf8', timeout: shell === 'powershell' ? powerShellTimeout : 10000,
           })
         expect(result.error).toBeUndefined()
         expect(result.status).toBe(status)
@@ -474,11 +492,12 @@ exit 37
         expect(readdirSync(fixture.project)).toEqual(['keep.txt'])
         expect(readFileSync(join(fixture.existing, 'keep.txt'), 'utf8')).toBe('unrelated contents')
       })
-    })
+    }, shell === 'powershell' ? powerShellCaseTimeout : undefined)
   }
 
-  it.skipIf(!hasPowerShell).each([['pip', 0], ['npm', 29]] as const)(
+  it.skipIf(skipPowerShell).each([['pip', 0], ['npm', 29]] as const)(
     'PowerShell %s cleans files and preserves native exit %i without closing the caller', (manager, status) => {
+      requirePowerShell()
       withDownloadFixture(fixture => {
         const result = spawnSync('pwsh', ['-NoProfile', '-Command', `
 ${artifactTestCommand(manager, 'powershell')}
@@ -488,7 +507,7 @@ exit $downloadStatus
 `], {
           cwd: fixture.project,
           env: { ...fixture.env, DEPSILO_STUB_STATUS: String(status) },
-          encoding: 'utf8', timeout: 10000,
+          encoding: 'utf8', timeout: powerShellTimeout,
         })
         expect(result.error).toBeUndefined()
         expect(result.status).toBe(status)
@@ -500,5 +519,6 @@ exit $downloadStatus
         expect(readdirSync(fixture.project)).toEqual(['keep.txt'])
       })
     },
+    powerShellCaseTimeout,
   )
 })
