@@ -167,7 +167,7 @@ sbom:                           # maintainer: generate SBOMs (CycloneDX and SPDX
 		echo "wrote dist/sbom/depsilo-$$VERSION-source.spdx.json"
 
 # ─── Tests ────────────────────────────────────
-.PHONY: test test-full test-race test-integration test-ui test-ui-production test-compiler-cache test-compiler-cache-qualified test-s3
+.PHONY: test test-full test-race test-integration test-ui test-ui-production test-compiler-cache test-compiler-cache-qualified test-s3 test-offline-acceptance
 
 test: prepare-go                ## Fast Go tests (cached, skips slow stress cases)
 	go test -short $(GO_TEST_PKGS)
@@ -195,6 +195,10 @@ test-compiler-cache-qualified: build-dev-server  # release: bootstrap a service 
 
 test-s3:                         ## Check the S3 storage contract against pinned RustFS
 	@bash scripts/test-s3.sh
+
+# Builds the official image as the candidate; see testground/offline-pypi/README.md.
+test-offline-acceptance: build-dev-server  # release: prepare and export a dependency set, import it on the isolated image, install it with pip
+	@bash scripts/offline-acceptance.sh
 
 # ─── Docker E2E ──────────────────────────────
 # Every fixture accepts one DEPSILO_URL build arg and derives its own route.

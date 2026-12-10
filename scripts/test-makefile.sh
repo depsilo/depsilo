@@ -284,6 +284,11 @@ fi
 [[ -f "$dind_pull_marker" ]] \
     || fail "docker dind smoke did not pull an unqualified Hub image through the configured mirror"
 
+# Release qualification runs the offline acceptance through make: the target
+# must build the connected instance's binary before the script uses it.
+offline_dry_run=$(make -n -C "$ROOT" test-offline-acceptance)
+assert_before "$offline_dry_run" '-o bin/depsilo ./cmd/depsilo' 'bash scripts/offline-acceptance.sh'
+
 compiler_cache_dry_run=$(make -n -C "$ROOT" test-compiler-cache \
     COMPILER_CACHE_ENDPOINT=http://127.0.0.1:23333/ccache/v1/test \
     COMPILER_CACHE_TOKEN=sentinel-compiler-cache-token)

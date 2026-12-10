@@ -65,14 +65,14 @@ grep -Fq 'case.sh: stopped before its last line' "$case_dir/output" \
     || fail "early-success: did not say why it failed: $(cat "$case_dir/output")"
 
 # The guard only helps a script that uses it. Every bash test the gate runs,
-# and the benchmark tool whose half-finished run first went unnoticed this
-# way, must route its EXIT trap through the guard and end by reporting
-# completion.
+# the benchmark tool whose half-finished run first went unnoticed this way,
+# and the offline acceptance that release qualification trusts, must route
+# its EXIT trap through the guard and end by reporting completion.
 gate_scripts=$(sed -n '/^verify-scripts:/,/^$/p' "$ROOT/Makefile" \
     | sed -n 's/^[[:space:]]*bash \(scripts\/[^[:space:]]*\.sh\)$/\1/p')
 [[ "$gate_scripts" == *scripts/test-exit-guard.sh* ]] \
     || fail "could not read the bash tests of the verify-scripts recipe"
-for script in $gate_scripts scripts/benchmark-install.sh; do
+for script in $gate_scripts scripts/benchmark-install.sh scripts/offline-acceptance.sh; do
     exit_traps=$(grep -E '^trap .*[[:space:]]EXIT([[:space:]]|$)' "$ROOT/$script" || true)
     [[ -n "$exit_traps" ]] || continue
     if grep -Fvq "trap 'exit_guard " <<<"$exit_traps"; then
