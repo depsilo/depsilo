@@ -254,7 +254,6 @@ docker run --rm \
   --user "$(id -u):$(id -g)" \
   -e HOME=/tmp/depsilo-home \
   -e DEPSILO_CONFIG=/state/config.toml \
-  -e DEPSILO_DATABASE_DSN=/state/data/depsilo.db \
   -v "$restore_dir:/state" \
   ghcr.io/depsilo/depsilo:latest \
   restore /state/depsilo-backup.tar.gz \

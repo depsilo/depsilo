@@ -8,7 +8,7 @@ owner.
 | --- | --- | --- | --- |
 | CLI command or flag | `internal/cli/`; a command is registered once, in the `commands` table of `internal/cli/root.go` | `internal/cli/*_test.go` | [CLI conventions](quick-start.md#cli-conventions) |
 | Startup or shutdown | `internal/server/` | `internal/server/*_test.go` | [Architecture](architecture.md) |
-| Config field or precedence | `internal/config/`, `config.example.toml` | `internal/config/*_test.go` | Admin authority guide |
+| Config field or precedence | `internal/config/`, `config.example.toml`; a filesystem path setting also joins `resolveConfigPaths` in `internal/config/paths.go`, which resolves it against the state directory | `internal/config/*_test.go` | Admin authority guide, [Default paths](../deployment.md#default-paths) |
 | Package protocol | `internal/adapter/<ecosystem>/` | adjacent adapter tests | relevant dated spec only if needed |
 | Shared cache behavior | `internal/cache/` | adjacent cache tests | cache interfaces in source |
 | Retained dependency-set preparation | `internal/distribution/`, `internal/api/admin/distribution.go`, `internal/cli/distribution.go`, `internal/cli/distribution_transfer.go` | distribution Store/storage/transfer, API, and CLI tests; `make test-s3` for S3 | [Preparation catalog and transfer bundles](../distribution.md) |

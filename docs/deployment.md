@@ -531,17 +531,6 @@ start a hand-written `config.toml` without the setup page, see
   restarting until you fix it. Prepare the directory as described under
   [Bind-mounted state](#bind-mounted-state). For the binary, make `~/.depsilo`
   writable by the user that runs Depsilo.
-
-  When a hand-written `config.toml` gives the database or a cache a relative
-  path, the ownership is not the cause. The line then says so and names the
-  settings, for example in a container:
-
-  ```text
-  Permission denied: mkdir /app/data. Relative paths in config.toml resolve against the working directory, /app; in /root/.depsilo/config.toml, set absolute paths for database.dsn, storage.path, or remove them to keep the state in data/ beside config.toml. See docs/deployment.md#default-paths
-  ```
-
-  Give those settings absolute paths, or remove them; see
-  [Default paths](#default-paths).
 - **Every Upstream is failing.** Clients get `502` with
   `all upstreams are unhealthy`, and Admin → Upstreams shows every Upstream
   as failed. The usual cause is the DNS of the host: proxy software in fake-IP
@@ -749,10 +738,11 @@ builtin_upstreams = true
 The database, the caches and the signing key then live in `data/` beside the
 file, here `/var/lib/depsilo/data`, wherever the process is started; see
 [Default paths](#default-paths). To put the database or the cache elsewhere,
-set `dsn` under `[database]` or `path` under `[storage]` to an absolute path.
-An ecosystem that the file gives neither `builtin_upstreams = true` nor an
-`upstreams` entry is not served; [`config.example.toml`](../config.example.toml)
-serves every ecosystem that has built-in Upstreams.
+set `dsn` under `[database]` or `path` under `[storage]`; a relative path
+resolves against the directory of the file. An ecosystem that the file gives
+neither `builtin_upstreams = true` nor an `upstreams` entry is not served;
+[`config.example.toml`](../config.example.toml) serves every ecosystem that
+has built-in Upstreams.
 
 Start Depsilo with the file and both variables, reading the password from a
 file that only you can read:
@@ -770,10 +760,8 @@ environment and delete the password file. The variables never change an
 administrator that already exists.
 
 For a container, copy the file into a new state volume before the first
-start; the state then lives in `/root/.depsilo/data`. Leave the paths out, or
-make them absolute: with a relative path the container exits with
-`Permission denied: mkdir /app/data`, because the service user cannot write
-the image's working directory `/app`. Put the two variables into a file that
+start; the state then lives in `/root/.depsilo/data`, and a relative path in
+the file stays inside the volume too. Put the two variables into a file that
 only you can read, here `admin.env`, one `NAME=value` per line:
 
 ```bash
@@ -1149,17 +1137,22 @@ same three values: the HTTP transport, the URL ending in `/mcp`, and the
 | [Dependency sets](distribution.md) | `~/.depsilo/data/distribution` | `/root/.depsilo/data/distribution` |
 
 The setup flow creates the state directory and writes its generated
-`config.toml` with absolute database and local-cache paths. The compiler cache
-and dependency-set paths are reserved under the same root but remain disabled
-until configured.
+`config.toml` with the database and the package cache relative to it,
+`data/depsilo.db` and `data/cache`, so the state directory can be moved or
+restored elsewhere as a whole. The compiler cache and dependency-set paths
+are reserved under the same root but remain disabled until configured.
 
 The state root is the directory that holds `config.toml`, or that will hold
 it once setup writes it. Every path in this table that `config.toml` leaves out
 keeps its place under the state root, wherever Depsilo is started: with
 `DEPSILO_CONFIG=/srv/depsilo/config.toml`, the database is
-`/srv/depsilo/data/depsilo.db`. A relative path written in `config.toml`
-resolves against the working directory instead; give a path you set an
-absolute value.
+`/srv/depsilo/data/depsilo.db`. A relative path resolves against the state
+root as well, whether `config.toml` or a `DEPSILO_*` variable sets it:
+`dsn = "db/depsilo.db"` is `/srv/depsilo/db/depsilo.db`. The working
+directory of the process matters only when no state root is known, with
+`DEPSILO_CONFIG` unset and no home directory. Paths given to a command on the
+command line, such as `depsilo backup --out`, resolve against the working
+directory.
 
 After setup, the browser reconnects through its current scheme, hostname, and
 port. For example, an HTTPS reverse proxy can keep serving port 443 while
@@ -1234,6 +1227,8 @@ Advanced deployments can move each component independently:
 - `DEPSILO_DATABASE_DSN` selects a custom SQLite path.
 - `DEPSILO_STORAGE_PATH` selects a custom local package-cache path.
 - `DEPSILO_COMPILE_CACHE_STORAGE_PATH` selects a custom compiler-cache path.
+  A relative path in these variables resolves against the state root, like
+  one in `config.toml`; see [Default paths](#default-paths).
 - `[storage] type = "s3"` and `[compile_cache.storage] type = "s3"` move object
   data to S3-compatible storage; the configuration and SQLite database still
   need durable local storage.
@@ -2329,6 +2324,12 @@ The format and the versions that `restore` accepts are promised under
 
 When the current configuration cannot be read, name the two files to replace
 with `--config-target` and `--database-target`.
+
+The restored `config.toml` names the restored database, by a path relative to
+the file when the database lies beside it. Its other relative paths, such as
+the `data/cache` that setup writes, resolve against the directory the file is
+restored into, so an archive restores into another state directory, or onto
+another machine, without editing.
 
 **In a container.** Always pass `--out` with a path that the service user can
 write, such as one under `/tmp`. Without it the command fails, because the

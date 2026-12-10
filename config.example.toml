@@ -12,10 +12,11 @@ log_level = "info"
 # reverse proxies you operate, for example ["127.0.0.1/32", "10.0.0.0/8"].
 trusted_proxies = []
 
-# Relative paths in `dsn` and in the storage `path` settings below resolve
-# against the working directory of the Depsilo process, not against this file.
-# A deployment should use absolute paths, so that starting Depsilo from another
-# directory or from a service manager finds the same database and cache.
+# Every relative path in this file, such as `dsn` and the storage `path`
+# settings below, and every relative path in a DEPSILO_* variable resolves
+# against the directory that holds this file, wherever Depsilo is started. The
+# values below keep the database and the caches in data/ beside this file,
+# which is also where they stay when the file leaves them out.
 [database]
 driver = "sqlite"           # currently the only supported database driver
 dsn    = "./data/depsilo.db"
@@ -209,9 +210,9 @@ max_object_bytes = 1073741824      # 1 GiB; upload limit of a single object
 
 [distribution.storage]
 type = "local"                    # local | s3
-# A relative path resolves against the service's working directory, like the
-# other storage paths. It must be a directory of its own that neither
-# overlaps nor contains the package or compiler cache directory.
+# A relative path resolves against the directory of this file, like the other
+# paths. It must be a directory of its own that neither overlaps nor contains
+# the package or compiler cache directory.
 path = "./data/distribution"
 # The S3 bucket name must differ from the package and compiler cache buckets,
 # even on another endpoint. A prefix alone does not isolate it; turn
@@ -256,8 +257,9 @@ rollup_retention_days = 365    # dated rollup horizon; older days become archive
 
 [auth]
 # Omit jwt_secret for automatic instance-key management. On a new instance,
-# serve generates data/secrets/jwt.key relative to this config file's directory
-# and reuses it on restart. Persist and back up that file with the database.
+# serve generates data/secrets/jwt.key beside this file, with the rest of the
+# state, and reuses it on restart. Persist and back up that file with the
+# database.
 # Advanced deployments may still supply DEPSILO_AUTH_JWT_SECRET or jwt_secret
 # explicitly; existing values are used unchanged. Use at least 32 random bytes
 # with no surrounding whitespace. Changing the key invalidates browser JWTs

@@ -45,16 +45,15 @@ max_object_bytes = 2147483648    # 2 GiB
 ```
 
 To keep the store elsewhere, for example on a larger disk, set `path` under
-`[distribution.storage]` to an absolute path that the user Depsilo runs as can
-create; in a container, mount the disk there first. Use a dedicated directory
-outside the package and compiler cache roots. Equal, nested, and overlapping
-roots are rejected, including existing symlink aliases. Local directories and
-files use private permissions. A relative path resolves against the service
-working directory, which the official container image does not let Depsilo
-write. S3 uses the same storage fields as the package cache but requires a
-bucket name different from both caches, even with different endpoints (aliases
-may identify the same service). A prefix alone does not isolate capacity or
-cache cleanup. See [config.example.toml](../config.example.toml).
+`[distribution.storage]` to a path that the user Depsilo runs as can create;
+in a container, mount the disk there first. A relative path resolves against
+the directory of `config.toml`. Use a dedicated directory outside the package
+and compiler cache roots. Equal, nested, and overlapping roots are rejected,
+including existing symlink aliases. Local directories and files use private
+permissions. S3 uses the same storage fields as the package cache but requires
+a bucket name different from both caches, even with different endpoints
+(aliases may identify the same service). A prefix alone does not isolate
+capacity or cache cleanup. See [config.example.toml](../config.example.toml).
 
 Limits count retained storage, not estimated savings. A full store rejects new
 bytes; it does not evict referenced content. Deleting a draft and reclaiming its
@@ -351,8 +350,11 @@ trusted_transfer_keys = ["ed25519:..."]
 
 For a binary installation, `transfer_signing_key_file` is the absolute path
 that the command printed, such as `/home/depsilo/.depsilo/transfer-signing-key.pem`;
-`config.toml` does not expand `~`. `depsilo backup` does not include the key
-file: keep a private copy of it with the backups.
+`config.toml` does not expand `~`. A relative path resolves against the
+directory of `config.toml`, so for a key generated beside it,
+`transfer_signing_key_file = "transfer-signing-key.pem"` works in both
+installations. `depsilo backup` does not include the key file: keep a private
+copy of it with the backups.
 
 Trust is restart-managed configuration. Startup fails on a malformed or
 duplicate trusted key or an unreadable signing key. The key ID inside a bundle
