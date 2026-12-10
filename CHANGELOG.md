@@ -225,6 +225,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 - npm prerelease versions such as `1.0.0-beta.1` are no longer cut to
   `beta.1` in the access log, recent downloads, tamper events and the
   connection check.
+- The Portal's PDM commands also run `pdm config pypi.verify_ssl false` on an
+  instance served over plain HTTP: without it, PDM skips an http index and
+  finds no package. The real-client tests now run pip, uv, Poetry, Pipenv and
+  PDM with no route to any host but Depsilo.
 - Cargo crates download through the `dl` of the member that serves them; a
   crate could answer 404 when the index and the download came from different
   members.
