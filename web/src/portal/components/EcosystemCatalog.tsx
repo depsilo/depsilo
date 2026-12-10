@@ -75,6 +75,10 @@ function EntryButton({
       onPressedChange={() => onSelect(id)}
       className="stripe-focus-ring active:scale-[0.98] min-h-[40px]"
       style={{
+        // Contains the absolutely positioned screen-reader label of a
+        // not-served entry, so it scrolls and clips with the phone rail
+        // instead of widening the page.
+        position: 'relative',
         display: 'flex',
         alignItems: 'center',
         gap: rail ? 8 : compact ? 6 : 12,

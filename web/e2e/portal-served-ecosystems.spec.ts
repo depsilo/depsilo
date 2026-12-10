@@ -120,3 +120,19 @@ test('a server that does not report its ecosystems labels nothing', async ({ pag
   const primary = page.locator('[data-quickstart-primary]')
   await expect(primary.locator('[data-not-served]')).toHaveCount(0)
 })
+
+// The default instance serves neither Docker nor Helm, so phones always show
+// not-served entries in the sideways-scrolling catalog rail. Their
+// screen-reader label must scroll with the rail, not widen the page.
+for (const width of [480, 390, 320]) {
+  test(`not-served catalog entries keep the page within a ${width} px screen`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await setUiPreferences(page, 'light', 'en')
+    await mockAdminApi(page, { 'GET /api/v1/stats': baseStats })
+    await page.goto('/')
+    const primary = page.locator('[data-quickstart-primary]')
+    await expect(primary.locator('[data-catalog-entry="container"]').first()).toHaveAttribute('data-not-served', 'true')
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    expect(overflow).toBeLessThanOrEqual(0)
+  })
+}
