@@ -32,6 +32,38 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   and API changes are announced a release ahead.
 
 ### Added
+- Hugging Face is served by default, from hf-mirror.com and huggingface.co.
+  A logged-in client's token goes only to Upstreams trusted with
+  `forward_credentials` (https://huggingface.co unless an operator trusts
+  another host, which Admin and every start warn about), and only after a
+  token-free attempt fails, so public repositories are cached for logged-in
+  users too and a token never reaches hf-mirror.com.
+- Built-in Upstreams work on any network without a region choice. Each
+  ecosystem's built-ins form one group at priority 10, pairing a mainland
+  China mirror with the official source. A group keeps its first member
+  unless another one's probe average is at most half of it and at least
+  50 ms lower, so an instance in mainland China stays on the mirrors and one
+  elsewhere moves to the official registries within seconds. Probes are HEAD
+  requests for a protocol file, with a three-sample warm-up. Admin, the
+  Monitor and `depsilo status` mark each Upstream in use or standby.
+- Official APT sources are built in: deb.debian.org (`debian`,
+  `debian-security`), archive.ubuntu.com (`ubuntu`) and ports.ubuntu.com
+  (`ubuntu-ports`), each serving only the repositories in its new `repos`
+  field.
+- Built-in Upstreams are managed by Depsilo (`builtin_upstreams = true`) and
+  follow each release until an operator changes one. Admin's Restore
+  built-in upstreams action and `POST /api/v1/admin/upstreams/restore-builtin`
+  bring back deleted built-ins.
+- The package cache sizes itself from the free space on its disk
+  (`[cache] max_size_gb = 0`, the new default: half of the free space).
+  `[cache.ecosystem_share_percent]` caps each ecosystem's share; Hugging Face
+  defaults to 60%, and a file too large for its share is served without
+  being cached.
+- Setup offers an automatic or fixed cache size and one optional outbound
+  proxy, which writes `[egress] upstream_proxy`.
+- A package route of an ecosystem the instance does not serve answers
+  `404 ECOSYSTEM_NOT_SERVED`, and an APT repository no Upstream serves answers
+  `404 APT_REPOSITORY_NOT_SERVED`.
 - Activated dependency sets are served to pip on `/pypi/simple/`.
   `depsilo distribution activate <set-id>` verifies a set, checks that every
   wheel matches its declared package and version and has readable core
@@ -120,6 +152,17 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   refresh. `GET /api/v1/admin/blocklist/status` adds per-ecosystem
   `ecosystem_sync`, Admin separates failed ecosystems that kept data from those
   with no data yet, and capability facts report each ecosystem's own freshness.
+- Upstreams with the same priority form a measured group instead of being
+  tried in declared order; distinct priorities keep strict order.
+- Setup and config.example.toml write `builtin_upstreams = true` instead of
+  copying Upstream lists, and config.example.toml is English only.
+- `[egress] upstream_proxy` also carries the OSV vulnerability scanner and the
+  blocklist sync, unless they set a proxy of their own.
+- The service status and `depsilo doctor` ignore unreachable standby
+  Upstreams and fail only for an ecosystem without a healthy Upstream.
+- Admin Upstreams gain `repos`, `forward_credentials`, `builtin`, `official`
+  and `in_use`; the setup status gains `cache_automatic_size_gb`, the
+  settings `cache_runtime`, and the public stats and dashboard `in_use`.
 - A state path that config.toml leaves out (the database, the package cache,
   the compiler cache and the dependency-set store) defaults to `data/` beside
   config.toml, wherever Depsilo starts. Before setup, when `DEPSILO_CONFIG`
@@ -182,6 +225,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 - npm prerelease versions such as `1.0.0-beta.1` are no longer cut to
   `beta.1` in the access log, recent downloads, tamper events and the
   connection check.
+- Cargo crates download through the `dl` of the member that serves them; a
+  crate could answer 404 when the index and the download came from different
+  members.
+- Maven, RubyGems and CRAN artifacts move on to the next Upstream after a
+  404 from a lagging mirror.
 - `depsilo setup token`, including `docker exec <container> depsilo setup token`
   as the README, the startup summary and the setup page name it, failed with
   `the running instance does not require a bootstrap token` whenever the
@@ -282,6 +330,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   until the line is removed.
 - The placeholder Homebrew formula `Formula/depsilo.rb` (version 0.5.0 with
   invalid checksums). Homebrew is not a supported installation channel.
+- Helm's built-in chart repositories (Azure China and Bitnami, whose public
+  catalog is frozen). Helm has no built-in repository and stays off until one
+  is configured, in setup or in config.toml.
+- The loader's hidden default Alpine Upstream, and `make test-e2e
+  E2E_ORIGIN_FIRST=1` with `scripts/e2e-origin-first.py`.
 
 ## [0.15.0] - 2026-11-19
 
