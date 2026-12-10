@@ -1338,7 +1338,8 @@ Depsilo setting. Two other things do:
   as coming from the proxy. The sign-in limiter allows five attempts a
   minute for each client address and user name, so five failed sign-ins for
   a user name then lock that name for everyone behind the proxy, for one
-  minute. List the proxy under `[server]` in `config.toml`, or in
+  minute, and the [notice about public clients](#instances-reachable-from-the-internet)
+  never sees one. List the proxy under `[server]` in `config.toml`, or in
   `DEPSILO_SERVER_TRUSTED_PROXIES` as a comma-separated list, and restart:
 
   ```toml
@@ -1370,6 +1371,90 @@ address that starts with `http://` means the `X-Forwarded-Proto` line is
 missing. The backend's address or port `23333` means the `Host` line is
 missing. Clients that do not trust the certificate's authority need it
 named, for example with `--cafile` for npm and `--cert` for pip.
+
+## Instances reachable from the internet
+
+Package routes and the Portal answer without sign-in. An instance that the
+internet can reach, such as a VPS listening on `0.0.0.0`, a port forward on a
+home router, or a cascade parent on a public address, is therefore an open
+mirror: anyone can download through it at your bandwidth cost and read the
+Portal. Admin still needs a sign-in.
+
+Depsilo notices such clients and never refuses a request because of them. The
+first time a client from a public network reaches the process, it logs one
+warning with the network, the kind of route, and what to do; here without its
+`ts` and `caller` fields:
+
+```text
+{"level":"warn","msg":"a client from a public network reached this instance: anyone who can reach it can download packages through it at this server's bandwidth cost and read the Portal. Restrict access with a firewall, a VPN or a reverse proxy, or acknowledge the exposure in Admin if it is intended","network":"203.0.113.0/24","route":"package","guide":"docs/deployment.md#instances-reachable-from-the-internet"}
+```
+
+Admin's Overview and Attention page then show the notice under **Needs
+attention**: what it means for downloads and bandwidth, and the networks the
+requests came from, each with the time it was first and last seen, its number
+of requests and what it asked for (packages, the Portal, the API or Admin).
+The record names networks, a /24 for IPv4 and a /48 for IPv6, never client
+addresses. It keeps 32 networks and counts the requests of any further
+network together. It lives in the running process, so a restart empties it,
+and the log line and the notice return only when a public client is seen
+again.
+
+**What counts as public.** A client address is public when it is a global
+unicast address outside the private ranges `10.0.0.0/8`, `172.16.0.0/12`,
+`192.168.0.0/16` and `fc00::/7`, outside loopback and link-local, and outside
+`100.64.0.0/10`, which carrier-grade NAT and Tailscale use. An IPv4-mapped
+IPv6 address is judged by the IPv4 address it carries. A client on a network
+one of the server's own interfaces is attached to never counts, judged with
+that interface's prefix: IPv6 clients on the server's LAN prefix, and a campus
+network whose public IPv4 subnet the server sits on, stay quiet. A client with
+a global IPv6 address on another subnet of the same site counts. Depsilo reads
+its interface networks at startup and reads them again when a public-looking
+client arrives and the last reading is more than 30 seconds old, or more than
+a second old when the client's network would be recorded for the first time,
+so a prefix the server has just taken is known. If they cannot be read,
+Depsilo keeps serving and logs a warning. Requests to `/health`, `/live` and
+`/ready` never count, because cloud load balancers probe from public ranges:
+point a load balancer's health check at one of them, not at `/`.
+
+**Restrict access.** Any of these keeps the public out:
+
+- Listen only where your clients are: a LAN address with `--host` or
+  `DEPSILO_SERVER_HOST` for the binary (see
+  [Binary installation](#binary-installation)), or a publish address for the
+  container, `--publish <LAN address>:23333:23333` or `DEPSILO_BIND_ADDRESS`
+  in Compose. On a Linux host, Docker routes published ports around ufw, as
+  [Docker](#docker) describes.
+- Allow only your own networks in a host firewall or a cloud security group.
+- Reach the server over a VPN. Tailscale's addresses and the private ranges
+  of a WireGuard network do not count as public.
+- Put a [reverse proxy](#reverse-proxy-and-tls) in front of Depsilo and limit
+  who may connect to it, for example with nginx's `allow` and `deny`.
+
+**Behind a reverse proxy, set `trusted_proxies`.** The notice judges the
+client address Depsilo determines for everything else: the connection's peer,
+or the address in `X-Forwarded-For` when that peer is listed under
+`trusted_proxies`. Without the list, every request seems to come from the
+proxy, usually a loopback or private address, and a proxy that faces the
+internet never raises the notice. List the proxy as
+[Reverse proxy and TLS](#reverse-proxy-and-tls) describes. A load balancer
+that replaces the client's address needs the same: Depsilo sees only the
+address the last hop gives it.
+
+**Acknowledge an intended exposure.** When the instance is meant to be
+public, for example a mirror for CI runners on the internet or a cascade
+parent that children reach over the internet, an administrator chooses
+**Acknowledge** on the notice and confirms. The notice then stays off the
+Overview, and the log line of each later process says the same at INFO level
+instead of WARN. System management → Settings → Public access shows who
+acknowledged and when, and withdraws the acknowledgement. Both changes are in
+the audit log as `public_clients_acknowledge` and `public_clients_withdraw`.
+The acknowledgement is kept in the database, so it survives restarts and is
+part of a backup.
+
+A cascade parent on a public address shows the notice once a child reaches it
+over the internet; the child's requests count as package requests.
+Acknowledge it on the parent. [Isolated mode](distribution.md#isolated-mode)
+changes nothing about the notice.
 
 ## Upstream selection
 

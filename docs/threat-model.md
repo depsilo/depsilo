@@ -71,7 +71,7 @@ Assumptions, all operator-controlled:
 
 | Boundary | Enforcement |
 | --- | --- |
-| Package client → proxy routes | **Open by design.** Package managers cannot present Depsilo credentials on every fetch, so proxy routes are not access-controlled. A `Bearer depsilo_proj_*` token is optional and only attributes usage; a missing or unknown token still serves, untracked. `SECURITY.md` therefore requires restricting *network reachability* of the proxy. |
+| Package client → proxy routes | **Open by design.** Package managers cannot present Depsilo credentials on every fetch, so proxy routes are not access-controlled. A `Bearer depsilo_proj_*` token is optional and only attributes usage; a missing or unknown token still serves, untracked. `SECURITY.md` therefore requires restricting *network reachability* of the proxy. A client from a public network raises a notice in the log and in Admin, never a refusal (§5.15). |
 | Any peer → addresses Depsilo writes | **Not authenticated.** The scheme and host of the addresses Depsilo writes into a response (rewritten npm, PyPI, Cargo, Composer, and NuGet metadata, a project's `proxy_url`, `/api/v1/discover`, the agent and integration prompts, and `reconnect_url` after setup) come from that request's `X-Forwarded-Proto` and `Host` headers. Depsilo accepts both from any peer by design; `[server] trusted_proxies` governs only the client address taken from `X-Forwarded-For` and `X-Real-IP`. The scheme is `https` on a direct TLS connection and otherwise only `http` or `https`, never another value. Cached metadata holds placeholders, so forged headers change only the response to the request that carried them. The operator keeps the listener reachable only through the reverse proxy and has the proxy set `Host` and `X-Forwarded-Proto` itself instead of passing a client's values on. |
 | Setup client → first administrator | `POST /api/v1/setup/complete` needs the bootstrap token while setup is pending and answers `409` afterwards. A generated token is waived only for a request from the server itself, under the conditions of §5.7. |
 | Admin browser/API → control plane | JWT bearer sessions; read/write and local credential-management capability groups. OIDC sessions retain their independent expiry/revocation checks. |
@@ -681,6 +681,34 @@ they catch corruption, not a mirror that lies. An operator who sets
 which it can use on huggingface.co as that user; Admin warns at the field and
 before saving, and every start logs a warning that names the host.
 
+### 5.15 Open mirror on a public address
+
+An instance that the internet can reach, such as a VPS listening on
+`0.0.0.0`, a port forward, or a cascade parent on a public address, serves
+anyone: package downloads at the operator's bandwidth cost, and the Portal's
+status and guidance. Proxy routes cannot require credentials (§4), so the
+control is network reachability, which the operator owns.
+
+Depsilo adds a notice, not a gate; availability comes first. Each request's
+client address, as gin's `ClientIP` reports it under `[server]
+trusted_proxies`, counts as public when it is a global unicast address
+outside the private, loopback, link-local and `100.64.0.0/10` ranges and
+outside every network the host's own interfaces are attached to. The
+liveness and readiness probes do not count. The first public client of a
+process writes one WARN log line, and Admin's Overview lists the public
+networks (IPv4 /24 and IPv6 /48, never client addresses) under Needs
+attention until an administrator acknowledges the exposure. The
+acknowledgement is durable and audited, and turns that log line into INFO.
+No request is refused because of the record.
+
+**Residual:** the notice is only as good as the client address. Behind a
+proxy or load balancer that is not listed under `trusted_proxies`, or that
+replaces the client's address, every request looks local and the notice stays
+silent; a listed proxy that passes on a client's own `X-Forwarded-For` lets the
+client choose the address it is judged by. Clients with global addresses on
+the operator's other routed subnets count as public. The record lives in
+memory, at most 32 networks plus a total, and starts empty at every start.
+
 ## 6. Accepted risks and non-goals
 
 These are deliberate, documented, and not vulnerabilities:
@@ -695,6 +723,9 @@ These are deliberate, documented, and not vulnerabilities:
 - While a generated bootstrap token is in effect, any account on the server
   can complete setup through a loopback address without it (§5.7).
 - The proxy surface is unauthenticated; restrict network reachability.
+  Depsilo only notices clients from public networks, in its log and on the
+  Admin Overview, and refuses none of them; an administrator acknowledges an
+  exposure that is intended (§5.15).
 - Approximate provenance ecosystems trust upstream headers.
 - Docker's age gate is opt-in and measures first-observation age, not publish
   time; without `supply_chain.observation_sources` a positive Docker
@@ -750,6 +781,7 @@ These are deliberate, documented, and not vulnerabilities:
 | Dependencies and known CVEs | `make security` (govulncheck + `scripts/npm-audit-gate.py` with `web/npm-audit-allowlist.json`), `scripts/test-npm-audit-gate.py` |
 | Release artifacts | `docs/release-verification.md`, release workflow tests in `make verify` |
 | Transfer bundle verification and activation | `internal/distribution/transfer_test.go`, `internal/distribution/serving_test.go`, `internal/cli/distribution_transfer_test.go`, `internal/api/admin/distribution_test.go`, `internal/server/offline_mode_test.go` |
+| Notice of clients from public networks and its acknowledgement | `internal/exposure/exposure_test.go` (address ranges, IPv4-mapped forms, attached networks), `internal/exposure/monitor_test.go` (`trusted_proxies`, bounded record, one log line per process), `internal/api/public_clients_routes_test.go` (durability, audit), `web/unit/overviewCockpit.test.ts`, `web/e2e/admin-public-clients.spec.ts` |
 
 ## 8. Open items
 

@@ -18,6 +18,8 @@ role is `admin` and a token whose permission is `readwrite`.
 | Minimum-release-age thresholds, blocklist/tamper settings | `config.toml` | Loaded at startup; restart to change |
 | Known-malicious dataset and its sync state (per-ecosystem activation, cursor, resume point and advisory ledger) | Database, written by the background sync | Every request reads the stored rows; Sync now and Full check only signal the sync |
 | Malware overrides | Database | Apply to the next request; expire after 24 hours |
+| Record of clients from public networks | The running process, filled by every request outside the probes | Starts empty at every start; never refuses a request |
+| Acknowledgement of clients from public networks | Database (`control_plane_states`), written by Admin | Applies to the next status read; audited |
 
 ## Upstream observations
 
@@ -135,6 +137,39 @@ says whether archived days are included, and there is no `prev` block.
 Origin coverage is judged at the rollup's hourly grain against that start.
 The trend series for `all` is UTC days (weeks beyond about two years) from the
 oldest retained rollup day, because archived days carry no dates.
+
+## Clients from public networks
+
+`GET /api/v1/admin/dashboard` reports `public_clients` independently of the
+selected range, and the Overview's Attention card reads it there; the read
+route `GET /api/v1/admin/public-clients` returns the same object on its own.
+`networks` lists up to 32 public networks, an IPv4 /24 or an IPv6 /48 each,
+that requests came from since the process started, most recently seen first,
+with `first_seen_at`, `last_seen_at`, `requests` and `routes` (`package`,
+`portal`, `api`, `admin`). `other` sums the requests of further networks and
+is null while there are none. `acknowledgement` is null or `{by, at}`: the
+user name of the administrator who acknowledged the exposure, and when. No
+response or log line names a client address.
+
+The record belongs to the running process and starts empty at every start. A
+middleware ahead of every route fills it; requests to `/health`, `/live` and
+`/ready` do not count. It classifies the address that gin's `ClientIP`
+reports, so `[server] trusted_proxies` decides whether a forwarded address
+counts. [Instances reachable from the
+internet](deployment.md#instances-reachable-from-the-internet) lists the
+ranges and the networks of the host's own interfaces that never count.
+
+`POST /api/v1/admin/public-clients/acknowledgement` records an
+acknowledgement, replacing an earlier one, and `DELETE` on the same path
+withdraws it. Both need a write-capable Principal and answer with the updated
+object; a withdrawal with nothing to withdraw changes and records nothing. The
+acknowledgement is the `public_clients_acknowledgement_v1` row of
+`control_plane_states`, and each change commits together with a management
+audit record: `public_clients_acknowledge` or `public_clients_withdraw`, target
+`public_clients`. The acknowledgement hides the Attention item and turns the
+once-per-process log line about the first public client from WARN into INFO.
+Nothing is refused because of the record, with or without one. A failed
+database read or write answers `500 DB_ERROR`.
 
 ## Cache-fill progress
 
