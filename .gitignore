@@ -45,3 +45,6 @@ logo/
 /server
 /depsilo-desktop
 .gstack/
+
+# Third-party agent skills installed locally; not part of Depsilo
+.agents/
