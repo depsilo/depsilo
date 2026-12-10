@@ -106,9 +106,9 @@ LINUX_ACTION_autostart-linux  := autostart-enable
 LINUX_ACTION_unautostart-linux := autostart-disable
 
 install-linux: tray             ## Linux: install the desktop app
-uninstall-linux:                # compat: uninstall the Linux desktop app
+uninstall-linux:                ## Linux: uninstall the desktop app
 autostart-linux:                ## Linux: start the desktop app at login
-unautostart-linux:              # compat: stop starting the desktop app at login
+unautostart-linux:              ## Linux: stop starting the desktop app at login
 install-linux uninstall-linux autostart-linux unautostart-linux:
 	@bash scripts/install-linux.sh $(LINUX_ACTION_$@)
 
@@ -279,9 +279,8 @@ test-clean:                     ## Remove the real-client E2E state and images
 DOCKER_IMAGE := depsilo/depsilo
 DOCKER_TAG   := local
 DOCKER_NAME  := depsilo-local
-COMPOSE      ?= docker compose
 
-.PHONY: docker-build docker-run docker-stop docker-logs docker-shell docker-status docker-compose-up docker-compose-down docker-test
+.PHONY: docker-build docker-run docker-stop
 
 docker-build:                   ## Build the Docker image locally
 	docker build -t $(DOCKER_IMAGE):$(DOCKER_TAG) .
@@ -319,30 +318,6 @@ docker-run: docker-stop         ## Run the local container
 docker-stop:                    ## Stop and remove the local container
 	@docker rm -f $(DOCKER_NAME) 2>/dev/null || true
 
-docker-logs:                    # compat: follow the container log
-	docker logs -f $(DOCKER_NAME)
-
-docker-shell:                   # compat: open a shell in the container
-	docker exec -it $(DOCKER_NAME) sh
-
-docker-status:                  # compat: show the container status
-	@docker ps -f name=$(DOCKER_NAME) --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}\t{{.Size}}"
-	@echo ""
-	@curl -sf http://localhost:$(PORT)/health 2>/dev/null | python3 -m json.tool 2>/dev/null || echo "health: unreachable"
-
-docker-compose-up:              # compat: start with Docker Compose
-	PORT=$(PORT) $(COMPOSE) up -d
-	@echo ">>> running at http://localhost:$(PORT)"
-
-docker-compose-down:            # compat: stop Docker Compose
-	$(COMPOSE) down
-
-docker-test: docker-build docker-run  # compat: build, start and smoke-test the container
-	@echo ""
-	@echo "=== Smoke Test ==="
-	@echo -n "  health:   " && curl -sf http://localhost:$(PORT)/health | python3 -c "import sys,json;d=json.load(sys.stdin);print(d.get('status','FAIL'))" 2>/dev/null || echo "FAIL"
-	@echo -n "  pypi:     " && curl -sf -o /dev/null -w "%{http_code}" http://localhost:$(PORT)/pypi/simple/ && echo "" || echo "FAIL"
-	@echo -n "  npm:      " && curl -sf -o /dev/null -w "%{http_code}" http://localhost:$(PORT)/npm/lodash 2>/dev/null && echo "" || echo "FAIL (may need upstream)"
 	@echo -n "  go:       " && curl -sf -o /dev/null -w "%{http_code}" http://localhost:$(PORT)/go/github.com/gin-gonic/gin/@v/list 2>/dev/null && echo "" || echo "FAIL (may need upstream)"
 	@echo -n "  maven:    " && curl -sf -o /dev/null -w "%{http_code}" http://localhost:$(PORT)/maven/ 2>/dev/null && echo "" || echo "FAIL (may need upstream)"
 	@echo -n "  frontend: " && curl -sf -o /dev/null -w "%{http_code}" http://localhost:$(PORT)/ && echo "" || echo "FAIL"
