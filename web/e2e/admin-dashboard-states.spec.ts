@@ -19,6 +19,9 @@ const emptyPeriod: DashboardPeriod = {
   time_saved_ms: 0,
   upstream_requests: 0,
   upstream_bytes: 0,
+  background_upstream_requests: 0,
+  background_upstream_bytes: 0,
+  saved_bytes: 0,
   errors: 0,
 }
 
@@ -368,9 +371,9 @@ test('Overview populated benefits, download path and recent requests fit desktop
   const benefits = page.locator('[data-dashboard-benefits]')
   await expectTileValue(benefits.locator('[data-tile="hit-rate"]'), '92.0%')
   await expect(benefits.locator('[data-tile="hit-rate"] .dash-tile-sub')).toContainText('1,104 / 1,200')
-  // The download path as three byte totals: what the cache answered, what
-  // came back from upstreams, and what clients received.
-  await expectTileValue(benefits.locator('[data-tile="cache"]'), '640.0 MB')
+  // The download path as three byte totals: the upstream traffic the cache
+  // saved, what came back from upstreams, and what clients received.
+  await expectTileValue(benefits.locator('[data-tile="cache"]'), '637.0 MB')
   await expectTileValue(page.getByTestId('traffic-origin-total'), '63.0 MB')
   await expect(page.getByTestId('traffic-origin-total')).toContainText('104 次回源请求')
   await expectTileValue(page.getByTestId('traffic-served-total'), '700.0 MB')

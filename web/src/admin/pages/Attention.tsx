@@ -15,6 +15,7 @@ import Icon, { type IconName } from '@/components/Icon'
 
 import SectionHeader from '@/components/SectionHeader'
 import { adminApi } from '@/lib/api'
+import { cacheAttentionPercent, lruThresholdInForce } from '@/lib/dashboardOverview'
 import type { DashboardResponse, SecuritySuggestionPage } from '@/lib/adminApi.types'
 import { isAdminEcosystem } from '@/lib/adminApi.types'
 import { formatTime } from '@/lib/utils'
@@ -126,7 +127,8 @@ export default function Attention() {
   const unobservedUpstreams = upstreamsQuery.data?.items.filter(item => upstreamStatus(item) === 'unknown') ?? []
   const suggestionCount = suggestions?.total ?? 0
   const cacheUsagePercent = dashboard?.cache_usage_percent
-  const cacheNeedsAttention = cacheUsagePercent !== undefined && cacheUsagePercent > 80
+  const cacheLRUThresholdPercent = dashboard?.cache_lru_threshold_percent
+  const cacheNeedsAttention = cacheUsagePercent !== undefined && cacheUsagePercent > cacheAttentionPercent(cacheLRUThresholdPercent)
   const isQueueLoading = dashboardQuery.isPending || suggestionsQuery.isPending || upstreamsQuery.isPending
   const queueInitialFailure =
     (dashboardQuery.isError && !dashboardQuery.data) ||
@@ -225,8 +227,8 @@ export default function Attention() {
                     <QueueItem
                       icon="storage"
                       title={t('attention.cacheTitle')}
-                      detail={t('attention.cacheDetail', { percent: cacheUsagePercent.toFixed(1) })}
-                      tone={cacheUsagePercent > 95 ? 'danger' : 'warning'}
+                      detail={t('attention.cacheDetail', { percent: cacheUsagePercent.toFixed(1), threshold: lruThresholdInForce(cacheLRUThresholdPercent) })}
+                      tone={cacheUsagePercent >= 100 ? 'danger' : 'warning'}
                       href={getAdminRouteHref('cache')}
                       action={t('attention.manageCache')}
                     />

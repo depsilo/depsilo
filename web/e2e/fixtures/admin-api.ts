@@ -130,6 +130,9 @@ const existingAdminApiDefaults: Record<string, JsonValue> = {
       time_saved_ms: 223008,
       upstream_requests: 104,
       upstream_bytes: 66060288,
+      background_upstream_requests: 0,
+      background_upstream_bytes: 0,
+      saved_bytes: 667942912,
       errors: 2,
     },
     prev: {
@@ -148,6 +151,9 @@ const existingAdminApiDefaults: Record<string, JsonValue> = {
       time_saved_ms: 198000,
       upstream_requests: 110,
       upstream_bytes: 69206016,
+      background_upstream_requests: 0,
+      background_upstream_bytes: 0,
+      saved_bytes: 559939584,
       errors: 3,
     },
     origin_coverage: { measured: true, since: '2026-09-01T00:00:00Z', window_complete: true },
@@ -157,6 +163,7 @@ const existingAdminApiDefaults: Record<string, JsonValue> = {
     upstreams: [],
     top_packages: {},
     cache_usage_percent: 12,
+    cache_lru_threshold_percent: 90,
   },
   'GET /api/v1/admin/runtime': {
     sampled_at: '2026-10-03T00:00:05Z',

@@ -33,6 +33,9 @@ function period(overrides: Partial<DashboardPeriod> = {}): DashboardPeriod {
     time_saved_ms: 80 * 180,
     upstream_requests: 20,
     upstream_bytes: 180,
+    background_upstream_requests: 0,
+    background_upstream_bytes: 0,
+    saved_bytes: 820,
     errors: 0,
     ...overrides,
   }
@@ -227,6 +230,20 @@ describe('deriveServiceStatus', () => {
       { code: 'status-unavailable', severity: 'warning' },
       { code: 'policy', severity: 'warning' },
     ]))
+  })
+
+  // Versioned artifacts never expire, so a healthy cache sits just below its
+  // LRU threshold; only usage more than five points above it is a problem.
+  it('raises the cache signal only once usage passes the LRU threshold by more than five points', () => {
+    const cacheProblem = (cacheUsagePercent: number, cacheLRUThresholdPercent?: number) =>
+      deriveServiceStatus({ nowAvailable: true, readiness, upstreams: [], policyNeedsAttention: false, cacheUsagePercent, cacheLRUThresholdPercent })
+        .problems.some(problem => problem.code === 'cache')
+    expect(cacheProblem(90, 90)).toBe(false)
+    expect(cacheProblem(95, 90)).toBe(false)
+    expect(cacheProblem(95.1, 90)).toBe(true)
+    expect(cacheProblem(66, 60)).toBe(true)
+    expect(cacheProblem(95)).toBe(false)
+    expect(cacheProblem(96, 0)).toBe(true)
   })
 
   it('does not reuse a stale healthy readiness sample as an all-clear', () => {

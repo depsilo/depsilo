@@ -29,7 +29,10 @@ test('attention workspace brings operational risks into one direct queue', async
       prev_24h: { total_requests: 8, hit_rate: 0.4, bytes_served: 1024, avg_latency_ms: 100 },
       daily_stats: [],
       top_packages: {},
-      cache_usage_percent: 92.5,
+      // Above the 90% LRU threshold by more than five points: cleanup is
+      // not keeping up. A cache just below its threshold is healthy.
+      cache_usage_percent: 97.5,
+      cache_lru_threshold_percent: 90,
       upstreams: [
         { id: 7, name: 'PyPI primary', adapter: 'pypi', healthy: false, avg_latency_ms: 0, success_rate: 0 },
       ],
@@ -60,6 +63,7 @@ test('attention workspace brings operational risks into one direct queue', async
   await expect(page.getByText(/上游源需要关注|Upstreams need attention/)).toBeVisible()
   await expect(page.getByText(/有待决安全建议|Security suggestions are waiting/)).toBeVisible()
   await expect(page.getByText(/缓存容量偏高|Cache capacity is running high/)).toBeVisible()
+  await expect(page.getByText(/LRU 清理未能及时释放空间|LRU cleanup is not keeping up/)).toBeVisible()
   await expect(page.getByText('fresh-package')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
 

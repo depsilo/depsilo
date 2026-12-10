@@ -782,7 +782,7 @@ const zh = {
 
       // 驾驶舱：周期指标
       tilesLabel: '周期指标',
-      cacheServedLabel: '由缓存提供',
+      savedLabel: '节省流量',
       hitRateTile: '请求命中率',
       latencyTile: '平均响应耗时',
       shareOfDownloads: '占下载量 {{percent}}',
@@ -1014,9 +1014,11 @@ const zh = {
       // 指标说明浮层
       hintCache: '已用容量是缓存元数据记录的逻辑大小，不等于目录的物理占用。配额来自当前实例的缓存容量设置。',
       hintCacheInventory: '包数量按生态与包名去重；缓存对象数包含制品与元数据。未设置有效配额时不显示占用比例。',
-      hintOriginTotal: '所选周期内实际从上游读取的累计字节',
+      hintOriginTotal: '所选周期内实际从上游读取的累计字节，包含后台读取',
+      originInclBackground: '含后台 {{bytes}}',
+      hintOriginBackground: '后台流量：{{count}} 次无客户端等待的请求，共 {{bytes}}，例如索引刷新、预热以及客户端断开后继续完成的下载。',
       hintHitRate: '命中 ÷（命中 + 未命中）；无样本显示 —',
-      hintSavedBytes: '缓存命中响应的字节数之和。这部分没有再从上游下载，可视为回源流量节省的估算，但不等同于外网流量账单。已知没有命中时显示 0 B；尚未取得统计时显示 —。',
+      hintSavedBytes: '所选周期内客户端下载量减去 Depsilo 从上游读取的字节数，最小为 0。上游读取包含后台工作，例如索引刷新、预热以及客户端断开后继续完成的下载，因此这是缓存实际避免的上游流量，不等同于外网流量账单。回源流量未覆盖整个周期时显示 —。',
 
     },
 
@@ -1037,7 +1039,7 @@ const zh = {
       securityDetail: '{{count}} 条包规则建议仍需要管理员确认。',
       reviewSecurity: '处理安全建议',
       cacheTitle: '缓存容量偏高',
-      cacheDetail: '缓存使用率为 {{percent}}%，请在影响下载前检查清理策略和容量。',
+      cacheDetail: '缓存使用率为 {{percent}}%，已超过 {{threshold}}% 的清理阈值，LRU 清理未能及时释放空间。请在影响下载前执行清理或增大缓存容量。',
       manageCache: '管理缓存',
       recentTitle: '最近供应链决策',
       recentHint: '快速查看最近的隔离、恶意包和篡改决策；这里是历史记录，不代表尚未处理。',
@@ -1140,7 +1142,7 @@ const zh = {
         cached: "已缓存",
         failed: "未完成缓存",
       },
-      subtitle: '查看存储占用与缓存条目，并在需要时执行预热或过期清理。',
+      subtitle: '查看存储占用与缓存条目，并在需要时执行预热、清理或清除软件包。',
       table: '缓存条目表格',
       searchLabel: '搜索缓存条目',
       ecosystemFilter: '按软件生态筛选缓存条目',
@@ -1162,7 +1164,10 @@ const zh = {
       confirmDelete: '确认删除',
       confirmDeleteMsg: "删除此对象后，下次请求可能重新回源下载。请核对对象后继续。",
       cleanExpiredTitle: '清理缓存',
-      cleanExpiredMsg: '候选项可能因已到期或达到 LRU 容量回收条件入选。执行时仅处理本次计划内且仍符合条件的条目，确定继续？',
+      cleanExpiredMsg: '清理会按最近最少使用（LRU）顺序淘汰对象，直至占用回到清理目标。版本文件永不过期，只能通过清理或清除软件包移除。执行时仅处理本次计划内且仍符合条件的条目，确定继续？',
+      freshness: '新鲜度',
+      neverExpires: '永不过期',
+      revalidatesAfter: '{{time}} 后重新校验',
       previewLoading: '正在计算只读预览…',
       previewUnavailable: '预览暂时不可用，无法执行清理计划。',
       previewSummary: '候选 {{count}} 项，逻辑缓存数据约 {{bytes}}',

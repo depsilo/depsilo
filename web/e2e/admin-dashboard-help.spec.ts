@@ -8,12 +8,13 @@ test('metric explanations open by keyboard and return focus after Escape', async
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.keyboard.press('Enter')
 
-  // The "from cache" tile carries the savings basis; its explanation must keep
-  // calling the figure an estimate rather than a traffic bill.
-  const explanation = page.getByRole('dialog', { name: '由缓存提供', exact: true })
+  // The "traffic saved" tile carries the savings basis; its explanation must
+  // say that upstream reads, background ones included, are netted out and
+  // that the figure is not a traffic bill.
+  const explanation = page.getByRole('dialog', { name: '节省流量', exact: true })
   await expect(explanation).toBeVisible()
-  await expect(explanation).toContainText('缓存命中')
-  await expect(explanation).toContainText('估算')
+  await expect(explanation).toContainText('减去')
+  await expect(explanation).toContainText('后台')
   await expect(explanation).toContainText('不等同于外网流量账单')
   await page.keyboard.press('Escape')
   await expect(explanation).toBeHidden()
@@ -84,7 +85,7 @@ test('English metric labels and light-theme explanations remain legible', async 
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/admin')
   const trigger = page.getByRole('button', { name: /View savings measurement basis$/ })
-  await expect(trigger).toContainText('From cache')
+  await expect(trigger).toContainText('Traffic saved')
   // Tile labels ellipsize inside their trigger, so measure the label text itself:
   // at desktop width no English tile label may be cut off.
   const labels = page.locator('[data-dashboard-kpis] [data-dashboard-metric] [aria-haspopup="dialog"] > span')
@@ -92,9 +93,9 @@ test('English metric labels and light-theme explanations remain legible', async 
   expect(await labels.evaluateAll(elements => elements.filter(element => element.scrollWidth > element.clientWidth).map(element => element.textContent))).toEqual([])
   await trigger.click()
 
-  const explanation = page.getByRole('dialog', { name: 'From cache', exact: true })
+  const explanation = page.getByRole('dialog', { name: 'Traffic saved', exact: true })
   await expect(explanation).toBeVisible()
-  await expect(explanation).toContainText('estimate of origin traffic saved')
+  await expect(explanation).toContainText('upstream traffic the cache actually avoided')
   const body = page.locator('[data-dashboard-metric-help]')
   expect(await body.evaluate(element => parseFloat(getComputedStyle(element).fontSize))).toBeGreaterThanOrEqual(14)
   const accessibility = await new AxeBuilder({ page }).include('[data-dashboard-metric-help]').withTags(['wcag2a', 'wcag2aa']).analyze()

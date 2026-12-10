@@ -156,10 +156,13 @@ export function timeSavedMs(period: DashboardPeriod | undefined): number | null 
  *
  * - Service status           deriveServiceStatus(...) + now.status/upstreams/policy
  * - Last 60 s strip          now.rate.*, gated by rate.measured
- * - Tile: from cache         window.hit_bytes (an estimate of origin traffic saved)
+ * - Tile: traffic saved      window.saved_bytes: client downloads minus upstream
+ *                            bytes (background reads included), never below zero;
+ *                            null unless origin metering spans the window.
  * - Tile: origin traffic     window.upstream_bytes / upstream_requests, gated by
  *                            origin coverage: an unmetered window is "not collected",
- *                            never a measured zero.
+ *                            never a measured zero. background_upstream_bytes is the
+ *                            part no client request carried.
  * - Tile: client downloads   window.bytes_served / total_requests
  * - Tile: hit rate           window.hit_rate + hit/miss requests (no sample → —)
  * - Tile: latency            latencyComparison(window): hit vs miss averages
@@ -175,6 +178,24 @@ export function timeSavedMs(period: DashboardPeriod | undefined): number | null 
  * A zero is rendered only when the API measured a zero. "Not collected", "no
  * sample" and "unsupported" keep their own honest states throughout.
  */
+
+/** The cache.lru_threshold default, for a server that does not report it. */
+const DEFAULT_CACHE_LRU_THRESHOLD_PERCENT = 90
+
+/** The LRU cleanup threshold in force, as a usage percentage. */
+export function lruThresholdInForce(reported: number | undefined): number {
+  return reported && reported > 0 ? reported : DEFAULT_CACHE_LRU_THRESHOLD_PERCENT
+}
+
+/**
+ * Cache usage above which the Overview and Attention raise a capacity signal.
+ * Versioned artifacts never expire, so a healthy cache fills to its LRU
+ * cleanup threshold and stays just below it; only usage more than five points
+ * above the threshold means cleanup is not keeping up.
+ */
+export function cacheAttentionPercent(reportedLRUThreshold: number | undefined): number {
+  return lruThresholdInForce(reportedLRUThreshold) + 5
+}
 
 export interface RequestFlowModel {
   /** Live 60s byte rates; null until the meter has produced a sample. */
@@ -338,6 +359,8 @@ export function deriveServiceStatus(args: {
   policyAvailable?: boolean
   policyStale?: boolean
   cacheUsagePercent?: number
+  /** The usage at which LRU cleanup runs; the cache signal sits above it. */
+  cacheLRUThresholdPercent?: number
 }): ServiceStatusModel {
   const problems: ServiceProblem[] = []
   // Keep confirmed dependency failures visible even if a different probe or
@@ -392,7 +415,7 @@ export function deriveServiceStatus(args: {
   if (args.policyNeedsAttention) {
     problems.push({ code: 'policy', severity: 'warning' })
   }
-  if (args.cacheUsagePercent !== undefined && args.cacheUsagePercent > 80) {
+  if (args.cacheUsagePercent !== undefined && args.cacheUsagePercent > cacheAttentionPercent(args.cacheLRUThresholdPercent)) {
     problems.push({ code: 'cache', severity: 'warning', percent: args.cacheUsagePercent })
   }
 

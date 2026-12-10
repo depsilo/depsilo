@@ -190,21 +190,29 @@ func runDoctor(args []string) int {
 	default:
 		usage := dist.UsagePercent
 		size := formatBytes(dist.TotalSize) + " / " + formatBytes(dist.MaxSize)
+		// Versioned artifacts never expire, so a healthy cache fills up to the
+		// LRU threshold and stays just below it; only usage beyond that means
+		// cleanup is falling behind.
+		threshold := dist.LRUThresholdPercent
+		if threshold <= 0 {
+			threshold = defaultLRUThresholdPercent
+		}
 		switch {
-		case usage >= 95:
+		case usage >= 100:
 			checks = append(checks, doctorCheck{
 				Name:    "Storage backend",
 				Level:   levelFail,
-				Message: fmt.Sprintf("%s used (%.1f%%, critical)", size, usage),
+				Message: fmt.Sprintf("%s used (%.1f%%, full)", size, usage),
 				Hint:    "depsilo flush  — or raise cache.max_size_gb in config.toml",
 			})
 			hasFail = true
-		case usage >= 80:
+		case usage > float64(threshold+5):
 			checks = append(checks, doctorCheck{
-				Name:    "Storage backend",
-				Level:   levelWarn,
-				Message: fmt.Sprintf("%s used (%.1f%%, near limit)", size, usage),
-				Hint:    "consider running: depsilo flush",
+				Name:  "Storage backend",
+				Level: levelWarn,
+				Message: fmt.Sprintf("%s used (%.1f%%, cleanup threshold %d%%): LRU cleanup is not keeping up",
+					size, usage, threshold),
+				Hint: "depsilo flush  — or raise cache.max_size_gb in config.toml",
 			})
 		default:
 			checks = append(checks, doctorCheck{

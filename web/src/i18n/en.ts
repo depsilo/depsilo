@@ -782,7 +782,7 @@ const en = {
 
       // Cockpit: period metrics
       tilesLabel: 'Period metrics',
-      cacheServedLabel: 'From cache',
+      savedLabel: 'Traffic saved',
       hitRateTile: 'Hit rate',
       latencyTile: 'Avg. response',
       shareOfDownloads: '{{percent}} of downloads',
@@ -1007,9 +1007,11 @@ const en = {
       // One-line measurement-basis hints for the metric info affordance.
       hintCache: 'Used capacity is the logical size recorded in cache metadata, not the directory’s physical disk usage. The quota comes from this instance’s cache capacity setting.',
       hintCacheInventory: 'Packages are distinct by ecosystem and name. Cache objects include artifacts and metadata. No usage percentage is shown without a valid quota.',
-      hintOriginTotal: 'Bytes actually read from upstreams in the selected period',
+      hintOriginTotal: 'Bytes actually read from upstreams in the selected period, including background reads',
+      originInclBackground: 'incl. {{bytes}} background',
+      hintOriginBackground: 'Background: {{bytes}} in {{count}} requests no client was waiting for, such as index refreshes, warmup and downloads finished after a client left.',
       hintHitRate: 'Hits ÷ (hits + misses); no sample shows —',
-      hintSavedBytes: 'The total bytes of cache-hit responses. These were not downloaded from an upstream again; treat the figure as an estimate of origin traffic saved, not a measured internet traffic bill. A known period with no hits shows 0 B; statistics not yet available show —.',
+      hintSavedBytes: 'Client downloads minus the bytes Depsilo read from upstreams in the same period, never below zero. Upstream reads include background work such as index refreshes, warmup and downloads finished after a client left, so this is the upstream traffic the cache actually avoided. It is not an internet traffic bill. Shows — when origin traffic was not measured for the whole period.',
 
     },
 
@@ -1030,7 +1032,7 @@ const en = {
       securityDetail: '{{count}} suggested package rules still need an operator decision.',
       reviewSecurity: 'Review suggestions',
       cacheTitle: 'Cache capacity is running high',
-      cacheDetail: 'Cache usage is {{percent}}%. Review cleanup and capacity before downloads are affected.',
+      cacheDetail: 'Cache usage is {{percent}}%, above the {{threshold}}% cleanup threshold: LRU cleanup is not keeping up. Run cleanup or raise the cache size before downloads are affected.',
       manageCache: 'Manage cache',
       recentTitle: 'Recent supply-chain decisions',
       recentHint: 'The latest quarantine, malware, and tamper decisions for quick context; this is history, not an unresolved queue.',
@@ -1133,7 +1135,7 @@ const en = {
         cached: "Cached",
         failed: "Not cached",
       },
-      subtitle: 'Review storage usage and cached artifacts, then run warmup or expired-entry cleanup when needed.',
+      subtitle: 'Review storage usage and cached artifacts, then run warmup, cleanup or a package purge when needed.',
       table: 'Cache entries table',
       searchLabel: 'Search cached artifacts',
       ecosystemFilter: 'Filter cached artifacts by ecosystem',
@@ -1155,7 +1157,10 @@ const en = {
       confirmDelete: 'Confirm Delete',
       confirmDeleteMsg: "Deleting this object may require an upstream download on the next request. Check the object before continuing.",
       cleanExpiredTitle: 'Clean Cache',
-      cleanExpiredMsg: 'Candidates may be expired or selected for LRU capacity reclamation. At execution time, only items still in this plan and still eligible are processed. Continue?',
+      cleanExpiredMsg: 'Cleanup evicts the least recently used objects until usage is back at the cleanup target. Versioned files never expire, so cleanup and package purge are what remove them. At execution time, only items still in this plan and still eligible are processed. Continue?',
+      freshness: 'Freshness',
+      neverExpires: 'Never expires',
+      revalidatesAfter: 'Rechecked after {{time}}',
       previewLoading: 'Calculating a read-only preview…',
       previewUnavailable: 'Preview is unavailable; no cleanup plan can be executed.',
       previewSummary: '{{count}} candidates, about {{bytes}} of logical cache data',

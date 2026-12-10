@@ -140,10 +140,26 @@ export default function OverviewTiles({ period, prev, range, coverage, pending, 
   // part of the period, that caveat outranks the request count, which moves
   // into the explanation.
   const originRequests = flow.originRequests === null ? '' : t('overview.originRequestsTotal', { count: count(flow.originRequests) })
+  // Background reads (index refreshes, warmup, downloads finished after a
+  // client left) are part of the origin total; when there are any, naming
+  // them outranks the request count, which moves into the explanation.
+  const backgroundBytes = flow.originMeasured && period ? period.background_upstream_bytes : 0
+  const originBackground = backgroundBytes > 0
+    ? t('overview.originInclBackground', { bytes: formatBytes(backgroundBytes) })
+    : ''
   const originSub = pending ? loading
     : !flow.originMeasured ? t('overview.notCollected')
     : coverageNote ? t('overview.originPartialShort')
-    : originRequests
+    : originBackground || originRequests
+
+  // Saved is the upstream traffic the cache avoided: client downloads minus
+  // everything read from upstreams, never below zero. The server withholds it
+  // unless origin metering spans the period.
+  const savedBytes = period?.saved_bytes ?? null
+  const savedSub = pending ? loading
+    : !period || period.bytes_served <= 0 ? t('overview.noSamples')
+    : savedBytes === null ? t(flow.originMeasured ? 'overview.originPartialShort' : 'overview.notCollected')
+    : t('overview.shareOfDownloads', { percent: formatPercentRatio(savedBytes / period.bytes_served, 0) })
 
   const hitRatePoints = hitRate !== null && prevRate !== null ? (hitRate - prevRate) * 100 : null
   const errorChange = period && prev && prev.total_requests > 0 ? period.errors - prev.errors : 0
@@ -165,15 +181,16 @@ export default function OverviewTiles({ period, prev, range, coverage, pending, 
     <div data-dashboard-benefits data-dashboard-kpis role="group" aria-label={t('overview.tilesLabel')} className="dash-tiles">
       <Tile
         id="cache" benefit="saved" kind="hit" pending={pending}
-        label={t('overview.cacheServedLabel')}
+        label={t('overview.savedLabel')}
         help={{ label: t('overview.savedBytesInfoLabel'), content: <p>{t('overview.hintSavedBytes')}</p> }}
-        value={period ? formatBytes(period.hit_bytes) : '—'}
-        sub={pending ? loading : period && period.bytes_served > 0
-          ? t('overview.shareOfDownloads', { percent: formatPercentRatio(period.hit_bytes / period.bytes_served, 0) })
-          : t('overview.noSamples')}
-        delta={percentDelta(period?.hit_bytes, prev?.hit_bytes)}
+        value={savedBytes === null ? '—' : formatBytes(savedBytes)}
+        sub={savedSub}
+        delta={originComparable ? percentDelta(period?.saved_bytes ?? undefined, prev?.saved_bytes ?? undefined) : null}
       >
-        <Spark values={spark.map(bucket => bucket.bytesHit)} kind="hit" />
+        {/* Saved needs origin bytes for every bucket, so a partly metered period gets no spark. */}
+        {flow.originMeasured && !originNote.partial && (
+          <Spark values={spark.map(bucket => Math.max(0, bucket.bytesHit + bucket.bytesMiss - bucket.bytesUpstream))} kind="hit" />
+        )}
       </Tile>
 
       <Tile
@@ -181,7 +198,7 @@ export default function OverviewTiles({ period, prev, range, coverage, pending, 
         label={t('overview.originTrafficLabel')}
         help={{
           label: t('overview.originTotalInfoLabel'),
-          content: <><p>{t('overview.hintOriginTotal')}</p>{coverageNote && <p>{coverageNote}</p>}{flow.originMeasured && originRequests && <p>{originRequests}</p>}</>,
+          content: <><p>{t('overview.hintOriginTotal')}</p>{coverageNote && <p>{coverageNote}</p>}{flow.originMeasured && originRequests && <p>{originRequests}</p>}{backgroundBytes > 0 && period && <p>{t('overview.hintOriginBackground', { bytes: formatBytes(backgroundBytes), count: count(period.background_upstream_requests) })}</p>}</>,
         }}
         value={flow.originBytes === null ? '—' : formatBytes(flow.originBytes)}
         sub={originSub}

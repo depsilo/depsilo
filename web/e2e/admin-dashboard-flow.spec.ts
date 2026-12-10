@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 
-import type { DashboardPeriod, NowResponse } from '../src/lib/adminApi.types'
-import { expect, mockAdminApi, test } from './fixtures/admin-api'
+import type { DashboardPeriod, DashboardResponse, NowResponse } from '../src/lib/adminApi.types'
+import { adminApiDefaults, expect, mockAdminApi, test } from './fixtures/admin-api'
 
 const emptyPeriod: DashboardPeriod = {
   total_requests: 0,
@@ -19,6 +19,9 @@ const emptyPeriod: DashboardPeriod = {
   time_saved_ms: 0,
   upstream_requests: 0,
   upstream_bytes: 0,
+  background_upstream_requests: 0,
+  background_upstream_bytes: 0,
+  saved_bytes: 0,
   errors: 0,
 }
 
@@ -47,7 +50,7 @@ function tile(page: Page, id: string) {
 }
 
 // The response path now reads as tiles plus a live strip. The byte tiles keep
-// the old flow's reading order (from cache, from Upstream, to clients); origin
+// the old flow's reading order (saved, from Upstream, to clients); origin
 // bytes are metered at the Upstream, so they need not equal the miss share of
 // client downloads. The live strip carries the last-60-second delivery and
 // origin rates. Blocked
@@ -65,8 +68,9 @@ test('Overview download flow runs upstream to clients and preserves byte metrics
     'cache', 'origin', 'served', 'hit-rate', 'latency', 'time-saved', 'errors', 'cache-usage',
   ])
 
+  // Saved is client downloads minus every upstream byte: 700 MB − 63 MB.
   const cache = tile(page, 'cache')
-  await expect(cache.value).toHaveText('640.0MB')
+  await expect(cache.value).toHaveText('637.0MB')
   await expect(cache.sub).toContainText('占下载量 91%')
 
   const upstream = tile(page, 'origin')
@@ -159,4 +163,48 @@ test('Overview flow separates a measured zero from a missing sample', async ({ p
   // The live strip is measured independently of the period aggregate.
   await expect(page.locator('[data-testid="traffic-service-flow"]')).toHaveText('交付 110.3 KB/s')
   await expect(page.locator('[data-testid="traffic-origin-flow"]')).toHaveText('回源 1.5 MB/s')
+})
+
+// Background reads (index refreshes, warmup, downloads finished after a client
+// left) count as origin traffic and are netted out of the traffic saved. A
+// period that origin metering does not span has no saved figure at all.
+test('Overview nets background upstream reads out of the traffic saved', async ({ page }) => {
+  const dashboard = adminApiDefaults['GET /api/v1/admin/dashboard'] as DashboardResponse
+  await mockAdminApi(page, {
+    'GET /api/v1/admin/dashboard': {
+      ...dashboard,
+      window: {
+        ...dashboard.window,
+        upstream_requests: 110,
+        upstream_bytes: 70254592,
+        background_upstream_requests: 6,
+        background_upstream_bytes: 4194304,
+        saved_bytes: 663748608,
+      },
+    },
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/admin')
+
+  const origin = tile(page, 'origin')
+  await expect(origin.value).toHaveText('67.0MB')
+  await expect(origin.sub).toHaveText('含后台 4.0 MB')
+  await origin.root.getByRole('button', { name: /查看回源总量口径$/ }).click()
+  const notes = page.getByRole('dialog', { name: '回源流量', exact: true })
+  await expect(notes).toContainText('110 次回源请求')
+  await expect(notes).toContainText('6 次无客户端等待的请求')
+  await page.keyboard.press('Escape')
+  await expect(tile(page, 'cache').value).toHaveText('633.0MB')
+
+  await mockAdminApi(page, {
+    'GET /api/v1/admin/dashboard': {
+      ...dashboard,
+      origin_coverage: { measured: true, since: '2026-09-10T00:00:00Z', window_complete: false },
+      window: { ...dashboard.window, saved_bytes: null },
+    },
+  })
+  await page.reload()
+  const saved = tile(page, 'cache')
+  await expect(saved.value).toHaveText('—')
+  await expect(saved.sub).toHaveText('部分时段未采集')
 })

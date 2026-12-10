@@ -60,11 +60,16 @@ func (u statsUpstream) checked(isolated bool) bool {
 	return !isolated && (u.HasObservations || !u.Healthy)
 }
 
+// defaultLRUThresholdPercent stands in for a server that does not report its
+// cleanup threshold; it is the cache.lru_threshold default.
+const defaultLRUThresholdPercent = 90
+
 type cacheDistResponse struct {
-	TotalSize    int64   `json:"total_size"`
-	MaxSize      int64   `json:"max_size"`
-	UsagePercent float64 `json:"usage_percent"`
-	ByType       []struct {
+	TotalSize           int64   `json:"total_size"`
+	MaxSize             int64   `json:"max_size"`
+	UsagePercent        float64 `json:"usage_percent"`
+	LRUThresholdPercent int     `json:"lru_threshold_percent"`
+	ByType              []struct {
 		Type      string `json:"type"`
 		Size      int64  `json:"size"`
 		FileCount int64  `json:"file_count"`

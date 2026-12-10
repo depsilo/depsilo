@@ -21,6 +21,9 @@ function populatedDashboard(overrides: Record<string, unknown> = {}) {
       avg_miss_latency_ms: 220,
       upstream_requests: 104,
       upstream_bytes: 66060288,
+      background_upstream_requests: 0,
+      background_upstream_bytes: 0,
+      saved_bytes: 667942912,
       errors: 2,
     },
     prev: {
@@ -38,6 +41,9 @@ function populatedDashboard(overrides: Record<string, unknown> = {}) {
       avg_miss_latency_ms: 240,
       upstream_requests: 110,
       upstream_bytes: 69206016,
+      background_upstream_requests: 0,
+      background_upstream_bytes: 0,
+      saved_bytes: 559939584,
       errors: 3,
     },
     origin_coverage: { measured: true, since: '2026-09-01T00:00:00Z', window_complete: true },
@@ -46,6 +52,7 @@ function populatedDashboard(overrides: Record<string, unknown> = {}) {
     prev_24h: { total_requests: 32, hit_rate: 0.85, bytes_served: 1024, avg_latency_ms: 50 },
     top_packages: {},
     cache_usage_percent: 12,
+    cache_lru_threshold_percent: 90,
     upstreams: [],
     ...overrides,
   }
@@ -249,15 +256,15 @@ test('Overview keeps the transfer tiles readable at 1024 and the empty analytics
   await page.setViewportSize({ width: 1024, height: 900 })
   await page.goto('/admin')
 
-  // The byte tiles read in download order: what the cache answered, what came
-  // back from an upstream, then what clients received. Each figure stays on
-  // one line instead of wrapping its unit under the number.
+  // The byte tiles read in download order: the upstream traffic the cache
+  // saved, what came back from an upstream, then what clients received. Each
+  // figure stays on one line instead of wrapping its unit under the number.
   const grid = page.locator('[data-dashboard-kpis]')
   await expect.poll(() => columnCount(grid)).toBe(4)
   await expect(grid.locator(':scope > [data-tile]').evaluateAll(tiles => tiles.slice(0, 3).map(tile => tile.getAttribute('data-tile'))))
     .resolves.toEqual(['cache', 'origin', 'served'])
   const expected: [string, string][] = [
-    ['[data-tile="cache"]', '640.0MB'],
+    ['[data-tile="cache"]', '637.0MB'],
     ['[data-testid="traffic-origin-total"]', '63.0MB'],
     ['[data-testid="traffic-served-total"]', '700.0MB'],
   ]

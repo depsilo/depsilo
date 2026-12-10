@@ -116,6 +116,47 @@ func runDoctorJSON(t *testing.T) (doctorReport, string, int) {
 	return report, output, exitCode
 }
 
+// A cache that never expires versioned artifacts sits just below its LRU
+// threshold; doctor warns only once usage passes it by more than five points
+// and fails when the cache is full.
+func TestDoctorJudgesCacheUsageAgainstTheLRUThreshold(t *testing.T) {
+	for _, tc := range []struct {
+		usage     float64
+		threshold int
+		level     string
+	}{
+		{usage: 89.5, threshold: 90, level: "ok"},
+		{usage: 95, threshold: 90, level: "ok"},
+		{usage: 95.5, threshold: 90, level: "warn"},
+		{usage: 72, threshold: 60, level: "warn"},
+		{usage: 100, threshold: 90, level: "fail"},
+	} {
+		newFakeDepsilo(t, map[string]string{
+			"/health":                          `{"status":"healthy","version":"dev","uptime":"1m"}`,
+			"/ready":                           `{"status":"ready","checks":{"database":"ready","storage":"ready"}}`,
+			"/api/v1/stats":                    `{"service":{"uptime_seconds":60},"upstreams":[]}`,
+			"/api/v1/admin/cache/distribution": fmt.Sprintf(`{"total_size":1,"max_size":2,"usage_percent":%g,"lru_threshold_percent":%d}`, tc.usage, tc.threshold),
+		})
+		report, output, _ := runDoctorJSON(t)
+		found := false
+		for _, check := range report.Checks {
+			if check.Name != "Storage backend" {
+				continue
+			}
+			found = true
+			if check.Level != tc.level {
+				t.Fatalf("usage %.1f%% with threshold %d%%: level %q, want %q (%s)", tc.usage, tc.threshold, check.Level, tc.level, check.Message)
+			}
+			if tc.level == "warn" && !strings.Contains(check.Message, "LRU cleanup is not keeping up") {
+				t.Fatalf("warning = %q", check.Message)
+			}
+		}
+		if !found {
+			t.Fatalf("doctor omitted the storage check: %s", output)
+		}
+	}
+}
+
 // Before first-run setup the package routes already serve; only Admin waits
 // for an administrator. doctor notes that without failing.
 func TestDoctorNotesAMissingAdministratorWithoutFailing(t *testing.T) {

@@ -251,12 +251,13 @@ describe('buildAttentionItems', () => {
     const health = status([upstream(1, 'apt', { healthy: false }), upstream(2, 'apt')], {
       nowStatus: 'degraded',
       readiness: { status: 'not_ready', version: 'test', checks: { database: 'unavailable', storage: 'ready' } },
-      cacheUsagePercent: 91,
+      cacheUsagePercent: 97,
+      cacheLRUThresholdPercent: 90,
     })
     const items = buildAttentionItems({ status: health, suggestionsTotal: 0 })
     expect(items.map(item => item.key)).toEqual(['database', 'cache', 'upstream:1'])
     expect(items[0].tone).toBe('danger')
-    expect(items.find(item => item.key === 'cache')).toMatchObject({ kind: 'problem', percent: 91 })
+    expect(items.find(item => item.key === 'cache')).toMatchObject({ kind: 'problem', percent: 97 })
   })
 
   it('keeps the degraded signal when no upstream accounts for it', () => {

@@ -40,7 +40,7 @@ test('tab workspaces keep their own commands below the rail', async ({ page }) =
 
 test('cache capacity uses its real quota and omits the meter when the quota is unknown', async ({ page }) => {
   let distribution: CacheDistributionResponse = {
-    total_size: 0, max_size: 1024, usage_percent: 0,
+    total_size: 0, max_size: 1024, usage_percent: 0, lru_threshold_percent: 90,
     by_type: [{ type: 'npm', size: 0, file_count: 0 }], top_packages: [],
   }
   await mockAdminApi(page, { 'GET /api/v1/admin/cache/distribution': () => distribution })

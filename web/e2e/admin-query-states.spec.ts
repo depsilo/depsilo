@@ -461,7 +461,7 @@ test('Cache cleanup keeps a partial result visible instead of claiming success',
   await page.goto('/admin/cache')
   await page.getByRole('button', { name: /清理缓存|Clean Cache/ }).click()
   const dialog = page.getByRole('dialog', { name: /清理缓存|Clean Cache/ })
-  await expect(dialog).toContainText(/expired|到期/i)
+  await expect(dialog).toContainText(/least recently used|最近最少使用/i)
   await expect(dialog).toContainText(/remaining candidates|其余候选/i)
   await dialog.getByRole('button', { name: /确认清理|Confirm/ }).click()
   await expect(dialog).toContainText(/partially completed|部分完成/)

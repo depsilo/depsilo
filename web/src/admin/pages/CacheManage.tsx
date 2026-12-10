@@ -272,7 +272,7 @@ export default function CacheManage() {
             <Table className="w-full text-[12px]">
             <TableHeader>
               <TableRow style={{ borderBottom: '1px solid var(--border)' }}>
-                {[t('cache.object'), t('type'), t('cache.size'), t('cache.hitCount'), t('cache.lastAccessed'), t('actions')].map(h => (
+                {[t('cache.object'), t('type'), t('cache.size'), t('cache.freshness'), t('cache.hitCount'), t('cache.lastAccessed'), t('actions')].map(h => (
                   <TableHead key={h} scope="col" className="text-left py-2 px-3 first:pl-0">{h}</TableHead>
                 ))}
               </TableRow>
@@ -296,6 +296,10 @@ export default function CacheManage() {
                   </TableCell>
                   <TableCell className="py-2 px-3">
                     <span className="font-mono tabular-nums" style={{ color: 'var(--foreground)' }}>{formatBytes(row.size || 0)}</span>
+                  </TableCell>
+                  <TableCell className="py-2 px-3">
+                    {/* A null expiry is an object that never expires: only cleanup or a purge removes it. */}
+                    <span style={{ color: 'var(--muted-foreground)' }}>{row.expires_at ? t('cache.revalidatesAfter', { time: formatTime(row.expires_at) }) : t('cache.neverExpires')}</span>
                   </TableCell>
                   <TableCell className="py-2 px-3">
                     <span className="font-mono tabular-nums" style={{ color: 'var(--foreground)' }}>{row.hit_count || 0}</span>

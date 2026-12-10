@@ -253,6 +253,7 @@ export default function Dashboard() {
     policyNeedsAttention: Boolean(policy.status) && (policy.isStale || (!policyPayloadIdle
       && policy.status?.status !== 'healthy')),
     cacheUsagePercent: healthSnapshot?.data.cache_usage_percent,
+    cacheLRUThresholdPercent: healthSnapshot?.data.cache_lru_threshold_percent,
   })
   const healthPending = (readinessQuery.isPending || nowPending || overviewPending || (!policy.status && !policy.unavailable))
     && status.health !== 'partial' && status.health !== 'unavailable'
