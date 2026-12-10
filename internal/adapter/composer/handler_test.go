@@ -21,7 +21,7 @@ import (
 
 func TestPackageUpstreamFailuresAreRecordedInTheAccessLog(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	scope := adapter.NewRequestScope(nil, nil, nil, nil)
 
 	handler := New(manager, adaptertest.UnavailableSelector{}, config.CacheConfig{TTLIndex: time.Hour, TTLBlob: 72 * time.Hour}, database)
@@ -69,7 +69,7 @@ func TestPackagesJSONURLsTakeOnlyAnHTTPSchemeFromForwardedProto(t *testing.T) {
 		_, _ = io.WriteString(w, `{"metadata-url":"/p2/%package%.json","packages":[]}`)
 	}))
 	t.Cleanup(upstreamServer.Close)
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	pool, err := upstream.NewPool([]config.UpstreamConfig{{
 		Name: "mock", URL: upstreamServer.URL, Priority: 1, ProbeMode: "passive",
 	}})
@@ -114,7 +114,7 @@ func TestPackagesJSONURLsTakeOnlyAnHTTPSchemeFromForwardedProto(t *testing.T) {
 }
 
 func newPoolComposerRouter(t *testing.T, selector upstream.Selector) (http.Handler, *gorm.DB) {
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	handler := New(manager, selector, config.CacheConfig{TTLIndex: time.Hour, TTLBlob: 72 * time.Hour}, database)
 	router := gin.New()
 	handler.Register(router.Group("/composer"))

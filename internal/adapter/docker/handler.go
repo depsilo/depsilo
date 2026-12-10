@@ -199,7 +199,7 @@ func (h *Handler) handleManifest(c *gin.Context, reg *Registry, imageName, endpo
 		return
 	}
 
-	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "docker", ttl, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "docker", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		body, ct, sz, err := h.fetchFromUpstream(ctx, reg, imageName, "manifests/"+resolved, scope, stageManifest)
 		return body, ct, sz, reg.Name, err
 	})
@@ -219,7 +219,7 @@ func (h *Handler) handleBlob(c *gin.Context, reg *Registry, imageName, endpoint 
 	cacheKey := BlobCacheKey(reg.Name, digest)
 	scope := fmt.Sprintf("repository:%s:pull", imageName)
 
-	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "docker", h.cacheCfg.TTLBlob, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "docker", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		body, ct, sz, err := h.fetchFromUpstream(ctx, reg, imageName, "blobs/"+digest, scope, stageBlob)
 		return body, ct, sz, reg.Name, err
 	})
@@ -243,7 +243,7 @@ func (h *Handler) handleTagList(c *gin.Context, reg *Registry, imageName, rawQue
 		upstreamEndpoint += "?" + rawQuery
 	}
 
-	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "docker", h.cacheCfg.TTLIndex, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "docker", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		body, ct, sz, err := h.fetchFromUpstream(ctx, reg, imageName, upstreamEndpoint, scope, stageTagList)
 		return body, ct, sz, reg.Name, err
 	})
@@ -383,7 +383,7 @@ const maxCachedManifestBytes = 4 << 20
 // counts against registry pull limits where a HEAD does not. It reports false
 // when nothing is cached.
 func (h *Handler) headFromCache(c *gin.Context, reg *Registry, cacheKey string, ttl time.Duration, start time.Time, cause error) bool {
-	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "docker", ttl, func(context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "docker", func(context.Context) (io.ReadCloser, string, int64, string, error) {
 		return nil, "", 0, reg.Name, cause
 	})
 	if err != nil {

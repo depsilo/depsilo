@@ -19,6 +19,9 @@ import (
 type PackageInvalidationResult struct {
 	Entries       int
 	SafeToRestore bool
+	// Keys lists every key the invalidation covered, so a purge can ask the
+	// cascade parents of those keys to revalidate their copies.
+	Keys []string
 }
 
 type packageInvalidationEntry struct {
@@ -73,23 +76,13 @@ func (m *Manager) InvalidatePackage(
 	)
 	defer cancel()
 
-	// Keep miss and background-refresh registries stable through the
-	// persisted-row snapshot and tombstone publication. A writer transitions
-	// from inflight/refreshing to a committed row before leaving its registry;
-	// without this handshake it could disappear after the SQL snapshot and
-	// escape both sets.
+	// Keep the miss registry stable through the persisted-row snapshot and
+	// tombstone publication. A writer transitions from inflight to a
+	// committed row before leaving the registry; without this handshake it
+	// could disappear after the SQL snapshot and escape both sets.
 	m.inflightMu.Lock()
-	m.refreshMu.Lock()
 	entriesByKey := make(map[string]packageInvalidationEntry)
 	for key := range m.inflight {
-		if packageMatches(packagekey.ExtractName(adapterType, key)) {
-			entriesByKey[key] = packageInvalidationEntry{
-				Key:         key,
-				StoragePath: key,
-			}
-		}
-	}
-	for key := range m.refreshing {
 		if packageMatches(packagekey.ExtractName(adapterType, key)) {
 			entriesByKey[key] = packageInvalidationEntry{
 				Key:         key,
@@ -104,7 +97,6 @@ func (m *Manager) InvalidatePackage(
 		Select("key", "storage_path", "package_name").
 		Where("adapter_type = ?", adapterType).
 		Find(&persisted).Error; err != nil {
-		m.refreshMu.Unlock()
 		m.inflightMu.Unlock()
 		return result, fmt.Errorf("list package cache entries: %w", err)
 	}
@@ -130,9 +122,9 @@ func (m *Manager) InvalidatePackage(
 		entry.generation = m.invalidations.beginInvalidation(key)
 		entries = append(entries, entry)
 	}
-	m.refreshMu.Unlock()
 	m.inflightMu.Unlock()
 	result.Entries = len(entries)
+	result.Keys = keys
 	result.SafeToRestore = true
 
 	var cleanupErr error

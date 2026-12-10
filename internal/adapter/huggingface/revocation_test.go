@@ -546,13 +546,17 @@ func TestHandlerAnonymousSuccessRetriesUnsafeCleanupBeforeRestore(t *testing.T) 
 	}
 }
 
-func TestHandlerBackgroundRefreshRevokesWholeRepository(t *testing.T) {
+// Commit-pinned files never revalidate, so revocation reaches them through
+// the repository's metadata: a stale API page that the Hub now refuses closes
+// the gate for every cached file of the repository.
+func TestHandlerMetadataRevalidationRevokesWholeRepository(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	const (
 		commit = "dddddddddddddddddddddddddddddddddddddddd"
 		bodyA  = "public-artifact-a"
 		bodyB  = "public-artifact-b"
+		info   = `{"id":"acme/model"}`
 	)
 	var repositoryPrivate atomic.Bool
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -560,11 +564,14 @@ func TestHandlerBackgroundRefreshRevokesWholeRepository(t *testing.T) {
 			http.Error(w, "repository became private", http.StatusForbidden)
 			return
 		}
-		body := bodyA
-		if strings.HasSuffix(r.URL.Path, "/b.bin") {
+		body, contentType := bodyA, "application/octet-stream"
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/api/"):
+			body, contentType = info, "application/json"
+		case strings.HasSuffix(r.URL.Path, "/b.bin"):
 			body = bodyB
 		}
-		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Type", contentType)
 		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 		w.Header().Set("X-Repo-Commit", commit)
 		if r.Method != http.MethodHead {
@@ -576,43 +583,30 @@ func TestHandlerBackgroundRefreshRevokesWholeRepository(t *testing.T) {
 	handler, _, database := newCachingTestHandler(t, origin.URL)
 	router := gin.New()
 	handler.Register(router.Group("/huggingface"))
-	for name, body := range map[string]string{"a.bin": bodyA, "b.bin": bodyB} {
+	get := func(path string) *httptest.ResponseRecorder {
 		recorder := httptest.NewRecorder()
-		router.ServeHTTP(
-			recorder,
-			httptest.NewRequest(
-				http.MethodGet,
-				"/huggingface/acme/model/resolve/main/"+name,
-				nil,
-			),
-		)
-		if recorder.Code != http.StatusOK || recorder.Body.String() != body {
+		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+		return recorder
+	}
+	for name, body := range map[string]string{"a.bin": bodyA, "b.bin": bodyB} {
+		if recorder := get("/huggingface/acme/model/resolve/" + commit + "/" + name); recorder.Code != http.StatusOK || recorder.Body.String() != body {
 			t.Fatalf("warm %s response = (%d, %q)", name, recorder.Code, recorder.Body.String())
 		}
-		waitForCacheEntry(
-			t,
-			database,
-			"huggingface/acme/model/resolve/"+commit+"/"+name,
-		)
+		waitForCacheEntry(t, database, "huggingface/acme/model/resolve/"+commit+"/"+name)
 	}
+	if recorder := get("/huggingface/api/models/acme/model"); recorder.Code != http.StatusOK || recorder.Body.String() != info {
+		t.Fatalf("warm API response = (%d, %q)", recorder.Code, recorder.Body.String())
+	}
+	waitForCacheEntry(t, database, "huggingface/api/models/acme/model")
 	if err := database.Model(&db.CacheEntry{}).
-		Where("key = ?", "huggingface/acme/model/resolve/"+commit+"/a.bin").
+		Where("key = ?", "huggingface/api/models/acme/model").
 		Update("expires_at", time.Now().UTC().Add(-time.Minute)).Error; err != nil {
 		t.Fatal(err)
 	}
 
 	repositoryPrivate.Store(true)
-	stale := httptest.NewRecorder()
-	router.ServeHTTP(
-		stale,
-		httptest.NewRequest(
-			http.MethodGet,
-			"/huggingface/acme/model/resolve/"+commit+"/a.bin",
-			nil,
-		),
-	)
-	if stale.Code != http.StatusOK || stale.Body.String() != bodyA {
-		t.Fatalf("stale response = (%d, %q)", stale.Code, stale.Body.String())
+	if recorder := get("/huggingface/api/models/acme/model"); recorder.Code != http.StatusForbidden {
+		t.Fatalf("revalidated API response = (%d, %q), want the Hub's refusal", recorder.Code, recorder.Body.String())
 	}
 
 	repository, ok := repositoryForParsed(ParseRequestPath(
@@ -626,24 +620,11 @@ func TestHandlerBackgroundRefreshRevokesWholeRepository(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	if !handler.repositoryRevoked(repository) {
-		t.Fatal("background 403 did not close repository revocation gate")
+		t.Fatal("refused metadata revalidation did not close the repository revocation gate")
 	}
 
-	sibling := httptest.NewRecorder()
-	router.ServeHTTP(
-		sibling,
-		httptest.NewRequest(
-			http.MethodGet,
-			"/huggingface/acme/model/resolve/"+commit+"/b.bin",
-			nil,
-		),
-	)
-	if sibling.Code != http.StatusForbidden || sibling.Body.String() == bodyB {
-		t.Fatalf(
-			"background-revoked sibling response = (%d, %q)",
-			sibling.Code,
-			sibling.Body.String(),
-		)
+	if sibling := get("/huggingface/acme/model/resolve/" + commit + "/b.bin"); sibling.Code != http.StatusForbidden || sibling.Body.String() == bodyB {
+		t.Fatalf("revoked commit file response = (%d, %q)", sibling.Code, sibling.Body.String())
 	}
 }
 

@@ -107,5 +107,5 @@ func (h *Handler) proxyVersionFile(c *gin.Context, path, ext string) {
 }
 
 func (h *Handler) proxyWithCache(c *gin.Context, cacheKey, upstreamPath string, ttl time.Duration) {
-	h.proxy.Serve(c, adapter.TransparentPlan{Path: upstreamPath, CacheKey: cacheKey, TTL: ttl})
+	h.proxy.Serve(c, adapter.TransparentPlan{Path: upstreamPath, CacheKey: cacheKey})
 }

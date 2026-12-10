@@ -46,7 +46,7 @@ func newPackageInvalidationManager(
 			base = blocking.mutationTestStorage
 		}
 	}
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	closeManager := func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()

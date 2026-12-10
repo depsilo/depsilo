@@ -62,7 +62,6 @@ type cacheMutationTestResponse struct {
 	} `json:"items"`
 	ReclaimedBytes  int64 `json:"reclaimed_bytes"`
 	Examined        int   `json:"examined"`
-	ExpiredRemoved  int   `json:"expired_removed"`
 	LRURemoved      int   `json:"lru_removed"`
 	UsageBefore     int64 `json:"usage_before"`
 	UsageAfter      int64 `json:"usage_after"`
@@ -78,9 +77,22 @@ func newAdminRetentionTestHandler(
 	return database, storage, router
 }
 
+// adminRetentionTestPolicy evicts every entry on a manual cleanup, so a test
+// controls what is removed through the entries' last use alone.
+var adminRetentionTestPolicy = cache.RetentionPolicy{MaxBytes: 1024, ThresholdPercent: 10, TargetPercent: 0}
+
 func newAdminRetentionTestHandlerWithHandler(
 	t *testing.T,
 	deleteErrors map[string]error,
+) (*gorm.DB, cache.Storage, *CacheHandler, *gin.Engine) {
+	t.Helper()
+	return newAdminRetentionTestHandlerWithPolicy(t, deleteErrors, adminRetentionTestPolicy)
+}
+
+func newAdminRetentionTestHandlerWithPolicy(
+	t *testing.T,
+	deleteErrors map[string]error,
+	policy cache.RetentionPolicy,
 ) (*gorm.DB, cache.Storage, *CacheHandler, *gin.Engine) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -107,7 +119,7 @@ func newAdminRetentionTestHandlerWithHandler(
 		t.Fatal(err)
 	}
 	storage := &adminRetentionTestStorage{Storage: localStorage, deleteErrors: deleteErrors}
-	manager := cache.NewManager(storage, database, cache.NewEventBus(), time.Hour)
+	manager := cache.NewManager(storage, database, cache.NewEventBus(), cache.Options{})
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -115,9 +127,7 @@ func newAdminRetentionTestHandlerWithHandler(
 			t.Errorf("close cache manager: %v", err)
 		}
 	})
-	retention, err := cache.NewRetention(manager, cache.RetentionPolicy{
-		MaxBytes: 1024, ThresholdPercent: 90, TargetPercent: 80,
-	})
+	retention, err := cache.NewRetention(manager, policy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,13 +256,15 @@ func TestCacheDeleteMapsInvalidAndMissingIDs(t *testing.T) {
 
 func TestCacheCleanupReturnsPartialReportWithoutLeakingErrors(t *testing.T) {
 	const sensitiveFailure = "local path /secret/cache cannot be removed"
-	database, storage, router := newAdminRetentionTestHandler(t, map[string]error{
-		"failed-expired": errors.New(sensitiveFailure),
-	})
+	// The 200-byte target is reached once the newer entry goes, after the
+	// older one failed to.
+	database, storage, _, router := newAdminRetentionTestHandlerWithPolicy(t, map[string]error{
+		"failed-object": errors.New(sensitiveFailure),
+	}, cache.RetentionPolicy{MaxBytes: 1000, ThresholdPercent: 30, TargetPercent: 20})
 	now := time.Now().UTC()
 	entries := []db.CacheEntry{
-		{Key: "expired-removed", StoragePath: "removed-expired", Size: 100, ExpiresAt: new(now.Add(-2 * time.Hour)), LastAccessed: now.Add(-2 * time.Hour)},
-		{Key: "expired-retained", StoragePath: "failed-expired", Size: 200, ExpiresAt: new(now.Add(-time.Hour)), LastAccessed: now.Add(-time.Hour)},
+		{Key: "lru-removed", StoragePath: "removed-object", Size: 100, ExpiresAt: new(now.Add(time.Hour)), LastAccessed: now.Add(-time.Hour)},
+		{Key: "lru-retained", StoragePath: "failed-object", Size: 200, ExpiresAt: new(now.Add(time.Hour)), LastAccessed: now.Add(-2 * time.Hour)},
 	}
 	if err := database.Create(&entries).Error; err != nil {
 		t.Fatal(err)
@@ -297,7 +309,7 @@ func TestCacheCleanupPreservesLegacyFieldsAndAddsReport(t *testing.T) {
 	if response.Message != "cleanup completed" || response.Deleted != 1 || response.Failed != 0 {
 		t.Fatalf("cleanup legacy response = %+v", response)
 	}
-	if response.ReclaimedBytes != 96 || response.Examined != 1 || response.ExpiredRemoved != 1 || response.LRURemoved != 0 {
+	if response.ReclaimedBytes != 96 || response.Examined != 1 || response.LRURemoved != 1 {
 		t.Fatalf("cleanup report = %+v", response)
 	}
 }

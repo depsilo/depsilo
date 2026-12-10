@@ -22,7 +22,7 @@ func staleMetadataManager(t *testing.T, key string, old []byte) *Manager {
 	if err := database.Create(&db.CacheEntry{Key: key, AdapterType: "pypi", StoragePath: key, ContentType: "text/html", ExpiresAt: new(time.Now().Add(-time.Minute))}).Error; err != nil {
 		t.Fatal(err)
 	}
-	m := NewManager(storage, database, NewEventBus(), 72*time.Hour)
+	m := NewManager(storage, database, NewEventBus(), Options{})
 	m.staleRefreshBudget = 100 * time.Millisecond
 	t.Cleanup(func() { closeTestManager(t, m) })
 	return m
@@ -47,7 +47,7 @@ func gatedFetch(body []byte, calls *atomic.Int32, started chan<- struct{}, relea
 // getBytes reads one Get of an index key to the end.
 func getBytes(t *testing.T, m *Manager, key string, fetch FetchFunc) []byte {
 	t.Helper()
-	result, err := m.Get(context.Background(), key, "pypi", 5*time.Minute, fetch)
+	result, err := m.Get(context.Background(), key, "pypi", fetch)
 	return readResult(t, result, err)
 }
 
@@ -85,7 +85,7 @@ func TestManager_SlowMetadataRefreshServesStaleCopyWithinBudget(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			begin := time.Now()
-			result, err := m.Get(context.Background(), key, "pypi", 5*time.Minute, fetch)
+			result, err := m.Get(context.Background(), key, "pypi", fetch)
 			elapsed[i] = time.Since(begin)
 			results[i] = readResult(t, result, err)
 		}()
@@ -118,7 +118,7 @@ func TestManager_SlowMetadataRefreshServesStaleCopyWithinBudget(t *testing.T) {
 
 func TestManager_SlowFirstFillIsNotCutShortByTheStaleBudget(t *testing.T) {
 	database := openStreamTestDB(t)
-	m := NewManager(newMemStorage(), database, NewEventBus(), 72*time.Hour)
+	m := NewManager(newMemStorage(), database, NewEventBus(), Options{})
 	m.staleRefreshBudget = 20 * time.Millisecond
 	t.Cleanup(func() { closeTestManager(t, m) })
 	body := []byte("versions: 1.0.0")
@@ -138,7 +138,7 @@ func TestManager_PrefetchWaitsForSlowMetadataRefresh(t *testing.T) {
 	var calls atomic.Int32
 	release := make(chan struct{})
 	time.AfterFunc(300*time.Millisecond, func() { close(release) })
-	if err := m.Prefetch(context.Background(), key, "pypi", 5*time.Minute, gatedFetch(fresh, &calls, nil, release)); err != nil {
+	if err := m.Prefetch(context.Background(), key, "pypi", gatedFetch(fresh, &calls, nil, release)); err != nil {
 		t.Fatalf("prefetch of slow metadata: %v", err)
 	}
 	if got := getBytes(t, m, key, gatedFetch(fresh, &calls, nil, release)); !bytes.Equal(got, fresh) {

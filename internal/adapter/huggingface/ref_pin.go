@@ -190,10 +190,7 @@ func (h *Handler) resolveMutableRef(
 		return candidate, nil
 	}
 
-	pinTTL := h.cfg.TTLIndex
-	if pinTTL <= 0 {
-		pinTTL = 5 * time.Minute
-	}
+	pinTTL := h.cacheMgr.MetadataTTL()
 	winner, err := h.claimRefPin(ctx, db.HuggingFaceRefPin{
 		Key:       pinKey,
 		Commit:    commit,

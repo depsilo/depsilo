@@ -17,6 +17,7 @@ import (
 	"gorm.io/gorm"
 
 	"depsilo/internal/adapter"
+	"depsilo/internal/adapter/packagekey"
 	"depsilo/internal/cache"
 	"depsilo/internal/config"
 	"depsilo/internal/upstream"
@@ -338,7 +339,6 @@ func (h *Handler) serve(c *gin.Context, parsed Parsed, path string, outcome *ser
 		}
 	}
 
-	cacheTTL := h.ttl(parsed)
 	cacheable := cacheEligible(c.Request) &&
 		cacheSafeQuery(parsed, c.Request.URL.Query()) &&
 		queryErr == nil &&
@@ -350,6 +350,9 @@ func (h *Handler) serve(c *gin.Context, parsed Parsed, path string, outcome *ser
 	canonicalQuery := canonicalCacheQuery(parsed, c.Request.URL.Query())
 	cacheKey = CacheKeyWithQuery(parsed, canonicalQuery)
 	logKey = cacheKey
+	// A commit-pinned file never changes: the commit, not the response's
+	// freshness headers, decides whether it may be kept.
+	immutable := packagekey.Classify("huggingface", cacheKey).Immutable()
 	targetPath, _, _ := strings.Cut(target, "?")
 	target = targetPath
 	if rawQuery := canonicalQuery.Encode(); rawQuery != "" {
@@ -379,7 +382,6 @@ func (h *Handler) serve(c *gin.Context, parsed Parsed, path string, outcome *ser
 		cacheContext,
 		cacheKey,
 		"huggingface",
-		cacheTTL,
 		func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 			// Close the race with a request that passed the handler gate just
 			// before another request discovered repository revocation.
@@ -423,11 +425,12 @@ func (h *Handler) serve(c *gin.Context, parsed Parsed, path string, outcome *ser
 						resolved.provenance,
 					)
 				if repositoryRevoked {
-					// The fetch function is also reused by immutable background
-					// refreshes. Close and persist the gate as soon as response
-					// headers arrive; a large or slow error body cannot keep stale
-					// repository cache readable. Cleanup waits asynchronously for
-					// admitted readers and coalesced followers to drain.
+					// The fetch function also revalidates API metadata and
+					// refills evicted files. Close and persist the gate as soon
+					// as response headers arrive; a large or slow error body
+					// cannot keep stale repository cache readable. Cleanup waits
+					// asynchronously for admitted readers and coalesced
+					// followers to drain.
 					h.revokeRepositoryAsync(ctx, parsed)
 				}
 				statusErr := newUpstreamStatusError(
@@ -437,7 +440,7 @@ func (h *Handler) serve(c *gin.Context, parsed Parsed, path string, outcome *ser
 				)
 				return nil, "", 0, selected.Name, statusErr
 			}
-			if !cacheResponseReusable(resolved.Header, cacheTTL) || !h.fitsInCache(resolved.Size) {
+			if !cacheResponseReusable(resolved.Header, immutable, h.cacheMgr.MetadataTTL()) || !h.fitsInCache(resolved.Size) {
 				// A file too large for the Hugging Face share, or for the
 				// free space, streams to the client without being stored.
 				_ = resolved.Body.Close()
@@ -771,29 +774,6 @@ func (h *Handler) writeCacheError(c *gin.Context, err error) string {
 	zap.L().Warn("Hugging Face cache request failed", zap.Error(err))
 	failLocal(c, http.StatusBadGateway, "Hugging Face upstream request failed")
 	return ""
-}
-
-func (h *Handler) ttl(parsed Parsed) time.Duration {
-	indexTTL := h.cfg.TTLIndex
-	if indexTTL <= 0 {
-		indexTTL = 5 * time.Minute
-	}
-	blobTTL := h.cfg.TTLBlob
-	if blobTTL <= 0 {
-		blobTTL = 72 * time.Hour
-	}
-	switch parsed.Kind {
-	case PathResolve,
-		PathRaw,
-		PathAPIModelRevision,
-		PathAPIModelTree,
-		PathAPIDatasetRevision,
-		PathAPIDatasetTree:
-		if IsCommitSHA(parsed.Ref) {
-			return blobTTL
-		}
-	}
-	return indexTTL
 }
 
 type proxyFailure struct {

@@ -14,6 +14,7 @@ import (
 	"depsilo/internal/adapter/packagekey"
 	"depsilo/internal/cascade"
 	"depsilo/internal/db"
+	"depsilo/internal/digest"
 	"depsilo/internal/traffic"
 )
 
@@ -54,7 +55,11 @@ type inflightFetch struct {
 //     key is treated as a miss again.
 //   - Storage/DB failure: a normal leader continues streaming upstream bytes;
 //     Prefetch and tracked/forced refresh remain fail-closed.
-func (m *Manager) fetchAndStore(ctx context.Context, key string, adapterType string, ttl time.Duration, fetchFn FetchFunc) (*GetResult, error) {
+//   - Integrity failure (the bytes do not match a digest the key, the adapter
+//     or the response declared): the leader's stream completes unchanged,
+//     because the native client verifies those digests itself, while storage
+//     discards the object exactly as for a storage failure.
+func (m *Manager) fetchAndStore(ctx context.Context, key string, adapterType string, fetchFn FetchFunc) (*GetResult, error) {
 	lifecycleCtx, finishOwned, admitted := m.beginOwned()
 	if !admitted {
 		return nil, ErrManagerClosed
@@ -102,15 +107,29 @@ func (m *Manager) fetchAndStore(ctx context.Context, key string, adapterType str
 	// the leader performed the exchange, so the bytes are charged once.
 	fetchCtx = traffic.WithAttribution(fetchCtx, traffic.AttributionFromContext(ctx))
 	fetchCtx = traffic.WithTransfer(fetchCtx, flight.transfer)
-	// Cache fills run on a detached lifecycle context, so the cascade chain and
-	// freshness budget must cross the same seam for peer-relayed egress.
+	// Cache fills run on a detached lifecycle context, so the cascade chain,
+	// the freshness hints and the stored validators must cross the same seam.
 	fetchCtx = cascade.WithChain(fetchCtx, cascade.ChainFrom(ctx))
-	fetchCtx = cascade.WithFetchTTL(fetchCtx, ttl)
-	fetchCtx = cascade.WithFetchKind(fetchCtx, relayFetchKind(adapterType, key))
+	fetchCtx = m.withCascadeHints(fetchCtx, ctx, adapterType, key)
+	if etag, lastModified, ok := StoredValidators(ctx); ok {
+		fetchCtx = withStoredValidators(fetchCtx, etag, lastModified)
+	}
+	keyClass := class(adapterType, key)
+	expectations := append(keyClass.AddressExpectations(), expectedDigestsFrom(ctx)...)
 	body, contentType, size, upstreamName, err := fetchFn(fetchCtx)
 	flight.refreshOutcome = RefreshOutcome{
 		Upstream:    upstreamName,
 		NotModified: errors.Is(err, ErrNotModified),
+	}
+	if errors.Is(err, ErrNotModified) {
+		// Extend the entry before the flight is released, so followers and a
+		// refresh that outlived its requester both see the confirmation.
+		if extendErr := m.extendRevalidated(ctx, key, keyClass); extendErr != nil {
+			zap.L().Warn("cache validator touch failed", zap.String("key", key), zap.Error(extendErr))
+			if persistenceRequired(ctx) {
+				err = extendErr
+			}
+		}
 	}
 	if err != nil {
 		// Publish an authoritative result only after its tombstone is visible and
@@ -141,6 +160,11 @@ func (m *Manager) fetchAndStore(ctx context.Context, key string, adapterType str
 	}
 	headers := responseMetadataFrom(body)
 	validators := responseValidatorsFromMetadata(headers)
+	check := &fillCheck{
+		key: key, adapterType: adapterType, upstream: upstreamName,
+		expectations: append(expectations, responseExpectationsFrom(body)...),
+	}
+	check.hasher = digest.NewMultiHasher(check.expectations)
 	if err := storeCtx.Err(); err != nil {
 		_ = body.Close()
 		fetchCancel()
@@ -170,14 +194,16 @@ func (m *Manager) fetchAndStore(ctx context.Context, key string, adapterType str
 	// only part of the pipeline and strand a pipe or queue.
 	started := m.goOwned(
 		func(context.Context) {
-			m.pumpUpstream(fetchCtx, body, fetchCancel, streamState, storageFanout, clientW)
+			m.pumpUpstream(fetchCtx, body, fetchCancel, streamState, storageFanout, clientW, check)
 		},
 		func(context.Context) {
 			storageFanout.run(storeOperationCtx)
 		},
 		func(context.Context) {
 			defer cancelStore(nil)
-			m.storeAndCommit(storeOperationCtx, streamState, key, adapterType, ttl, contentType, size, validators, headers, storageR, flight, writeGeneration)
+			m.storeAndCommit(storeOperationCtx, streamState, fillTarget{
+				key: key, adapterType: adapterType, class: keyClass, ttl: m.revalidationTTL(ctx),
+			}, contentType, size, validators, headers, storageR, flight, writeGeneration, check)
 		},
 	)
 	if !started {
@@ -267,6 +293,10 @@ func (m *Manager) followInflightWithin(ctx, lifecycleCtx context.Context, key st
 // backpressure for a slow End User) and hands storage-owned chunks to a small
 // independent queue. A stuck cache sink is detached after the queue's bounded
 // grace period, while the client continues without full-body buffering.
+//
+// Every chunk is hashed before it fans out. At EOF the digests are checked:
+// a mismatch closes the storage input with an IntegrityError, so storage
+// discards the object, while the client pipe still closes normally.
 func (m *Manager) pumpUpstream(
 	ctx context.Context,
 	body io.ReadCloser,
@@ -274,6 +304,7 @@ func (m *Manager) pumpUpstream(
 	state *missStreamState,
 	storage *missStorageFanout,
 	clientW *io.PipeWriter,
+	check *fillCheck,
 ) {
 	cancelDone := make(chan struct{})
 	stopCancel := context.AfterFunc(ctx, func() {
@@ -304,6 +335,7 @@ func (m *Manager) pumpUpstream(
 		n, rerr := body.Read(chunk)
 		storageOwnsChunk := false
 		if n > 0 {
+			_, _ = check.hasher.Write(chunk[:n])
 			// Downstream delivery is the primary operation. This write normally
 			// has an active reader in the adapter's io.Copy and therefore gives
 			// pip the first bytes before cache persistence can apply backpressure.
@@ -332,7 +364,15 @@ func (m *Manager) pumpUpstream(
 		}
 		if rerr != nil {
 			if rerr == io.EOF {
-				storage.closeInput(nil)
+				var integrityErr error
+				if mismatch := check.finish(); mismatch != nil {
+					// Never an upstream transfer failure and never a health
+					// penalty: a misread declaration must not take a member
+					// out of selection.
+					m.recordIntegrityMismatch(ctx, mismatch.IntegrityMismatch)
+					integrityErr = mismatch
+				}
+				storage.closeInput(integrityErr)
 				if clientActive {
 					_ = clientW.Close()
 				}
@@ -352,12 +392,48 @@ func (m *Manager) pumpUpstream(
 	}
 }
 
+// fillTarget names the entry a fill writes and how it is kept.
+type fillTarget struct {
+	key         string
+	adapterType string
+	class       packagekey.Class
+	// ttl is the validity a revalidating entry receives.
+	ttl time.Duration
+}
+
+// fillCheck carries the source's view of the streamed bytes to the storage
+// writer. The pump hashes every chunk and calls finish at EOF, before it
+// closes the storage input; the writer reads sha256 only after a successful
+// Put, which observes that close, so the two never race.
+type fillCheck struct {
+	key          string
+	adapterType  string
+	upstream     string
+	expectations []digest.Expectation
+	hasher       *digest.MultiHasher
+	sha256       string
+}
+
+// finish records the content digest and checks every declared expectation.
+func (c *fillCheck) finish() *IntegrityError {
+	c.sha256 = c.hasher.SHA256Hex()
+	mismatch := c.hasher.Check(c.expectations)
+	if mismatch == nil {
+		return nil
+	}
+	return &IntegrityError{IntegrityMismatch{
+		Key: c.key, AdapterType: c.adapterType, Upstream: c.upstream,
+		Source: mismatch.Source, Algorithm: mismatch.Algorithm, Want: mismatch.Want, Got: mismatch.Got,
+	}}
+}
+
 // storeAndCommit drains the storage pipe into storage and, on success,
 // upserts the CacheEntry row and publishes the cache event. The key mutation
 // gate covers only the publication of object and row, so readers of the
 // previous representation are not held up while the Upstream streams.
 // Releases the inflight slot when done so followers can read from cache.
-func (m *Manager) storeAndCommit(ctx context.Context, state *missStreamState, key, adapterType string, ttl time.Duration, contentType string, declaredSize int64, validators ResponseValidators, headers http.Header, storageR *io.PipeReader, flight *inflightFetch, writeGeneration uint64) {
+func (m *Manager) storeAndCommit(ctx context.Context, state *missStreamState, target fillTarget, contentType string, declaredSize int64, validators ResponseValidators, headers http.Header, storageR *io.PipeReader, flight *inflightFetch, writeGeneration uint64, check *fillCheck) {
+	key := target.key
 	writeFinished := false
 	defer func() {
 		if !writeFinished {
@@ -390,20 +466,20 @@ func (m *Manager) storeAndCommit(ctx context.Context, state *missStreamState, ke
 	if size < 0 {
 		size = cr.BytesRead()
 	}
-	entry, persisted := m.persistMissEntry(ctx, key, adapterType, ttl, contentType, size, validators, headers, flight)
+	entry, persisted := m.persistMissEntry(ctx, target, contentType, size, check.sha256, validators, headers, flight)
 	if !persisted {
 		return
 	}
-	m.verifyMissTamperBaseline(ctx, key, adapterType, ttl, cr, size)
+	m.recordBaseline(ctx, target, check, size)
 	if !m.invalidations.commitWrite(key, writeGeneration) {
 		m.releaseSupersededFill(ctx, key, flight)
 		return
 	}
 	writeFinished = true
 
-	m.publishEvent(key, adapterType, false, size)
+	m.publishEvent(key, target.adapterType, false, size)
 
-	m.enqueueScan(adapterType, packagekey.ExtractName(adapterType, key))
+	m.enqueueScan(target.adapterType, packagekey.ExtractName(target.adapterType, key))
 
 	m.releaseInflight(key, flight, nil, entry)
 }
@@ -423,9 +499,8 @@ func (m *Manager) failStoreLock(ctx context.Context, state *missStreamState, key
 
 // putMissObject streams the storage pipe into storage, enforcing the declared
 // size when one is known, and runs publish before the object becomes visible.
-// It returns the counting reader for the committed size and digest, and
-// whether the storage write itself succeeded even when the size check then
-// failed.
+// It returns the counting reader for the committed size, and whether the
+// storage write itself succeeded even when the size check then failed.
 func (m *Manager) putMissObject(ctx context.Context, key, contentType string, declaredSize int64, storageR *io.PipeReader, publish func() error) (*countingReader, bool, error) {
 	cr, storageReader, exactReader := newSizedReader(storageR, declaredSize)
 	putErr := m.putPublished(ctx, key, storageReader, declaredSize, contentType, publish)
@@ -440,7 +515,7 @@ func (m *Manager) putMissObject(ctx context.Context, key, contentType string, de
 // known, an exact-size check. It returns the counting reader, the reader to
 // consume, and the exact-size reader (nil for an unknown size).
 func newSizedReader(source io.Reader, declaredSize int64) (*countingReader, io.Reader, *exactSizeReader) {
-	cr := NewCountingReader(source)
+	cr := newCountingReader(source)
 	var reader io.Reader = cr
 	var exactReader *exactSizeReader
 	if declaredSize >= 0 {
@@ -510,23 +585,30 @@ func (m *Manager) releaseSupersededFill(ctx context.Context, key string, flight 
 }
 
 // persistMissEntry upserts the CacheEntry row for the stored object and
-// resolves its identity. On failure it logs, releases flight with a
+// resolves its identity. An immutable entry stores no expiry; a revalidating
+// one expires target.ttl from now. On failure it logs, releases flight with a
 // persistence error, and reports false.
-func (m *Manager) persistMissEntry(ctx context.Context, key, adapterType string, ttl time.Duration, contentType string, size int64, validators ResponseValidators, headers http.Header, flight *inflightFetch) (db.CacheEntry, bool) {
+func (m *Manager) persistMissEntry(ctx context.Context, target fillTarget, contentType string, size int64, contentSHA256 string, validators ResponseValidators, headers http.Header, flight *inflightFetch) (db.CacheEntry, bool) {
+	key, adapterType := target.key, target.adapterType
 	now := time.Now()
+	var expiresAt *time.Time
+	if !target.class.Immutable() {
+		expiresAt = new(now.Add(target.ttl))
+	}
 	entry := db.CacheEntry{
 		Key:             key,
 		AdapterType:     adapterType,
-		CacheKind:       m.cacheKind(adapterType, key),
+		CacheKind:       cacheKindOf(target.class),
 		StoragePath:     key,
 		Size:            size,
+		ContentSHA256:   contentSHA256,
 		HitCount:        0,
 		ContentType:     contentType,
 		ETag:            validators.ETag,
 		LastModified:    validators.LastModified,
 		ResponseHeaders: encodeResponseMetadata(headers),
 		PackageName:     packagekey.ExtractName(adapterType, key),
-		ExpiresAt:       new(now.Add(ttl)),
+		ExpiresAt:       expiresAt,
 		LastAccessed:    now,
 	}
 	persist := m.db.WithContext(ctx).
@@ -536,13 +618,14 @@ func (m *Manager) persistMissEntry(ctx context.Context, key, adapterType string,
 				"adapter_type":     adapterType,
 				"storage_path":     key,
 				"size":             size,
+				"content_sha256":   contentSHA256,
 				"content_type":     contentType,
 				"etag":             validators.ETag,
 				"last_modified":    validators.LastModified,
 				"response_headers": encodeResponseMetadata(headers),
-				"cache_kind":       m.cacheKind(adapterType, key),
+				"cache_kind":       cacheKindOf(target.class),
 				"package_name":     packagekey.ExtractName(adapterType, key),
-				"expires_at":       now.Add(ttl),
+				"expires_at":       expiresAt,
 				"last_accessed":    now,
 				"updated_at":       now,
 			}),
@@ -602,23 +685,40 @@ func (m *Manager) lookupCacheEntryID(ctx context.Context, key string) (uint, err
 	return identity.ID, nil
 }
 
-// verifyMissTamperBaseline checks a freshly stored immutable artifact against
-// its first-seen tamper baseline.
-func (m *Manager) verifyMissTamperBaseline(ctx context.Context, key, adapterType string, ttl time.Duration, cr *countingReader, size int64) {
-	// Tamper baseline: first-seen SHA-256 of immutable artifacts.
-	if tamper := m.tamperRecorder(); tamper != nil &&
-		m.cacheKind(adapterType, key) == db.CacheKindArtifact &&
-		m.tamperEligible(adapterType, key, ttl) {
-		pkgName := packagekey.ExtractName(adapterType, key)
-		// Verify (not Record): on a miss where a baseline already exists
-		// — e.g. the artifact was LRU-evicted and re-fetched — a differing
-		// hash is tampering and must alert. Alert-only here: the prior
-		// bytes are already gone from storage, so we can't preserve them,
-		// but the operator learns the cached copy changed. clientIP is
-		// unknown at the store layer (the leader may have disconnected).
-		_ = tamper.Verify(ctx, key, adapterType, pkgName,
-			versionFromKey(adapterType, key), cr.SumHex(), size, "")
+// recordBaseline hands a freshly stored artifact's hash to the tamper ledger.
+// A fill is the only moment Depsilo fetches an immutable entry, so a refill
+// after eviction or purge is where a changed artifact shows up. Metadata and
+// relayed entries keep no baseline.
+func (m *Manager) recordBaseline(ctx context.Context, target fillTarget, check *fillCheck, size int64) {
+	if target.class.Baseline == packagekey.BaselineNone {
+		return
 	}
+	tamper := m.tamperRecorder()
+	if tamper == nil {
+		return
+	}
+	key, adapterType := target.key, target.adapterType
+	// clientIP is unknown at the store layer (the leader may have
+	// disconnected).
+	_ = tamper.Verify(ctx, key, adapterType, packagekey.ExtractName(adapterType, key),
+		versionFromKey(adapterType, key), check.sha256, size, "")
+}
+
+// extendRevalidated records an Upstream's 304 for a revalidating entry: it
+// stays as stored and answers for another metadata TTL. An immutable entry
+// revalidated on a cascade child's request keeps no expiry to extend.
+func (m *Manager) extendRevalidated(ctx context.Context, key string, keyClass packagekey.Class) error {
+	if keyClass.Immutable() {
+		return nil
+	}
+	unlock, err := m.lockMutation(ctx, key)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	update := m.db.WithContext(ctx).Model(&db.CacheEntry{}).Where("key = ?", key).
+		Update("expires_at", time.Now().Add(m.revalidationTTL(ctx)))
+	return refreshMetadataUpdateError(update, "cache validator update")
 }
 
 func (m *Manager) logCacheStorageBackpressure(key string, cause error) {

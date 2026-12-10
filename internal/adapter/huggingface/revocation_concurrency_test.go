@@ -522,7 +522,7 @@ func TestRepositoryRevocationWaitsForCachedResponseStream(t *testing.T) {
 		storage,
 		database,
 		cache.NewEventBus(),
-		time.Hour,
+		cache.Options{},
 	)
 	t.Cleanup(func() { _ = manager.Close(context.Background()) })
 	key := "huggingface/acme/model/resolve/" + commit + "/model.bin"

@@ -184,11 +184,10 @@ func forceTrackedRefresh(
 	ctx context.Context,
 	manager *Manager,
 	key, adapterType string,
-	ttl time.Duration,
 	fetchFn FetchFunc,
 ) error {
 	trackedCtx, tracker := WithTrackedForceRefresh(ctx)
-	result, err := manager.Get(trackedCtx, key, adapterType, ttl, fetchFn)
+	result, err := manager.Get(trackedCtx, key, adapterType, fetchFn)
 	if err != nil {
 		return err
 	}
@@ -220,7 +219,7 @@ func TestManagerMissCompensatesForMetadataCommitFailure(t *testing.T) {
 			database := openStreamTestDB(t)
 			storage := newMutationTestStorage()
 			storage.deleteErr = test.cleanupErr
-			manager := NewManager(storage, database, NewEventBus(), time.Hour)
+			manager := NewManager(storage, database, NewEventBus(), Options{})
 			t.Cleanup(func() { closeTestManager(t, manager) })
 
 			injected := errors.New("injected cache metadata create failure")
@@ -233,7 +232,7 @@ func TestManagerMissCompensatesForMetadataCommitFailure(t *testing.T) {
 			}
 
 			key := "pypi/simple/compensation/index.html"
-			err := manager.Prefetch(t.Context(), key, "pypi", time.Hour,
+			err := manager.Prefetch(t.Context(), key, "pypi",
 				func(context.Context) (io.ReadCloser, string, int64, string, error) {
 					return io.NopCloser(strings.NewReader("new-index")), "text/html", -1, "mock", nil
 				})
@@ -269,7 +268,7 @@ func TestManagerMissCompensatesForMetadataCommitFailure(t *testing.T) {
 func TestManagerHitWaitsForAtomicObjectAndMetadataPublication(t *testing.T) {
 	database := openStreamTestDB(t)
 	storage := newMutationTestStorage()
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 
 	const key = "pypi/simple/atomic-publication/index.html"
@@ -287,7 +286,7 @@ func TestManagerHitWaitsForAtomicObjectAndMetadataPublication(t *testing.T) {
 	releaseMetadataCommit := make(chan struct{})
 	var callbackOnce sync.Once
 	const callbackName = "test:block-cache-metadata-publication"
-	if err := database.Callback().Update().Before("gorm:update").Register(callbackName, func(tx *gorm.DB) {
+	if err := database.Callback().Create().Before("gorm:create").Register(callbackName, func(tx *gorm.DB) {
 		if tx.Statement.Table != "cache_entries" {
 			return
 		}
@@ -297,17 +296,17 @@ func TestManagerHitWaitsForAtomicObjectAndMetadataPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_ = database.Callback().Update().Remove(callbackName)
+		_ = database.Callback().Create().Remove(callbackName)
 	})
 
 	refreshDone := make(chan struct{})
 	go func() {
 		defer close(refreshDone)
-		manager.backgroundRefresh(
+		_ = forceTrackedRefresh(
 			t.Context(),
+			manager,
 			key,
 			"pypi",
-			time.Hour,
 			func(context.Context) (io.ReadCloser, string, int64, string, error) {
 				body := WithResponseMetadata(
 					io.NopCloser(strings.NewReader("new-body")),
@@ -329,7 +328,7 @@ func TestManagerHitWaitsForAtomicObjectAndMetadataPublication(t *testing.T) {
 	}
 	hitDone := make(chan hitOutcome, 1)
 	go func() {
-		result, err := manager.Get(t.Context(), key, "pypi", time.Hour,
+		result, err := manager.Get(t.Context(), key, "pypi",
 			func(context.Context) (io.ReadCloser, string, int64, string, error) {
 				return nil, "", 0, "", errors.New("fresh cache unexpectedly missed")
 			})
@@ -374,7 +373,7 @@ func TestManagerHitWaitsForAtomicObjectAndMetadataPublication(t *testing.T) {
 func TestManagerFailedCommitCleanupStaysFailClosedUntilReplacement(t *testing.T) {
 	database := openStreamTestDB(t)
 	storage := newMutationTestStorage()
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 
 	const key = "pypi/simple/uncommitted-overwrite/index.html"
@@ -418,7 +417,6 @@ func TestManagerFailedCommitCleanupStaysFailClosedUntilReplacement(t *testing.T)
 		manager,
 		key,
 		"pypi",
-		time.Hour,
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return io.NopCloser(strings.NewReader("uncommitted-body")), "text/new", -1, "mock", nil
 		},
@@ -433,7 +431,7 @@ func TestManagerFailedCommitCleanupStaysFailClosedUntilReplacement(t *testing.T)
 	}
 
 	offline := errors.New("upstream offline")
-	result, getErr := manager.Get(t.Context(), key, "pypi", time.Hour,
+	result, getErr := manager.Get(t.Context(), key, "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return nil, "", 0, "mock", &testStalePolicyError{cause: offline, allow: true}
 		})
@@ -451,7 +449,7 @@ func TestManagerFailedCommitCleanupStaysFailClosedUntilReplacement(t *testing.T)
 		t.Fatal(err)
 	}
 	storage.deleteErr = nil
-	if err := manager.Prefetch(t.Context(), key, "pypi", time.Hour,
+	if err := manager.Prefetch(t.Context(), key, "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return io.NopCloser(strings.NewReader("replacement")), "text/replacement", -1, "mock", nil
 		}); err != nil {
@@ -460,7 +458,7 @@ func TestManagerFailedCommitCleanupStaysFailClosedUntilReplacement(t *testing.T)
 	if !manager.invalidations.readable(key) {
 		t.Fatal("successful replacement did not clear fail-closed tombstone")
 	}
-	hit, err := manager.Get(t.Context(), key, "pypi", time.Hour,
+	hit, err := manager.Get(t.Context(), key, "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return nil, "", 0, "", errors.New("replacement unexpectedly missed")
 		})
@@ -484,7 +482,7 @@ func TestRetentionWaitsForInflightCommitAndThenWins(t *testing.T) {
 		putStarted:          make(chan struct{}),
 		releasePut:          make(chan struct{}),
 	}
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 	retention, err := NewRetention(manager, RetentionPolicy{
 		MaxBytes: 1024, ThresholdPercent: 90, TargetPercent: 80,
@@ -504,7 +502,7 @@ func TestRetentionWaitsForInflightCommitAndThenWins(t *testing.T) {
 
 	prefetchDone := make(chan error, 1)
 	go func() {
-		prefetchDone <- manager.Prefetch(t.Context(), key, "pypi", time.Hour,
+		prefetchDone <- manager.Prefetch(t.Context(), key, "pypi",
 			func(context.Context) (io.ReadCloser, string, int64, string, error) {
 				return io.NopCloser(strings.NewReader("new-index")), "text/html", -1, "mock", nil
 			})
@@ -569,7 +567,7 @@ func TestManagerAuthoritativeInvalidationDoesNotDependOnExistsPreflight(t *testi
 		mutationTestStorage: newMutationTestStorage(),
 		failNext:            true,
 	}
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 
 	const key = "huggingface/api/models/acme/revoked"
@@ -586,7 +584,6 @@ func TestManagerAuthoritativeInvalidationDoesNotDependOnExistsPreflight(t *testi
 		WithForceRefresh(t.Context()),
 		key,
 		"huggingface",
-		time.Hour,
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return nil, "", 0, "hub", &testStalePolicyError{cause: revoked, allow: false}
 		},
@@ -610,7 +607,6 @@ func TestManagerAuthoritativeInvalidationDoesNotDependOnExistsPreflight(t *testi
 		t.Context(),
 		key,
 		"huggingface",
-		time.Hour,
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return nil, "", 0, "hub", &testStalePolicyError{cause: offline, allow: true}
 		},
@@ -625,13 +621,13 @@ func TestManagerAuthoritativeInvalidationDoesNotDependOnExistsPreflight(t *testi
 
 func TestManagerAuthoritativeMissesDoNotRetainRegistryState(t *testing.T) {
 	database := openStreamTestDB(t)
-	manager := NewManager(newMutationTestStorage(), database, NewEventBus(), time.Hour)
+	manager := NewManager(newMutationTestStorage(), database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 
 	revoked := errors.New("not found upstream")
 	for i := 0; i < 64; i++ {
 		key := fmt.Sprintf("huggingface/api/models/missing/%d", i)
-		result, err := manager.Get(WithForceRefresh(t.Context()), key, "huggingface", time.Hour,
+		result, err := manager.Get(WithForceRefresh(t.Context()), key, "huggingface",
 			func(context.Context) (io.ReadCloser, string, int64, string, error) {
 				return nil, "", 0, "hub", &testStalePolicyError{cause: revoked, allow: false}
 			})
@@ -650,112 +646,11 @@ func TestManagerAuthoritativeMissesDoNotRetainRegistryState(t *testing.T) {
 	}
 }
 
-func TestManagerAuthoritativeInvalidationSupersedesBlockedOldWriter(t *testing.T) {
-	database := openStreamTestDB(t)
-	storage := &blockingMutationPutStorage{
-		mutationTestStorage: newMutationTestStorage(),
-		putStarted:          make(chan struct{}),
-		releasePut:          make(chan struct{}),
-	}
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
-	manager.invalidationTimeout = 25 * time.Millisecond
-	t.Cleanup(func() { closeTestManager(t, manager) })
-
-	const key = "pypi/files/revoked-1.0.0.whl"
-	storage.seed(key, []byte("trusted-old"))
-	if err := database.Create(&db.CacheEntry{
-		Key: key, StoragePath: key, AdapterType: "pypi", CacheKind: db.CacheKindArtifact,
-		ContentType: "application/octet-stream", ExpiresAt: new(time.Now().Add(-time.Hour)),
-	}).Error; err != nil {
-		t.Fatal(err)
-	}
-
-	backgroundDone := make(chan struct{})
-	go func() {
-		defer close(backgroundDone)
-		manager.backgroundRefresh(t.Context(), key, "pypi", 2*time.Hour,
-			func(context.Context) (io.ReadCloser, string, int64, string, error) {
-				return io.NopCloser(strings.NewReader("obsolete-writer")), "application/octet-stream", -1, "old-upstream", nil
-			})
-	}()
-	select {
-	case <-storage.putStarted:
-	case <-time.After(time.Second):
-		t.Fatal("old background writer did not enter storage.Put")
-	}
-
-	revoked := errors.New("package removed upstream")
-	invalidationDone := make(chan error, 1)
-	go func() {
-		result, getErr := manager.Get(
-			WithForceRefresh(t.Context()),
-			key,
-			"pypi",
-			2*time.Hour,
-			func(context.Context) (io.ReadCloser, string, int64, string, error) {
-				return nil, "", 0, "upstream", &testStalePolicyError{cause: revoked, allow: false}
-			},
-		)
-		if result != nil {
-			_ = result.Reader.Close()
-			invalidationDone <- fmt.Errorf("authoritative refresh returned result: %+v", result)
-			return
-		}
-		invalidationDone <- getErr
-	}()
-	select {
-	case err := <-invalidationDone:
-		if !errors.Is(err, revoked) {
-			t.Fatalf("authoritative refresh error = %v, want %v", err, revoked)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("authoritative refresh did not return after bounded invalidation wait")
-	}
-
-	close(storage.releasePut)
-	select {
-	case <-backgroundDone:
-	case <-time.After(time.Second):
-		t.Fatal("old background writer did not finish after storage.Put was released")
-	}
-
-	newFetches := 0
-	if err := manager.Prefetch(t.Context(), key, "pypi", 2*time.Hour,
-		func(context.Context) (io.ReadCloser, string, int64, string, error) {
-			newFetches++
-			return io.NopCloser(strings.NewReader("replacement")), "application/octet-stream", -1, "new-upstream", nil
-		}); err != nil {
-		t.Fatalf("new successful fetch: %v", err)
-	}
-	if newFetches != 1 {
-		t.Fatalf("new upstream fetches = %d, want 1 (old writer revived cache)", newFetches)
-	}
-
-	hit, err := manager.Get(t.Context(), key, "pypi", 2*time.Hour,
-		func(context.Context) (io.ReadCloser, string, int64, string, error) {
-			return nil, "", 0, "", errors.New("replacement cache unexpectedly missed")
-		})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer hit.Reader.Close()
-	body, err := io.ReadAll(hit.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(body) != "replacement" {
-		t.Fatalf("cached body = %q, want replacement", body)
-	}
-	if states := invalidationStateCount(manager); states != 0 {
-		t.Fatalf("successful replacement retained %d registry states", states)
-	}
-}
-
 func TestManagerFailedAuthoritativeCleanupKeepsTombstoneUntilSuccessfulWrite(t *testing.T) {
 	database := openStreamTestDB(t)
 	storage := newMutationTestStorage()
 	storage.deleteErr = errors.New("injected storage delete failure")
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 
 	const key = "huggingface/api/models/acme/still-private"
@@ -778,7 +673,7 @@ func TestManagerFailedAuthoritativeCleanupKeepsTombstoneUntilSuccessfulWrite(t *
 	}
 
 	revoked := errors.New("repository became private")
-	result, err := manager.Get(WithForceRefresh(t.Context()), key, "huggingface", time.Hour,
+	result, err := manager.Get(WithForceRefresh(t.Context()), key, "huggingface",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return nil, "", 0, "hub", &testStalePolicyError{cause: revoked, allow: false}
 		})
@@ -787,7 +682,7 @@ func TestManagerFailedAuthoritativeCleanupKeepsTombstoneUntilSuccessfulWrite(t *
 	}
 
 	offline := errors.New("upstream offline")
-	result, err = manager.Get(t.Context(), key, "huggingface", time.Hour,
+	result, err = manager.Get(t.Context(), key, "huggingface",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return nil, "", 0, "hub", &testStalePolicyError{cause: offline, allow: true}
 		})
@@ -799,7 +694,7 @@ func TestManagerFailedAuthoritativeCleanupKeepsTombstoneUntilSuccessfulWrite(t *
 		t.Fatal(err)
 	}
 	storage.deleteErr = nil
-	if err := manager.Prefetch(t.Context(), key, "huggingface", time.Hour,
+	if err := manager.Prefetch(t.Context(), key, "huggingface",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return io.NopCloser(strings.NewReader(`{"public":false}`)), "application/json", -1, "hub", nil
 		}); err != nil {
@@ -814,7 +709,7 @@ func TestManagerAuthoritativeFlightPublishesOnlyAfterTombstone(t *testing.T) {
 	database := openStreamTestDB(t)
 	storage := newMutationTestStorage()
 	storage.deleteErr = errors.New("injected storage delete failure")
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 
 	const key = "huggingface/api/models/acme/revoked-before-publication"
@@ -836,7 +731,6 @@ func TestManagerAuthoritativeFlightPublishesOnlyAfterTombstone(t *testing.T) {
 		t.Context(),
 		key,
 		"huggingface",
-		time.Hour,
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return nil, "", 0, "hub", &testStalePolicyError{cause: revoked, allow: false}
 		},
@@ -852,7 +746,7 @@ func TestManagerAuthoritativeFlightPublishesOnlyAfterTombstone(t *testing.T) {
 func TestManagerServeStaleRejectsTombstonedKeyAtReadBoundary(t *testing.T) {
 	database := openStreamTestDB(t)
 	storage := newMutationTestStorage()
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 
 	const key = "pypi/simple/tombstoned/index.html"
@@ -900,12 +794,12 @@ func TestManagerSlowStorageReadDoesNotBlockOtherKeyInvalidation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 
 	readDone := make(chan error, 1)
 	go func() {
-		result, err := manager.Get(t.Context(), slowKey, "pypi", time.Hour,
+		result, err := manager.Get(t.Context(), slowKey, "pypi",
 			func(context.Context) (io.ReadCloser, string, int64, string, error) {
 				return nil, "", 0, "", errors.New("fresh cache unexpectedly missed")
 			})
@@ -941,206 +835,5 @@ func TestManagerSlowStorageReadDoesNotBlockOtherKeyInvalidation(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("slow cache read did not finish after release")
-	}
-}
-
-func TestManagerBackgroundRefreshRechecksRowBeforeWriting(t *testing.T) {
-	database := openStreamTestDB(t)
-	storage := newMutationTestStorage()
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
-	t.Cleanup(func() { closeTestManager(t, manager) })
-	key := "pypi/simple/removed/index.html"
-	entry := db.CacheEntry{
-		Key: key, StoragePath: key, AdapterType: "pypi", CacheKind: db.CacheKindMetadata,
-		ExpiresAt: new(time.Now().Add(-time.Hour)), LastAccessed: time.Now().Add(-time.Hour),
-	}
-	if err := database.Create(&entry).Error; err != nil {
-		t.Fatal(err)
-	}
-	storage.seed(key, []byte("old-index"))
-
-	fetchStarted := make(chan struct{})
-	releaseFetch := make(chan struct{})
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		manager.backgroundRefresh(context.Background(), key, "pypi", time.Hour,
-			func(context.Context) (io.ReadCloser, string, int64, string, error) {
-				close(fetchStarted)
-				<-releaseFetch
-				return io.NopCloser(strings.NewReader("new-index")), "text/html", -1, "mock", nil
-			})
-	}()
-	select {
-	case <-fetchStarted:
-	case <-time.After(time.Second):
-		t.Fatal("background fetch did not start")
-	}
-	unlock, err := manager.lockMutation(t.Context(), key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := storage.Delete(t.Context(), key); err != nil {
-		unlock()
-		t.Fatal(err)
-	}
-	if err := database.Delete(&entry).Error; err != nil {
-		unlock()
-		t.Fatal(err)
-	}
-	unlock()
-	close(releaseFetch)
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("background refresh did not finish")
-	}
-
-	puts, deletes := storage.counts()
-	if puts != 0 || deletes != 1 {
-		t.Fatalf("storage mutations = put:%d delete:%d, want delete only", puts, deletes)
-	}
-	exists, err := storage.Exists(t.Context(), key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if exists {
-		t.Fatal("background refresh recreated an entry removed through the mutation gate")
-	}
-
-	if err := manager.Prefetch(t.Context(), key, "pypi", time.Hour,
-		func(context.Context) (io.ReadCloser, string, int64, string, error) {
-			return io.NopCloser(strings.NewReader("new-request-index")), "text/html", -1, "mock", nil
-		}); err != nil {
-		t.Fatalf("new request did not refill deleted key: %v", err)
-	}
-	exists, err = storage.Exists(t.Context(), key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !exists {
-		t.Fatal("new request did not persist a replacement object")
-	}
-	var rows int64
-	if err := database.Model(&db.CacheEntry{}).Where("key = ?", key).Count(&rows).Error; err != nil {
-		t.Fatal(err)
-	}
-	if rows != 1 {
-		t.Fatalf("metadata rows after new request = %d, want 1", rows)
-	}
-}
-
-func TestManagerBackgroundRefreshRemovesObjectWhenMetadataUpdateDoesNotCommit(t *testing.T) {
-	tests := []struct {
-		name     string
-		callback func(*gorm.DB)
-	}{
-		{
-			name: "database error",
-			callback: func(tx *gorm.DB) {
-				tx.AddError(errors.New("injected metadata update failure"))
-			},
-		},
-		{
-			name: "zero affected rows",
-			callback: func(tx *gorm.DB) {
-				tx.RowsAffected = 0
-			},
-		},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			database := openStreamTestDB(t)
-			storage := newMutationTestStorage()
-			manager := NewManager(storage, database, NewEventBus(), time.Hour)
-			t.Cleanup(func() { closeTestManager(t, manager) })
-			key := fmt.Sprintf("pypi/simple/%s/index.html", strings.ReplaceAll(test.name, " ", "-"))
-			entry := db.CacheEntry{
-				Key: key, StoragePath: key, AdapterType: "pypi", CacheKind: db.CacheKindMetadata,
-				ExpiresAt: new(time.Now().Add(-time.Hour)), LastAccessed: time.Now().Add(-time.Hour),
-			}
-			if err := database.Create(&entry).Error; err != nil {
-				t.Fatal(err)
-			}
-			storage.seed(key, []byte("old-index"))
-
-			callbackName := "test:fail-background-cache-update"
-			if err := database.Callback().Update().After("gorm:update").Register(callbackName, func(tx *gorm.DB) {
-				if tx.Statement.Table == "cache_entries" {
-					test.callback(tx)
-				}
-			}); err != nil {
-				t.Fatal(err)
-			}
-
-			manager.backgroundRefresh(t.Context(), key, "pypi", time.Hour,
-				func(context.Context) (io.ReadCloser, string, int64, string, error) {
-					return io.NopCloser(strings.NewReader("new-index")), "text/html", -1, "mock", nil
-				})
-
-			exists, err := storage.Exists(t.Context(), key)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if exists {
-				t.Fatal("background refresh left an object without a confirmed metadata update")
-			}
-			puts, deletes := storage.counts()
-			if puts != 1 || deletes != 1 {
-				t.Fatalf("storage mutations = put:%d delete:%d, want 1 each", puts, deletes)
-			}
-		})
-	}
-}
-
-func TestManagerTamperTTLMutationWaitsForKeyGate(t *testing.T) {
-	database := openStreamTestDB(t)
-	storage := newMutationTestStorage()
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
-	t.Cleanup(func() { closeTestManager(t, manager) })
-	recorder := &fakeRecorder{}
-	manager.SetTamperRecorder(recorder)
-	key := "pypi/files/gated-1.0.0.whl"
-	entry := db.CacheEntry{
-		Key: key, StoragePath: key, AdapterType: "pypi", CacheKind: db.CacheKindArtifact,
-		ExpiresAt: new(time.Now().Add(-time.Hour)), LastAccessed: time.Now().Add(-time.Hour),
-	}
-	if err := database.Create(&entry).Error; err != nil {
-		t.Fatal(err)
-	}
-	storage.seed(key, []byte("artifact"))
-
-	unlock, err := manager.lockMutation(t.Context(), key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		manager.backgroundRefresh(context.Background(), key, "pypi", 72*time.Hour,
-			func(context.Context) (io.ReadCloser, string, int64, string, error) {
-				return io.NopCloser(strings.NewReader("artifact")), "application/octet-stream", -1, "mock", nil
-			})
-	}()
-
-	select {
-	case <-done:
-		unlock()
-		t.Fatal("tamper refresh completed while its key mutation gate was held")
-	case <-time.After(25 * time.Millisecond):
-	}
-	if got := recorder.verifiedKeys(); len(got) != 0 {
-		unlock()
-		t.Fatalf("Verify ran before key gate acquisition: %v", got)
-	}
-	unlock()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("tamper refresh did not finish after key gate release")
-	}
-	if got := recorder.verifiedKeys(); len(got) != 1 || got[0] != key {
-		t.Fatalf("verified keys = %v, want %q", got, key)
 	}
 }

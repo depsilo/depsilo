@@ -60,7 +60,7 @@ func (h *Handler) handlePackagesJSON(c *gin.Context) {
 	baseURL := getBaseURL(c)
 	cacheKey := PackagesCacheKey()
 
-	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "composer", h.cfg.TTLIndex, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "composer", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		ups, err := h.selector.Select(ctx)
 		if err != nil {
 			return nil, "", 0, "", err
@@ -177,7 +177,7 @@ func (h *Handler) handleDist(c *gin.Context, path string) {
 		return
 	}
 
-	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "composer", h.cfg.TTLBlob, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "composer", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		ups, err := h.selector.Select(ctx)
 		if err != nil {
 			return nil, "", 0, "", err
@@ -263,7 +263,7 @@ func (h *Handler) fetchMetadataDoc(ctx context.Context, vendor, pkg string, dev 
 		cacheKey = DevMetadataCacheKey(vendor, pkg)
 	}
 
-	result, err := h.cacheMgr.Get(ctx, cacheKey, "composer", h.cfg.TTLIndex, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.cacheMgr.Get(ctx, cacheKey, "composer", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		ups, err := h.selector.Select(ctx)
 		if err != nil {
 			return nil, "", 0, "", err
@@ -288,7 +288,7 @@ func (h *Handler) proxyPassthrough(c *gin.Context, path string, ttl time.Duratio
 	start := time.Now()
 	cacheKey := "composer/" + path
 
-	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "composer", ttl, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "composer", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		ups, err := h.selector.Select(ctx)
 		if err != nil {
 			return nil, "", 0, "", err

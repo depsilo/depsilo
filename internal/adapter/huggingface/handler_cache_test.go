@@ -2147,29 +2147,6 @@ func TestHandlerDoesNotHideAuthoritativeErrorsBehindStaleMetadata(t *testing.T) 
 	}
 }
 
-func TestHandlerTTLUsesBlobTTLForCommitPinnedAPIRoutes(t *testing.T) {
-	const commit = "0123456789abcdef0123456789abcdef01234567"
-	handler := &Handler{cfg: config.CacheConfig{
-		TTLIndex: 2 * time.Minute,
-		TTLBlob:  48 * time.Hour,
-	}}
-	tests := []struct {
-		path string
-		want time.Duration
-	}{
-		{path: "/api/models/acme/model", want: 2 * time.Minute},
-		{path: "/api/models/acme/model/tree/main", want: 2 * time.Minute},
-		{path: "/api/models/acme/model/tree/" + commit, want: 48 * time.Hour},
-		{path: "/api/datasets/acme/data/revision/" + commit, want: 48 * time.Hour},
-		{path: "/acme/model/resolve/" + commit + "/model.bin", want: 48 * time.Hour},
-	}
-	for _, test := range tests {
-		if got := handler.ttl(ParseRequestPath(test.path)); got != test.want {
-			t.Errorf("ttl(%q) = %v, want %v", test.path, got, test.want)
-		}
-	}
-}
-
 func newCachingTestHandler(t *testing.T, originURL string) (*Handler, *cache.Manager, *gorm.DB) {
 	t.Helper()
 
@@ -2184,7 +2161,7 @@ func newCachingTestHandler(t *testing.T, originURL string) (*Handler, *cache.Man
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager := cache.NewManager(storage, database, cache.NewEventBus(), 72*time.Hour)
+	manager := cache.NewManager(storage, database, cache.NewEventBus(), cache.Options{})
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()

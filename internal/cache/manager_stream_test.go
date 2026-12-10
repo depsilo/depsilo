@@ -97,11 +97,11 @@ func (b *countingReadBody) Close() error {
 func TestManager_CacheMissDeliversBytesBeforeCachePutIsReady(t *testing.T) {
 	database := openStreamTestDB(t)
 	storage := &delayedPutStorage{memStorage: newMemStorage(), release: make(chan struct{})}
-	m := NewManager(storage, database, NewEventBus(), time.Hour)
+	m := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, m) })
 	payload := []byte("python-package-bytes")
 	ctx, tracker := WithTrackedForceRefresh(context.Background())
-	result, err := m.Get(ctx, "pypi/files/pkg.whl", "pypi", time.Hour,
+	result, err := m.Get(ctx, "pypi/files/pkg.whl", "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return io.NopCloser(bytes.NewReader(payload)), "application/octet-stream", int64(len(payload)), "mock", nil
 		})
@@ -136,11 +136,11 @@ func TestManager_CacheMissLargeBodyDoesNotWaitForCachePutReadiness(t *testing.T)
 	}
 	database := openStreamTestDB(t)
 	storage := &delayedPutStorage{memStorage: newMemStorage(), release: make(chan struct{})}
-	m := NewManager(storage, database, NewEventBus(), time.Hour)
+	m := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, m) })
 
 	payload := bytes.Repeat([]byte("0123456789abcdef"), 64*1024) // 1 MiB
-	result, err := m.Get(context.Background(), "pypi/files/large.whl", "pypi", time.Hour,
+	result, err := m.Get(context.Background(), "pypi/files/large.whl", "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return io.NopCloser(bytes.NewReader(payload)), "application/octet-stream", int64(len(payload)), "mock", nil
 		})
@@ -204,7 +204,7 @@ func TestManager_TransientCachePutStallStillPersistsMiss(t *testing.T) {
 		release:    make(chan struct{}),
 		started:    make(chan struct{}),
 	}
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	var releaseOnce sync.Once
 	releaseStorage := func() {
 		releaseOnce.Do(func() { close(storage.release) })
@@ -217,7 +217,7 @@ func TestManager_TransientCachePutStallStillPersistsMiss(t *testing.T) {
 	const key = "pypi/files/transient-storage-stall.whl"
 	payload := bytes.Repeat([]byte("0123456789abcdef"), 64*1024) // 1 MiB
 	upstreamBody := newCountingReadBody(payload)
-	result, err := manager.Get(context.Background(), key, "pypi", time.Hour,
+	result, err := manager.Get(context.Background(), key, "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return upstreamBody, "application/octet-stream", int64(len(payload)), "mock", nil
 		})
@@ -270,7 +270,7 @@ func TestManager_TransientCachePutStallStillPersistsMiss(t *testing.T) {
 	waitForNoInflight(t, manager)
 
 	unexpectedFetch := errors.New("cache miss after transient storage stall")
-	hit, err := manager.Get(context.Background(), key, "pypi", time.Hour,
+	hit, err := manager.Get(context.Background(), key, "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return nil, "", 0, "", unexpectedFetch
 		})
@@ -300,7 +300,7 @@ func TestManager_FollowerFailsOpenWhenCachePutRemainsBackpressured(t *testing.T)
 		release:    make(chan struct{}),
 		started:    make(chan struct{}),
 	}
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() {
 		select {
 		case <-storage.release:
@@ -312,7 +312,7 @@ func TestManager_FollowerFailsOpenWhenCachePutRemainsBackpressured(t *testing.T)
 
 	const key = "pypi/files/backpressured-followers.whl"
 	leaderPayload := bytes.Repeat([]byte("leader"), 192*1024)
-	leader, err := manager.Get(context.Background(), key, "pypi", time.Hour,
+	leader, err := manager.Get(context.Background(), key, "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return io.NopCloser(bytes.NewReader(leaderPayload)), "application/octet-stream", int64(len(leaderPayload)), "leader", nil
 		})
@@ -333,7 +333,7 @@ func TestManager_FollowerFailsOpenWhenCachePutRemainsBackpressured(t *testing.T)
 	}
 	followerDone := make(chan getOutcome, 1)
 	go func() {
-		result, getErr := manager.Get(context.Background(), key, "pypi", time.Hour,
+		result, getErr := manager.Get(context.Background(), key, "pypi",
 			func(context.Context) (io.ReadCloser, string, int64, string, error) {
 				fallbackFetches.Add(1)
 				return io.NopCloser(bytes.NewReader(fallbackPayload)), "application/octet-stream", int64(len(fallbackPayload)), "fallback", nil
@@ -389,13 +389,13 @@ func TestManager_FollowerFailsOpenWhenCachePutRemainsBackpressured(t *testing.T)
 func TestManager_SlowDownstreamAppliesBoundedBackpressureWithoutAbandoningCacheFill(t *testing.T) {
 	database := openStreamTestDB(t)
 	storage := newMemStorage()
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 
 	payload := bytes.Repeat([]byte("bounded-backpressure"), 256*1024)
 	upstreamBody := newCountingReadBody(payload)
 	const key = "pypi/files/slow-downstream.whl"
-	result, err := manager.Get(context.Background(), key, "pypi", time.Hour,
+	result, err := manager.Get(context.Background(), key, "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return upstreamBody, "application/octet-stream", int64(len(payload)), "mock", nil
 		})
@@ -422,7 +422,7 @@ func TestManager_SlowDownstreamAppliesBoundedBackpressureWithoutAbandoningCacheF
 	}
 	waitForNoInflight(t, manager)
 
-	hit, err := manager.Get(context.Background(), key, "pypi", time.Hour,
+	hit, err := manager.Get(context.Background(), key, "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			t.Fatal("completed cache fill contacted upstream")
 			return nil, "", 0, "", nil
@@ -450,7 +450,7 @@ func TestManager_DownstreamDisconnectDuringStorageBackpressureKeepsCacheFill(t *
 		release:    make(chan struct{}),
 		started:    make(chan struct{}),
 	}
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	var releaseOnce sync.Once
 	releaseStorage := func() {
 		releaseOnce.Do(func() { close(storage.release) })
@@ -463,7 +463,7 @@ func TestManager_DownstreamDisconnectDuringStorageBackpressureKeepsCacheFill(t *
 	const key = "pypi/files/disconnect-under-storage-pressure.whl"
 	payload := bytes.Repeat([]byte("0123456789abcdef"), 64*1024) // 1 MiB
 	upstreamBody := newCountingReadBody(payload)
-	result, err := manager.Get(context.Background(), key, "pypi", time.Hour,
+	result, err := manager.Get(context.Background(), key, "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return upstreamBody, "application/octet-stream", int64(len(payload)), "mock", nil
 		})
@@ -514,7 +514,7 @@ func TestManager_DownstreamDisconnectDuringStorageBackpressureKeepsCacheFill(t *
 	waitForNoInflight(t, manager)
 
 	unexpectedFetch := errors.New("cache miss after downstream disconnect")
-	hit, err := manager.Get(context.Background(), key, "pypi", time.Hour,
+	hit, err := manager.Get(context.Background(), key, "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return nil, "", 0, "", unexpectedFetch
 		})
@@ -541,7 +541,7 @@ func TestManager_CloseCancelsCachePutThatHasNotStartedReading(t *testing.T) {
 		release:    make(chan struct{}),
 		started:    make(chan struct{}),
 	}
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() {
 		select {
 		case <-storage.release:
@@ -551,7 +551,7 @@ func TestManager_CloseCancelsCachePutThatHasNotStartedReading(t *testing.T) {
 	})
 
 	payload := []byte("client can finish before cache persistence")
-	result, err := manager.Get(context.Background(), "pypi/files/close.whl", "pypi", time.Hour,
+	result, err := manager.Get(context.Background(), "pypi/files/close.whl", "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return io.NopCloser(bytes.NewReader(payload)), "application/octet-stream", int64(len(payload)), "mock", nil
 		})
@@ -583,7 +583,7 @@ func TestManager_CloseCancelsFullStorageBackpressurePipeline(t *testing.T) {
 		release:    make(chan struct{}),
 		started:    make(chan struct{}),
 	}
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	var releaseOnce sync.Once
 	t.Cleanup(func() {
 		releaseOnce.Do(func() { close(storage.release) })
@@ -591,7 +591,7 @@ func TestManager_CloseCancelsFullStorageBackpressurePipeline(t *testing.T) {
 
 	payload := bytes.Repeat([]byte("0123456789abcdef"), 64*1024) // 1 MiB
 	upstreamBody := newCountingReadBody(payload)
-	result, err := manager.Get(context.Background(), "pypi/files/close-full-queue.whl", "pypi", time.Hour,
+	result, err := manager.Get(context.Background(), "pypi/files/close-full-queue.whl", "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return upstreamBody, "application/octet-stream", int64(len(payload)), "mock", nil
 		})
@@ -635,14 +635,14 @@ func TestManager_CloseCancelsFullStorageBackpressurePipeline(t *testing.T) {
 func TestManager_PrefetchMissWaitsForDurableCommit(t *testing.T) {
 	database := openStreamTestDB(t)
 	storage := &delayedPutStorage{memStorage: newMemStorage(), release: make(chan struct{})}
-	m := NewManager(storage, database, NewEventBus(), time.Hour)
+	m := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, m) })
 	key := "pypi/simple/requests/index.html"
 	payload := []byte("<html>requests versions</html>")
 
 	done := make(chan error, 1)
 	go func() {
-		done <- m.Prefetch(context.Background(), key, "pypi", time.Hour,
+		done <- m.Prefetch(context.Background(), key, "pypi",
 			func(context.Context) (io.ReadCloser, string, int64, string, error) {
 				return io.NopCloser(bytes.NewReader(payload)), "text/html", int64(len(payload)), "mock", nil
 			})
@@ -694,10 +694,10 @@ func TestManager_PrefetchHitDoesNotFetch(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	m := NewManager(storage, database, NewEventBus(), time.Hour)
+	m := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, m) })
 	fetched := false
-	if err := m.Prefetch(context.Background(), key, "pypi", time.Hour,
+	if err := m.Prefetch(context.Background(), key, "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			fetched = true
 			return nil, "", 0, "", errors.New("unexpected fetch")
@@ -727,10 +727,10 @@ func TestManager_PrefetchHitDoesNotFetch(t *testing.T) {
 
 func TestManager_PrefetchErrorReleasesInflight(t *testing.T) {
 	database := openStreamTestDB(t)
-	m := NewManager(newMemStorage(), database, NewEventBus(), time.Hour)
+	m := NewManager(newMemStorage(), database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, m) })
 	wantErr := errors.New("upstream unavailable")
-	err := m.Prefetch(context.Background(), "pypi/simple/missing/index.html", "pypi", time.Hour,
+	err := m.Prefetch(context.Background(), "pypi/simple/missing/index.html", "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return nil, "", 0, "mock", wantErr
 		})
@@ -742,12 +742,12 @@ func TestManager_PrefetchErrorReleasesInflight(t *testing.T) {
 
 func TestManager_PrefetchHonorsCancelledContext(t *testing.T) {
 	database := openStreamTestDB(t)
-	m := NewManager(newMemStorage(), database, NewEventBus(), time.Hour)
+	m := NewManager(newMemStorage(), database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, m) })
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	fetched := false
-	err := m.Prefetch(ctx, "pypi/simple/cancelled/index.html", "pypi", time.Hour,
+	err := m.Prefetch(ctx, "pypi/simple/cancelled/index.html", "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			fetched = true
 			return nil, "", 0, "", nil
@@ -764,13 +764,13 @@ func TestManager_PrefetchHonorsCancelledContext(t *testing.T) {
 func TestManager_PrefetchCancellationReleasesActiveMiss(t *testing.T) {
 	database := openStreamTestDB(t)
 	storage := &delayedPutStorage{memStorage: newMemStorage(), release: make(chan struct{})}
-	m := NewManager(storage, database, NewEventBus(), time.Hour)
+	m := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, m) })
 	ctx, cancel := context.WithCancel(context.Background())
 	fetchStarted := make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
-		done <- m.Prefetch(ctx, "pypi/simple/cancelled-active/index.html", "pypi", time.Hour,
+		done <- m.Prefetch(ctx, "pypi/simple/cancelled-active/index.html", "pypi",
 			func(context.Context) (io.ReadCloser, string, int64, string, error) {
 				close(fetchStarted)
 				body := []byte("non-empty response")
@@ -802,10 +802,10 @@ func TestManager_StaleMetadataRefreshesBeforeServing(t *testing.T) {
 	if err := database.Create(&db.CacheEntry{Key: key, AdapterType: "pypi", StoragePath: key, ContentType: "text/html", ExpiresAt: new(time.Now().Add(-time.Minute))}).Error; err != nil {
 		t.Fatal(err)
 	}
-	m := NewManager(storage, database, NewEventBus(), 72*time.Hour)
+	m := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, m) })
 	fetched := 0
-	result, err := m.Get(context.Background(), key, "pypi", 5*time.Minute,
+	result, err := m.Get(context.Background(), key, "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			fetched++
 			body := []byte("versions: 17.1.0, 18.0.0")
@@ -856,7 +856,7 @@ func TestManager_FreshMetadataOnlyRefreshesWhenForced(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	m := NewManager(storage, database, NewEventBus(), 72*time.Hour)
+	m := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, m) })
 	fetched := 0
 	fetch := func(context.Context) (io.ReadCloser, string, int64, string, error) {
@@ -865,7 +865,7 @@ func TestManager_FreshMetadataOnlyRefreshesWhenForced(t *testing.T) {
 		return io.NopCloser(bytes.NewReader(body)), "text/html", int64(len(body)), "mock", nil
 	}
 
-	result, err := m.Get(context.Background(), key, "pypi", 5*time.Minute, fetch)
+	result, err := m.Get(context.Background(), key, "pypi", fetch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -879,7 +879,7 @@ func TestManager_FreshMetadataOnlyRefreshesWhenForced(t *testing.T) {
 	}
 
 	forceCtx, tracker := WithTrackedForceRefresh(context.Background())
-	result, err = m.Get(forceCtx, key, "pypi", 5*time.Minute, fetch)
+	result, err = m.Get(forceCtx, key, "pypi", fetch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -908,10 +908,10 @@ func TestManager_ForcedMetadataRefreshReportsFailureAndKeepsCache(t *testing.T) 
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	m := NewManager(storage, database, NewEventBus(), 72*time.Hour)
+	m := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, m) })
 
-	_, err := m.Get(WithForceRefresh(context.Background()), key, "pypi", 5*time.Minute,
+	_, err := m.Get(WithForceRefresh(context.Background()), key, "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return nil, "", 0, "mock", errors.New("upstream unavailable")
 		})
@@ -919,7 +919,7 @@ func TestManager_ForcedMetadataRefreshReportsFailureAndKeepsCache(t *testing.T) 
 		t.Fatalf("forced refresh error = %v", err)
 	}
 
-	result, err := m.Get(context.Background(), key, "pypi", 5*time.Minute,
+	result, err := m.Get(context.Background(), key, "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			t.Fatal("fresh cache should remain available without another fetch")
 			return nil, "", 0, "", nil
@@ -950,11 +950,11 @@ func TestManager_TrackedForceRefreshWaitsForDurableCommitRegardlessOfTTL(t *test
 	}
 	// Deliberately use an index TTL above the immutable threshold. Key-based
 	// metadata classification must still make the forced refresh effective.
-	m := NewManager(storage, database, NewEventBus(), time.Hour)
+	m := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, m) })
 	ctx, tracker := WithTrackedForceRefresh(context.Background())
 	newBody := []byte("new-index")
-	result, err := m.Get(ctx, key, "pypi", 96*time.Hour,
+	result, err := m.Get(ctx, key, "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return io.NopCloser(bytes.NewReader(newBody)), "text/html", int64(len(newBody)), "mock", nil
 		})
@@ -1008,7 +1008,7 @@ func TestManager_TrackedForceRefreshCancellationStopsItsFetch(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	m := NewManager(storage, database, NewEventBus(), 72*time.Hour)
+	m := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, m) })
 
 	requestCtx, cancel := context.WithCancel(context.Background())
@@ -1016,7 +1016,7 @@ func TestManager_TrackedForceRefreshCancellationStopsItsFetch(t *testing.T) {
 	started := make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
-		_, err := m.Get(forceCtx, key, "pypi", 5*time.Minute,
+		_, err := m.Get(forceCtx, key, "pypi",
 			func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 				close(started)
 				<-ctx.Done()

@@ -26,7 +26,7 @@ func TestManagerHeadReturnsDurableRepresentationMetadata(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 
 	result, err := manager.Head(context.Background(), key, "huggingface")
@@ -53,7 +53,7 @@ func TestManagerHeadReturnsDurableRepresentationMetadata(t *testing.T) {
 func TestManagerHeadRequiresBothMetadataAndObject(t *testing.T) {
 	database := openStreamTestDB(t)
 	storage := newMemStorage()
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 
 	if _, err := manager.Head(context.Background(), "missing", "huggingface"); !errors.Is(err, ErrCacheMiss) {
@@ -73,7 +73,7 @@ func TestManagerHeadRequiresBothMetadataAndObject(t *testing.T) {
 func TestManagerHeadWaitsForMatchingMutationAndObservesDeletion(t *testing.T) {
 	database := openStreamTestDB(t)
 	storage := newMemStorage()
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 
 	const key = "huggingface/acme/model/resolve/main/model.bin"

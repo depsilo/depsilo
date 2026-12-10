@@ -65,7 +65,7 @@ func aptRouterWithDatabase(t *testing.T, records ...db.UpstreamRecord) (*gin.Eng
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	handler := New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{TTLIndex: time.Minute, TTLBlob: time.Hour}, database)
 	router := gin.New()
 	handler.Register(router.Group("/apt"))

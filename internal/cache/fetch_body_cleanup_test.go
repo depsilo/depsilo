@@ -6,7 +6,6 @@ import (
 	"io"
 	"sync"
 	"testing"
-	"time"
 )
 
 type closeObservedFetchBody struct {
@@ -28,12 +27,12 @@ func (b *closeObservedFetchBody) Close() error {
 }
 
 func TestFetchPassthroughClosesBodyReturnedWithError(t *testing.T) {
-	manager := NewManager(newMemStorage(), openStreamTestDB(t), NewEventBus(), time.Hour)
+	manager := NewManager(newMemStorage(), openStreamTestDB(t), NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 	body := newCloseObservedFetchBody()
 	fetchErr := errors.New("upstream returned body and error")
 
-	result, err := manager.fetchPassthrough(t.Context(), "test-key", "test", time.Hour,
+	result, err := manager.fetchPassthrough(t.Context(), "test-key", "test",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return body, "", -1, "upstream", fetchErr
 		})
@@ -44,27 +43,5 @@ func TestFetchPassthroughClosesBodyReturnedWithError(t *testing.T) {
 	case <-body.closed:
 	default:
 		t.Fatal("passthrough leaked the body returned alongside an error")
-	}
-}
-
-func TestBackgroundRefreshClosesBodyReturnedWithError(t *testing.T) {
-	manager := NewManager(newMemStorage(), openStreamTestDB(t), NewEventBus(), time.Hour)
-	t.Cleanup(func() { closeTestManager(t, manager) })
-	body := newCloseObservedFetchBody()
-	fetchErr := errors.New("upstream returned body and error")
-
-	manager.backgroundRefresh(
-		t.Context(),
-		"pypi/files/body-error.whl",
-		"pypi",
-		time.Hour,
-		func(context.Context) (io.ReadCloser, string, int64, string, error) {
-			return body, "", -1, "upstream", fetchErr
-		},
-	)
-	select {
-	case <-body.closed:
-	default:
-		t.Fatal("background refresh leaked the body returned alongside an error")
 	}
 }

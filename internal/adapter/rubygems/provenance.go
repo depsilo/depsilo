@@ -168,7 +168,7 @@ func baseVersionToken(info []byte, token string) string {
 
 func (h *Handler) fetchInfo(ctx context.Context, gem string) ([]byte, error) {
 	path := "info/" + gem
-	result, err := h.cacheMgr.Get(ctx, CacheKey(path), "rubygems", h.cfg.TTLIndex, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.cacheMgr.Get(ctx, CacheKey(path), "rubygems", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		ups, err := h.selector.Select(ctx)
 		if err != nil {
 			return nil, "", 0, "", err

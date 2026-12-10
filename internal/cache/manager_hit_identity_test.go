@@ -60,7 +60,6 @@ func TestCoalescedFollowerRecordsHitAfterExistingRowRefresh(t *testing.T) {
 			context.Background(),
 			key,
 			"pypi",
-			5*time.Minute,
 			fetch,
 		)
 		close(leaderReady)
@@ -90,7 +89,6 @@ func TestCoalescedFollowerRecordsHitAfterExistingRowRefresh(t *testing.T) {
 			followerCtx,
 			key,
 			"pypi",
-			5*time.Minute,
 			fetch,
 		)
 		if err != nil {

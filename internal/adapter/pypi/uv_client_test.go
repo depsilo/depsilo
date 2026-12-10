@@ -61,7 +61,7 @@ func TestSignedArtifactRouteWithUV(t *testing.T) {
 	}))
 	defer indexServer.Close()
 
-	manager, database, _ := adaptertest.NewManager(t, time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 
 	pool, err := upstream.NewPool([]config.UpstreamConfig{{
 		Name: "mock-index", URL: indexServer.URL, Priority: 1, ProbeMode: "passive",

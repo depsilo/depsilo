@@ -72,12 +72,5 @@ func (h *Handler) handleRequest(c *gin.Context) {
 
 	cacheKey := CacheKey(path)
 
-	// APKINDEX / text files are mutable metadata (short TTL); *.apk archives are
-	// immutable (long TTL).
-	ttl := h.cfg.TTLBlob
-	if IsMetadata(path) {
-		ttl = h.cfg.TTLIndex
-	}
-
-	h.proxy.Serve(c, adapter.TransparentPlan{Path: path, CacheKey: cacheKey, TTL: ttl})
+	h.proxy.Serve(c, adapter.TransparentPlan{Path: path, CacheKey: cacheKey})
 }

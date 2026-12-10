@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"depsilo/internal/digest"
 )
 
 const (
@@ -68,6 +70,9 @@ var responseMetadataHeaderOrder = []string{
 type responseMetadataReadCloser struct {
 	io.ReadCloser
 	headers http.Header
+	// digests are content digests the response declared; see
+	// WithResponseDigests.
+	digests []digest.Digest
 }
 
 // DecorateBodyIdleTimeout keeps the watchdog adjacent to the transport body.
@@ -93,9 +98,14 @@ func WithResponseMetadata(body io.ReadCloser, headers http.Header) io.ReadCloser
 	for key, values := range sanitizeResponseMetadata(headers) {
 		merged[key] = append([]string(nil), values...)
 	}
+	var digests []digest.Digest
+	if wrapped, ok := body.(*responseMetadataReadCloser); ok {
+		digests = append(digests, wrapped.digests...)
+	}
 	return &responseMetadataReadCloser{
 		ReadCloser: body,
 		headers:    sanitizeResponseMetadata(merged),
+		digests:    digests,
 	}
 }
 
@@ -272,8 +282,8 @@ func decodeStoredResponseMetadata(encoded, etag, lastModified string) http.Heade
 }
 
 // ErrNotModified lets a conditional FetchFunc report HTTP 304 without turning
-// it into an upstream failure. Manager extends the cached entry's TTL and
-// serves its existing bytes.
+// it into an upstream failure. Manager extends a revalidated entry and serves
+// its existing bytes.
 var ErrNotModified = errors.New("upstream metadata not modified")
 
 // ResponseValidators are persisted with a cache entry and reused by adapters

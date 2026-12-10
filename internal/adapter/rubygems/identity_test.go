@@ -39,7 +39,7 @@ func (b staticBlocklist) Check(
 // threshold and identity required because the dataset covers RubyGems.
 func newRubyGemsDatasetHandler(t *testing.T, upstreamURL string, blocklist quarantine.Blocklist) http.Handler {
 	t.Helper()
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	pool, err := upstream.NewPool([]config.UpstreamConfig{{
 		Name: "mock", URL: upstreamURL, Priority: 1, ProbeMode: "passive",
 	}})

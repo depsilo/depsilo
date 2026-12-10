@@ -64,7 +64,7 @@ func TestManagerHitCountWorkerBoundsPendingAndBacksOffAfterWriteFailure(t *testi
 		}
 	})
 
-	manager := NewManager(newMemStorage(), database, NewEventBus(), time.Hour)
+	manager := NewManager(newMemStorage(), database, NewEventBus(), Options{})
 	var closeOnce sync.Once
 	closeManager := func() {
 		closeOnce.Do(func() {

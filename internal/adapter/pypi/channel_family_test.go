@@ -20,7 +20,7 @@ import (
 func newTestChannelFamily(t *testing.T, upstreamURL string) (*ChannelFamily, *gin.Engine) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	manager, database, _ := adaptertest.NewManager(t, time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	pool, err := upstream.NewPool([]config.UpstreamConfig{{
 		Name: "pytorch", URL: upstreamURL, Priority: 1, ProbeMode: "passive",
 	}})

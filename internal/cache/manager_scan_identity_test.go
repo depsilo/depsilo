@@ -70,7 +70,7 @@ func TestManagerPersistsAndEnqueuesOnlyTrustedScanIdentity(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			database := openStreamTestDB(t)
-			manager := NewManager(newMemStorage(), database, NewEventBus(), time.Hour)
+			manager := NewManager(newMemStorage(), database, NewEventBus(), Options{})
 			scanner := newCapturingPackageScanner()
 			manager.SetSecurityScanner(scanner)
 			t.Cleanup(func() {
@@ -79,7 +79,7 @@ func TestManagerPersistsAndEnqueuesOnlyTrustedScanIdentity(t *testing.T) {
 			})
 
 			body := []byte(test.ecosystem + "-fixture")
-			if err := manager.Prefetch(context.Background(), test.key, test.ecosystem, time.Hour,
+			if err := manager.Prefetch(context.Background(), test.key, test.ecosystem,
 				func(context.Context) (io.ReadCloser, string, int64, string, error) {
 					return io.NopCloser(bytes.NewReader(body)), test.contentType, int64(len(body)), "mock", nil
 				},

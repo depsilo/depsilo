@@ -214,8 +214,36 @@ func TestCacheResponseReusableHonorsSharedCacheConstraints(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := cacheResponseReusable(test.header, ttl); got != test.want {
+			if got := cacheResponseReusable(test.header, false, ttl); got != test.want {
 				t.Fatalf("cacheResponseReusable() = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
+// A commit-pinned file cannot change, so the Hub's freshness directives do
+// not decide whether it is kept; only no-store, private and Vary: * do.
+func TestCacheResponseReusableTrustsTheCommitForImmutableFiles(t *testing.T) {
+	const ttl = 5 * time.Minute
+	for name, test := range map[string]struct {
+		header http.Header
+		want   bool
+	}{
+		"no directives":   {want: true},
+		"short max age":   {header: http.Header{"Cache-Control": {"public, max-age=30"}}, want: true},
+		"no cache":        {header: http.Header{"Cache-Control": {"no-cache"}}, want: true},
+		"must revalidate": {header: http.Header{"Cache-Control": {"max-age=0, must-revalidate"}}, want: true},
+		"exhausted age": {
+			header: http.Header{"Cache-Control": {"public, max-age=300"}, "Age": {"299"}},
+			want:   true,
+		},
+		"no store":       {header: http.Header{"Cache-Control": {"no-store"}}},
+		"private fields": {header: http.Header{"Cache-Control": {`private="Set-Cookie"`}}},
+		"vary star":      {header: http.Header{"Vary": {"*"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := cacheResponseReusable(test.header, true, ttl); got != test.want {
+				t.Fatalf("cacheResponseReusable(immutable) = %v, want %v", got, test.want)
 			}
 		})
 	}

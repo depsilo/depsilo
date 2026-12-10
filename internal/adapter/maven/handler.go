@@ -70,15 +70,8 @@ func (h *Handler) handleRequest(c *gin.Context) {
 
 	cacheKey := CacheKey(path)
 
-	// Determine TTL: metadata and snapshots are short, artifacts are long
-	ttl := h.cfg.TTLBlob
-	if strings.HasSuffix(path, "maven-metadata.xml") || strings.Contains(path, "-SNAPSHOT") {
-		ttl = h.cfg.TTLIndex
-	}
-
 	h.proxy.Serve(c, adapter.TransparentPlan{
 		Path:     path,
 		CacheKey: cacheKey,
-		TTL:      ttl,
 	})
 }

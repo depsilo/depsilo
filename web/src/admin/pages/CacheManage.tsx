@@ -377,7 +377,7 @@ export default function CacheManage() {
                     {cleanupPreviewQuery.data.data.items.map((item) => (
                       <li key={item.id} className="flex justify-between gap-3">
                         <span className="truncate">{item.package_name || item.key}</span>
-                        <span className="shrink-0 text-[var(--muted-foreground)]">{formatBytes(item.size)} · {item.reason}</span>
+                        <span className="shrink-0 text-[var(--muted-foreground)]">{formatBytes(item.size)}</span>
                       </li>
                     ))}
                   </ul>

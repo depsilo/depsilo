@@ -534,7 +534,6 @@ func (h *CacheHandler) Cleanup(c *gin.Context) {
 			"failed":          report.Failed,
 			"reclaimed_bytes": report.ReclaimedBytes,
 			"examined":        report.Examined,
-			"expired_removed": report.ExpiredRemoved,
 			"lru_removed":     report.LRURemoved,
 			"usage_before":    report.UsageBefore,
 			"usage_after":     report.UsageAfter,
@@ -549,7 +548,7 @@ func (h *CacheHandler) Cleanup(c *gin.Context) {
 	c.JSON(http.StatusOK, contract.CacheReclaimResponse{
 		Message: "cleanup completed", Deleted: report.Removed, Failed: report.Failed,
 		ReclaimedBytes: report.ReclaimedBytes, Examined: report.Examined,
-		ExpiredRemoved: report.ExpiredRemoved, LRURemoved: report.LRURemoved,
+		LRURemoved:  report.LRURemoved,
 		UsageBefore: report.UsageBefore, UsageAfter: report.UsageAfter,
 	})
 }
@@ -735,7 +734,6 @@ func (h *CacheHandler) PreviewCleanup(c *gin.Context) {
 			return contract.CacheCleanupPreviewItem{
 				ID: item.ID, Key: item.Key, AdapterType: item.AdapterType, PackageName: item.PackageName,
 				Size: item.Size, HitCount: item.HitCount, LastAccessed: item.LastAccessed,
-				ExpiresAt: item.ExpiresAt, Reason: contract.CacheCleanupReason(item.Reason),
 			}
 		}),
 		Page: page, PageSize: pageSize, PlanID: planID, PlanExpiresAt: expiresAt,

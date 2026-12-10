@@ -35,7 +35,7 @@ func (h *Handler) proxySumDB(c *gin.Context, path string) {
 		return
 	}
 
-	cacheKey, ttl, supported := "", h.cfg.TTLIndex, false
+	cacheKey, supported := "", false
 	lookup, isLookup := strings.CutPrefix(endpoint, "lookup/")
 	tile, isTile := strings.CutPrefix(endpoint, "tile/")
 	switch {
@@ -49,14 +49,12 @@ func (h *Handler) proxySumDB(c *gin.Context, path string) {
 		cacheKey = SumDBLatestCacheKey(name)
 	case isLookup && validSumDBLookup(lookup):
 		// A record never changes, and the tree head its answer ends in stays
-		// verifiable however old it gets -> long TTL. Two answers still
-		// differ in bytes; the cache classifies every checksum database key
-		// as metadata, so a refresh replaces the copy and no tamper baseline
-		// is taken.
-		cacheKey, ttl = SumDBLookupCacheKey(name, lookup), h.cfg.TTLBlob
+		// verifiable however old it gets, so the cache keeps it as immutable
+		// metadata without a tamper baseline.
+		cacheKey = SumDBLookupCacheKey(name, lookup)
 	case isTile && sumDBTile.MatchString(tile):
-		// Tiles never change once written -> long TTL
-		cacheKey, ttl = SumDBTileCacheKey(name, tile), h.cfg.TTLBlob
+		// Tiles never change once written.
+		cacheKey = SumDBTileCacheKey(name, tile)
 	default:
 		c.Status(http.StatusNotFound)
 		return
@@ -65,7 +63,6 @@ func (h *Handler) proxySumDB(c *gin.Context, path string) {
 	h.proxy.Serve(c, adapter.TransparentPlan{
 		Path:             "sumdb/" + name + "/" + endpoint,
 		CacheKey:         cacheKey,
-		TTL:              ttl,
 		Optional:         true,
 		PresenceIsAnswer: supported,
 	})

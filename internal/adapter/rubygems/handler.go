@@ -97,16 +97,5 @@ func (h *Handler) handleRequest(c *gin.Context) {
 		}
 	}
 
-	// Determine TTL by path type
-	ttl := h.cfg.TTLIndex // default short for metadata
-	if strings.HasPrefix(path, "gems/") && strings.HasSuffix(path, ".gem") {
-		// .gem files are immutable (version-specific)
-		ttl = h.cfg.TTLBlob
-	} else if strings.HasPrefix(path, "quick/") && strings.HasSuffix(path, ".gemspec.rz") {
-		// gemspec files are version-specific and immutable
-		ttl = h.cfg.TTLBlob
-	}
-	// Everything else (versions, info/*, specs.4.8.gz, etc.) uses short TTL
-
-	h.proxy.Serve(c, adapter.TransparentPlan{Path: path, CacheKey: cacheKey, TTL: ttl})
+	h.proxy.Serve(c, adapter.TransparentPlan{Path: path, CacheKey: cacheKey})
 }

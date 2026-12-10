@@ -125,7 +125,7 @@ func promptGet(t *testing.T, m *Manager, key string, fetch FetchFunc) (*GetResul
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	result, err := m.Get(ctx, key, "pypi", 5*time.Minute, fetch)
+	result, err := m.Get(ctx, key, "pypi", fetch)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -146,7 +146,7 @@ func TestManagerSlowStreamingRefreshServesStaleCopyToFollower(t *testing.T) {
 		Key: key, AdapterType: "pypi", StoragePath: key, ContentType: "text/old",
 		ExpiresAt: new(time.Now().Add(-time.Minute)),
 	}, "versions: 17.1.0")
-	m := NewManager(storage, database, NewEventBus(), 72*time.Hour)
+	m := NewManager(storage, database, NewEventBus(), Options{})
 	m.staleRefreshBudget = 20 * time.Millisecond
 	t.Cleanup(func() { closeTestManager(t, m) })
 
@@ -159,7 +159,7 @@ func TestManagerSlowStreamingRefreshServesStaleCopyToFollower(t *testing.T) {
 	}
 
 	// The request that starts the refresh receives the live, slow stream.
-	leader, err := m.Get(t.Context(), key, "pypi", 5*time.Minute, fetch)
+	leader, err := m.Get(t.Context(), key, "pypi", fetch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,10 @@ func TestManagerHitDuringStreamingRewriteSeesOneConsistentRepresentation(t *test
 		ResponseHeaders: encodeResponseMetadata(http.Header{"ETag": {`"old"`}}),
 		ExpiresAt:       new(time.Now().Add(time.Hour)),
 	}, "old-body")
-	m := NewManager(storage, database, NewEventBus(), time.Hour)
+	m := NewManager(storage, database, NewEventBus(), Options{})
+	// A reader that joins the refresh receives the committed copy once this
+	// budget expires.
+	m.staleRefreshBudget = 20 * time.Millisecond
 	t.Cleanup(func() { closeTestManager(t, m) })
 
 	body := newTrickleBody("new-", "body")
@@ -221,7 +224,7 @@ func TestManagerHitDuringStreamingRewriteSeesOneConsistentRepresentation(t *test
 	refreshDone := make(chan struct{})
 	go func() {
 		defer close(refreshDone)
-		m.backgroundRefresh(t.Context(), key, "pypi", time.Hour,
+		_ = forceTrackedRefresh(t.Context(), m, key, "pypi",
 			func(context.Context) (io.ReadCloser, string, int64, string, error) {
 				return WithResponseMetadata(body, http.Header{"ETag": {`"new"`}}), "text/new", -1, "mock", nil
 			})
@@ -261,7 +264,7 @@ func TestManagerInvalidationDuringStreamingWinsOverTheWriter(t *testing.T) {
 		Key: key, AdapterType: "pypi", StoragePath: key, CacheKind: db.CacheKindMetadata,
 		ContentType: "text/html", ExpiresAt: new(time.Now().Add(-time.Minute)),
 	}, "old-index")
-	m := NewManager(storage, database, NewEventBus(), 72*time.Hour)
+	m := NewManager(storage, database, NewEventBus(), Options{})
 	m.invalidationTimeout = time.Second
 	t.Cleanup(func() { closeTestManager(t, m) })
 
@@ -269,7 +272,7 @@ func TestManagerInvalidationDuringStreamingWinsOverTheWriter(t *testing.T) {
 	defer body.Close()
 	prefetchDone := make(chan error, 1)
 	go func() {
-		prefetchDone <- m.Prefetch(t.Context(), key, "pypi", 5*time.Minute,
+		prefetchDone <- m.Prefetch(t.Context(), key, "pypi",
 			func(context.Context) (io.ReadCloser, string, int64, string, error) {
 				return body, "text/html", -1, "mock", nil
 			})
@@ -315,7 +318,7 @@ func TestManagerInvalidationDuringStreamingWinsOverTheWriter(t *testing.T) {
 		t.Fatalf("superseded writer left staging objects: %+v", staging)
 	}
 	offline := errors.New("upstream offline")
-	result, err := m.Get(t.Context(), key, "pypi", 5*time.Minute,
+	result, err := m.Get(t.Context(), key, "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return nil, "", 0, "mock", &testStalePolicyError{cause: offline, allow: true}
 		})
@@ -395,65 +398,6 @@ func requireEntryRemoved(t *testing.T, storage Storage, database *gorm.DB, key s
 	}
 }
 
-func TestManagerSupersededRefreshKeepsANewerCommittedFill(t *testing.T) {
-	const key = "pypi/simple/superseded/index.html"
-	database := openStreamTestDB(t)
-	storage := &unserializedStagedStorage{observedLocalStorage: newObservedLocalStorage(t)}
-	seedLocalEntry(t, storage.LocalStorage, database, db.CacheEntry{
-		Key: key, AdapterType: "pypi", StoragePath: key, CacheKind: db.CacheKindMetadata,
-		ContentType: "text/old", ExpiresAt: new(time.Now().Add(-time.Minute)),
-	}, "old-index")
-	m := NewManager(storage, database, NewEventBus(), 72*time.Hour)
-	m.invalidationTimeout = time.Second
-	t.Cleanup(func() { closeTestManager(t, m) })
-
-	// (1) A background refresh streams its body slowly.
-	slow := newTrickleBody("slow-", "refresh")
-	defer slow.Close()
-	refreshDone := make(chan struct{})
-	go func() {
-		defer close(refreshDone)
-		m.backgroundRefresh(t.Context(), key, "pypi", time.Hour,
-			func(context.Context) (io.ReadCloser, string, int64, string, error) {
-				return slow, "text/slow", -1, "mock", nil
-			})
-	}()
-	storage.waitStreaming(t)
-
-	// (2) An invalidation supersedes it and finishes at once.
-	if err := m.Invalidate(t.Context(), key); err != nil {
-		t.Fatalf("Invalidate during streaming: %v", err)
-	}
-
-	// (3) A new request misses and commits a fill from a fast Upstream.
-	result, got, err := promptGet(t, m, key, func(context.Context) (io.ReadCloser, string, int64, string, error) {
-		return io.NopCloser(bytes.NewReader([]byte("fresh-index"))), "text/fresh", int64(len("fresh-index")), "mock", nil
-	})
-	if err != nil {
-		t.Fatalf("fill after invalidation: %v", err)
-	}
-	if string(got) != "fresh-index" || result.ContentType != "text/fresh" {
-		t.Fatalf("fill = body:%q type:%q", got, result.ContentType)
-	}
-	waitForNoInflight(t, m)
-
-	// (4) The superseded refresh reaches publish and is refused.
-	close(slow.release)
-	select {
-	case <-refreshDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("superseded refresh did not finish")
-	}
-
-	result, got, err = promptGet(t, m, key, unexpectedFetch)
-	if err != nil {
-		t.Fatalf("newer committed fill lost after the superseded refresh: %v", err)
-	}
-	if string(got) != "fresh-index" || result.ContentType != "text/fresh" {
-		t.Fatalf("hit after superseded refresh = body:%q type:%q, want the newer fill", got, result.ContentType)
-	}
-}
-
 func TestManagerSupersededRefreshRetriesAnInvalidationWhoseDeletesFailed(t *testing.T) {
 	const key = "pypi/simple/failed-invalidation/index.html"
 	database := openStreamTestDB(t)
@@ -462,7 +406,7 @@ func TestManagerSupersededRefreshRetriesAnInvalidationWhoseDeletesFailed(t *test
 		Key: key, AdapterType: "pypi", StoragePath: key, CacheKind: db.CacheKindMetadata,
 		ContentType: "text/old", ExpiresAt: new(time.Now().Add(-time.Minute)),
 	}, "revoked-index")
-	m := NewManager(storage, database, NewEventBus(), 72*time.Hour)
+	m := NewManager(storage, database, NewEventBus(), Options{})
 	m.invalidationTimeout = time.Second
 	t.Cleanup(func() { closeTestManager(t, m) })
 
@@ -471,7 +415,7 @@ func TestManagerSupersededRefreshRetriesAnInvalidationWhoseDeletesFailed(t *test
 	refreshDone := make(chan struct{})
 	go func() {
 		defer close(refreshDone)
-		m.backgroundRefresh(t.Context(), key, "pypi", time.Hour,
+		_ = forceTrackedRefresh(t.Context(), m, key, "pypi",
 			func(context.Context) (io.ReadCloser, string, int64, string, error) {
 				return slow, "text/slow", -1, "mock", nil
 			})
@@ -522,7 +466,7 @@ func TestManagerRefreshSupersededAfterPublishRemovesItself(t *testing.T) {
 		Key: key, AdapterType: "pypi", StoragePath: key, CacheKind: db.CacheKindMetadata,
 		ContentType: "text/old", ExpiresAt: new(time.Now().Add(-time.Minute)),
 	}, "old-index")
-	m := NewManager(storage, database, NewEventBus(), 72*time.Hour)
+	m := NewManager(storage, database, NewEventBus(), Options{})
 	m.invalidationTimeout = 50 * time.Millisecond
 	t.Cleanup(func() { closeTestManager(t, m) })
 
@@ -534,7 +478,7 @@ func TestManagerRefreshSupersededAfterPublishRemovesItself(t *testing.T) {
 		storage.afterPublish = nil
 		invalidateErr = m.Invalidate(t.Context(), key)
 	}
-	m.backgroundRefresh(t.Context(), key, "pypi", time.Hour,
+	_ = forceTrackedRefresh(t.Context(), m, key, "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return io.NopCloser(bytes.NewReader([]byte("refreshed-index"))), "text/refreshed", -1, "mock", nil
 		})

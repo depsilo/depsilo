@@ -72,11 +72,5 @@ func (h *Handler) handleRequest(c *gin.Context) {
 
 	cacheKey := CacheKey(path)
 
-	// Determine TTL: metadata is short, package files are long
-	ttl := h.cfg.TTLIndex
-	if strings.HasSuffix(path, ".tar.bz2") || strings.HasSuffix(path, ".conda") {
-		ttl = h.cfg.TTLBlob
-	}
-
-	h.proxy.Serve(c, adapter.TransparentPlan{Path: path, CacheKey: cacheKey, TTL: ttl})
+	h.proxy.Serve(c, adapter.TransparentPlan{Path: path, CacheKey: cacheKey})
 }

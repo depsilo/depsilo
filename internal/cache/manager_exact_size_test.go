@@ -25,7 +25,7 @@ func TestManagerDeclaredSizeMismatchDoesNotCommitMiss(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			database := openStreamTestDB(t)
 			storage := newMemStorage()
-			manager := NewManager(storage, database, NewEventBus(), time.Hour)
+			manager := NewManager(storage, database, NewEventBus(), Options{})
 			t.Cleanup(func() { closeTestManager(t, manager) })
 
 			const key = "pypi/files/declared-size.whl"
@@ -34,7 +34,6 @@ func TestManagerDeclaredSizeMismatchDoesNotCommitMiss(t *testing.T) {
 				ctx,
 				key,
 				"pypi",
-				time.Hour,
 				func(context.Context) (io.ReadCloser, string, int64, string, error) {
 					return io.NopCloser(bytes.NewBufferString(test.payload)),
 						"application/octet-stream",
@@ -68,7 +67,7 @@ func TestManagerDeclaredSizeMismatchDoesNotCommitMiss(t *testing.T) {
 	}
 }
 
-func TestManagerBackgroundSizeMismatchPreservesObjectAndMetadata(t *testing.T) {
+func TestManagerRefreshSizeMismatchPreservesObjectAndMetadata(t *testing.T) {
 	tests := []struct {
 		name     string
 		payload  string
@@ -100,13 +99,10 @@ func TestManagerBackgroundSizeMismatchPreservesObjectAndMetadata(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			manager := NewManager(storage, database, NewEventBus(), time.Hour)
+			manager := NewManager(storage, database, NewEventBus(), Options{})
 			t.Cleanup(func() { closeTestManager(t, manager) })
-			manager.backgroundRefresh(
-				context.Background(),
-				key,
-				"pypi",
-				time.Minute,
+			ctx, tracker := WithTrackedForceRefresh(context.Background())
+			result, err := manager.Get(ctx, key, "pypi",
 				func(context.Context) (io.ReadCloser, string, int64, string, error) {
 					body := WithResponseMetadata(
 						io.NopCloser(bytes.NewBufferString(test.payload)),
@@ -115,6 +111,14 @@ func TestManagerBackgroundSizeMismatchPreservesObjectAndMetadata(t *testing.T) {
 					return body, "application/octet-stream", test.declared, "upstream", nil
 				},
 			)
+			if err == nil {
+				_, _ = io.Copy(io.Discard, result.Reader)
+				_ = result.Reader.Close()
+				err = tracker.Wait(context.Background())
+			}
+			if err == nil {
+				t.Fatal("a refresh with a size mismatch committed")
+			}
 
 			reader, _, err := storage.Get(context.Background(), key)
 			if err != nil {

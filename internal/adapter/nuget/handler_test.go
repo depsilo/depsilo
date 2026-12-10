@@ -25,7 +25,7 @@ import (
 
 func TestPackageUpstreamFailureIsRecordedInTheAccessLog(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	scope := adapter.NewRequestScope(nil, nil, nil, nil)
 
 	handler := New(manager, adaptertest.UnavailableSelector{}, config.CacheConfig{TTLIndex: time.Hour, TTLBlob: 72 * time.Hour}, database)
@@ -60,7 +60,7 @@ func TestPassthroughPreservesRawQueryAndIsolatesCachedResponses(t *testing.T) {
 	}))
 	t.Cleanup(upstreamServer.Close)
 
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	pool, err := upstream.NewPool([]config.UpstreamConfig{{
 		Name: "mock", URL: upstreamServer.URL, Priority: 1, ProbeMode: "passive",
 	}})
@@ -124,7 +124,7 @@ func TestServiceIndexURLsTakeOnlyAnHTTPSchemeFromForwardedProto(t *testing.T) {
 			`{"@id":"`+origin+`/v3/registration5-gz-semver2/","@type":"RegistrationsBaseUrl/3.6.0"}]}`)
 	}))
 	t.Cleanup(upstreamServer.Close)
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	pool, err := upstream.NewPool([]config.UpstreamConfig{{
 		Name: "mock", URL: upstreamServer.URL, Priority: 1, ProbeMode: "passive",
 	}})
@@ -175,7 +175,7 @@ func TestServiceIndexURLsTakeOnlyAnHTTPSchemeFromForwardedProto(t *testing.T) {
 }
 
 func newPoolNugetRouter(t *testing.T, selector upstream.Selector) (http.Handler, *gorm.DB) {
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	handler := New(manager, selector, config.CacheConfig{TTLIndex: time.Hour, TTLBlob: 72 * time.Hour}, database)
 	router := gin.New()
 	handler.Register(router.Group("/nuget"))
@@ -227,7 +227,7 @@ func TestServiceIndexRoutesACustomFeedThroughTheProxy(t *testing.T) {
 		}
 	}))
 	t.Cleanup(feed.Close)
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	pool, err := upstream.NewPool([]config.UpstreamConfig{{
 		Name: "nexus", URL: feed.URL + "/repository/nuget-group", Priority: 1, ProbeMode: "passive",
 	}})

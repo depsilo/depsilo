@@ -9,8 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"depsilo/internal/adapter/packagekey"
 	"depsilo/internal/cache"
-	"depsilo/internal/db"
+	"depsilo/internal/digest"
 	"depsilo/internal/upstream"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -18,13 +19,17 @@ import (
 )
 
 // TransparentPlan contains the protocol-specific decisions required to proxy
-// one unmodified file. Path parsing, quarantine policy and TTL classification
-// remain owned by the protocol Adapter.
+// one unmodified file. Path parsing and quarantine policy remain owned by the
+// protocol Adapter; the cache key's freshness class comes from
+// packagekey.Classify.
 type TransparentPlan struct {
 	Path               string
 	CacheKey           string
-	TTL                time.Duration
 	DefaultContentType string
+	// Expect lists digests the adapter resolved for this file from protocol
+	// metadata, such as a RubyGems checksum. Each is verified before the
+	// fetched bytes are cached.
+	Expect []digest.Digest
 	// Optional marks content a pool member may not offer at all, such as a
 	// relayed Go checksum database. A member that answers 404 or 410 is
 	// passed over for the next one whatever kind the cache gives the key,
@@ -35,7 +40,7 @@ type TransparentPlan struct {
 	// the client asks about, as for the checksum database's "supported";
 	// leave it unset for content that stays valid once fetched. A 404 or 410
 	// from the pool then withdraws the cached copy instead of letting it
-	// answer past its TTL. A pool that gives no such answer is covered by the
+	// answer past its freshness. A pool that gives no such answer is covered by the
 	// cached copy while there is one and is reported as 404 otherwise: a
 	// client that reads 404 as "not offered here" must not be handed a
 	// gateway error where no member could be asked.
@@ -124,12 +129,13 @@ func (proxy *TransparentProxy) Open(ctx context.Context, plan TransparentPlan) (
 	if plan.Selector != nil {
 		selector = plan.Selector
 	}
-	return proxy.cache.Get(ctx, plan.CacheKey, proxy.adapterType, plan.TTL, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	ctx = cache.WithExpectedDigests(ctx, plan.Expect...)
+	return proxy.cache.Get(ctx, plan.CacheKey, proxy.adapterType, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		selected, err := selector.Select(ctx)
 		if err != nil {
 			return nil, "", 0, "", err
 		}
-		retryMissing := plan.Optional || (proxy.RetryMissingArtifacts && db.ClassifyCacheKind(proxy.adapterType, plan.CacheKey) == db.CacheKindArtifact)
+		retryMissing := plan.Optional || (proxy.RetryMissingArtifacts && packagekey.Classify(proxy.adapterType, plan.CacheKey).Immutable())
 		otherAnswer := false
 		fetched, served, err := fetchFromPool(ctx, selector, selected, retryMissing, plan.Optional, func(member *upstream.Upstream) (*upstream.FetchResult, error) {
 			zap.L().Info("fetching from upstream",

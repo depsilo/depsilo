@@ -40,7 +40,7 @@ func newRelayFixture(t *testing.T, originHandler http.HandlerFunc) *relayFixture
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager := cache.NewManager(storage, database, cache.NewEventBus(), time.Hour)
+	manager := cache.NewManager(storage, database, cache.NewEventBus(), cache.Options{})
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

@@ -109,7 +109,7 @@ func resolveLikeHelm(t *testing.T, repoURL, chartURL string) *url.URL {
 func TestHelmIndexSendsChartDownloadsThroughTheProxy(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	mirror := newHelmMirror(t)
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	pool, err := upstream.NewPool([]config.UpstreamConfig{{
 		Name: "mirror", URL: mirror.server.URL + "/charts", Priority: 1, ProbeMode: "passive",
 	}})
@@ -216,7 +216,7 @@ func TestHelmChartFromAFailedOverIndexReachesTheMemberThatListedIt(t *testing.T)
 	}))
 	t.Cleanup(secondary.Close)
 
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	pool, err := upstream.NewPool([]config.UpstreamConfig{
 		{Name: "primary", URL: primary.URL, Priority: 1, ProbeMode: "passive"},
 		{Name: "secondary", URL: secondary.URL, Priority: 2, ProbeMode: "passive"},

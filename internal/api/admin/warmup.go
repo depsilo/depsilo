@@ -479,7 +479,6 @@ func (h *WarmupHandler) runWarmupJob(parent context.Context, job *warmupJob, eco
 	warmupContext, cancelWarmup := context.WithTimeout(parent, maxWarmupDuration)
 	defer cancelWarmup()
 	selector := upstream.NewPassiveRecoverySelector(pool)
-	ttl := h.cfg.Cache.TTLIndex
 
 	for _, pkg := range packages {
 		if warmupContext.Err() != nil {
@@ -495,7 +494,7 @@ func (h *WarmupHandler) runWarmupJob(parent context.Context, job *warmupJob, eco
 		}
 
 		ctx, cancel := context.WithTimeout(warmupContext, 2*time.Minute)
-		err = h.cacheMgr.Prefetch(ctx, cacheKey, ecosystem, ttl, func(fetchCtx context.Context) (io.ReadCloser, string, int64, string, error) {
+		err = h.cacheMgr.Prefetch(ctx, cacheKey, ecosystem, func(fetchCtx context.Context) (io.ReadCloser, string, int64, string, error) {
 			ups, err := selector.Select(fetchCtx)
 			if err != nil {
 				return nil, "", 0, "", err

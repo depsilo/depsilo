@@ -16,7 +16,7 @@ import (
 func TestManager_ResponseMetadataPersistsAcrossMissAndHit(t *testing.T) {
 	database := openStreamTestDB(t)
 	storage := newMemStorage()
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 
 	const key = "huggingface/models/acme/model/resolve/main/model.bin"
@@ -40,7 +40,7 @@ func TestManager_ResponseMetadataPersistsAcrossMissAndHit(t *testing.T) {
 		return body, "application/octet-stream", int64(len(payload)), "hub", nil
 	}
 
-	miss, err := manager.Get(context.Background(), key, "huggingface", time.Hour, fetch)
+	miss, err := manager.Get(context.Background(), key, "huggingface", fetch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestManager_ResponseMetadataPersistsAcrossMissAndHit(t *testing.T) {
 		}
 	}
 
-	hit, err := manager.Get(context.Background(), key, "huggingface", time.Hour, func(context.Context) (io.ReadCloser, string, int64, string, error) {
+	hit, err := manager.Get(context.Background(), key, "huggingface", func(context.Context) (io.ReadCloser, string, int64, string, error) {
 		t.Fatal("fresh hit contacted upstream")
 		return nil, "", 0, "", nil
 	})
@@ -93,7 +93,7 @@ func TestManager_ResponseMetadataPersistsAcrossMissAndHit(t *testing.T) {
 
 func TestManager_ResponseMetadataReachesInflightFollower(t *testing.T) {
 	database := openStreamTestDB(t)
-	manager := NewManager(newMemStorage(), database, NewEventBus(), time.Hour)
+	manager := NewManager(newMemStorage(), database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 
 	const key = "huggingface/models/acme/model/resolve/main/config.json"
@@ -105,7 +105,7 @@ func TestManager_ResponseMetadataReachesInflightFollower(t *testing.T) {
 		})
 		return body, "application/json", int64(len(payload)), "hub", nil
 	}
-	leader, err := manager.Get(context.Background(), key, "huggingface", time.Hour, fetch)
+	leader, err := manager.Get(context.Background(), key, "huggingface", fetch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestManager_ResponseMetadataReachesInflightFollower(t *testing.T) {
 	followerDone := make(chan *GetResult, 1)
 	followerErr := make(chan error, 1)
 	go func() {
-		result, getErr := manager.Get(context.Background(), key, "huggingface", time.Hour, fetch)
+		result, getErr := manager.Get(context.Background(), key, "huggingface", fetch)
 		if getErr != nil {
 			followerErr <- getErr
 			return
@@ -159,10 +159,10 @@ func TestManager_ResponseMetadataSurvivesStaleFallback(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 
-	result, err := manager.Get(context.Background(), key, "pypi", time.Minute,
+	result, err := manager.Get(context.Background(), key, "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return nil, "", 0, "upstream", errors.New("offline")
 		})
@@ -207,7 +207,7 @@ func TestManager_RespectsAuthoritativeStaleFallbackPolicy(t *testing.T) {
 			}).Error; err != nil {
 				t.Fatal(err)
 			}
-			manager := NewManager(storage, database, NewEventBus(), time.Hour)
+			manager := NewManager(storage, database, NewEventBus(), Options{})
 			t.Cleanup(func() { closeTestManager(t, manager) })
 
 			upstreamErr := errors.New("authoritative upstream result")
@@ -215,7 +215,6 @@ func TestManager_RespectsAuthoritativeStaleFallbackPolicy(t *testing.T) {
 				context.Background(),
 				key,
 				"huggingface",
-				time.Minute,
 				func(context.Context) (io.ReadCloser, string, int64, string, error) {
 					return nil, "", 0, "hub", &testStalePolicyError{
 						cause: upstreamErr,
@@ -257,9 +256,10 @@ func TestManager_RespectsAuthoritativeStaleFallbackPolicy(t *testing.T) {
 	}
 }
 
-func TestManager_BackgroundAuthoritativeErrorInvalidatesStaleArtifact(t *testing.T) {
+func TestManager_AuthoritativeRevalidationErrorInvalidatesStaleEntry(t *testing.T) {
 	database := openStreamTestDB(t)
 	storage := newMemStorage()
+	// A branch file revalidates; the Hub's authoritative answer withdraws it.
 	const key = "huggingface/acme/model/resolve/main/model.bin"
 	storage.data[key] = []byte("old public bytes")
 	if err := database.Create(&db.CacheEntry{
@@ -271,7 +271,7 @@ func TestManager_BackgroundAuthoritativeErrorInvalidatesStaleArtifact(t *testing
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 
 	revoked := errors.New("repository is now private")
@@ -279,33 +279,23 @@ func TestManager_BackgroundAuthoritativeErrorInvalidatesStaleArtifact(t *testing
 		context.Background(),
 		key,
 		"huggingface",
-		time.Minute,
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return nil, "", 0, "hub", &testStalePolicyError{cause: revoked, allow: false}
 		},
 	)
-	if err != nil {
-		t.Fatal(err)
+	if !errors.Is(err, revoked) || result != nil {
+		t.Fatalf("authoritative revalidation = result:%+v err:%v, want the Upstream's answer", result, err)
 	}
-	_ = result.Reader.Close()
-
-	deadline := time.Now().Add(time.Second)
-	for {
-		var rows int64
-		if countErr := database.Model(&db.CacheEntry{}).Where("key = ?", key).Count(&rows).Error; countErr != nil {
-			t.Fatal(countErr)
-		}
-		exists, existsErr := storage.Exists(context.Background(), key)
-		if existsErr != nil {
-			t.Fatal(existsErr)
-		}
-		if rows == 0 && !exists {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("authoritative background result did not invalidate stale artifact")
-		}
-		time.Sleep(5 * time.Millisecond)
+	var rows int64
+	if countErr := database.Model(&db.CacheEntry{}).Where("key = ?", key).Count(&rows).Error; countErr != nil {
+		t.Fatal(countErr)
+	}
+	exists, existsErr := storage.Exists(context.Background(), key)
+	if existsErr != nil {
+		t.Fatal(existsErr)
+	}
+	if rows != 0 || exists {
+		t.Fatalf("authoritative answer left the stale entry: rows=%d object=%v", rows, exists)
 	}
 
 	offline := errors.New("offline")
@@ -313,7 +303,6 @@ func TestManager_BackgroundAuthoritativeErrorInvalidatesStaleArtifact(t *testing
 		context.Background(),
 		key,
 		"huggingface",
-		time.Minute,
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return nil, "", 0, "hub", offline
 		},
@@ -323,20 +312,23 @@ func TestManager_BackgroundAuthoritativeErrorInvalidatesStaleArtifact(t *testing
 	}
 }
 
-func TestManager_TamperVerifyOnlyRefreshPreservesCachedRepresentation(t *testing.T) {
-	manager, recorder := newTamperTestManager(t)
-	storage := manager.storage.(*memStorage)
-
+// An immutable entry is never refreshed, whatever its stored expiry: the
+// cached representation, including its validators and metadata, answers
+// without contacting the Upstream.
+func TestManager_ImmutableEntryIgnoresAStoredExpiry(t *testing.T) {
+	database := openStreamTestDB(t)
+	storage := newMemStorage()
 	const (
 		key     = "pypi/files/example-1.0.0.whl"
 		payload = "same artifact bytes"
 	)
 	storage.data[key] = []byte(payload)
-	if err := manager.db.Create(&db.CacheEntry{
+	if err := database.Create(&db.CacheEntry{
 		Key:             key,
 		AdapterType:     "pypi",
 		CacheKind:       db.CacheKindArtifact,
 		StoragePath:     key,
+		Size:            int64(len(payload)),
 		ContentType:     "application/octet-stream",
 		ETag:            `"old-etag"`,
 		ResponseHeaders: `{"Etag":["\"old-etag\""],"X-Repo-Commit":["old-commit"]}`,
@@ -344,116 +336,67 @@ func TestManager_TamperVerifyOnlyRefreshPreservesCachedRepresentation(t *testing
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
+	manager := NewManager(storage, database, NewEventBus(), Options{})
+	t.Cleanup(func() { closeTestManager(t, manager) })
 
-	refreshStarted := time.Now()
-	stale, err := manager.Get(context.Background(), key, "pypi", 2*time.Hour,
-		func(context.Context) (io.ReadCloser, string, int64, string, error) {
-			body := WithResponseMetadata(io.NopCloser(strings.NewReader(payload)), http.Header{
-				"Content-Encoding": {"gzip"},
-				"ETag":             {`"new-etag"`},
-				"X-Repo-Commit":    {"new-commit"},
+	for range 2 {
+		hit, err := manager.Get(context.Background(), key, "pypi",
+			func(context.Context) (io.ReadCloser, string, int64, string, error) {
+				return nil, "", 0, "", errors.New("an immutable entry contacted the Upstream")
 			})
-			return body, "application/gzip", int64(len(payload)), "upstream", nil
-		})
-	if err != nil {
-		t.Fatal(err)
-	}
-	staleBody, err := io.ReadAll(stale.Reader)
-	_ = stale.Reader.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(staleBody) != payload {
-		t.Fatalf("stale body = %q, want %q", staleBody, payload)
-	}
-
-	waitFor(t, func() bool {
-		if len(recorder.verifiedKeys()) != 1 {
-			return false
+		if err != nil {
+			t.Fatal(err)
 		}
-		var entry db.CacheEntry
-		return manager.db.Where("key = ?", key).First(&entry).Error == nil &&
-			entry.ExpiresAt.After(refreshStarted)
-	})
-
-	fresh, err := manager.Get(context.Background(), key, "pypi", 2*time.Hour,
-		func(context.Context) (io.ReadCloser, string, int64, string, error) {
-			return nil, "", 0, "", errors.New("fresh cache unexpectedly contacted upstream")
-		})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer fresh.Reader.Close()
-	freshBody, err := io.ReadAll(fresh.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(freshBody) != payload {
-		t.Fatalf("fresh body = %q, want cached %q", freshBody, payload)
-	}
-	if fresh.ContentType != "application/octet-stream" {
-		t.Fatalf("content type = %q, want cached representation", fresh.ContentType)
-	}
-	if got := fresh.Headers.Get("Content-Encoding"); got != "" {
-		t.Fatalf("Content-Encoding = %q for uncompressed cached body", got)
-	}
-	if got := fresh.Headers.Get("ETag"); got != `"old-etag"` {
-		t.Fatalf("ETag = %q, want cached representation validator", got)
-	}
-	if got := fresh.Headers.Get("X-Repo-Commit"); got != "old-commit" {
-		t.Fatalf("X-Repo-Commit = %q, want cached representation metadata", got)
+		body, err := io.ReadAll(hit.Reader)
+		_ = hit.Reader.Close()
+		if err != nil || string(body) != payload || !hit.Hit {
+			t.Fatalf("immutable hit = body:%q hit:%v err:%v", body, hit.Hit, err)
+		}
+		if hit.Headers.Get("ETag") != `"old-etag"` || hit.Headers.Get("X-Repo-Commit") != "old-commit" {
+			t.Fatalf("immutable hit headers = %#v", hit.Headers)
+		}
 	}
 }
 
-func TestManager_BackgroundRefreshPersistsResponseMetadata(t *testing.T) {
+func TestManager_RevalidationPersistsResponseMetadata(t *testing.T) {
 	database := openStreamTestDB(t)
 	storage := newMemStorage()
-	const key = "pypi/files/stale-metadata.whl"
+	const key = "pypi/simple/stale-metadata/index.html"
 	storage.data[key] = []byte("old")
 	if err := database.Create(&db.CacheEntry{
-		Key: key, AdapterType: "pypi", CacheKind: db.CacheKindArtifact,
-		StoragePath: key, ContentType: "application/octet-stream",
+		Key: key, AdapterType: "pypi", CacheKind: db.CacheKindMetadata,
+		StoragePath: key, ContentType: "text/html",
 		ETag:            `"old"`,
 		ResponseHeaders: `{"Etag":["\"old\""]}`,
 		ExpiresAt:       new(time.Now().Add(-time.Minute)),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 
-	result, err := manager.Get(context.Background(), key, "pypi", 2*time.Hour,
-		func(context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := manager.Get(context.Background(), key, "pypi",
+		func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+			if etag, _, ok := StoredValidators(ctx); !ok || etag != `"old"` {
+				t.Errorf("revalidation sent validators %q, %v; want the stored ETag", etag, ok)
+			}
 			body := WithResponseMetadata(io.NopCloser(strings.NewReader("new")), http.Header{
 				"ETag":          {`"new"`},
 				"X-Repo-Commit": {"new-commit"},
 			})
-			return body, "application/octet-stream", 3, "upstream", nil
+			return body, "text/html", 3, "upstream", nil
 		})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Headers.Get("ETag") != `"old"` {
-		t.Fatalf("stale response ETag = %q", result.Headers.Get("ETag"))
+	if result.Headers.Get("ETag") != `"new"` {
+		t.Fatalf("revalidated response ETag = %q", result.Headers.Get("ETag"))
 	}
+	_, _ = io.Copy(io.Discard, result.Reader)
 	_ = result.Reader.Close()
+	waitForNoInflight(t, manager)
 
-	deadline := time.Now().Add(time.Second)
-	for {
-		var entry db.CacheEntry
-		if err := database.Where("key = ?", key).First(&entry).Error; err != nil {
-			t.Fatal(err)
-		}
-		if entry.ETag == `"new"` && strings.Contains(entry.ResponseHeaders, "new-commit") {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("background response metadata was not persisted: %+v", entry)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-
-	hit, err := manager.Get(context.Background(), key, "pypi", 2*time.Hour,
+	hit, err := manager.Get(context.Background(), key, "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			t.Fatal("fresh hit contacted upstream")
 			return nil, "", 0, "", nil
@@ -469,10 +412,10 @@ func TestManager_BackgroundRefreshPersistsResponseMetadata(t *testing.T) {
 
 func TestManager_PassthroughExposesSafeResponseMetadata(t *testing.T) {
 	database := openStreamTestDB(t)
-	manager := NewManager(newMemStorage(), database, NewEventBus(), time.Hour)
+	manager := NewManager(newMemStorage(), database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 
-	result, err := manager.fetchPassthrough(context.Background(), "test-key", "test", time.Hour,
+	result, err := manager.fetchPassthrough(context.Background(), "test-key", "test",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			body := WithResponseMetadata(io.NopCloser(strings.NewReader("body")), http.Header{
 				"ETag":          {`"passthrough"`},
@@ -507,22 +450,23 @@ func staleArtifactManager(t *testing.T, key, adapterType string) *Manager {
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 	return manager
 }
 
 func freshTestManager(t *testing.T) *Manager {
 	t.Helper()
-	manager := NewManager(newMemStorage(), openStreamTestDB(t), NewEventBus(), time.Hour)
+	manager := NewManager(newMemStorage(), openStreamTestDB(t), NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 	return manager
 }
 
 // The caller's fetch timeout bounds the upstream fetch on every path: a miss,
-// a passthrough, a prefetch, and the background refresh of a stale entry.
+// a passthrough, a prefetch, and the revalidation of a stale entry.
 func TestManager_FetchTimeoutHintBoundsEveryFetchPath(t *testing.T) {
 	const key = "pypi/files/timeout.whl"
+	const metadataKey = "pypi/simple/timeout/index.html"
 	fresh := func(t *testing.T) *Manager { return freshTestManager(t) }
 	for _, test := range []struct {
 		name    string
@@ -532,22 +476,22 @@ func TestManager_FetchTimeoutHintBoundsEveryFetchPath(t *testing.T) {
 		background bool
 	}{
 		{name: "miss", manager: fresh, run: func(_ *testing.T, m *Manager, ctx context.Context, fetch FetchFunc) error {
-			_, err := m.Get(ctx, key, "pypi", time.Hour, fetch)
+			_, err := m.Get(ctx, key, "pypi", fetch)
 			return err
 		}},
 		{name: "passthrough", manager: fresh, run: func(_ *testing.T, m *Manager, ctx context.Context, fetch FetchFunc) error {
-			_, err := m.fetchPassthrough(ctx, key, "pypi", time.Hour, fetch)
+			_, err := m.fetchPassthrough(ctx, key, "pypi", fetch)
 			return err
 		}},
 		{name: "prefetch", manager: fresh, run: func(_ *testing.T, m *Manager, ctx context.Context, fetch FetchFunc) error {
-			return m.Prefetch(ctx, key, "pypi", time.Hour, fetch)
+			return m.Prefetch(ctx, key, "pypi", fetch)
 		}},
 		{
-			name:       "background refresh",
-			manager:    func(t *testing.T) *Manager { return staleArtifactManager(t, key, "pypi") },
+			name:       "stale revalidation",
+			manager:    func(t *testing.T) *Manager { return staleArtifactManager(t, metadataKey, "pypi") },
 			background: true,
 			run: func(t *testing.T, m *Manager, ctx context.Context, fetch FetchFunc) error {
-				result, err := m.Get(ctx, key, "pypi", 2*time.Hour, fetch)
+				result, err := m.Get(ctx, metadataKey, "pypi", fetch)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -588,7 +532,7 @@ func TestManager_FetchTimeoutHintBoundsEveryFetchPath(t *testing.T) {
 
 // The caller's rolling idle timeout cuts a stalled upstream body, and closes
 // it, on every path that reads one: a passthrough, a prefetch, and the
-// background refresh of a stale entry.
+// revalidation of a stale entry.
 func TestManager_FetchIdleTimeoutHintCutsStalledBodyOnEveryPath(t *testing.T) {
 	const key = "huggingface/models/acme/large/resolve/0123456789abcdef/idle.bin"
 	fresh := func(t *testing.T) *Manager { return freshTestManager(t) }
@@ -600,7 +544,7 @@ func TestManager_FetchIdleTimeoutHintCutsStalledBodyOnEveryPath(t *testing.T) {
 		background bool
 	}{
 		{name: "passthrough", manager: fresh, run: func(t *testing.T, m *Manager, ctx context.Context, fetch FetchFunc) error {
-			result, err := m.fetchPassthrough(ctx, key, "huggingface", time.Hour, fetch)
+			result, err := m.fetchPassthrough(ctx, key, "huggingface", fetch)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -608,14 +552,14 @@ func TestManager_FetchIdleTimeoutHintCutsStalledBodyOnEveryPath(t *testing.T) {
 			return errors.Join(readErr, result.Reader.Close())
 		}},
 		{name: "prefetch", manager: fresh, run: func(_ *testing.T, m *Manager, ctx context.Context, fetch FetchFunc) error {
-			return m.Prefetch(ctx, key, "huggingface", 24*time.Hour, fetch)
+			return m.Prefetch(ctx, key, "huggingface", fetch)
 		}},
 		{
 			name:       "background refresh",
 			manager:    func(t *testing.T) *Manager { return staleArtifactManager(t, key, "huggingface") },
 			background: true,
 			run: func(t *testing.T, m *Manager, ctx context.Context, fetch FetchFunc) error {
-				result, err := m.Get(ctx, key, "huggingface", 24*time.Hour, fetch)
+				result, err := m.Get(ctx, key, "huggingface", fetch)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -667,10 +611,10 @@ func TestManager_FetchIdleTimeoutHintCutsStalledBodyOnEveryPath(t *testing.T) {
 
 func TestManager_DefaultFetchTimeoutRemainsTenMinutes(t *testing.T) {
 	database := openStreamTestDB(t)
-	manager := NewManager(newMemStorage(), database, NewEventBus(), time.Hour)
+	manager := NewManager(newMemStorage(), database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 
-	result, err := manager.Get(context.Background(), "pypi/files/default-timeout.whl", "pypi", time.Hour,
+	result, err := manager.Get(context.Background(), "pypi/files/default-timeout.whl", "pypi",
 		func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 			deadline, ok := ctx.Deadline()
 			if !ok {
@@ -692,11 +636,11 @@ func TestManager_DefaultFetchTimeoutRemainsTenMinutes(t *testing.T) {
 
 func TestManager_ZeroFetchTimeoutAddsNoDeadline(t *testing.T) {
 	database := openStreamTestDB(t)
-	manager := NewManager(newMemStorage(), database, NewEventBus(), time.Hour)
+	manager := NewManager(newMemStorage(), database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 
 	result, err := manager.Get(WithFetchTimeout(context.Background(), 0),
-		"pypi/files/unbounded.whl", "pypi", time.Hour,
+		"pypi/files/unbounded.whl", "pypi",
 		func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 			if deadline, ok := ctx.Deadline(); ok {
 				t.Fatalf("zero fetch timeout added deadline %v", deadline)

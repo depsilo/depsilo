@@ -54,15 +54,9 @@ func (h *Handler) handleRequest(c *gin.Context) {
 
 	cacheKey := CacheKey(repo, upstreamPath)
 
-	ttl := h.cfg.TTLBlob
-	if IsMetadata(filepath) {
-		ttl = h.cfg.TTLIndex
-	}
-
 	plan := adapter.TransparentPlan{
 		Path:               upstreamPath,
 		CacheKey:           cacheKey,
-		TTL:                ttl,
 		DefaultContentType: detectContentType(filepath),
 		NotServedCode:      "APT_REPOSITORY_NOT_SERVED",
 	}

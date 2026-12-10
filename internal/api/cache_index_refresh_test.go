@@ -201,7 +201,7 @@ func TestCacheIndexRefresherForcesFreshPyPIEntryThroughProxy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager := cache.NewManager(storage, database, cache.NewEventBus(), 72*time.Hour)
+	manager := cache.NewManager(storage, database, cache.NewEventBus(), cache.Options{})
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
@@ -320,7 +320,7 @@ func TestCacheIndexRefresherHonorsPackageDenyRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager := cache.NewManager(storage, database, cache.NewEventBus(), 72*time.Hour)
+	manager := cache.NewManager(storage, database, cache.NewEventBus(), cache.Options{})
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
@@ -383,7 +383,7 @@ func TestCacheIndexRefresherReturnsProxyFailureWithoutTouchingExpiry(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager := cache.NewManager(storage, database, cache.NewEventBus(), 72*time.Hour)
+	manager := cache.NewManager(storage, database, cache.NewEventBus(), cache.Options{})
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()

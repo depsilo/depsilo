@@ -15,6 +15,7 @@ import (
 	"depsilo/internal/adapter"
 	"depsilo/internal/adapter/adaptertest"
 	"depsilo/internal/adapter/packagekey"
+	"depsilo/internal/cache"
 	"depsilo/internal/config"
 	"depsilo/internal/db"
 	"depsilo/internal/upstream"
@@ -22,7 +23,7 @@ import (
 
 func TestPackageUpstreamFailuresAreRecordedInTheAccessLog(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	scope := adapter.NewRequestScope(nil, nil, nil, nil)
 
 	handler := New(manager, adaptertest.UnavailableSelector{}, config.CacheConfig{TTLIndex: time.Hour, TTLBlob: 72 * time.Hour}, database)
@@ -101,7 +102,7 @@ func TestConfigDownloadURLTakesOnlyAnHTTPSchemeFromForwardedProto(t *testing.T) 
 }
 
 func newPoolCargoRouter(t *testing.T, selector upstream.Selector) (http.Handler, *gorm.DB) {
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	handler := New(manager, selector, config.CacheConfig{TTLIndex: time.Hour, TTLBlob: 72 * time.Hour}, database)
 	router := gin.New()
 	handler.Register(router.Group("/crates"))
@@ -145,7 +146,7 @@ func TestStaleIndexCoversALater404(t *testing.T) {
 		}
 		_, _ = io.WriteString(w, body)
 	})
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t, cache.Options{MetadataTTL: time.Nanosecond})
 	handler := New(manager, adaptertest.NewPoolSelector(t, origin), config.CacheConfig{TTLIndex: 0, TTLBlob: time.Hour}, database)
 	router := gin.New()
 	handler.Register(router.Group("/crates"))

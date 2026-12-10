@@ -64,7 +64,7 @@ func TestWarmupMissPersistsNonEmptyBodyBeforeCompleting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager := cache.NewManager(storage, database, cache.NewEventBus(), 72*time.Hour)
+	manager := cache.NewManager(storage, database, cache.NewEventBus(), cache.Options{})
 	closeWarmupTestManager(t, manager)
 	runner := &captureTaskRunner{}
 	handler := NewWarmupHandler(runner, manager, map[string]*upstream.Pool{"pypi": pool}, &config.Config{
@@ -135,7 +135,7 @@ func TestWarmupNPMUsesAdapterKeyAndRewritesTarballs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager := cache.NewManager(storage, database, cache.NewEventBus(), 72*time.Hour)
+	manager := cache.NewManager(storage, database, cache.NewEventBus(), cache.Options{})
 	closeWarmupTestManager(t, manager)
 	runner := &captureTaskRunner{}
 	handler := NewWarmupHandler(runner, manager, map[string]*upstream.Pool{"npm": pool}, &config.Config{Cache: config.CacheConfig{TTLIndex: time.Hour}}, nil)

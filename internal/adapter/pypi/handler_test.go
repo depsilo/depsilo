@@ -38,7 +38,7 @@ func (s *countingSelector) Select(context.Context) (*upstream.Upstream, error) {
 
 func TestPackageIndexUpstreamFailureIsRecordedInTheAccessLog(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	scope := adapter.NewRequestScope(nil, nil, nil, nil)
 
 	handler := New(manager, adaptertest.UnavailableSelector{}, config.CacheConfig{TTLIndex: time.Hour}, database)
@@ -63,7 +63,7 @@ func TestPackageIndexUpstreamFailureIsRecordedInTheAccessLog(t *testing.T) {
 }
 
 func newPoolPyPIRouter(t *testing.T, selector upstream.Selector) (http.Handler, *gorm.DB) {
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	handler := New(manager, selector, config.CacheConfig{TTLIndex: time.Hour}, database)
 	router := gin.New()
 	handler.Register(router.Group("/pypi"))
@@ -125,7 +125,7 @@ func TestPackageIndexUsesTTLAndSupportsForcedConditionalRefresh(t *testing.T) {
 	}))
 	defer upstreamServer.Close()
 
-	manager, database, storage := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, storage := adaptertest.NewManager(t)
 	key := IndexCacheKey("pypi", "pillow")
 	old := `<html><a href="/pypi/files/packages/aa/pillow-12.2.0.whl">pillow-12.2.0.whl</a></html>`
 	if err := storage.Put(context.Background(), key, io.NopCloser(strings.NewReader(old)), int64(len(old)), "text/html"); err != nil {
@@ -210,7 +210,7 @@ func TestOptionsUseConfiguredUpstreamSimplePath(t *testing.T) {
 	}))
 	defer upstreamServer.Close()
 
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	pool, err := upstream.NewPool([]config.UpstreamConfig{{Name: "mock", URL: upstreamServer.URL, Priority: 1, ProbeMode: "passive"}})
 	if err != nil {
 		t.Fatal(err)
@@ -293,7 +293,7 @@ func TestExtraIndexSigningKeyRotationDoesNotReuseSignedIndex(t *testing.T) {
 		if storageErr != nil {
 			t.Fatal(storageErr)
 		}
-		return cache.NewManager(storage, database, cache.NewEventBus(), time.Hour)
+		return cache.NewManager(storage, database, cache.NewEventBus(), cache.Options{})
 	}
 	newHandler := func(manager *cache.Manager, signingKey []byte) *Handler {
 		handler, handlerErr := NewWithOptions(
@@ -399,7 +399,7 @@ func TestExternalArtifactDownloadIsCachedAndSupportsPEP658Metadata(t *testing.T)
 	}))
 	defer indexServer.Close()
 
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	pool, err := upstream.NewPool([]config.UpstreamConfig{{Name: "mock", URL: indexServer.URL, Priority: 1, ProbeMode: "passive"}})
 	if err != nil {
 		t.Fatal(err)
@@ -541,7 +541,7 @@ func TestExternalArtifactGateReceivesSourceBoundProvenance(t *testing.T) {
 	}))
 	t.Cleanup(upstreamServer.Close)
 
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 
 	pool, err := upstream.NewPool([]config.UpstreamConfig{{
 		Name: "mock", URL: upstreamServer.URL, Priority: 1, ProbeMode: "passive",
@@ -704,7 +704,7 @@ func TestPackageIndexLinksTakeOnlyAnHTTPSchemeFromForwardedProto(t *testing.T) {
 		_, _ = io.WriteString(w, `<html><a href="https://files.pythonhosted.org/packages/aa/pillow-12.3.0.whl">pillow-12.3.0.whl</a></html>`)
 	}))
 	t.Cleanup(upstreamServer.Close)
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	pool, err := upstream.NewPool([]config.UpstreamConfig{{Name: "mock", URL: upstreamServer.URL, Priority: 1, ProbeMode: "passive"}})
 	if err != nil {
 		t.Fatal(err)

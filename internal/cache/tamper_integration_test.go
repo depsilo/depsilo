@@ -60,7 +60,7 @@ func newTamperTestManager(t *testing.T) (*Manager, *fakeRecorder) {
 	}
 	// immutableThreshold = 1h; storage is the in-memory test double
 	// already used by cache tests.
-	m := NewManager(newMemStorage(), d, NewEventBus(), time.Hour)
+	m := NewManager(newMemStorage(), d, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, m) })
 	rec := &fakeRecorder{}
 	m.SetTamperRecorder(rec)
@@ -72,7 +72,7 @@ func TestManager_ImmutableMissVerifiesBaseline(t *testing.T) {
 	// TTL >= threshold ⇒ immutable ⇒ Verify called on miss (adopts the
 	// baseline when none exists, alerts when an existing baseline — e.g.
 	// after LRU eviction — no longer matches).
-	res, err := m.Get(context.Background(), "pypi/files/x-1.0.0.tar.gz", "pypi", 72*time.Hour,
+	res, err := m.Get(context.Background(), "pypi/files/x-1.0.0.tar.gz", "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return io.NopCloser(strings.NewReader("payload-A")), "application/gzip", -1, "mock", nil
 		})
@@ -95,7 +95,7 @@ func TestManager_ImmutableMissVerifiesBaseline(t *testing.T) {
 func TestManager_MutableMissSkipsRecorder(t *testing.T) {
 	m, rec := newTamperTestManager(t)
 	// TTL < threshold ⇒ mutable metadata ⇒ recorder untouched.
-	res, err := m.Get(context.Background(), "pypi/simple/x/index.html", "pypi", 5*time.Minute,
+	res, err := m.Get(context.Background(), "pypi/simple/x/index.html", "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return io.NopCloser(strings.NewReader("<html>")), "text/html", -1, "mock", nil
 		})
@@ -172,7 +172,7 @@ func TestManager_MetadataNotImmutableUnderBlobThreshold(t *testing.T) {
 	}
 	const ttlBlob = 72 * time.Hour
 	const ttlIndex = time.Hour // matches shipped config.example.toml
-	m := NewManager(newMemStorage(), d, NewEventBus(), ttlBlob)
+	m := NewManager(newMemStorage(), d, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, m) })
 	rec := &fakeRecorder{}
 	m.SetTamperRecorder(rec)
@@ -182,7 +182,7 @@ func TestManager_MetadataNotImmutableUnderBlobThreshold(t *testing.T) {
 	// TestManager_MutableMissSkipsRecorder) so the background
 	// storage-commit goroutine can reach EOF on the unbuffered
 	// client/storage pipes.
-	res, err := m.Get(context.Background(), "pypi/simple/x/index.html", "pypi", ttlIndex,
+	res, err := m.Get(context.Background(), "pypi/simple/x/index.html", "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return io.NopCloser(strings.NewReader("<html>")), "text/html", -1, "mock", nil
 		})
@@ -199,7 +199,7 @@ func TestManager_MetadataNotImmutableUnderBlobThreshold(t *testing.T) {
 	}
 
 	// A blob fetch at ttl_blob MUST reach the recorder (Verify on miss).
-	res, err = m.Get(context.Background(), "pypi/files/x-1.0.0.tar.gz", "pypi", ttlBlob,
+	res, err = m.Get(context.Background(), "pypi/files/x-1.0.0.tar.gz", "pypi",
 		func(context.Context) (io.ReadCloser, string, int64, string, error) {
 			return io.NopCloser(strings.NewReader("blob")), "application/gzip", -1, "mock", nil
 		})

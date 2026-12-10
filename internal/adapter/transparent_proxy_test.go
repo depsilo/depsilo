@@ -14,6 +14,7 @@ import (
 
 	"depsilo/internal/adapter"
 	"depsilo/internal/adapter/adaptertest"
+	"depsilo/internal/cache"
 	"depsilo/internal/config"
 	"depsilo/internal/db"
 	"depsilo/internal/upstream"
@@ -38,7 +39,7 @@ func TestTransparentProxyOwnsFetchCacheStreamAndAccessLogPipeline(t *testing.T) 
 	}))
 	t.Cleanup(upstreamServer.Close)
 
-	manager, database, _ := adaptertest.NewManager(t, time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	pool, err := upstream.NewPool([]config.UpstreamConfig{{Name: "fixture", URL: upstreamServer.URL, Priority: 1}})
 	if err != nil {
 		t.Fatalf("create upstream pool: %v", err)
@@ -46,7 +47,7 @@ func TestTransparentProxyOwnsFetchCacheStreamAndAccessLogPipeline(t *testing.T) 
 	proxy := adapter.NewTransparentProxy("fixture", manager, upstream.NewPassiveRecoverySelector(pool), database)
 	engine := gin.New()
 	engine.GET("/fixture/*path", func(c *gin.Context) {
-		proxy.Serve(c, adapter.TransparentPlan{Path: "packages/example.bin", CacheKey: "fixture/packages/example.bin", TTL: time.Hour})
+		proxy.Serve(c, adapter.TransparentPlan{Path: "packages/example.bin", CacheKey: "fixture/packages/example.bin"})
 	})
 
 	for requestNumber := 1; requestNumber <= 2; requestNumber++ {
@@ -126,7 +127,7 @@ func TestTransparentProxyRecordsFailedUpstreamRequest(t *testing.T) {
 			}))
 			t.Cleanup(upstreamServer.Close)
 
-			manager, database, _ := adaptertest.NewManager(t, time.Hour)
+			manager, database, _ := adaptertest.NewManager(t)
 			pool, err := upstream.NewPool([]config.UpstreamConfig{{Name: "broken", URL: upstreamServer.URL, Priority: 1}})
 			if err != nil {
 				t.Fatalf("create upstream pool: %v", err)
@@ -134,7 +135,7 @@ func TestTransparentProxyRecordsFailedUpstreamRequest(t *testing.T) {
 			proxy := adapter.NewTransparentProxy("fixture", manager, upstream.NewPassiveRecoverySelector(pool), database)
 			engine := gin.New()
 			engine.GET("/fixture/*path", func(c *gin.Context) {
-				proxy.Serve(c, adapter.TransparentPlan{Path: "packages/missing.bin", CacheKey: "fixture/packages/missing.bin", TTL: time.Hour})
+				proxy.Serve(c, adapter.TransparentPlan{Path: "packages/missing.bin", CacheKey: "fixture/packages/missing.bin"})
 			})
 
 			response := httptest.NewRecorder()
@@ -189,7 +190,7 @@ func TestTransparentProxyMovesOnOnlyWhereAnotherMirrorMayAnswer(t *testing.T) {
 	}))
 	t.Cleanup(official.Close)
 
-	manager, database, _ := adaptertest.NewManager(t, time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	pool, err := upstream.NewPool([]config.UpstreamConfig{
 		{Name: "mirror", URL: mirror.URL, Priority: 1, ProbeMode: "passive"},
 		{Name: "official", URL: official.URL, Priority: 2, ProbeMode: "passive"},
@@ -202,7 +203,7 @@ func TestTransparentProxyMovesOnOnlyWhereAnotherMirrorMayAnswer(t *testing.T) {
 	engine := gin.New()
 	engine.GET("/apt/*path", func(c *gin.Context) {
 		path := c.Param("path")
-		proxy.Serve(c, adapter.TransparentPlan{Path: path, CacheKey: "apt/ubuntu" + path, TTL: time.Hour})
+		proxy.Serve(c, adapter.TransparentPlan{Path: path, CacheKey: "apt/ubuntu" + path})
 	})
 
 	for _, tc := range []struct {
@@ -251,7 +252,8 @@ func TestTransparentProxyTreatsTheAbsenceOfOptionalContentAsTheAnswer(t *testing
 	}
 	first, second := member(&firstStatus, "first"), member(&secondStatus, "second")
 
-	manager, database, _ := adaptertest.NewManager(t, time.Hour)
+	const ttl = 20 * time.Millisecond
+	manager, database, _ := adaptertest.NewManager(t, cache.Options{MetadataTTL: ttl})
 	pool, err := upstream.NewPool([]config.UpstreamConfig{
 		{Name: "first", URL: first.URL, Priority: 1, ProbeMode: "passive"},
 		{Name: "second", URL: second.URL, Priority: 2, ProbeMode: "passive"},
@@ -260,7 +262,6 @@ func TestTransparentProxyTreatsTheAbsenceOfOptionalContentAsTheAnswer(t *testing
 		t.Fatal(err)
 	}
 	proxy := adapter.NewTransparentProxy("apt", manager, upstream.NewPassiveRecoverySelector(pool), database)
-	const ttl = 20 * time.Millisecond
 	engine := gin.New()
 	// InRelease is metadata: unless it is optional a 404 or 410 stays on the
 	// member that gave it and is the client's answer.
@@ -269,7 +270,6 @@ func TestTransparentProxyTreatsTheAbsenceOfOptionalContentAsTheAnswer(t *testing
 		proxy.Serve(c, adapter.TransparentPlan{
 			Path:             c.Param("path"),
 			CacheKey:         "apt/" + mode + c.Param("path") + "/InRelease",
-			TTL:              ttl,
 			Optional:         mode != "plain",
 			PresenceIsAnswer: mode == "revoking" || mode == "revoking-gone",
 		})
@@ -372,7 +372,7 @@ func TestTransparentProxyLogsTheAbsenceOfOptionalContentAtDebugLevel(t *testing.
 	}
 	first, second := member(&firstStatus), member(&secondStatus)
 
-	manager, database, _ := adaptertest.NewManager(t, time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	pool, err := upstream.NewPool([]config.UpstreamConfig{
 		{Name: "first", URL: first.URL, Priority: 1, ProbeMode: "passive"},
 		{Name: "second", URL: second.URL, Priority: 2, ProbeMode: "passive"},
@@ -387,7 +387,6 @@ func TestTransparentProxyLogsTheAbsenceOfOptionalContentAtDebugLevel(t *testing.
 		proxy.Serve(c, adapter.TransparentPlan{
 			Path:     c.Param("path"),
 			CacheKey: "go/" + mode + c.Param("path"),
-			TTL:      time.Hour,
 			Optional: mode == "optional",
 		})
 	})
@@ -451,7 +450,7 @@ func TestTransparentProxyRewriteStoresTheServingMembersRepresentation(t *testing
 	}))
 	t.Cleanup(fallback.Close)
 
-	manager, database, _ := adaptertest.NewManager(t, time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	pool, err := upstream.NewPool([]config.UpstreamConfig{
 		{Name: "broken", URL: broken.URL, Priority: 1, ProbeMode: "passive"},
 		{Name: "fallback", URL: fallback.URL, Priority: 2, ProbeMode: "passive"},
@@ -462,8 +461,7 @@ func TestTransparentProxyRewriteStoresTheServingMembersRepresentation(t *testing
 	proxy := adapter.NewTransparentProxy("fixture", manager, upstream.NewPassiveRecoverySelector(pool), database)
 	var servedBy []string
 	plan := adapter.TransparentPlan{
-		Path: "index.txt", CacheKey: "fixture/index.txt", TTL: time.Hour,
-		Rewrite: func(body io.ReadCloser, served *upstream.Upstream) io.ReadCloser {
+		Path: "index.txt", CacheKey: "fixture/index.txt", Rewrite: func(body io.ReadCloser, served *upstream.Upstream) io.ReadCloser {
 			servedBy = append(servedBy, served.Name)
 			return struct {
 				io.Reader

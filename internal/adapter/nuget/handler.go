@@ -90,7 +90,7 @@ func (h *Handler) handleServiceIndex(c *gin.Context) {
 	baseURL := getBaseURL(c)
 	cacheKey := CacheKey("v3/index.json")
 
-	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "nuget", h.cfg.TTLIndex, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "nuget", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		ups, err := h.selector.Select(ctx)
 		if err != nil {
 			return nil, "", 0, "", err
@@ -150,13 +150,7 @@ func (h *Handler) handlePassthrough(c *gin.Context, path string) {
 		upstreamPath += "?" + rawQuery
 	}
 
-	// .nupkg files get long TTL, everything else short
-	ttl := h.cfg.TTLIndex
-	if strings.HasSuffix(path, ".nupkg") {
-		ttl = h.cfg.TTLBlob
-	}
-
-	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "nuget", ttl, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "nuget", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		ups, err := h.selector.Select(ctx)
 		if err != nil {
 			return nil, "", 0, "", err

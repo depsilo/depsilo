@@ -261,7 +261,7 @@ func (h *Handler) projectIndex(ctx context.Context, pkg string) (*cache.GetResul
 	if len(h.artifactSigningKey) > 0 {
 		cacheKey = signedIndexCacheKey(h.cacheIdentity(), pkg, h.artifactSigningKey)
 	}
-	result, err := h.cacheMgr.Get(ctx, cacheKey, h.adapterID, h.cfg.TTLIndex, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.cacheMgr.Get(ctx, cacheKey, h.adapterID, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		// This closure only runs after TTL expiry, on a miss, or for an
 		// operator-triggered refresh. Fresh hits therefore do not even query
 		// validators locally, let alone contact upstream.
@@ -454,7 +454,7 @@ func (h *Handler) handleFileDownload(c *gin.Context) {
 	}
 	cacheContext := cache.WithFetchTimeout(traffic.WithTransferName(c.Request.Context(), transferName), 0)
 	cacheContext = cache.WithFetchIdleTimeout(cacheContext, h.artifactIdleTimeout)
-	result, err := h.cacheMgr.Get(cacheContext, cacheKey, h.adapterID, h.cfg.TTLBlob, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.cacheMgr.Get(cacheContext, cacheKey, h.adapterID, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		downloadSelector := h.selector
 		if external && h.artifactSelector != nil {
 			downloadSelector = h.artifactSelector

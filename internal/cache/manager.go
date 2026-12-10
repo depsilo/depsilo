@@ -2,10 +2,7 @@ package cache
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
-	"hash"
 	"io"
 	"strings"
 	"sync"
@@ -19,26 +16,22 @@ import (
 	"depsilo/internal/traffic"
 )
 
-// countingReader wraps an io.Reader, counts bytes read through it, and
-// computes a streaming SHA-256 of everything it reads. Used to size
-// bodies when upstream omits Content-Length AND to fingerprint content
-// for tamper detection — both come free in the single pass the storage
-// pump already makes.
+// countingReader counts the bytes read through it. Storage uses it to size a
+// body whose Upstream omitted Content-Length; the content digest is computed
+// once at the source, before the stream fans out.
 type countingReader struct {
 	r io.Reader
 	n int64
-	h hash.Hash
 }
 
-func NewCountingReader(r io.Reader) *countingReader {
-	return &countingReader{r: r, h: sha256.New()}
+func newCountingReader(r io.Reader) *countingReader {
+	return &countingReader{r: r}
 }
 
 func (cr *countingReader) Read(p []byte) (int, error) {
 	n, err := cr.r.Read(p)
 	if n > 0 {
 		cr.n += int64(n)
-		_, _ = cr.h.Write(p[:n]) // hash.Hash.Write never returns an error
 	}
 	return n, err
 }
@@ -47,36 +40,35 @@ func (cr *countingReader) BytesRead() int64 {
 	return cr.n
 }
 
-// SumHex returns the lowercase-hex SHA-256 of all bytes read so far.
-// Call after the reader is fully drained.
-func (cr *countingReader) SumHex() string {
-	return hex.EncodeToString(cr.h.Sum(nil))
-}
-
 // Manager handles cache lookup, singleflight dedup, and storage writes.
-// Strategy: refresh-before-serve for mutable metadata,
-// stale-while-revalidate for immutable artifacts, plus offline fallback.
-//   - Cache entries are NEVER deleted by TTL expiration.
-//   - If cache exists and is fresh (< TTL): serve immediately (HIT).
-//   - If mutable metadata is stale: synchronously refresh so resolvers see
-//     newly published versions; fall back to stale bytes on upstream failure,
-//     or when the refresh outlasts staleRefreshBudget while it continues.
-//   - If an immutable artifact is stale: serve immediately (HIT), then
-//     trigger background verification/refresh.
-//   - If cache miss: open upstream, stream bytes to the client AND to storage
-//     in parallel (proxy-like first-byte latency). If the client disconnects
-//     mid-stream the upstream→storage pump keeps running so the cache still
-//     fills. DB entry is committed only after storage write succeeds.
-//   - If upstream open fails on miss but stale cache exists: serve stale (HIT).
+// packagekey.Classify decides each key's freshness whenever its row is read:
+//   - Immutable entries (version-pinned, content-addressed or commit-pinned)
+//     never expire and never contact an Upstream while cached. Only LRU
+//     eviction, a flush, a package purge or an Admin delete removes them.
+//   - Revalidate entries (mutable metadata) answer until metadataTTL after
+//     their last validation. The next request then refreshes synchronously
+//     with the stored validators, and a 304 only extends the entry. A request
+//     waits at most staleRefreshBudget before it receives the stale copy,
+//     and a transient Upstream failure serves the stale copy too.
+//   - A miss opens the Upstream and streams bytes to the client AND to
+//     storage in parallel. The source hashes every byte against the digests
+//     the key, the adapter and the response declare. A mismatch is still
+//     delivered, because the native client verifies those digests itself,
+//     but it is never committed. If the client disconnects mid-stream the
+//     upstream→storage pump keeps running so the cache still fills. The DB
+//     entry is committed only after the storage write succeeds.
+//   - A hit is read through a SHA-256 check against the hash recorded when
+//     the object was written; a corrupt object ends short and is refilled.
 type Manager struct {
 	transfers       *traffic.Transfers
 	storage         Storage
 	db              *gorm.DB
 	eventBus        *EventBus
 	securityScanner SecurityScanner
+	metadataTTL     time.Duration
 
-	tamper             TamperRecorder
-	immutableThreshold time.Duration
+	tamper    TamperRecorder
+	integrity IntegrityRecorder
 
 	inflightMu          sync.Mutex
 	inflight            map[string]*inflightFetch
@@ -94,14 +86,11 @@ type Manager struct {
 	lifecycleWG     sync.WaitGroup
 	lifecycleDone   chan struct{}
 
-	componentMu  sync.RWMutex
-	hitUpdates   chan hitCountUpdate
-	scanQueue    chan packageScan
-	scanMu       sync.Mutex
-	scanPending  map[string]struct{}
-	refreshMu    sync.Mutex
-	refreshing   map[string]struct{}
-	refreshSlots chan struct{}
+	componentMu sync.RWMutex
+	hitUpdates  chan hitCountUpdate
+	scanQueue   chan packageScan
+	scanMu      sync.Mutex
+	scanPending map[string]struct{}
 }
 
 const (
@@ -114,33 +103,40 @@ const (
 	hitUpdateCloseFlushTimeout = 5 * time.Second
 	scanQueueSize              = 256
 	scanWorkerCount            = 2
-	refreshWorkerLimit         = 16
+	// defaultMetadataTTL matches the cache.metadata_ttl default.
+	defaultMetadataTTL = 5 * time.Minute
 )
 
-// NewManager creates a new cache manager. immutableThreshold is the TTL at or
-// above which an artifact is eligible for tamper detection. Metadata is
-// excluded by cache-key classification regardless of its configured TTL.
-func NewManager(storage Storage, database *gorm.DB, eventBus *EventBus, immutableThreshold time.Duration) *Manager {
+// Options configures a Manager.
+type Options struct {
+	// MetadataTTL is how long a revalidated entry answers after its last
+	// validation. Zero or less selects the five-minute default.
+	MetadataTTL time.Duration
+}
+
+// NewManager creates a new cache manager.
+func NewManager(storage Storage, database *gorm.DB, eventBus *EventBus, options Options) *Manager {
+	if options.MetadataTTL <= 0 {
+		options.MetadataTTL = defaultMetadataTTL
+	}
 	lifecycleCtx, lifecycleCancel := context.WithCancel(context.Background())
 	m := &Manager{
 		transfers:           traffic.NewTransfers(),
 		storage:             storage,
 		db:                  database,
 		eventBus:            eventBus,
+		metadataTTL:         options.MetadataTTL,
 		inflight:            make(map[string]*inflightFetch),
 		mutations:           newKeyMutationGate(lifecycleCtx),
 		invalidations:       newCacheInvalidationRegistry(),
 		invalidationTimeout: 10 * time.Second,
 		staleRefreshBudget:  defaultStaleRefreshBudget,
-		immutableThreshold:  immutableThreshold,
 		lifecycleCtx:        lifecycleCtx,
 		lifecycleCancel:     lifecycleCancel,
 		lifecycleDone:       make(chan struct{}),
 		hitUpdates:          make(chan hitCountUpdate, hitUpdateQueueSize),
 		scanQueue:           make(chan packageScan, scanQueueSize),
 		scanPending:         make(map[string]struct{}),
-		refreshing:          make(map[string]struct{}),
-		refreshSlots:        make(chan struct{}, refreshWorkerLimit),
 	}
 	m.goOwned(m.runHitCountWorker)
 	for range scanWorkerCount {
@@ -224,6 +220,8 @@ func (m *Manager) Close(ctx context.Context) error {
 
 // bindLifecycle creates a context cancelled by either the caller or Manager
 // shutdown. It is used by Prefetch, whose fill is explicitly operation-bound.
+// The bound context carries no request values: carryRequestValues restores
+// the ones a fill needs.
 func (m *Manager) bindLifecycle(ctx context.Context) (context.Context, context.CancelFunc) {
 	bound, cancel := context.WithCancel(m.lifecycleCtx)
 	stopCaller := context.AfterFunc(ctx, cancel)
@@ -233,10 +231,36 @@ func (m *Manager) bindLifecycle(ctx context.Context) (context.Context, context.C
 	}
 }
 
-// SetTamperRecorder attaches the optional content-integrity recorder.
-// Pass nil to disable tamper detection (the streaming SHA-256 is still
-// computed by countingReader — it is cheap relative to the network I/O
-// on the miss/refresh paths — but is never consulted).
+// carryRequestValues copies the request values a fill relies on from the
+// caller's context onto a context derived from the manager lifecycle: the
+// transfer-timeout hints, the cascade chain, the caller's traffic
+// attribution and the integrity and freshness hints the adapter attached.
+func carryRequestValues(target, source context.Context) context.Context {
+	target = WithFetchTimeout(target, fetchTimeoutFrom(source))
+	target = WithFetchIdleTimeout(target, fetchIdleTimeoutFrom(source))
+	target = cascade.WithChain(target, cascade.ChainFrom(source))
+	target = traffic.WithAttribution(target, traffic.AttributionFromContext(source))
+	target = withExpectations(target, expectedDigestsFrom(source)...)
+	if ttl, ok := metadataTTLFrom(source); ok {
+		target = WithMetadataTTL(target, ttl)
+	}
+	if revalidateRequested(source) {
+		target = WithRevalidate(target)
+	}
+	if name := traffic.TransferName(source); name != "" {
+		target = traffic.WithTransferName(target, name)
+	}
+	return target
+}
+
+// MetadataTTL reports how long a revalidated entry answers after its last
+// validation. Adapters that lease mutable state of their own, such as a
+// Hugging Face ref pin, use the same interval.
+func (m *Manager) MetadataTTL() time.Duration { return m.metadataTTL }
+
+// SetTamperRecorder attaches the optional first-seen hash ledger. Pass nil to
+// disable baselines and tamper alerts; integrity verification against
+// declared digests runs regardless.
 func (m *Manager) SetTamperRecorder(r TamperRecorder) {
 	m.componentMu.Lock()
 	defer m.componentMu.Unlock()
@@ -249,30 +273,55 @@ func (m *Manager) tamperRecorder() TamperRecorder {
 	return m.tamper
 }
 
-// isImmutable reports whether a TTL marks an artifact as immutable.
-func (m *Manager) isImmutable(ttl time.Duration) bool {
-	return m.immutableThreshold > 0 && ttl >= m.immutableThreshold
+// SetIntegrityRecorder attaches the sink for integrity mismatches.
+func (m *Manager) SetIntegrityRecorder(r IntegrityRecorder) {
+	m.componentMu.Lock()
+	defer m.componentMu.Unlock()
+	m.integrity = r
 }
 
-// isMutableMetadata identifies index/metadata responses from the adapter's
-// generated cache-key shape. Classification is deliberately independent from
-// TTL so unusual but valid operator settings cannot disable index refresh.
+func (m *Manager) integrityRecorder() IntegrityRecorder {
+	m.componentMu.RLock()
+	defer m.componentMu.RUnlock()
+	return m.integrity
+}
+
+// class returns the key's freshness class. Classification is evaluated on
+// every read and fill and never stored, so a reclassification needs no
+// migration.
+func class(adapterType, key string) packagekey.Class {
+	return packagekey.Classify(adapterType, key)
+}
+
+// isMutableMetadata reports whether the key revalidates.
 func (m *Manager) isMutableMetadata(adapterType, key string) bool {
-	return db.ClassifyCacheKind(adapterType, key) == db.CacheKindMetadata
+	return class(adapterType, key).Freshness == packagekey.Revalidate
 }
 
-// relayFetchKind maps the cache manager's metadata/artifact classification
-// onto the cascade wire kind so a parent cache node applies the same
-// synchronous-refresh policy as the child that requested the entry.
-func relayFetchKind(adapterType, key string) string {
-	if db.ClassifyCacheKind(adapterType, key) == db.CacheKindMetadata {
-		return cascade.KindIndex
+// relayFetchKind maps the key's class onto the cascade wire kind, so a parent
+// cache node keeps an artifact without expiry and revalidates an index.
+func relayFetchKind(keyClass packagekey.Class) string {
+	if keyClass.Immutable() {
+		return cascade.KindArtifact
 	}
-	return cascade.KindArtifact
+	return cascade.KindIndex
 }
 
-func (m *Manager) cacheKind(adapterType, key string) string {
-	return db.ClassifyCacheKind(adapterType, key)
+func cacheKindOf(keyClass packagekey.Class) string {
+	if keyClass.Metadata {
+		return db.CacheKindMetadata
+	}
+	return db.CacheKindArtifact
+}
+
+// revalidationTTL is the validity a refreshed revalidating entry receives:
+// a relay index entry carries its child's clamped TTL, everything else the
+// configured metadata TTL.
+func (m *Manager) revalidationTTL(ctx context.Context) time.Duration {
+	if ttl, ok := metadataTTLFrom(ctx); ok {
+		return ttl
+	}
+	return m.metadataTTL
 }
 
 // FetchFunc is called on cache miss to fetch data from upstream.

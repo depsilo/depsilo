@@ -121,7 +121,7 @@ func (h *Handler) resolvePublished(ctx context.Context, crate, version string) (
 		return time.Time{}, "", false, fmt.Errorf("%w: invalid crate name", errCargoIndexUnavailable)
 	}
 	indexPath := prefix + "/" + name
-	result, err := h.cacheMgr.Get(ctx, IndexCacheKey(prefix, name), "cargo", h.cfg.TTLIndex, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.cacheMgr.Get(ctx, IndexCacheKey(prefix, name), "cargo", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		ups, err := h.selector.Select(ctx)
 		if err != nil {
 			return nil, "", 0, "", err

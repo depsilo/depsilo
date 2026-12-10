@@ -225,7 +225,7 @@ func (h *Handler) staleRegistrationBase() string {
 
 // cachedUpstreamFetch reads an upstream path through the shared metadata cache.
 func (h *Handler) cachedUpstreamFetch(ctx context.Context, cacheKey, upstreamPath string) ([]byte, error) {
-	result, err := h.cacheMgr.Get(ctx, cacheKey, "nuget", h.cfg.TTLIndex, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.cacheMgr.Get(ctx, cacheKey, "nuget", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		ups, err := h.selector.Select(ctx)
 		if err != nil {
 			return nil, "", 0, "", err

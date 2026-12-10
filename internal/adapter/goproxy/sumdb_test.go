@@ -102,11 +102,11 @@ func newSumDBRoute(t *testing.T, ttl config.CacheConfig, members ...*sumDBMirror
 }
 
 // newSumDBRelay is newSumDBRoute with the cache manager behind the route. As
-// in a server with default settings, the tamper threshold is the blob TTL.
+// in a server, the manager's metadata TTL is the configured one.
 func newSumDBRelay(t *testing.T, ttl config.CacheConfig, members ...*sumDBMirror) (*gin.Engine, *gorm.DB, *cache.Manager) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	manager, database, _ := adaptertest.NewManager(t, ttl.TTLBlob)
+	manager, database, _ := adaptertest.NewManager(t, cache.Options{MetadataTTL: ttl.TTLIndex})
 	upstreams := make([]config.UpstreamConfig, 0, len(members))
 	for i, member := range members {
 		upstreams = append(upstreams, config.UpstreamConfig{
@@ -194,7 +194,7 @@ func TestSumDBRelaysEveryEndpointToTheModuleProxy(t *testing.T) {
 // Records and tiles never change, so they stay for the blob TTL. Whether the
 // database is mirrored and what its newest tree head is are asked again after
 // the index TTL.
-func TestSumDBCachesRecordsAndTilesForTheBlobTTLAndTheRestForTheIndexTTL(t *testing.T) {
+func TestSumDBKeepsRecordsAndTilesAndRevalidatesTheRest(t *testing.T) {
 	mirror := newSumDBMirror(t)
 	engine, database := newSumDBRoute(t, sumDBTTL, mirror)
 
@@ -221,11 +221,14 @@ func TestSumDBCachesRecordsAndTilesForTheBlobTTLAndTheRestForTheIndexTTL(t *test
 		if err := database.Where("key = ?", key).First(&entry).Error; err != nil {
 			t.Fatalf("cache entry %s: %v", key, err)
 		}
-		want := sumDBTTL.TTLIndex
 		if strings.Contains(key, "/tile/") || strings.Contains(key, "/lookup/") {
-			want = sumDBTTL.TTLBlob
-		}
-		if lifetime := time.Until(*entry.ExpiresAt); lifetime > want || lifetime < want-time.Minute {
+			// Records and tiles never change: they never expire.
+			if entry.ExpiresAt != nil {
+				t.Errorf("%s expires at %v, want no expiry", key, entry.ExpiresAt)
+			}
+		} else if entry.ExpiresAt == nil {
+			t.Errorf("%s never expires, want the metadata TTL", key)
+		} else if lifetime, want := time.Until(*entry.ExpiresAt), sumDBTTL.TTLIndex; lifetime > want || lifetime < want-time.Minute {
 			t.Errorf("%s expires in %v, want %v", key, lifetime.Round(time.Second), want)
 		}
 		if entry.PackageName != "" {
@@ -406,17 +409,16 @@ func TestSumDBSupportedFollowsAPoolThatStopsMirroring(t *testing.T) {
 }
 
 // "latest" and lookup answers end in the tree head of the moment, so a newer
-// answer differs in bytes although nothing was tampered with. Where the
-// operator's tamper threshold reaches their TTLs, a refresh still replaces
-// the copy: no baseline is taken and no alert is raised.
-func TestSumDBRefreshReplacesAnswersWithoutATamperAlert(t *testing.T) {
+// answer differs in bytes although nothing was tampered with. "latest"
+// revalidates and is replaced; a lookup record is kept, because the tree head
+// it ends in stays verifiable however old it gets. Neither takes a baseline
+// or raises an alert.
+func TestSumDBRevalidatesTheTreeHeadAndKeepsRecordsWithoutATamperAlert(t *testing.T) {
 	const ttl = 20 * time.Millisecond
 	const latest = "/go/sumdb/sum.golang.org/latest"
 	const lookup = "/go/sumdb/sum.golang.org/lookup/example.com/mod@v1.0.0"
 	const tile = "/go/sumdb/sum.golang.org/tile/8/0/000"
 	mirror := newSumDBMirror(t)
-	// newSumDBRelay sets the tamper threshold to the blob TTL: here every
-	// checksum database answer lives exactly that long.
 	engine, database, manager := newSumDBRelay(t, config.CacheConfig{TTLIndex: ttl, TTLBlob: ttl}, mirror)
 	manager.SetTamperRecorder(tamper.NewRecorder(database))
 
@@ -432,9 +434,9 @@ func TestSumDBRefreshReplacesAnswersWithoutATamperAlert(t *testing.T) {
 
 	time.Sleep(2 * ttl)
 	mirror.grow(sumDBGrown)
-	grown := map[string]string{latest: sumDBGrown, lookup: sumDBRecord + sumDBGrown, tile: "tile:tile/8/0/000"}
+	grown := map[string]string{latest: sumDBGrown, lookup: sumDBLookup, tile: "tile:tile/8/0/000"}
 	expect("once the tree has grown", grown)
-	// The copies were replaced, not only passed through.
+	// The tree head was replaced, not only passed through.
 	expect("after the refresh", grown)
 
 	var alerts, baselines int64

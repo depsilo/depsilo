@@ -218,7 +218,7 @@ func (h *Handler) clientFor(exchange *plan) *http.Client {
 
 func (h *Handler) serveCached(writer http.ResponseWriter, request *http.Request, exchange *plan) {
 	ctx := cascade.WithChain(request.Context(), exchange.next)
-	result, err := h.Cache.Get(ctx, exchange.cacheKey, cacheAdapterType, exchange.ttl, func(fetchCtx context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.Cache.Get(ctx, exchange.cacheKey, cacheAdapterType, func(fetchCtx context.Context) (io.ReadCloser, string, int64, string, error) {
 		return h.fetch(fetchCtx, request, exchange)
 	})
 	if err != nil {

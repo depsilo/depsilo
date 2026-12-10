@@ -57,7 +57,6 @@ export interface CacheReclaimResponse {
   failed: number /* int */;
   reclaimed_bytes: number /* int64 */;
   examined: number /* int */;
-  expired_removed: number /* int */;
   lru_removed: number /* int */;
   usage_before: number /* int64 */;
   usage_after: number /* int64 */;
@@ -105,13 +104,8 @@ export interface CacheCleanupResponse {
   items: CacheCleanupItemResult[];
 }
 /**
- * CacheCleanupReason is why the retention policy selected an entry.
- */
-export const CacheCleanupReasonExpired = "expired";
-export const CacheCleanupReasonLRU = "lru";
-export type CacheCleanupReason = typeof CacheCleanupReasonExpired | typeof CacheCleanupReasonLRU;
-/**
- * CacheCleanupPreviewItem is one entry a cleanup would remove.
+ * CacheCleanupPreviewItem is one entry a cleanup would remove: cleanup evicts
+ * the least recently used entries down to the target.
  */
 export interface CacheCleanupPreviewItem {
   id: number /* uint */;
@@ -121,8 +115,6 @@ export interface CacheCleanupPreviewItem {
   size: number /* int64 */;
   hit_count: number /* int64 */;
   last_accessed: string;
-  expires_at: string;
-  reason: CacheCleanupReason;
 }
 /**
  * CacheCleanupPreviewResponse answers GET /admin/cache/cleanup/preview. The

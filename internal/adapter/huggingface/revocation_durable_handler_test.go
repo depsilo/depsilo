@@ -168,7 +168,7 @@ func TestHandlerRestartBypassesResidualCommitCacheAfterDoubleDeleteFailure(t *te
 		http.Error(w, "private", http.StatusForbidden)
 	}))
 	defer origin.Close()
-	manager2 := cache.NewManager(storage, database, cache.NewEventBus(), time.Hour)
+	manager2 := cache.NewManager(storage, database, cache.NewEventBus(), cache.Options{})
 	t.Cleanup(func() { _ = manager2.Close(context.Background()) })
 	h2 := newDurableHTTPHandler(t, manager2, database, origin.URL)
 	rec := httptest.NewRecorder()
@@ -264,7 +264,7 @@ func newDurableHandlerFixture(t *testing.T) (*gorm.DB, *cache.Manager, *failingD
 		t.Fatal(err)
 	}
 	storage := &failingDeleteStorage{Storage: local}
-	manager := cache.NewManager(storage, database, cache.NewEventBus(), time.Hour)
+	manager := cache.NewManager(storage, database, cache.NewEventBus(), cache.Options{})
 	t.Cleanup(func() { _ = manager.Close(context.Background()) })
 	return database, manager, storage
 }

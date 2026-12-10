@@ -100,12 +100,7 @@ func (h *Handler) handleRequest(c *gin.Context) {
 // it, so an index entry holds the same rewritten representation whichever of
 // them filled it.
 func (h *Handler) plan(path string) adapter.TransparentPlan {
-	// .tgz chart files get long TTL, everything else (index.yaml, etc.) short
-	ttl := h.cfg.TTLIndex
-	if strings.HasSuffix(path, ".tgz") {
-		ttl = h.cfg.TTLBlob
-	}
-	plan := adapter.TransparentPlan{Path: path, CacheKey: CacheKey(path), TTL: ttl}
+	plan := adapter.TransparentPlan{Path: path, CacheKey: CacheKey(path)}
 	if pathpkg.Base(path) == "index.yaml" {
 		directory := pathpkg.Dir(path)
 		plan.Rewrite = func(body io.ReadCloser, served *upstream.Upstream) io.ReadCloser {

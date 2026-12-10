@@ -129,7 +129,7 @@ func (h *Handler) descriptionPublished(
 	pkg, version string,
 ) (time.Time, bool) {
 	descriptionPath := "web/packages/" + pkg + "/DESCRIPTION"
-	result, err := h.cacheMgr.Get(ctx, CacheKey(descriptionPath), "cran", h.cfg.TTLIndex, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.cacheMgr.Get(ctx, CacheKey(descriptionPath), "cran", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		fetchResult, err := selected.Fetch(ctx, "/"+descriptionPath)
 		if err != nil {
 			return nil, "", 0, "", err

@@ -36,7 +36,7 @@ func TestAnEcosystemOverItsShareEvictsOnlyItsOwnEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(preview.Items) != 1 || preview.Items[0].ID != oldestModel.ID || preview.Items[0].Reason != "share" {
+	if len(preview.Items) != 1 || preview.Items[0].ID != oldestModel.ID {
 		t.Fatalf("preview items = %+v, want the oldest model as a share candidate", preview.Items)
 	}
 

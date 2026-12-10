@@ -248,7 +248,12 @@ func cacheSafeTreeQuery(query url.Values) bool {
 	return true
 }
 
-func cacheResponseReusable(headers http.Header, ttl time.Duration) bool {
+// cacheResponseReusable decides whether a Hub response may be stored. A
+// commit-pinned file (immutable) is refused only for no-store, private or
+// Vary: *: the commit, not max-age, no-cache or must-revalidate, is the
+// authority on whether its bytes can change. Any other response must stay
+// cacheable for at least the metadata TTL it will be kept for.
+func cacheResponseReusable(headers http.Header, immutable bool, ttl time.Duration) bool {
 	directives := make(map[string]string)
 	for _, line := range headers.Values("Cache-Control") {
 		for _, rawDirective := range strings.Split(line, ",") {
@@ -260,16 +265,24 @@ func cacheResponseReusable(headers http.Header, ttl time.Duration) bool {
 			directives[name] = strings.Trim(strings.TrimSpace(value), `"`)
 		}
 	}
-	for _, name := range []string{
-		"no-store",
-		"private",
-		"no-cache",
-		"must-revalidate",
-		"proxy-revalidate",
-	} {
+	for _, line := range headers.Values("Vary") {
+		for _, name := range strings.Split(line, ",") {
+			if strings.TrimSpace(name) == "*" {
+				return false
+			}
+		}
+	}
+	refused := []string{"no-store", "private"}
+	if !immutable {
+		refused = append(refused, "no-cache", "must-revalidate", "proxy-revalidate")
+	}
+	for _, name := range refused {
 		if _, present := directives[name]; present {
 			return false
 		}
+	}
+	if immutable {
+		return true
 	}
 	ageName := "s-maxage"
 	age, present := directives[ageName]
@@ -290,13 +303,6 @@ func cacheResponseReusable(headers http.Header, ttl time.Duration) bool {
 			currentAge > seconds ||
 			seconds-currentAge < requiredSeconds {
 			return false
-		}
-	}
-	for _, line := range headers.Values("Vary") {
-		for _, name := range strings.Split(line, ",") {
-			if strings.TrimSpace(name) == "*" {
-				return false
-			}
 		}
 	}
 	return true

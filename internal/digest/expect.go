@@ -187,16 +187,3 @@ func StoredContradicts(expectations []Expectation, storedSHA256 string) bool {
 	}
 	return false
 }
-
-// Flatten returns every valid digest of the expectations, in order.
-func Flatten(expectations []Expectation) []Digest {
-	var digests []Digest
-	for _, expectation := range expectations {
-		for _, d := range expectation.AnyOf {
-			if d.Valid() {
-				digests = append(digests, d)
-			}
-		}
-	}
-	return digests
-}

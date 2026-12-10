@@ -38,7 +38,7 @@ func TestManagerStatsReportsDurableBytesAndEntries(t *testing.T) {
 		t.Fatalf("seed cache entries: %v", err)
 	}
 
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 	stats, err := manager.Stats(context.Background())
 	if err != nil {
@@ -73,7 +73,7 @@ func TestManagerStatsDoesNotScanStorage(t *testing.T) {
 	if err := storage.Put(context.Background(), "objects/orphan", bytes.NewBufferString("orphaned"), 8, "application/octet-stream"); err != nil {
 		t.Fatalf("put orphaned object: %v", err)
 	}
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 
 	stats, err := manager.Stats(context.Background())

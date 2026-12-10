@@ -53,17 +53,21 @@ func DefaultRetentionPolicy(maxBytes int64, thresholdPercent int) RetentionPolic
 	}
 }
 
-// ReclaimMode selects whether expiry cleanup is unconditional or capacity
-// triggered. Both modes use the same guarded removal path.
+// ReclaimMode selects whether a reclaim pass is unconditional or capacity
+// triggered. Both modes evict least recently used entries through the same
+// guarded removal path; expiry never deletes anything, because a stale
+// revalidating entry is the fallback while its Upstream is unreachable.
+// In both modes an ecosystem over its share (RetentionPolicy.Shares) first
+// gives up its own least recently used entries, whatever the total usage.
 type ReclaimMode string
 
 const (
-	// ReclaimModeManual always removes expired entries, then applies LRU when
-	// the remaining usage is still at or above the configured threshold.
+	// ReclaimModeManual evicts least recently used entries down to the
+	// target whenever usage is above it, whatever the threshold.
 	ReclaimModeManual ReclaimMode = "manual"
-	// ReclaimModeCapacity does no work below the initial threshold. Once
-	// triggered, it removes expired entries first and then applies LRU until the
-	// configured target is reached.
+	// ReclaimModeCapacity does no global eviction below the threshold. Once
+	// triggered, it evicts least recently used entries until the target is
+	// reached.
 	ReclaimModeCapacity ReclaimMode = "capacity"
 )
 
@@ -73,7 +77,6 @@ type ReclaimReport struct {
 	Removed         int   `json:"removed"`
 	Failed          int   `json:"failed"`
 	ReclaimedBytes  int64 `json:"reclaimed_bytes"`
-	ExpiredRemoved  int   `json:"expired_removed"`
 	LRURemoved      int   `json:"lru_removed"`
 	StagingRemoved  int   `json:"staging_removed"`
 	ShareRemoved    int   `json:"share_removed"` // evicted by an ecosystem share
@@ -105,8 +108,6 @@ type PreviewEntry struct {
 	Size         int64     `json:"size"`
 	HitCount     int64     `json:"hit_count"`
 	LastAccessed time.Time `json:"last_accessed"`
-	ExpiresAt    time.Time `json:"expires_at"`
-	Reason       string    `json:"reason"`
 }
 
 // RemoveIfMatches removes an entry only when the preview snapshot still
@@ -119,11 +120,11 @@ func (retention *Retention) RemoveIfMatches(ctx context.Context, candidate Previ
 	return retention.removeCandidate(ctx, db.CacheEntry{
 		ID: candidate.ID, Key: candidate.Key, Size: candidate.Size,
 		AdapterType: candidate.AdapterType, PackageName: candidate.PackageName,
-		ExpiresAt: new(candidate.ExpiresAt), LastAccessed: candidate.LastAccessed,
+		LastAccessed: candidate.LastAccessed,
 	}, func(current db.CacheEntry) bool {
 		return current.Key == candidate.Key && current.Size == candidate.Size &&
 			current.AdapterType == candidate.AdapterType && current.PackageName == candidate.PackageName &&
-			current.ExpiresAt != nil && current.ExpiresAt.Equal(candidate.ExpiresAt) && current.LastAccessed.Equal(candidate.LastAccessed)
+			current.LastAccessed.Equal(candidate.LastAccessed)
 	})
 }
 
@@ -219,8 +220,9 @@ func (retention *Retention) Remove(ctx context.Context, id uint) (Removal, error
 }
 
 // Preview returns a bounded, read-only snapshot of the candidates that a
-// manual reclaim pass would consider. It never acquires mutation locks,
-// touches TTLs, or changes database/storage state.
+// manual reclaim pass would evict: first the least recently used entries of
+// each ecosystem over its share, then least recently used entries down to the
+// target. It never acquires mutation locks or changes database/storage state.
 func (retention *Retention) Preview(ctx context.Context, page, pageSize int) (ReclaimPreview, error) {
 	if retention == nil || retention.manager == nil {
 		return ReclaimPreview{}, errors.New("cache retention preview is unavailable")
@@ -243,8 +245,8 @@ func (retention *Retention) Preview(ctx context.Context, page, pageSize int) (Re
 	preview.UsageBytes = usage
 	preview.PhysicalUsageKnown = true
 
-	// Entries an ecosystem gives up to its share come first, as in Reclaim;
-	// the expired and LRU lists leave them out.
+	// Entries an ecosystem gives up to its share come first, as in Reclaim,
+	// whatever the total usage; the LRU list leaves them out.
 	shareRows, shareBytes, err := retention.shareCandidates(ctx)
 	if err != nil {
 		return preview, err
@@ -253,6 +255,29 @@ func (retention *Retention) Preview(ctx context.Context, page, pageSize int) (Re
 	for _, row := range shareRows {
 		shareIDs = append(shareIDs, row.ID)
 	}
+	preview.CandidateCount = int64(len(shareRows))
+	preview.LogicalBytes = shareBytes
+	offset := (page - 1) * pageSize
+	appendRows := func(rows []db.CacheEntry) {
+		for _, row := range rows {
+			if len(preview.Items) == pageSize {
+				return
+			}
+			preview.Items = append(preview.Items, PreviewEntry{
+				ID: row.ID, Key: row.Key, AdapterType: row.AdapterType,
+				PackageName: row.PackageName, Size: maxInt64(row.Size, 0),
+				HitCount: row.HitCount, LastAccessed: row.LastAccessed,
+			})
+		}
+	}
+	if offset < len(shareRows) {
+		appendRows(shareRows[offset:])
+	}
+	postShareUsage := max(usage-shareBytes, 0)
+	if postShareUsage <= retention.target {
+		return preview, nil
+	}
+
 	newQuery := func() *gorm.DB {
 		query := retention.manager.db.WithContext(ctx).Model(&db.CacheEntry{})
 		if len(shareIDs) > 0 {
@@ -260,115 +285,47 @@ func (retention *Retention) Preview(ctx context.Context, page, pageSize int) (Re
 		}
 		return query
 	}
-	expired := newQuery().Where("datetime(expires_at) < datetime(?)", now)
-	var expiredCount int64
-	if err := newQuery().Where("datetime(expires_at) < datetime(?)", now).Count(&expiredCount).Error; err != nil {
-		return preview, fmt.Errorf("count expired cache entries: %w", err)
-	}
-	var expiredBytes int64
-	if err := newQuery().Where("datetime(expires_at) < datetime(?)", now).
-		Select("COALESCE(SUM(size), 0)").Scan(&expiredBytes).Error; err != nil {
-		return preview, fmt.Errorf("sum expired cache entries: %w", err)
-	}
-	if expiredBytes < 0 {
-		expiredBytes = 0
-	}
-	postExpiryUsage := usage - expiredBytes - shareBytes
-	if postExpiryUsage < 0 {
-		postExpiryUsage = 0
-	}
-
-	lruEnabled := postExpiryUsage >= retention.threshold && postExpiryUsage > retention.target
+	need := postShareUsage - retention.target
 	var lruCount, lruBytes int64
-	if lruEnabled {
-		need := postExpiryUsage - retention.target
-		var cursorTime time.Time
-		var cursorID uint
-		for {
-			batch := make([]db.CacheEntry, 0, 500)
-			query := newQuery().Where("datetime(expires_at) >= datetime(?)", now).
-				Select("id, size, last_accessed").Order("last_accessed ASC, id ASC").Limit(500)
-			if cursorID != 0 {
-				query = query.Where("(last_accessed > ? OR (last_accessed = ? AND id > ?))", cursorTime, cursorTime, cursorID)
-			}
-			if err := query.Find(&batch).Error; err != nil {
-				return preview, fmt.Errorf("list LRU cache preview: %w", err)
-			}
-			for _, row := range batch {
-				lruCount++
-				lruBytes += maxInt64(row.Size, 0)
-				if lruBytes >= need {
-					break
-				}
-			}
-			if lruBytes >= need || len(batch) < 500 {
+	var cursorTime time.Time
+	var cursorID uint
+	for {
+		batch := make([]db.CacheEntry, 0, 500)
+		query := newQuery().Select("id, size, last_accessed").Order("last_accessed ASC, id ASC").Limit(500)
+		if cursorID != 0 {
+			query = query.Where("(last_accessed > ? OR (last_accessed = ? AND id > ?))", cursorTime, cursorTime, cursorID)
+		}
+		if err := query.Find(&batch).Error; err != nil {
+			return preview, fmt.Errorf("list LRU cache preview: %w", err)
+		}
+		for _, row := range batch {
+			lruCount++
+			lruBytes += maxInt64(row.Size, 0)
+			if lruBytes >= need {
 				break
 			}
-			last := batch[len(batch)-1]
-			cursorTime, cursorID = last.LastAccessed, last.ID
 		}
+		if lruBytes >= need || len(batch) < 500 {
+			break
+		}
+		last := batch[len(batch)-1]
+		cursorTime, cursorID = last.LastAccessed, last.ID
 	}
-	preview.CandidateCount = int64(len(shareRows)) + expiredCount
-	preview.LogicalBytes = shareBytes + expiredBytes
-	if lruEnabled {
-		preview.CandidateCount += lruCount
-		preview.LogicalBytes += lruBytes
-	}
+	preview.CandidateCount += lruCount
+	preview.LogicalBytes += lruBytes
 
-	offset := (page - 1) * pageSize
-	remaining := pageSize
-	appendRows := func(rows []db.CacheEntry, reason string) {
-		for _, row := range rows {
-			if remaining == 0 {
-				break
-			}
-			preview.Items = append(preview.Items, PreviewEntry{
-				ID: row.ID, Key: row.Key, AdapterType: row.AdapterType,
-				PackageName: row.PackageName, Size: maxInt64(row.Size, 0),
-				HitCount: row.HitCount, LastAccessed: row.LastAccessed,
-				ExpiresAt: derefTime(row.ExpiresAt), Reason: reason,
-			})
-			remaining--
-		}
+	remaining := pageSize - len(preview.Items)
+	lruOffset := max(offset-len(shareRows), 0)
+	if remaining == 0 || lruOffset >= int(lruCount) {
+		return preview, nil
 	}
-	if offset < len(shareRows) {
-		appendRows(shareRows[offset:], "share")
+	limit := min(remaining, int(lruCount)-lruOffset)
+	var rows []db.CacheEntry
+	if err := newQuery().Order("last_accessed ASC, id ASC").Offset(lruOffset).Limit(limit).Find(&rows).Error; err != nil {
+		return preview, fmt.Errorf("list LRU cache preview: %w", err)
 	}
-	expiredOffset := max(offset-len(shareRows), 0)
-	if expiredOffset < int(expiredCount) && remaining > 0 {
-		limit := remaining
-		var rows []db.CacheEntry
-		if err := expired.Order("expires_at ASC, id ASC").Offset(expiredOffset).Limit(limit).Find(&rows).Error; err != nil {
-			return preview, fmt.Errorf("list expired cache preview: %w", err)
-		}
-		appendRows(rows, "expired")
-	}
-	if lruEnabled && remaining > 0 {
-		lruOffset := offset - len(shareRows) - int(expiredCount)
-		if lruOffset < 0 {
-			lruOffset = 0
-		}
-		if lruOffset < int(lruCount) {
-			var rows []db.CacheEntry
-			limit := remaining
-			if available := int(lruCount) - lruOffset; limit > available {
-				limit = available
-			}
-			if err := newQuery().Where("datetime(expires_at) >= datetime(?)", now).
-				Order("last_accessed ASC, id ASC").Offset(lruOffset).Limit(limit).Find(&rows).Error; err != nil {
-				return preview, fmt.Errorf("list LRU cache preview: %w", err)
-			}
-			appendRows(rows, "lru")
-		}
-	}
+	appendRows(rows)
 	return preview, nil
-}
-
-func derefTime(value *time.Time) time.Time {
-	if value == nil {
-		return time.Time{}
-	}
-	return *value
 }
 
 func maxInt64(value, fallback int64) int64 {
@@ -455,6 +412,7 @@ func (retention *Retention) Reclaim(ctx context.Context, mode ReclaimMode) (Recl
 
 	var reclaimErrors []error
 	usage, err := retention.manager.storage.TotalSize(ctx)
+	usageKnown := err == nil
 	if err != nil {
 		usageErr := fmt.Errorf("measure cache usage before reclaim: %w", err)
 		if mode == ReclaimModeCapacity {
@@ -476,7 +434,9 @@ func (retention *Retention) Reclaim(ctx context.Context, mode ReclaimMode) (Recl
 		report.StagingFailures += len(stagingErrors)
 		report.ReclaimedBytes += reclaimed
 		reclaimErrors = append(reclaimErrors, stagingErrors...)
-		if removed > 0 {
+		// Eviction needs a measured usage: a manual pass whose first
+		// measurement failed measures again before it deletes anything.
+		if removed > 0 || !usageKnown {
 			usage, err = retention.manager.storage.TotalSize(ctx)
 			if err != nil {
 				reclaimErrors = append(reclaimErrors, fmt.Errorf("measure cache usage after staging reclaim: %w", err))
@@ -488,8 +448,8 @@ func (retention *Retention) Reclaim(ctx context.Context, mode ReclaimMode) (Recl
 		// Staging is part of the physical usage that triggered this pass. If it
 		// cannot be reconciled reliably, deleting healthy formal objects cannot
 		// prove the target will be reached and can cause avoidable data loss.
-		// Both manual and capacity passes therefore fail closed before expiry or
-		// LRU mutations.
+		// Both manual and capacity passes therefore fail closed before LRU
+		// mutations.
 		if len(stagingErrors) > 0 {
 			return report, errors.Join(reclaimErrors...)
 		}
@@ -497,7 +457,9 @@ func (retention *Retention) Reclaim(ctx context.Context, mode ReclaimMode) (Recl
 
 	// An ecosystem over its share gives up its own least recently used
 	// entries first, so one ecosystem of very large files cannot evict all
-	// the others before the global pass runs.
+	// the others before the global pass runs. It runs in both modes and
+	// below the threshold: entries never expire, so this is what keeps an
+	// ecosystem within its share.
 	if len(retention.policy.Shares) > 0 {
 		reclaimErrors = append(reclaimErrors, retention.reclaimShares(ctx, &report)...)
 		if report.ShareRemoved > 0 {
@@ -514,55 +476,12 @@ func (retention *Retention) Reclaim(ctx context.Context, mode ReclaimMode) (Recl
 		return report, errors.Join(reclaimErrors...)
 	}
 
-	now := time.Now().UTC()
-	var expired []db.CacheEntry
-	if err := retention.manager.db.WithContext(ctx).
-		Where("datetime(expires_at) < datetime(?)", now).
-		Order("expires_at ASC, id ASC").
-		Find(&expired).Error; err != nil {
-		reclaimErrors = append(reclaimErrors, fmt.Errorf("list expired cache entries: %w", err))
-		return report, errors.Join(reclaimErrors...)
-	}
-	for _, candidate := range expired {
-		if err := ctx.Err(); err != nil {
-			reclaimErrors = append(reclaimErrors, err)
-			break
-		}
-		report.Examined++
-		removal, attempted, removeErr := retention.removeCandidate(ctx, candidate, func(current db.CacheEntry) bool {
-			return current.ExpiresAt != nil && current.ExpiresAt.Before(now)
-		})
-		if attempted {
-			report.ReclaimedBytes += removal.ReclaimedBytes
-			usage -= removal.ReclaimedBytes
-			if usage < 0 {
-				usage = 0
-			}
-		}
-		if removeErr != nil {
-			report.Failed++
-			reclaimErrors = append(reclaimErrors, fmt.Errorf("remove expired cache entry %d: %w", candidate.ID, removeErr))
-			continue
-		}
-		if removal.MetadataRemoved {
-			report.Removed++
-			report.ExpiredRemoved++
-		}
-	}
-
-	usage, err = retention.manager.storage.TotalSize(ctx)
-	if err != nil {
-		reclaimErrors = append(reclaimErrors, fmt.Errorf("measure cache usage after expiry reclaim: %w", err))
-		return report, errors.Join(reclaimErrors...)
-	}
-	report.UsageAfter = usage
-
-	applyLRU := mode == ReclaimModeCapacity || usage >= retention.threshold
-	mustReachTarget := applyLRU && usage > retention.target
+	// A capacity pass runs only at or above the threshold; a manual pass
+	// evicts whenever usage is above the target.
+	mustReachTarget := usage > retention.target
 	if mustReachTarget {
 		var candidates []db.CacheEntry
 		if err := retention.manager.db.WithContext(ctx).
-			Where("datetime(expires_at) >= datetime(?)", now).
 			Order("last_accessed ASC, id ASC").
 			Find(&candidates).Error; err != nil {
 			reclaimErrors = append(reclaimErrors, fmt.Errorf("list LRU cache entries: %w", err))

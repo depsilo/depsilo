@@ -98,7 +98,7 @@ func newIdentityTestHandler(t *testing.T, upstreamURL string) (*Handler, http.Ha
 // behind the request-scoped policy gate.
 func newPoolTestHandler(t *testing.T, options Options, members ...config.UpstreamConfig) (*Handler, http.Handler, *recordingArtifactChecker, *upstream.Pool) {
 	t.Helper()
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	pool, err := upstream.NewPool(members)
 	if err != nil {
 		t.Fatal(err)

@@ -31,8 +31,9 @@ import (
 
 // NewManager returns a cache manager over a freshly migrated SQLite database
 // and local storage under t's temporary directory, together with that
-// database and storage. The manager is closed when t ends.
-func NewManager(t testing.TB, immutableThreshold time.Duration) (*cache.Manager, *gorm.DB, *cache.LocalStorage) {
+// database and storage. The manager is closed when t ends. An optional
+// cache.Options sets, for example, a short metadata TTL.
+func NewManager(t testing.TB, options ...cache.Options) (*cache.Manager, *gorm.DB, *cache.LocalStorage) {
 	t.Helper()
 	database, err := db.Open("sqlite", filepath.Join(t.TempDir(), "adapter.db"))
 	if err != nil {
@@ -45,7 +46,11 @@ func NewManager(t testing.TB, immutableThreshold time.Duration) (*cache.Manager,
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager := cache.NewManager(storage, database, cache.NewEventBus(), immutableThreshold)
+	var managerOptions cache.Options
+	if len(options) > 0 {
+		managerOptions = options[0]
+	}
+	manager := cache.NewManager(storage, database, cache.NewEventBus(), managerOptions)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
@@ -112,7 +117,7 @@ type ProvenanceEnv struct {
 // and whose checker gates ecosystem with the given provenance.
 func NewProvenanceEnv(t testing.TB, upstreamURL, ecosystem string, provenance Provenance) ProvenanceEnv {
 	t.Helper()
-	manager, database, _ := NewManager(t, 72*time.Hour)
+	manager, database, _ := NewManager(t)
 	pool, err := upstream.NewPool([]config.UpstreamConfig{{
 		Name: "mock", URL: upstreamURL, Priority: 1, ProbeMode: "passive",
 	}})

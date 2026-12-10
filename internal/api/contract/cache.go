@@ -53,7 +53,6 @@ type CacheReclaimResponse struct {
 	Failed         int    `json:"failed"`
 	ReclaimedBytes int64  `json:"reclaimed_bytes"`
 	Examined       int    `json:"examined"`
-	ExpiredRemoved int    `json:"expired_removed"`
 	LRURemoved     int    `json:"lru_removed"`
 	UsageBefore    int64  `json:"usage_before"`
 	UsageAfter     int64  `json:"usage_after"`
@@ -103,25 +102,16 @@ type CacheCleanupResponse struct {
 	Items               []CacheCleanupItemResult `json:"items"`
 }
 
-// CacheCleanupReason is why the retention policy selected an entry.
-type CacheCleanupReason string
-
-const (
-	CacheCleanupReasonExpired CacheCleanupReason = "expired"
-	CacheCleanupReasonLRU     CacheCleanupReason = "lru"
-)
-
-// CacheCleanupPreviewItem is one entry a cleanup would remove.
+// CacheCleanupPreviewItem is one entry a cleanup would remove: cleanup evicts
+// the least recently used entries down to the target.
 type CacheCleanupPreviewItem struct {
-	ID           uint               `json:"id"`
-	Key          string             `json:"key"`
-	AdapterType  string             `json:"adapter_type"`
-	PackageName  string             `json:"package_name"`
-	Size         int64              `json:"size"`
-	HitCount     int64              `json:"hit_count"`
-	LastAccessed time.Time          `json:"last_accessed"`
-	ExpiresAt    time.Time          `json:"expires_at"`
-	Reason       CacheCleanupReason `json:"reason"`
+	ID           uint      `json:"id"`
+	Key          string    `json:"key"`
+	AdapterType  string    `json:"adapter_type"`
+	PackageName  string    `json:"package_name"`
+	Size         int64     `json:"size"`
+	HitCount     int64     `json:"hit_count"`
+	LastAccessed time.Time `json:"last_accessed"`
 }
 
 // CacheCleanupPreviewResponse answers GET /admin/cache/cleanup/preview. The

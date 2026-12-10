@@ -65,7 +65,7 @@ func testWheel(t *testing.T, project, version, requiresPython string) ([]byte, [
 func newLocalFixture(t *testing.T, offline bool, scope *adapter.RequestScope) *localFixture {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	storage, err := cache.NewPrivateLocalStorage(filepath.Join(t.TempDir(), "retained"))
 	if err != nil {
 		t.Fatal(err)

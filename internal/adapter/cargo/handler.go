@@ -83,7 +83,7 @@ func (h *Handler) handleConfig(c *gin.Context) {
 	start := time.Now()
 	baseURL := getBaseURL(c)
 
-	result, err := h.cacheMgr.Get(c.Request.Context(), ConfigCacheKey(), "cargo", h.cfg.TTLIndex, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.cacheMgr.Get(c.Request.Context(), ConfigCacheKey(), "cargo", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		ups, err := h.selector.Select(ctx)
 		if err != nil {
 			return nil, "", 0, "", err
@@ -165,7 +165,7 @@ func (h *Handler) handleIndex(c *gin.Context) {
 	prefix := strings.Join(parts[:len(parts)-1], "/")
 	cacheKey := IndexCacheKey(prefix, crateName)
 
-	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "cargo", h.cfg.TTLIndex, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "cargo", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		ups, err := h.selector.Select(ctx)
 		if err != nil {
 			return nil, "", 0, "", err
@@ -238,7 +238,7 @@ func (h *Handler) handleDownload(c *gin.Context) {
 	cacheKey := CrateCacheKey(crateName, version)
 	start := time.Now()
 
-	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "cargo", h.cfg.TTLBlob, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "cargo", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		ups, err := h.selector.Select(ctx)
 		if err != nil {
 			return nil, "", 0, "", err

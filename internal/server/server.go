@@ -307,17 +307,7 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 
 	// Initialize event bus and cache manager
 	eventBus := cache.NewEventBus()
-	// Immutable-artifact threshold for tamper detection: artifacts are
-	// fetched with ttl=ttl_blob and metadata with ttl=ttl_index, so
-	// ttl >= ttl_blob selects long-lived artifacts. Metadata is independently
-	// excluded by its adapter cache-key shape, so unusual ttl_index values do
-	// not turn mutable indexes into immutable content. An explicit config
-	// override still wins for artifact verification policy.
-	immutableThreshold := cfg.SupplyChain.TamperDetection.ImmutableThresholdOverride()
-	if immutableThreshold <= 0 {
-		immutableThreshold = cfg.Cache.TTLBlob
-	}
-	cacheMgr = cache.NewManager(storage, database, eventBus, immutableThreshold)
+	cacheMgr = cache.NewManager(storage, database, eventBus, cache.Options{MetadataTTL: cfg.Cache.TTLIndex})
 	resources.cacheManager = cacheMgr
 	cacheSize := resolveCacheSizing(database, cfg)
 	retentionPolicy := cache.DefaultRetentionPolicy(cacheSize.maxBytes, cfg.Cache.LRUThreshold)

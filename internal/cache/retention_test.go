@@ -146,7 +146,7 @@ func newRetentionFixture(t *testing.T, policy RetentionPolicy) retentionFixture 
 		existsFailures: make(map[string]error),
 		stagingRemoves: make(map[string]error),
 	}
-	manager := NewManager(storage, database, NewEventBus(), time.Hour)
+	manager := NewManager(storage, database, NewEventBus(), Options{})
 	retention, err := NewRetention(manager, policy)
 	if err != nil {
 		t.Fatal(err)
@@ -340,25 +340,29 @@ func TestRetentionRemoveDatabaseFailureIsRetryable(t *testing.T) {
 	assertRetentionEntryExists(t, fixture, entry.ID, false)
 }
 
-func TestRetentionManualReclaimRemovesExpiredThenStableLRUToTarget(t *testing.T) {
+func TestRetentionManualReclaimEvictsStableLRUToTargetBelowThreshold(t *testing.T) {
 	fixture := newRetentionFixture(t, RetentionPolicy{MaxBytes: 100, ThresholdPercent: 90, TargetPercent: 80})
 	now := time.Now().UTC()
-	expired := seedRetentionEntry(t, fixture, "expired", 10, now.Add(-time.Hour), now.Add(-4*time.Hour))
+	// A stale revalidating entry that was used recently is the fallback while
+	// its Upstream is unreachable; expiry alone never selects it.
+	expired := seedRetentionEntry(t, fixture, "expired", 10, now.Add(-time.Hour), now.Add(-time.Hour))
 	oldest := seedRetentionEntry(t, fixture, "oldest", 30, now.Add(time.Hour), now.Add(-3*time.Hour))
 	sameTimeSecond := seedRetentionEntry(t, fixture, "same-time-second", 30, now.Add(time.Hour), now.Add(-3*time.Hour))
-	newest := seedRetentionEntry(t, fixture, "newest", 50, now.Add(time.Hour), now.Add(-time.Hour))
+	newest := seedRetentionEntry(t, fixture, "newest", 15, now.Add(time.Hour), now.Add(-2*time.Hour))
 
+	// 85 bytes sits below the 90-byte threshold; a manual pass still evicts
+	// down to the 80-byte target.
 	report, err := fixture.retention.Reclaim(context.Background(), ReclaimModeManual)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Removed != 2 || report.ExpiredRemoved != 1 || report.LRURemoved != 1 {
+	if report.Removed != 1 || report.LRURemoved != 1 {
 		t.Fatalf("report counts = %+v", report)
 	}
-	if report.ReclaimedBytes != 40 || report.UsageBefore != 120 || report.UsageAfter != 80 {
+	if report.ReclaimedBytes != 30 || report.UsageBefore != 85 || report.UsageAfter != 55 {
 		t.Fatalf("report usage = %+v", report)
 	}
-	assertRetentionEntryExists(t, fixture, expired.ID, false)
+	assertRetentionEntryExists(t, fixture, expired.ID, true)
 	assertRetentionEntryExists(t, fixture, oldest.ID, false)
 	assertRetentionEntryExists(t, fixture, sameTimeSecond.ID, true)
 	assertRetentionEntryExists(t, fixture, newest.ID, true)
@@ -367,22 +371,19 @@ func TestRetentionManualReclaimRemovesExpiredThenStableLRUToTarget(t *testing.T)
 func TestRetentionPreviewMatchesManualOrderWithoutMutation(t *testing.T) {
 	fixture := newRetentionFixture(t, RetentionPolicy{MaxBytes: 100, ThresholdPercent: 90, TargetPercent: 80})
 	now := time.Now().UTC()
-	expired := seedRetentionEntry(t, fixture, "preview-expired", 10, now.Add(-time.Hour), now.Add(-4*time.Hour))
+	expired := seedRetentionEntry(t, fixture, "preview-expired", 10, now.Add(-time.Hour), now.Add(-time.Hour))
 	oldest := seedRetentionEntry(t, fixture, "preview-oldest", 40, now.Add(time.Hour), now.Add(-3*time.Hour))
-	seedRetentionEntry(t, fixture, "preview-newest", 50, now.Add(time.Hour), now.Add(-time.Hour))
+	seedRetentionEntry(t, fixture, "preview-newest", 50, now.Add(time.Hour), now.Add(-2*time.Hour))
 
 	preview, err := fixture.retention.Preview(context.Background(), 1, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if preview.CandidateCount != 2 || preview.LogicalBytes != 50 || len(preview.Items) != 2 {
+	if preview.CandidateCount != 1 || preview.LogicalBytes != 40 || len(preview.Items) != 1 {
 		t.Fatalf("preview = %+v", preview)
 	}
-	if preview.Items[0].ID != expired.ID || preview.Items[0].Reason != "expired" {
-		t.Fatalf("expired preview item = %+v", preview.Items[0])
-	}
-	if preview.Items[1].ID != oldest.ID || preview.Items[1].Reason != "lru" {
-		t.Fatalf("lru preview item = %+v", preview.Items[1])
+	if preview.Items[0].ID != oldest.ID {
+		t.Fatalf("lru preview item = %+v", preview.Items[0])
 	}
 	assertRetentionEntryExists(t, fixture, expired.ID, true)
 	assertRetentionEntryExists(t, fixture, oldest.ID, true)
@@ -412,9 +413,6 @@ func TestRetentionPreviewLRUUsesCompositeCursorAcrossBatches(t *testing.T) {
 			t.Fatalf("preview page %d summary = count %d bytes %d", page, preview.CandidateCount, preview.LogicalBytes)
 		}
 		for _, item := range preview.Items {
-			if item.Reason != "lru" {
-				t.Fatalf("preview page %d item reason = %q", page, item.Reason)
-			}
 			if _, duplicate := seen[item.ID]; duplicate {
 				t.Fatalf("preview repeated candidate %d on page %d", item.ID, page)
 			}
@@ -440,7 +438,7 @@ func TestRetentionRemoveIfMatchesSkipsChangedEntry(t *testing.T) {
 	entry := seedRetentionEntry(t, fixture, "changed", 10, now.Add(-time.Hour), now)
 	var candidate PreviewEntry
 	candidate.ID, candidate.Key, candidate.Size = entry.ID, entry.Key, entry.Size
-	candidate.AdapterType, candidate.ExpiresAt, candidate.LastAccessed = entry.AdapterType, *entry.ExpiresAt, entry.LastAccessed
+	candidate.AdapterType, candidate.LastAccessed = entry.AdapterType, entry.LastAccessed
 	if err := fixture.database.Model(&db.CacheEntry{}).Where("id = ?", entry.ID).Update("size", 11).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -464,26 +462,26 @@ func TestRetentionCapacityModeDoesNothingBelowInitialThreshold(t *testing.T) {
 	assertRetentionEntryExists(t, fixture, entry.ID, true)
 }
 
-func TestRetentionCapacityModeRemovesExpiredBeforeLRUToTarget(t *testing.T) {
+func TestRetentionCapacityModeEvictsLRUToTargetIgnoringExpiry(t *testing.T) {
 	fixture := newRetentionFixture(t, RetentionPolicy{MaxBytes: 100, ThresholdPercent: 80, TargetPercent: 50})
 	now := time.Now().UTC()
-	expired := seedRetentionEntry(t, fixture, "capacity-expired", 20, now.Add(-time.Hour), now.Add(-3*time.Hour))
-	oldestFresh := seedRetentionEntry(t, fixture, "capacity-oldest", 40, now.Add(time.Hour), now.Add(-2*time.Hour))
-	newestFresh := seedRetentionEntry(t, fixture, "capacity-newest", 40, now.Add(time.Hour), now.Add(-time.Hour))
+	expired := seedRetentionEntry(t, fixture, "capacity-expired", 20, now.Add(-time.Hour), now.Add(-time.Hour))
+	oldestFresh := seedRetentionEntry(t, fixture, "capacity-oldest", 40, now.Add(time.Hour), now.Add(-3*time.Hour))
+	newestFresh := seedRetentionEntry(t, fixture, "capacity-newest", 40, now.Add(time.Hour), now.Add(-2*time.Hour))
 
 	report, err := fixture.retention.Reclaim(context.Background(), ReclaimModeCapacity)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.ExpiredRemoved != 1 || report.LRURemoved != 1 || report.Removed != 2 {
+	if report.LRURemoved != 2 || report.Removed != 2 {
 		t.Fatalf("report counts = %+v", report)
 	}
-	if report.UsageBefore != 100 || report.UsageAfter != 40 || report.ReclaimedBytes != 60 {
+	if report.UsageBefore != 100 || report.UsageAfter != 20 || report.ReclaimedBytes != 80 {
 		t.Fatalf("report usage = %+v", report)
 	}
-	assertRetentionEntryExists(t, fixture, expired.ID, false)
+	assertRetentionEntryExists(t, fixture, expired.ID, true)
 	assertRetentionEntryExists(t, fixture, oldestFresh.ID, false)
-	assertRetentionEntryExists(t, fixture, newestFresh.ID, true)
+	assertRetentionEntryExists(t, fixture, newestFresh.ID, false)
 }
 
 func TestRetentionReportsUntrackedStorageThatPreventsTarget(t *testing.T) {
@@ -647,7 +645,7 @@ func TestRetentionStagingListFailureFailsClosed(t *testing.T) {
 			if !errors.Is(err, listErr) {
 				t.Fatalf("Reclaim error = %v, want staging list failure (report=%+v)", err, report)
 			}
-			if report.StagingFailures != 1 || report.Examined != 0 || report.Removed != 0 || report.ExpiredRemoved != 0 || report.LRURemoved != 0 {
+			if report.StagingFailures != 1 || report.Examined != 0 || report.Removed != 0 || report.LRURemoved != 0 {
 				t.Fatalf("formal cache was examined after staging list failure: %+v", report)
 			}
 			assertRetentionEntryExists(t, fixture, formal.ID, true)
@@ -688,7 +686,7 @@ func TestRetentionStagingRemovalFailureFailsClosed(t *testing.T) {
 			if !errors.Is(err, removeErr) {
 				t.Fatalf("Reclaim error = %v, want staging removal failure (report=%+v)", err, report)
 			}
-			if report.StagingFailures != 1 || report.Examined != 0 || report.Removed != 0 || report.ExpiredRemoved != 0 || report.LRURemoved != 0 {
+			if report.StagingFailures != 1 || report.Examined != 0 || report.Removed != 0 || report.LRURemoved != 0 {
 				t.Fatalf("formal cache was examined after staging removal failure: %+v", report)
 			}
 			assertRetentionEntryExists(t, fixture, formal.ID, true)
@@ -703,32 +701,34 @@ func TestRetentionStagingRemovalFailureFailsClosed(t *testing.T) {
 	}
 }
 
-func TestRetentionRechecksExpiryInsideMutationGate(t *testing.T) {
+func TestRetentionRemoveIfMatchesSkipsEntryUsedAfterThePreview(t *testing.T) {
 	fixture := newRetentionFixture(t, RetentionPolicy{MaxBytes: 100, ThresholdPercent: 90, TargetPercent: 80})
 	now := time.Now().UTC()
-	candidate := seedRetentionEntry(t, fixture, "refreshed-candidate", 10, now.Add(-time.Hour), now)
-	if err := fixture.database.Model(&db.CacheEntry{}).Where("id = ?", candidate.ID).
-		Update("expires_at", now.Add(time.Hour)).Error; err != nil {
+	entry := seedRetentionEntry(t, fixture, "used-candidate", 10, now.Add(time.Hour), now.Add(-time.Hour))
+	candidate := PreviewEntry{
+		ID: entry.ID, Key: entry.Key, Size: entry.Size,
+		AdapterType: entry.AdapterType, LastAccessed: entry.LastAccessed,
+	}
+	if err := fixture.database.Model(&db.CacheEntry{}).Where("id = ?", entry.ID).
+		Update("last_accessed", now).Error; err != nil {
 		t.Fatal(err)
 	}
 
-	removal, attempted, err := fixture.retention.removeCandidate(context.Background(), candidate, func(current db.CacheEntry) bool {
-		return current.ExpiresAt.Before(now)
-	})
+	removal, attempted, err := fixture.retention.RemoveIfMatches(context.Background(), candidate)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if attempted || removal.MetadataRemoved {
-		t.Fatal("candidate refreshed before gate re-read was removed")
+		t.Fatal("an entry used after the preview was removed")
 	}
-	assertRetentionEntryExists(t, fixture, candidate.ID, true)
+	assertRetentionEntryExists(t, fixture, entry.ID, true)
 }
 
 func TestRetentionReclaimContinuesAndJoinsCandidateFailures(t *testing.T) {
-	fixture := newRetentionFixture(t, RetentionPolicy{MaxBytes: 1000, ThresholdPercent: 90, TargetPercent: 80})
+	fixture := newRetentionFixture(t, RetentionPolicy{MaxBytes: 100, ThresholdPercent: 10, TargetPercent: 0})
 	now := time.Now().UTC()
-	failed := seedRetentionEntry(t, fixture, "failed-expired", 10, now.Add(-time.Hour), now)
-	removed := seedRetentionEntry(t, fixture, "removed-expired", 10, now.Add(-time.Hour), now)
+	failed := seedRetentionEntry(t, fixture, "failed-oldest", 10, now.Add(time.Hour), now.Add(-2*time.Hour))
+	removed := seedRetentionEntry(t, fixture, "removed-next", 10, now.Add(time.Hour), now.Add(-time.Hour))
 	deleteErr := errors.New("injected delete failure")
 	fixture.storage.failDelete(failed.StoragePath, deleteErr)
 
@@ -736,16 +736,16 @@ func TestRetentionReclaimContinuesAndJoinsCandidateFailures(t *testing.T) {
 	if !errors.Is(err, deleteErr) {
 		t.Fatalf("Reclaim error = %v, want injected failure", err)
 	}
-	if report.Examined != 2 || report.Removed != 1 || report.Failed != 1 || report.ExpiredRemoved != 1 {
+	if report.Examined != 2 || report.Removed != 1 || report.Failed != 1 || report.LRURemoved != 1 {
 		t.Fatalf("report = %+v", report)
 	}
 	assertRetentionEntryExists(t, fixture, failed.ID, true)
 	assertRetentionEntryExists(t, fixture, removed.ID, false)
 }
 
-func TestRetentionManualReclaimStillRemovesExpiredWhenInitialUsageFails(t *testing.T) {
-	fixture := newRetentionFixture(t, RetentionPolicy{MaxBytes: 100, ThresholdPercent: 90, TargetPercent: 80})
-	entry := seedRetentionEntry(t, fixture, "expired-after-usage-error", 10, time.Now().Add(-time.Hour), time.Now())
+func TestRetentionManualReclaimMeasuresAgainAfterInitialUsageFailure(t *testing.T) {
+	fixture := newRetentionFixture(t, RetentionPolicy{MaxBytes: 10, ThresholdPercent: 90, TargetPercent: 80})
+	entry := seedRetentionEntry(t, fixture, "evicted-after-usage-error", 10, time.Now().Add(time.Hour), time.Now())
 	usageErr := errors.New("usage unavailable")
 	fixture.storage.failNextTotalSize(usageErr)
 
@@ -753,15 +753,15 @@ func TestRetentionManualReclaimStillRemovesExpiredWhenInitialUsageFails(t *testi
 	if !errors.Is(err, usageErr) {
 		t.Fatalf("Reclaim error = %v, want usage error", err)
 	}
-	if report.Removed != 1 || report.ExpiredRemoved != 1 || report.ReclaimedBytes != 10 || report.UsageAfter != 0 {
+	if report.Removed != 1 || report.LRURemoved != 1 || report.ReclaimedBytes != 10 || report.UsageAfter != 0 {
 		t.Fatalf("report = %+v", report)
 	}
 	assertRetentionEntryExists(t, fixture, entry.ID, false)
 }
 
 func TestRetentionBatchDatabaseFailureCountsBytesOnlyOnFirstAttempt(t *testing.T) {
-	fixture := newRetentionFixture(t, RetentionPolicy{MaxBytes: 100, ThresholdPercent: 90, TargetPercent: 80})
-	entry := seedRetentionEntry(t, fixture, "expired-db-failure", 10, time.Now().Add(-time.Hour), time.Now())
+	fixture := newRetentionFixture(t, RetentionPolicy{MaxBytes: 10, ThresholdPercent: 90, TargetPercent: 80})
+	entry := seedRetentionEntry(t, fixture, "lru-db-failure", 10, time.Now().Add(time.Hour), time.Now())
 	if err := fixture.database.Exec(`
 		CREATE TRIGGER fail_reclaim_delete
 		BEFORE DELETE ON cache_entries
@@ -783,12 +783,14 @@ func TestRetentionBatchDatabaseFailureCountsBytesOnlyOnFirstAttempt(t *testing.T
 	if err := fixture.database.Exec("DROP TRIGGER fail_reclaim_delete").Error; err != nil {
 		t.Fatal(err)
 	}
-	second, err := fixture.retention.Reclaim(context.Background(), ReclaimModeManual)
+	// The object is gone, so storage sits below the target and only an
+	// explicit removal retries the row.
+	second, err := fixture.retention.Remove(context.Background(), entry.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.Removed != 1 || second.ExpiredRemoved != 1 || second.ReclaimedBytes != 0 {
-		t.Fatalf("retry report = %+v", second)
+	if !second.MetadataRemoved || second.ObjectRemoved || second.ReclaimedBytes != 0 {
+		t.Fatalf("retry removal = %+v", second)
 	}
 	assertRetentionEntryExists(t, fixture, entry.ID, false)
 }
@@ -811,10 +813,10 @@ func TestRetentionRemoveHonorsMutationGateCancellation(t *testing.T) {
 }
 
 func TestRetentionReclaimStopsBeforeNextCandidateAfterCancellation(t *testing.T) {
-	fixture := newRetentionFixture(t, RetentionPolicy{MaxBytes: 100, ThresholdPercent: 90, TargetPercent: 80})
+	fixture := newRetentionFixture(t, RetentionPolicy{MaxBytes: 100, ThresholdPercent: 10, TargetPercent: 0})
 	now := time.Now().UTC()
-	first := seedRetentionEntry(t, fixture, "cancel-first", 10, now.Add(-2*time.Hour), now)
-	second := seedRetentionEntry(t, fixture, "cancel-second", 10, now.Add(-time.Hour), now)
+	first := seedRetentionEntry(t, fixture, "cancel-first", 10, now.Add(time.Hour), now.Add(-2*time.Hour))
+	second := seedRetentionEntry(t, fixture, "cancel-second", 10, now.Add(time.Hour), now.Add(-time.Hour))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var cancelOnce sync.Once
@@ -832,7 +834,7 @@ func TestRetentionReclaimStopsBeforeNextCandidateAfterCancellation(t *testing.T)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("Reclaim error = %v, want context cancellation", err)
 	}
-	if report.Examined != 1 || report.Removed != 1 || report.ExpiredRemoved != 1 {
+	if report.Examined != 1 || report.Removed != 1 || report.LRURemoved != 1 {
 		t.Fatalf("report = %+v", report)
 	}
 	assertRetentionEntryExists(t, fixture, first.ID, false)

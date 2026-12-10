@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestLocalStorageReportsRootCaseFolding(t *testing.T) {
@@ -39,7 +38,7 @@ func TestManagerKeepsCaseDistinctKeysInSeparateObjects(t *testing.T) {
 	}
 	// Force the folding branch so the check runs on case-sensitive hosts too.
 	storage.foldsCase = true
-	manager := NewManager(storage, openStreamTestDB(t), NewEventBus(), time.Hour)
+	manager := NewManager(storage, openStreamTestDB(t), NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, manager) })
 
 	fixtures := []struct {
@@ -52,7 +51,7 @@ func TestManagerKeepsCaseDistinctKeysInSeparateObjects(t *testing.T) {
 	for _, fixture := range fixtures {
 		body := fixture.body
 		ctx, tracker := WithTrackedForceRefresh(context.Background())
-		result, err := manager.Get(ctx, fixture.key, "npm", time.Hour,
+		result, err := manager.Get(ctx, fixture.key, "npm",
 			func(context.Context) (io.ReadCloser, string, int64, string, error) {
 				return io.NopCloser(strings.NewReader(body)), "application/json", int64(len(body)), "mock", nil
 			})
@@ -75,7 +74,7 @@ func TestManagerKeepsCaseDistinctKeysInSeparateObjects(t *testing.T) {
 	for _, fixture := range fixtures {
 		// A hit must come from this key's own object: the fetch function fails
 		// the test, so nothing can silently re-fetch.
-		result, err := manager.Get(context.Background(), fixture.key, "npm", time.Hour,
+		result, err := manager.Get(context.Background(), fixture.key, "npm",
 			func(context.Context) (io.ReadCloser, string, int64, string, error) {
 				t.Errorf("cache miss for %s: the case-distinct object was replaced", fixture.key)
 				return nil, "", 0, "", errors.New("unexpected upstream fetch")

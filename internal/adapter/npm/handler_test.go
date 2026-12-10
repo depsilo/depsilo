@@ -21,7 +21,7 @@ import (
 
 func TestMetadataUpstreamFailureIsRecordedInTheAccessLog(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	scope := adapter.NewRequestScope(nil, nil, nil, nil)
 
 	handler := New(manager, adaptertest.UnavailableSelector{}, config.CacheConfig{TTLIndex: time.Hour}, database, testNPMTarballSigningKey)
@@ -55,7 +55,7 @@ func TestMetadataCacheDoesNotCrossLegacyPackageNameCase(t *testing.T) {
 	}))
 	t.Cleanup(upstreamServer.Close)
 
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	pool, err := upstream.NewPool([]config.UpstreamConfig{{
 		Name: "mock", URL: upstreamServer.URL, Priority: 1, ProbeMode: "passive",
 	}})
@@ -117,7 +117,7 @@ func TestMetadataAcceptRepresentationsHaveIndependentCaches(t *testing.T) {
 	}))
 	t.Cleanup(upstreamServer.Close)
 
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	pool, err := upstream.NewPool([]config.UpstreamConfig{{
 		Name: "mock", URL: upstreamServer.URL, Priority: 1, ProbeMode: "passive",
 	}})
@@ -240,7 +240,7 @@ func TestMetadataReportsThePoolAnswer(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	adaptertest.CheckPoolAnswers(t, adaptertest.MetadataPoolAnswers, "/npm/is-number", `{"name":"is-number","versions":{}}`,
 		func(t *testing.T, selector upstream.Selector) (http.Handler, *gorm.DB) {
-			manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+			manager, database, _ := adaptertest.NewManager(t)
 			handler := New(manager, selector, config.CacheConfig{TTLIndex: time.Hour}, database, testNPMTarballSigningKey)
 			router := gin.New()
 			handler.Register(router.Group("/npm"))

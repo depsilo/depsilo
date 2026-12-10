@@ -176,7 +176,7 @@ func newNPMProvenanceRouterFactory(
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	pool, err := upstream.NewPool(upstreamConfigs)
 	if err != nil {
 		t.Fatal(err)

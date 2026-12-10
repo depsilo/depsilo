@@ -189,7 +189,7 @@ func TestProvenanceIndexFlowFeedsUploadTimeToArtifactGate(t *testing.T) {
 	}))
 	t.Cleanup(upstreamServer.Close)
 
-	manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+	manager, database, _ := adaptertest.NewManager(t)
 	pool, err := upstream.NewPool([]config.UpstreamConfig{{
 		Name: "mock", URL: upstreamServer.URL, Priority: 1, ProbeMode: "passive",
 	}})

@@ -56,7 +56,7 @@ func TestArtifactsMoveOnAfterA404AndMetadataDoesNot(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			manager, database, _ := adaptertest.NewManager(t, 72*time.Hour)
+			manager, database, _ := adaptertest.NewManager(t)
 			handler := test.build(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{TTLIndex: time.Minute, TTLBlob: time.Hour}, database)
 			router := gin.New()
 			handler.Register(router.Group("/" + test.ecosystem))

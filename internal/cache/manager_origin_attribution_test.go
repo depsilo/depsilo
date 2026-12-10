@@ -6,7 +6,6 @@ import (
 	"io"
 	"strings"
 	"testing"
-	"time"
 
 	"depsilo/internal/traffic"
 )
@@ -33,12 +32,12 @@ func (b *attributedBody) Close() error { return nil }
 // the access-log row can carry the real Depsilo→upstream bytes instead of
 // reporting zero for every range.
 func TestManagerCarriesTheCallersOriginAttributionIntoTheFetch(t *testing.T) {
-	manager := NewManager(newMemStorage(), openStreamTestDB(t), NewEventBus(), time.Hour)
+	manager := NewManager(newMemStorage(), openStreamTestDB(t), NewEventBus(), Options{})
 	attr := traffic.NewAttribution()
 	ctx := traffic.WithAttribution(context.Background(), attr)
 	const payload = "left-pad index"
 
-	result, err := manager.Get(ctx, "npm/simple/left-pad", "npm", time.Hour,
+	result, err := manager.Get(ctx, "npm/simple/left-pad", "npm",
 		func(fetchCtx context.Context) (io.ReadCloser, string, int64, string, error) {
 			fetched := traffic.AttributionFromContext(fetchCtx)
 			if fetched != attr {

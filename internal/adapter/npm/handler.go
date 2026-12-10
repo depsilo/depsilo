@@ -100,7 +100,7 @@ func (h *Handler) proxyMetadata(c *gin.Context, fullName, cacheKey, upstreamPath
 	acceptHeader := c.GetHeader("Accept")
 	cacheKey = metadataCacheKeyForAccept(cacheKey, acceptHeader)
 
-	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "npm", h.cfg.TTLIndex, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "npm", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		ups, err := h.selector.Select(ctx)
 		if err != nil {
 			return nil, "", 0, "", err
@@ -302,7 +302,7 @@ func (h *Handler) proxyTarball(
 	}
 	start := time.Now()
 
-	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "npm", h.cfg.TTLBlob, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "npm", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		zap.L().Info("fetching npm tarball from upstream",
 			zap.String("package", claims.Package),
 			zap.String("version", claims.Version),
