@@ -10,8 +10,9 @@ Depsilo serves companies with constrained or costly internet bandwidth,
 Homelab operators, and teams with repeated dependency downloads across
 development machines and CI workers. Operators of isolated networks are a
 target audience for the offline dependency-transfer workflow, which exists for
-Python in a first form: one manual disconnected pip installation has passed,
-and it is not yet covered by automated or negative native-client runs.
+Python in a first form: two manual disconnected pip installations have
+passed, the second from a set built by `depsilo distribution prepare`, and it
+is not yet covered by automated or negative native-client runs.
 
 The hands-on Operator may be an individual developer, a technical founder, or
 a DevOps/platform engineer in a small team. They deploy Depsilo, configure
@@ -78,7 +79,7 @@ pre-1.0 scope; reopening that candidate direction requires a separate ADR.
 | --- | --- | --- |
 | Shared dependency cache | Implemented | Actual upstream bytes and installation time across multiple clean clients, compared with direct access and existing client caches |
 | Cascade reuse | Implemented; Docker OCI excluded | A second child reuses the parent's cached content; measure external traffic at the internet-facing node without adding duplicate savings across levels |
-| Offline dependency delivery | Python: signed full transfer, activation, serving and isolated mode implemented; one manual disconnected pip install of the fixture passed. Snapshots and backups still exclude artifact bytes | A complete artifact-and-metadata bundle installs successfully on the declared target environment with no external networking and an empty client cache |
+| Offline dependency delivery | Python: preparation, signed full transfer, activation, serving and isolated mode implemented; two manual disconnected pip installs of the fixture passed. Snapshots and backups still exclude artifact bytes | A complete artifact-and-metadata bundle installs successfully on the declared target environment with no external networking and an empty client cache |
 | Incremental offline delivery | Planned | A target baseline identifies missing objects; subsequent bundles omit confirmed existing content and update the dependency set safely and repeatably |
 
 An opt-in [dependency-set preparation catalog](docs/distribution.md) now provides
@@ -86,8 +87,8 @@ authenticated CLI/API staging, independent content retention, and streaming
 length/SHA-256 verification. It can also export a signed full transfer bundle
 and import it on an instance that trusts the signer's dedicated Ed25519 key.
 An activated set is served to pip on the ordinary PyPI route, and an isolated
-mode serves only activated sets without contacting any Upstream; one manual
-disconnected pip installation of the fixture passed. `depsilo distribution
+mode serves only activated sets without contacting any Upstream; two manual
+disconnected pip installations of the fixture passed. `depsilo distribution
 prepare` builds a set from a requirements file with native pip in a target
 container. Automated and negative native-client runs, dependency closure
 verification, and incremental transfer are still planned.

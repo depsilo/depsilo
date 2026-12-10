@@ -46,6 +46,14 @@ cache, and policy; peers share cache results under ADR-0006. Docker OCI remains
 outside cascade support. A first uncached download remains limited by its
 Upstream path, and the parent's relay does not apply the child's package policy.
 
+> **Status update (2026-12-10).** Artifact-inclusive offline transfer has
+> since shipped for Python, in release 0.16.0: `depsilo distribution prepare`
+> builds a dependency set with native pip, signed full transfer bundles move
+> it, and an activated set is served to pip, also on an isolated instance
+> (`[offline]`). See the [distribution guide](../distribution.md). Incremental
+> import and other ecosystems remain planned. The paragraph below records the
+> state when this ADR was accepted.
+
 Artifact-inclusive offline transfer and incremental import are **planned, not
 shipped**. Current golden snapshots contain identities and hashes, not artifact
 bytes; CLI backups preserve instance configuration and database state while

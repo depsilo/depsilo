@@ -3,11 +3,12 @@
 **Date:** 2026-11-30
 
 **Status:** Decisions 1–4 chosen by the owner on 2026-11-30. Activation,
-serving and isolated mode are implemented on branch `feat/offline-serving`
-(implementation order steps 1–3) and documented in
-[distribution.md](../distribution.md#activate-and-serve). One manual
-disconnected-install run passed (see [Acceptance](#acceptance)); the
-export-side release-age notice and the negative fixture runs are not done.
+serving and isolated mode are implemented (implementation order steps 1–3),
+on master since 2026-12-01, and documented in
+[distribution.md](../distribution.md#activate-and-serve). Two manual
+disconnected-install runs passed, the second from a set built by `prepare`
+(see [Acceptance](#acceptance)); the export-side release-age notice and the
+negative fixture runs are not done.
 
 **Authority:** [ADR-0008](../adr/0008-dependency-cache-and-distribution.md).
 Implements the "Local Python serving" and "Disconnected install" gates of

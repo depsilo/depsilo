@@ -4,9 +4,14 @@
 > context, not as the current backlog. [ADR-0008](./adr/0008-dependency-cache-and-distribution.md)
 > (2026-10-26) replaces the enforcement-first positioning and build order with
 > shared caching, cascade reuse, and planned offline dependency delivery.
-> [PRODUCT.md](../PRODUCT.md) records current capabilities and entitlements.
-> The historical roadmap instructions below are retained as context only;
-> they do not override these current authorities.
+> [PRODUCT.md](../PRODUCT.md) records current capabilities; since
+> [ADR-0010](./adr/0010-free-self-hosted-product.md) every feature is free,
+> so the editions, Pro and entitlement statements below no longer apply.
+> Statements in the present tense below describe 2026-06-30, not today: OIDC
+> and LDAP sign-in shipped under ADR-0007, and the minimum release age and
+> blocklist work as PRODUCT.md and docs/supply-chain.md describe. The
+> historical roadmap instructions below are retained as context only; they do
+> not override these current authorities.
 
 > A north-star brief for **Claude Code**. Read this before picking up roadmap work.
 > It explains where Depsilo stands, the strategic bet, and a prioritized build
