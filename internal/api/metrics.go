@@ -27,6 +27,9 @@ type Metrics struct {
 	CompileCacheSizeBytes prometheus.Gauge
 	CompileCacheEntries   prometheus.Gauge
 	CompileCacheEvictions *prometheus.CounterVec
+	// CacheIntegrityFailures counts downloads and stored objects that did
+	// not match a declared or recorded digest.
+	CacheIntegrityFailures *prometheus.CounterVec
 
 	// Policy freshness metrics are exposed as ordinary metric handles for
 	// callers that want to observe a snapshot explicitly. The registry uses a
@@ -353,6 +356,13 @@ func init() {
 			},
 			[]string{"reason"},
 		),
+		CacheIntegrityFailures: prometheus.NewCounterVec(
+			prometheus.CounterOpts{
+				Name: "depsilo_cache_integrity_failures_total",
+				Help: "Total cache fills and hits whose bytes did not match a declared or recorded digest.",
+			},
+			[]string{"ecosystem", "source"},
+		),
 		PolicySnapshotLoadedTimestamp: prometheus.NewGauge(
 			prometheus.GaugeOpts{
 				Name: "depsilo_policy_snapshot_loaded_timestamp",
@@ -392,9 +402,18 @@ func init() {
 		M.CompileCacheSizeBytes,
 		M.CompileCacheEntries,
 		M.CompileCacheEvictions,
+		M.CacheIntegrityFailures,
 		M.policyCollector,
 		newTrafficMetricsCollector(M),
 	)
+}
+
+// ObserveIntegrityMismatch counts one integrity mismatch.
+func (m *Metrics) ObserveIntegrityMismatch(ecosystem, source string) {
+	if m == nil || m.CacheIntegrityFailures == nil {
+		return
+	}
+	m.CacheIntegrityFailures.WithLabelValues(ecosystem, source).Inc()
 }
 
 // MetricsHandler returns a gin.HandlerFunc that serves Prometheus metrics.

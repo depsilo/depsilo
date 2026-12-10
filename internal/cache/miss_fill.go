@@ -698,10 +698,16 @@ func (m *Manager) recordBaseline(ctx context.Context, target fillTarget, check *
 		return
 	}
 	key, adapterType := target.key, target.adapterType
-	// clientIP is unknown at the store layer (the leader may have
-	// disconnected).
-	_ = tamper.Verify(ctx, key, adapterType, packagekey.ExtractName(adapterType, key),
-		versionFromKey(adapterType, key), check.sha256, size, "")
+	tamper.Observe(ctx, Observation{
+		Key:           key,
+		Ecosystem:     adapterType,
+		Package:       packagekey.ExtractName(adapterType, key),
+		Version:       versionFromKey(adapterType, key),
+		SHA256:        check.sha256,
+		Size:          size,
+		Mode:          target.class.Baseline,
+		DeclaredMatch: len(check.expectations) > 0,
+	})
 }
 
 // extendRevalidated records an Upstream's 304 for a revalidating entry: it

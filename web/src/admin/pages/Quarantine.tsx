@@ -33,7 +33,7 @@ import { isAdminEcosystem, type BlocklistOverrideListResponse, type QuarantineAp
 import { maliciousBlocklistEcosystems } from '@/admin/operatorEcosystems'
 import { ecosystemLabel } from '@/admin/operatorEcosystems'
 
-const ACTIONS = ['blocked', 'malware_blocked', 'tamper_detected', 'served_eligible', 'bypassed', 'malware_bypassed', 'warned', 'malware_warned', 'approved', 'approval_revoked', 'override_created', 'override_revoked']
+const ACTIONS = ['blocked', 'malware_blocked', 'tamper_detected', 'integrity_mismatch', 'served_eligible', 'bypassed', 'malware_bypassed', 'warned', 'malware_warned', 'approved', 'approval_revoked', 'override_created', 'override_revoked']
 const PAGE_SIZE = 20
 
 function actionBadge(action: string, t: (k: string) => string) {
@@ -44,6 +44,8 @@ function actionBadge(action: string, t: (k: string) => string) {
       return <Badge variant="destructive">{t('quarantine.action.malware_blocked')}</Badge>
     case 'tamper_detected':
       return <Badge variant="destructive">{t('quarantine.action.tamper_detected')}</Badge>
+    case 'integrity_mismatch':
+      return <Badge variant="warning">{t('quarantine.action.integrity_mismatch')}</Badge>
     case 'served_eligible':
       return <Badge variant="warning">{t('quarantine.action.served_eligible')}</Badge>
     case 'bypassed':

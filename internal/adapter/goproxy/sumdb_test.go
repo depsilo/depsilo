@@ -420,7 +420,7 @@ func TestSumDBRevalidatesTheTreeHeadAndKeepsRecordsWithoutATamperAlert(t *testin
 	const tile = "/go/sumdb/sum.golang.org/tile/8/0/000"
 	mirror := newSumDBMirror(t)
 	engine, database, manager := newSumDBRelay(t, config.CacheConfig{MetadataTTL: ttl}, mirror)
-	manager.SetTamperRecorder(tamper.NewRecorder(database))
+	manager.SetTamperRecorder(tamper.NewRecorder(database, tamper.Options{Baselines: true}))
 
 	expect := func(when string, bodies map[string]string) {
 		t.Helper()

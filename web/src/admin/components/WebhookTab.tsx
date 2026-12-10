@@ -28,6 +28,7 @@ const WEBHOOK_EVENTS = [
   'quarantine_blocked',
   'malware_blocked',
   'tamper_detected',
+  'integrity_mismatch',
 ] as const
 
 function eventValues(events: string): string[] {

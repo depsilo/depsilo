@@ -69,10 +69,17 @@ const (
 	ActionMalwareBypassed = "malware_bypassed" // served under an unexpired operator override
 	ActionMalwareWarned   = "malware_warned"   // would have blocked, but observe mode served it
 
-	// Tamper detection (DIRECTION T1): an immutable artifact's
-	// re-fetched bytes did not match the first-seen SHA-256. Written
-	// by internal/tamper; shares the quarantine event stream.
+	// Tamper detection (DIRECTION T1): an immutable artifact fetched
+	// again after eviction or purge did not match its first-seen
+	// SHA-256. Written by internal/tamper; shares the quarantine event
+	// stream.
 	ActionTamperDetected = "tamper_detected"
+
+	// Integrity verification: downloaded bytes did not match a digest
+	// their key, protocol metadata or response declared, so they were
+	// delivered but not cached; or a stored object no longer matched the
+	// hash recorded when it was written. Written by internal/tamper.
+	ActionIntegrityMismatch = "integrity_mismatch"
 
 	// Freeze / golden snapshot: the request was refused because
 	// snapshot-only mode is active and the version is not pinned by

@@ -1,27 +1,35 @@
 package cache
 
-import "context"
+import (
+	"context"
 
-// TamperResult is what Verify returns to the manager. KnownMismatch is
-// the only load-bearing bit: true means "a baseline existed and the
-// re-fetched hash differs" — the manager must keep the first-seen bytes
-// and NOT overwrite storage. All other cases (first sight, match) are
-// KnownMismatch=false and the manager proceeds normally.
-type TamperResult struct {
-	KnownMismatch bool
+	"depsilo/internal/adapter/packagekey"
+)
+
+// Observation is the content fingerprint of an artifact the cache has just
+// fetched and stored. A fill is the only moment Depsilo fetches an immutable
+// entry: the first download, or a refill after eviction or a purge.
+type Observation struct {
+	Key       string
+	Ecosystem string
+	Package   string
+	Version   string
+	SHA256    string
+	Size      int64
+	// Mode says how a hash that differs from the first-seen one is treated:
+	// BaselineAlert raises a tamper alert, BaselineTrack follows it silently.
+	Mode packagekey.Baseline
+	// DeclaredMatch reports that the bytes matched a digest the key or the
+	// protocol metadata declared for them.
+	DeclaredMatch bool
 }
 
-// TamperRecorder is the optional contract the cache Manager consumes
-// for content-integrity tracking. The concrete implementation lives in
-// internal/tamper; defining the interface here keeps the cache package
-// free of any import edge to it (same pattern as SecurityScanner).
-//
-// Record establishes the first-seen baseline for an immutable artifact
-// (idempotent — a second call for a key that already has a baseline is
-// a no-op). Verify compares a re-fetched artifact's hash to the
-// baseline, records the audit event / fires the alert hook on mismatch,
-// and returns whether the manager must protect the first-seen bytes.
+// TamperRecorder is the optional first-seen hash ledger the cache Manager
+// feeds. The concrete implementation lives in internal/tamper; defining the
+// interface here keeps the cache package free of any import edge to it (same
+// pattern as SecurityScanner). Observe never refuses bytes: the fill has
+// already been verified against every declared digest, and a changed
+// artifact is cached and served while the alert names it.
 type TamperRecorder interface {
-	Record(ctx context.Context, key, ecosystem, pkg, version, sha256 string, size int64)
-	Verify(ctx context.Context, key, ecosystem, pkg, version, sha256 string, size int64, clientIP string) TamperResult
+	Observe(ctx context.Context, observation Observation)
 }

@@ -26,6 +26,7 @@ import (
 	"depsilo/internal/cascade"
 	"depsilo/internal/config"
 	"depsilo/internal/db"
+	"depsilo/internal/digest"
 	"depsilo/internal/distribution"
 	"depsilo/internal/identity"
 	"depsilo/internal/middleware"
@@ -490,16 +491,18 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	}
 
 	// Tamper detection (DIRECTION T1): first-seen SHA-256 of immutable
-	// artifacts. A background-refresh mismatch keeps cached bytes and
-	// alerts; an LRU miss can alert but cannot restore evicted bytes.
-	// Enabled by default; nil disables persistence, comparison, and alerts.
-	var tamperRecorder *tamper.Recorder
-	if cfg.SupplyChain.TamperDetection.IsEnabled() {
-		tamperRecorder = tamper.NewRecorder(database)
+	// artifacts, compared when one is fetched again after eviction or purge.
+	// Alert-only: the changed bytes are cached. Enabled by default; disabling
+	// it stops baselines and alerts. The same recorder always keeps the
+	// integrity events, because integrity verification has no switch.
+	tamperEnabled := cfg.SupplyChain.TamperDetection.IsEnabled()
+	tamperRecorder := tamper.NewRecorder(database, tamper.Options{Baselines: tamperEnabled})
+	if tamperEnabled {
 		cacheMgr.SetTamperRecorder(tamperRecorder)
 	} else {
 		zap.L().Info("tamper detection disabled by config")
 	}
+	cacheMgr.SetIntegrityRecorder(integrityMetricsBridge{ledger: tamperRecorder})
 
 	// Webhook notification engine
 	webhookNotifier := notify.New(database, background)
@@ -564,18 +567,36 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	// bridge: the tamper package never imports notify. Critical
 	// severity — a registry swapping bytes under a version is a
 	// compromise signal.
-	if tamperRecorder != nil {
-		tamperRecorder.SetOnTamper(func(ev db.QuarantineEvent) {
-			dispatchWebhook(notify.Event{
-				Type:      notify.EventTamperDetected,
-				Severity:  "critical",
-				Title:     fmt.Sprintf("Tamper: %s %s on %s changed upstream", ev.Package, ev.Version, ev.Ecosystem),
-				Message:   "An immutable artifact's upstream content changed under the same version. The first-seen bytes are being served; the new content was NOT cached.",
-				Detail:    ev.Reason,
-				Timestamp: ev.CreatedAt,
-			})
+	tamperRecorder.SetOnTamper(func(ev db.QuarantineEvent) {
+		dispatchWebhook(notify.Event{
+			Type:      notify.EventTamperDetected,
+			Severity:  "critical",
+			Title:     fmt.Sprintf("Tamper: %s %s on %s changed upstream", ev.Package, ev.Version, ev.Ecosystem),
+			Message:   "An immutable artifact fetched again after eviction or purge differs from its first-seen bytes. The changed bytes were cached; the first-seen hash stays the baseline.",
+			Detail:    ev.Reason,
+			Timestamp: ev.CreatedAt,
 		})
-	}
+	})
+	// Integrity → webhook bridge. Bytes that fail a digest their key,
+	// metadata or response declared are critical; a stored object that
+	// no longer matches its recorded hash is a warning (storage
+	// corruption, refilled automatically).
+	tamperRecorder.SetOnIntegrity(func(ev db.QuarantineEvent, mismatch cache.IntegrityMismatch) {
+		severity, title := "critical", fmt.Sprintf("Integrity: %s download did not match its declared digest", mismatch.AdapterType)
+		message := "The downloaded bytes were delivered to the client, which verifies them itself, but were not cached."
+		if mismatch.Source == digest.SourceStored {
+			severity, title = "warning", fmt.Sprintf("Integrity: a cached %s object was corrupt", mismatch.AdapterType)
+			message = "A stored object no longer matched the hash recorded when it was written. It was removed and will be fetched again."
+		}
+		dispatchWebhook(notify.Event{
+			Type:      notify.EventIntegrityMismatch,
+			Severity:  severity,
+			Title:     title,
+			Message:   message,
+			Detail:    ev.Reason,
+			Timestamp: ev.CreatedAt,
+		})
+	})
 
 	// Security scanner
 	secCfg := cfg.Security

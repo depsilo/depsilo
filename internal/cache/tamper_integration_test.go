@@ -10,107 +10,74 @@ import (
 	"testing"
 	"time"
 
-	"depsilo/internal/db"
+	"depsilo/internal/adapter/packagekey"
 )
 
-// fakeRecorder captures manager→recorder calls and lets a test force a
-// mismatch verdict. Record/Verify run from the manager's background
-// goroutines while tests poll the results from the test goroutine, so
-// access is guarded by mu (found via `go test -race`).
+// fakeRecorder captures the observations the manager hands the tamper
+// ledger. Observe runs on the manager's storage goroutine while tests poll
+// from the test goroutine, so access is guarded by mu.
 type fakeRecorder struct {
-	mu          sync.Mutex
-	recorded    []string // keys passed to Record
-	verified    []string // keys passed to Verify
-	forceMismat bool
+	mu           sync.Mutex
+	observations []Observation
 }
 
-func (f *fakeRecorder) Record(_ context.Context, key, _, _, _, _ string, _ int64) {
+func (f *fakeRecorder) Observe(_ context.Context, observation Observation) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.recorded = append(f.recorded, key)
+	f.observations = append(f.observations, observation)
 }
 
-func (f *fakeRecorder) Verify(_ context.Context, key, _, _, _, _ string, _ int64, _ string) TamperResult {
+func (f *fakeRecorder) observed() []Observation {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.verified = append(f.verified, key)
-	return TamperResult{KnownMismatch: f.forceMismat}
-}
-
-func (f *fakeRecorder) recordedKeys() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]string(nil), f.recorded...)
-}
-
-func (f *fakeRecorder) verifiedKeys() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]string(nil), f.verified...)
+	return append([]Observation(nil), f.observations...)
 }
 
 func newTamperTestManager(t *testing.T) (*Manager, *fakeRecorder) {
 	t.Helper()
-	d, err := db.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.AutoMigrate(d); err != nil {
-		t.Fatal(err)
-	}
-	// immutableThreshold = 1h; storage is the in-memory test double
-	// already used by cache tests.
-	m := NewManager(newMemStorage(), d, NewEventBus(), Options{})
+	m := NewManager(newMemStorage(), openStreamTestDB(t), NewEventBus(), Options{})
 	t.Cleanup(func() { closeTestManager(t, m) })
 	rec := &fakeRecorder{}
 	m.SetTamperRecorder(rec)
 	return m, rec
 }
 
-func TestManager_ImmutableMissVerifiesBaseline(t *testing.T) {
+// Every committed fill of an alerting artifact reaches the ledger with its
+// hash: the first download, and a refill after eviction or purge.
+func TestManagerImmutableFillObservesTheBaseline(t *testing.T) {
 	m, rec := newTamperTestManager(t)
-	// TTL >= threshold ⇒ immutable ⇒ Verify called on miss (adopts the
-	// baseline when none exists, alerts when an existing baseline — e.g.
-	// after LRU eviction — no longer matches).
-	res, err := m.Get(context.Background(), "pypi/files/x-1.0.0.tar.gz", "pypi",
-		func(context.Context) (io.ReadCloser, string, int64, string, error) {
-			return io.NopCloser(strings.NewReader("payload-A")), "application/gzip", -1, "mock", nil
-		})
-	if err != nil {
-		t.Fatal(err)
+	const key = "pypi/files/x-1.0.0.tar.gz"
+	if got := getBytes(t, m, key, constantFetch("payload-A")); string(got) != "payload-A" {
+		t.Fatal(string(got))
 	}
-	// The manager fans the upstream body out to the client via an
-	// unbuffered io.Pipe; the background storage-commit goroutine (which
-	// runs Verify) can't drain to EOF until the client side is consumed
-	// or closed. Close without reading, matching how a disconnecting
-	// client is handled elsewhere in this package.
-	_ = res.Reader.Close()
-	// Give the async storeAndCommit goroutine time to run.
-	waitFor(t, func() bool { return len(rec.verifiedKeys()) == 1 })
-	if keys := rec.verifiedKeys(); keys[0] != "pypi/files/x-1.0.0.tar.gz" {
-		t.Errorf("Verify key = %s", keys[0])
+	waitFor(t, func() bool { return len(rec.observed()) == 1 })
+	got := rec.observed()[0]
+	if got.Key != key || got.SHA256 != sha256Hex("payload-A") || got.Mode != packagekey.BaselineAlert || got.Size != 9 || got.DeclaredMatch {
+		t.Fatalf("observation = %+v", got)
 	}
 }
 
-func TestManager_MutableMissSkipsRecorder(t *testing.T) {
+// Metadata, digest-addressed metadata and relayed entries keep no baseline;
+// rebuildable artifacts are tracked.
+func TestManagerObservesOnlyKeysWithABaseline(t *testing.T) {
 	m, rec := newTamperTestManager(t)
-	// TTL < threshold ⇒ mutable metadata ⇒ recorder untouched.
-	res, err := m.Get(context.Background(), "pypi/simple/x/index.html", "pypi",
-		func(context.Context) (io.ReadCloser, string, int64, string, error) {
-			return io.NopCloser(strings.NewReader("<html>")), "text/html", -1, "mock", nil
-		})
-	if err != nil {
-		t.Fatal(err)
+	for _, entry := range []struct{ adapterType, key string }{
+		{"pypi", "pypi/simple/x/index.html"},
+		{"go", "go/sumdb/sum.golang.org/tile/8/0/000"},
+		{"relay", "relay-v1/artifact/" + strings.Repeat("0", 64)},
+	} {
+		result, err := m.Get(context.Background(), entry.key, entry.adapterType, constantFetch("content"))
+		_ = readResult(t, result, err)
+		waitForNoInflight(t, m)
 	}
-	_ = res.Reader.Close()
-	// The recorder must never be touched for a mutable key — neither
-	// Record nor Verify.
-	time.Sleep(200 * time.Millisecond)
-	if keys := rec.recordedKeys(); len(keys) != 0 {
-		t.Errorf("mutable key recorded: %v", keys)
+	if got := rec.observed(); len(got) != 0 {
+		t.Fatalf("keys without a baseline were observed: %+v", got)
 	}
-	if keys := rec.verifiedKeys(); len(keys) != 0 {
-		t.Errorf("mutable key verified: %v", keys)
+	result, err := m.Get(context.Background(), "composer/dist/acme/lib/0123.zip", "composer", constantFetch("zip"))
+	_ = readResult(t, result, err)
+	waitFor(t, func() bool { return len(rec.observed()) == 1 })
+	if got := rec.observed()[0]; got.Mode != packagekey.BaselineTrack {
+		t.Fatalf("composer dist observation = %+v, want tracked", got)
 	}
 }
 
@@ -157,58 +124,6 @@ func (s *memStorage) Stat(_ context.Context, key string) (*ObjectMeta, error) {
 }
 func (s *memStorage) List(_ context.Context, prefix string) ([]ObjectMeta, error) { return nil, nil }
 func (s *memStorage) TotalSize(_ context.Context) (int64, error)                  { return 0, nil }
-
-func TestManager_MetadataNotImmutableUnderBlobThreshold(t *testing.T) {
-	// Production default: threshold == ttl_blob (72h). Metadata is
-	// fetched with the shorter ttl_index, so it must classify MUTABLE
-	// and never reach the recorder (else legitimate metadata churn
-	// would false-alarm as tampering).
-	d, err := db.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.AutoMigrate(d); err != nil {
-		t.Fatal(err)
-	}
-	const ttlBlob = 72 * time.Hour
-	const ttlIndex = time.Hour // matches shipped config.example.toml
-	m := NewManager(newMemStorage(), d, NewEventBus(), Options{})
-	t.Cleanup(func() { closeTestManager(t, m) })
-	rec := &fakeRecorder{}
-	m.SetTamperRecorder(rec)
-
-	// A metadata fetch at ttl_index must NOT touch the recorder (neither
-	// Record nor Verify). Close the reader without draining it (matches
-	// TestManager_MutableMissSkipsRecorder) so the background
-	// storage-commit goroutine can reach EOF on the unbuffered
-	// client/storage pipes.
-	res, err := m.Get(context.Background(), "pypi/simple/x/index.html", "pypi",
-		func(context.Context) (io.ReadCloser, string, int64, string, error) {
-			return io.NopCloser(strings.NewReader("<html>")), "text/html", -1, "mock", nil
-		})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = res.Reader.Close()
-	time.Sleep(200 * time.Millisecond)
-	if keys := rec.recordedKeys(); len(keys) != 0 {
-		t.Errorf("metadata (ttl_index=%v) classified immutable under blob threshold %v: %v", ttlIndex, ttlBlob, keys)
-	}
-	if keys := rec.verifiedKeys(); len(keys) != 0 {
-		t.Errorf("metadata (ttl_index=%v) verified under blob threshold %v: %v", ttlIndex, ttlBlob, keys)
-	}
-
-	// A blob fetch at ttl_blob MUST reach the recorder (Verify on miss).
-	res, err = m.Get(context.Background(), "pypi/files/x-1.0.0.tar.gz", "pypi",
-		func(context.Context) (io.ReadCloser, string, int64, string, error) {
-			return io.NopCloser(strings.NewReader("blob")), "application/gzip", -1, "mock", nil
-		})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = res.Reader.Close()
-	waitFor(t, func() bool { return len(rec.verifiedKeys()) == 1 })
-}
 
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()

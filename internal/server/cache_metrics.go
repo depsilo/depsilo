@@ -35,3 +35,14 @@ func runCacheMetrics(ctx context.Context, manager *cache.Manager, interval time.
 		}
 	}
 }
+
+// integrityMetricsBridge counts every integrity mismatch in Prometheus and
+// hands it to the tamper ledger, which deduplicates events and webhooks.
+type integrityMetricsBridge struct {
+	ledger cache.IntegrityRecorder
+}
+
+func (bridge integrityMetricsBridge) RecordIntegrityMismatch(ctx context.Context, mismatch cache.IntegrityMismatch) {
+	api.M.ObserveIntegrityMismatch(mismatch.AdapterType, string(mismatch.Source))
+	bridge.ledger.RecordIntegrityMismatch(ctx, mismatch)
+}

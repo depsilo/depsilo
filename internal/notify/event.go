@@ -18,11 +18,16 @@ const (
 	// known malware, which is exactly the page-a-human moment. See
 	// docs/DIRECTION.md §Task 2.
 	EventMalwareBlocked = "malware_blocked"
-	// EventTamperDetected fires when an immutable artifact's upstream
-	// content changed under the same version. Severity critical — a
-	// registry silently swapping bytes is a supply-chain compromise
-	// signal. See docs/DIRECTION.md §T1 tamper detection.
+	// EventTamperDetected fires when an immutable artifact fetched again
+	// after eviction or purge differs from its first-seen bytes, once per
+	// new hash. Severity critical — a registry silently swapping bytes is a
+	// supply-chain compromise signal. See docs/DIRECTION.md §T1 tamper
+	// detection.
 	EventTamperDetected = "tamper_detected"
+	// EventIntegrityMismatch fires when downloaded bytes do not match the
+	// digest their key, metadata or response declared (critical), or when a
+	// stored object no longer matches its recorded hash (warning).
+	EventIntegrityMismatch = "integrity_mismatch"
 )
 
 // Event represents a notification-worthy occurrence in Depsilo.
