@@ -7,12 +7,13 @@ export const setupUpstreamDefaults = [
       {
         "name": "tuna",
         "url": "https://pypi.tuna.tsinghua.edu.cn",
-        "priority": 1
+        "priority": 10
       },
       {
         "name": "official",
         "url": "https://pypi.org",
-        "priority": 2
+        "priority": 10,
+        "official": true
       }
     ]
   },
@@ -22,12 +23,40 @@ export const setupUpstreamDefaults = [
       {
         "name": "tuna",
         "url": "https://mirrors.tuna.tsinghua.edu.cn",
-        "priority": 1
+        "priority": 10
       },
       {
         "name": "aliyun",
         "url": "https://mirrors.aliyun.com",
-        "priority": 2
+        "priority": 10
+      },
+      {
+        "name": "debian",
+        "url": "https://deb.debian.org",
+        "priority": 10,
+        "repos": [
+          "debian",
+          "debian-security"
+        ],
+        "official": true
+      },
+      {
+        "name": "ubuntu",
+        "url": "https://archive.ubuntu.com",
+        "priority": 10,
+        "repos": [
+          "ubuntu"
+        ],
+        "official": true
+      },
+      {
+        "name": "ubuntu-ports",
+        "url": "https://ports.ubuntu.com",
+        "priority": 10,
+        "repos": [
+          "ubuntu-ports"
+        ],
+        "official": true
       }
     ]
   },
@@ -37,12 +66,13 @@ export const setupUpstreamDefaults = [
       {
         "name": "npmmirror",
         "url": "https://registry.npmmirror.com",
-        "priority": 1
+        "priority": 10
       },
       {
         "name": "official",
         "url": "https://registry.npmjs.org",
-        "priority": 2
+        "priority": 10,
+        "official": true
       }
     ]
   },
@@ -52,12 +82,13 @@ export const setupUpstreamDefaults = [
       {
         "name": "goproxy-cn",
         "url": "https://goproxy.cn",
-        "priority": 1
+        "priority": 10
       },
       {
         "name": "official",
         "url": "https://proxy.golang.org",
-        "priority": 2
+        "priority": 10,
+        "official": true
       }
     ]
   },
@@ -67,12 +98,13 @@ export const setupUpstreamDefaults = [
       {
         "name": "rsproxy",
         "url": "https://rsproxy.cn/index/",
-        "priority": 1
+        "priority": 10
       },
       {
         "name": "crates-io",
         "url": "https://index.crates.io",
-        "priority": 2
+        "priority": 10,
+        "official": true
       }
     ]
   },
@@ -82,12 +114,13 @@ export const setupUpstreamDefaults = [
       {
         "name": "aliyun",
         "url": "https://maven.aliyun.com/repository/public",
-        "priority": 1
+        "priority": 10
       },
       {
         "name": "central",
         "url": "https://repo.maven.apache.org/maven2/",
-        "priority": 2
+        "priority": 10,
+        "official": true
       }
     ]
   },
@@ -97,12 +130,13 @@ export const setupUpstreamDefaults = [
       {
         "name": "tuna",
         "url": "https://mirrors.tuna.tsinghua.edu.cn/rubygems/",
-        "priority": 1
+        "priority": 10
       },
       {
         "name": "rubygems",
         "url": "https://rubygems.org",
-        "priority": 2
+        "priority": 10,
+        "official": true
       }
     ]
   },
@@ -112,12 +146,13 @@ export const setupUpstreamDefaults = [
       {
         "name": "aliyun",
         "url": "https://mirrors.aliyun.com/composer/",
-        "priority": 1
+        "priority": 10
       },
       {
         "name": "packagist",
         "url": "https://repo.packagist.org",
-        "priority": 2
+        "priority": 10,
+        "official": true
       }
     ]
   },
@@ -127,7 +162,8 @@ export const setupUpstreamDefaults = [
       {
         "name": "nuget",
         "url": "https://api.nuget.org",
-        "priority": 1
+        "priority": 10,
+        "official": true
       }
     ]
   },
@@ -137,12 +173,13 @@ export const setupUpstreamDefaults = [
       {
         "name": "tuna",
         "url": "https://mirrors.tuna.tsinghua.edu.cn/anaconda",
-        "priority": 1
+        "priority": 10
       },
       {
         "name": "official",
         "url": "https://repo.anaconda.com",
-        "priority": 2
+        "priority": 10,
+        "official": true
       }
     ]
   },
@@ -152,12 +189,13 @@ export const setupUpstreamDefaults = [
       {
         "name": "tuna",
         "url": "https://mirrors.tuna.tsinghua.edu.cn/CRAN",
-        "priority": 1
+        "priority": 10
       },
       {
         "name": "cloud-r",
         "url": "https://cloud.r-project.org",
-        "priority": 2
+        "priority": 10,
+        "official": true
       }
     ]
   },
@@ -167,27 +205,34 @@ export const setupUpstreamDefaults = [
       {
         "name": "tuna",
         "url": "https://mirrors.tuna.tsinghua.edu.cn/alpine",
-        "priority": 1
+        "priority": 10
       },
       {
         "name": "official",
         "url": "https://dl-cdn.alpinelinux.org/alpine",
-        "priority": 2
+        "priority": 10,
+        "official": true
       }
     ]
   },
   {
     "key": "helm",
+    "upstreams": []
+  },
+  {
+    "key": "huggingface",
     "upstreams": [
       {
-        "name": "azure-cn",
-        "url": "https://mirror.azure.cn/kubernetes/charts",
-        "priority": 1
+        "name": "hf-mirror",
+        "url": "https://hf-mirror.com",
+        "priority": 10
       },
       {
-        "name": "bitnami",
-        "url": "https://charts.bitnami.com/bitnami",
-        "priority": 2
+        "name": "official",
+        "url": "https://huggingface.co",
+        "priority": 10,
+        "forward_credentials": true,
+        "official": true
       }
     ]
   }

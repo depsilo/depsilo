@@ -11,35 +11,46 @@ package ecosystem
 // have a different configuration model.
 //
 // AvailableInSetup describes the ecosystems that the first-run wizard can
-// persist. Hugging Face is an advanced configuration option; Docker uses a
-// separate registries model that the current setup payload cannot express.
+// persist. Docker uses a separate registries model that the setup payload
+// cannot express; Admin enables it instead.
 // RuleEnforcement means request paths can be mapped to an unambiguous package
 // identity by the package-policy middleware.
+//
+// ProbePath is the HEAD target, relative to an Upstream URL, that active
+// health checks time. It is a real protocol path, so a mirror that redirects
+// or answers slowly for real requests is measured the way clients see it.
+// RepoScopedUpstreams means an Upstream may list the repositories (the first
+// path segment) it serves, as APT's Debian and Ubuntu sources do.
+// CredentialForwarding means an Upstream may be trusted with the credentials
+// that clients send (forward_credentials).
 type Definition struct {
-	Name              string
-	Route             string
-	StandardUpstreams bool
-	AvailableInSetup  bool
-	RuleEnforcement   bool
-	OSVName           string
-	MaliciousDataset  bool
+	Name                 string
+	Route                string
+	StandardUpstreams    bool
+	AvailableInSetup     bool
+	RuleEnforcement      bool
+	OSVName              string
+	MaliciousDataset     bool
+	ProbePath            string
+	RepoScopedUpstreams  bool
+	CredentialForwarding bool
 }
 
 var definitions = [...]Definition{
-	{Name: "pypi", Route: "/pypi", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "PyPI", MaliciousDataset: true},
-	{Name: "apt", Route: "/apt", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "Debian"},
-	{Name: "npm", Route: "/npm", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "npm", MaliciousDataset: true},
-	{Name: "go", Route: "/go", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "Go", MaliciousDataset: true},
-	{Name: "cargo", Route: "/crates", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "crates.io", MaliciousDataset: true},
-	{Name: "maven", Route: "/maven", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "Maven", MaliciousDataset: true},
-	{Name: "rubygems", Route: "/rubygems", StandardUpstreams: true, AvailableInSetup: true, OSVName: "RubyGems", MaliciousDataset: true},
-	{Name: "composer", Route: "/composer", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "Packagist", MaliciousDataset: true},
-	{Name: "nuget", Route: "/nuget", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "NuGet", MaliciousDataset: true},
-	{Name: "conda", Route: "/conda", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true},
-	{Name: "cran", Route: "/cran", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "CRAN"},
-	{Name: "alpine", Route: "/alpine", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true},
-	{Name: "helm", Route: "/helm", StandardUpstreams: true, AvailableInSetup: true},
-	{Name: "huggingface", Route: "/huggingface", StandardUpstreams: true},
+	{Name: "pypi", Route: "/pypi", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "PyPI", MaliciousDataset: true, ProbePath: "simple/pip/"},
+	{Name: "apt", Route: "/apt", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "Debian", ProbePath: "debian/dists/", RepoScopedUpstreams: true},
+	{Name: "npm", Route: "/npm", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "npm", MaliciousDataset: true, ProbePath: "npm"},
+	{Name: "go", Route: "/go", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "Go", MaliciousDataset: true, ProbePath: "golang.org/x/mod/@v/list"},
+	{Name: "cargo", Route: "/crates", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "crates.io", MaliciousDataset: true, ProbePath: "config.json"},
+	{Name: "maven", Route: "/maven", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "Maven", MaliciousDataset: true, ProbePath: "org/apache/maven/maven-core/maven-metadata.xml"},
+	{Name: "rubygems", Route: "/rubygems", StandardUpstreams: true, AvailableInSetup: true, OSVName: "RubyGems", MaliciousDataset: true, ProbePath: "info/rake"},
+	{Name: "composer", Route: "/composer", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "Packagist", MaliciousDataset: true, ProbePath: "packages.json"},
+	{Name: "nuget", Route: "/nuget", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "NuGet", MaliciousDataset: true, ProbePath: "v3/index.json"},
+	{Name: "conda", Route: "/conda", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, ProbePath: "pkgs/main/noarch/repodata.json"},
+	{Name: "cran", Route: "/cran", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "CRAN", ProbePath: "src/contrib/PACKAGES"},
+	{Name: "alpine", Route: "/alpine", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, ProbePath: "latest-stable/main/x86_64/APKINDEX.tar.gz"},
+	{Name: "helm", Route: "/helm", StandardUpstreams: true, AvailableInSetup: true, ProbePath: "index.yaml"},
+	{Name: "huggingface", Route: "/huggingface", StandardUpstreams: true, AvailableInSetup: true, ProbePath: "api/models/google-bert/bert-base-uncased", CredentialForwarding: true},
 	{Name: "docker", Route: "/v2"},
 }
 

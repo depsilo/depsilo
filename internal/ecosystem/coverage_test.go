@@ -156,3 +156,13 @@ via = "ghost"
 		}
 	}
 }
+
+// Active health checks time a real protocol path; an ecosystem without one
+// would probe its base URL, which several mirrors redirect or refuse.
+func TestEveryStandardEcosystemHasAProbePath(t *testing.T) {
+	for _, definition := range ecosystem.StandardUpstreamDefinitions() {
+		if definition.ProbePath == "" || strings.HasPrefix(definition.ProbePath, "/") {
+			t.Errorf("%s: ProbePath %q must be a relative protocol path (internal/ecosystem/catalog.go)", definition.Name, definition.ProbePath)
+		}
+	}
+}

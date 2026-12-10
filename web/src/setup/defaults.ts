@@ -29,6 +29,7 @@ const labels: Record<(typeof setupUpstreamDefaults)[number]['key'], string> = {
   cran: 'CRAN (R)',
   alpine: 'Alpine Linux (apk)',
   helm: 'Helm (Kubernetes)',
+  huggingface: 'Hugging Face',
 }
 
 export const ecosystemDefaults: EcosystemDefault[] = setupUpstreamDefaults.map(({ key, upstreams }) => ({

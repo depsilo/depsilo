@@ -24,7 +24,7 @@ func TestCatalogCapabilitiesAndStableOrder(t *testing.T) {
 
 	setup := []string{
 		"pypi", "apt", "npm", "go", "cargo", "maven", "rubygems",
-		"composer", "nuget", "conda", "cran", "alpine", "helm",
+		"composer", "nuget", "conda", "cran", "alpine", "helm", "huggingface",
 	}
 	if got := definitionNames(SetupDefinitions()); !reflect.DeepEqual(got, setup) {
 		t.Fatalf("setup ecosystems = %v, want %v", got, setup)
@@ -56,7 +56,8 @@ func TestCatalogDockerAndHuggingFaceUseDifferentCapabilities(t *testing.T) {
 	if !ok {
 		t.Fatal("huggingface is missing")
 	}
-	if !huggingFace.StandardUpstreams || huggingFace.AvailableInSetup || huggingFace.OSVName != "" || huggingFace.Route != "/huggingface" {
+	if !huggingFace.StandardUpstreams || !huggingFace.AvailableInSetup || !huggingFace.CredentialForwarding || huggingFace.RepoScopedUpstreams ||
+		huggingFace.OSVName != "" || huggingFace.Route != "/huggingface" {
 		t.Fatalf("unexpected huggingface capabilities: %#v", huggingFace)
 	}
 }
@@ -109,6 +110,17 @@ func TestCatalogDefinitionsHaveUniqueNamesRoutesAndValidCapabilities(t *testing.
 		}
 		if definition.MaliciousDataset && definition.OSVName == "" {
 			t.Fatalf("malicious dataset ecosystem %q has no OSV name", definition.Name)
+		}
+	}
+}
+
+func TestOnlyAPTScopesUpstreamsByRepositoryAndOnlyHuggingFaceForwardsCredentials(t *testing.T) {
+	for _, definition := range All() {
+		if definition.RepoScopedUpstreams != (definition.Name == "apt") {
+			t.Errorf("%s: RepoScopedUpstreams = %v", definition.Name, definition.RepoScopedUpstreams)
+		}
+		if definition.CredentialForwarding != (definition.Name == "huggingface") {
+			t.Errorf("%s: CredentialForwarding = %v", definition.Name, definition.CredentialForwarding)
 		}
 	}
 }
