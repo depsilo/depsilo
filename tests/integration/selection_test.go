@@ -234,6 +234,10 @@ func TestDistinctPrioritiesStayStrict(t *testing.T) {
 	slow.RegisterPyPI()
 	fast.RegisterPyPI()
 	slow.SetDelay(400 * time.Millisecond)
+	// A loopback probe can finish in under a millisecond, which the stats
+	// report as 0 ms, the same as never measured. A short delay keeps the
+	// fast member measurable and still far faster than the pinned one.
+	fast.SetDelay(20 * time.Millisecond)
 	nodeURL := startSelectionNode(t, pypiRows(
 		fmt.Sprintf("name = \"pinned\"\nurl = %q\npriority = 1\nprobe_interval = \"1s\"", slow.URL()),
 		fmt.Sprintf("name = \"fallback\"\nurl = %q\npriority = 2\nprobe_interval = \"1s\"", fast.URL()),
