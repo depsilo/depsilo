@@ -22,7 +22,8 @@ test('Go binary serves and executes its embedded production frontend', async ({ 
 
   // Machine routes never fall through to the SPA, even for a browser Accept
   // header: an unknown API route answers with the JSON error envelope that
-  // points at discover, and other machine prefixes with a plain-text 404.
+  // points at discover. The smoke config declares no Upstreams, so a package
+  // route answers 404 ECOSYSTEM_NOT_SERVED with how to turn it on.
   const missingApiRoute = await request.get('/api/v1/production-smoke-missing', {
     headers: { Accept: 'text/html' },
   })
@@ -34,7 +35,8 @@ test('Go binary serves and executes its embedded production frontend', async ({ 
     headers: { Accept: 'text/html' },
   })
   expect(missingPackageRoute.status()).toBe(404)
-  expect(missingPackageRoute.headers()['content-type']).toContain('text/plain')
+  expect(missingPackageRoute.headers()['content-type']).toContain('application/json')
+  expect((await missingPackageRoute.json()).code).toBe('ECOSYSTEM_NOT_SERVED')
 })
 
 test('project creation works through the embedded UI without a project limit', async ({ page, request }, testInfo) => {
