@@ -7,6 +7,10 @@ services:
     volumes:
       - depsilo-data:/root/.depsilo
     restart: unless-stopped
+    # Docker's "local" driver rotates the container log (five files of
+    # 20 MB); the default json-file driver keeps it forever.
+    logging:
+      driver: local
 
 volumes:
   depsilo-data:
