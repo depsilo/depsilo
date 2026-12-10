@@ -171,18 +171,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   still are. nuget.org search and autocomplete stay pointed at
   `azuresearch-*.nuget.org`; the old `/nuget/query` mapping reached a path
   api.nuget.org does not serve.
-- The known-malicious blocklist syncs each ecosystem on its own. A failed
-  download or parse (for example a mirror without Maven) keeps only that
-  ecosystem on its last good data and records the error; the others still
-  refresh. `GET /api/v1/admin/blocklist/status` adds per-ecosystem
-  `ecosystem_sync`, Admin separates failed ecosystems that kept data from those
-  with no data yet, and capability facts report each ecosystem's own freshness.
 - Upstreams with the same priority form a measured group instead of being
   tried in declared order; distinct priorities keep strict order.
 - Setup and config.example.toml write `builtin_upstreams = true` instead of
   copying Upstream lists, and config.example.toml is English only.
-- `[egress] upstream_proxy` also carries the OSV vulnerability scanner and the
-  blocklist sync, unless they set a proxy of their own.
 - The service status and `depsilo doctor` ignore unreachable standby
   Upstreams and fail only for an ecosystem without a healthy Upstream.
 - Admin Upstreams gain `repos`, `forward_credentials`, `builtin`, `official`
@@ -255,17 +247,59 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   LRU eviction, verifies the digests and answers a matching `If-None-Match` with
   `304` itself. `cascade.max_ttl` now bounds index entries only. A parent's
   relay traffic still shows only in its Prometheus counters.
+- The known-malicious blocklist downloads an ecosystem's data only when this
+  instance serves that ecosystem: the same served set that discover and stats
+  report, plus PyPI for extra indexes, and none in isolated mode. It does so the
+  first time one of its packages is requested, on any route including project
+  and extra-index routes, or on Admin Sync now. It streams only the MAL-
+  advisories of OSV's archive with resumable Range requests: about 197 MB for
+  npm, 12 MB for PyPI, 3.3 MB for RubyGems, under 0.6 MB for the other five, and
+  nothing for ecosystems that are unused or not served. It used to download
+  about 310 MB of archives at every start and every 6 hours. Until an
+  ecosystem's data has arrived, its packages are served unchecked.
+- After the import, each ecosystem checks OSV's change feed every
+  `supply_chain.blocklist.sync_interval` (default now 1h, minimum 15m) with
+  conditional ranged requests and fetches only the advisories that changed.
+  Advisory versions never move backwards. A weekly full check removes advisories
+  that left the dataset: each removal needs a 404, and a per-run cap holds the
+  rest until an Admin Full check. All eight ecosystems cost about 2.5 MB a day.
+- The blocklist sync and the OSV vulnerability scanner use the Upstream
+  connection guard (allow_fake_ip, private_ranges) and choose their proxy once
+  at startup. The order is their own key (supply_chain.blocklist.proxy or
+  security.proxy), then [egress] upstream_proxy (whose no_proxy and loopback
+  answers are final), then HTTPS_PROXY, HTTP_PROXY and NO_PROXY only while
+  upstream_proxy is unset, then a direct connection. An unusable environment
+  value is logged and ignored. supply_chain.blocklist.proxy, security.proxy,
+  mirror_url, osv_api_url and sync_interval are validated at startup, and a
+  proxy written without http:// gets the http:// form suggested.
+- The Admin Malware blocklist view shows each dataset ecosystem's state,
+  download progress, data time, last and next check, bytes, held deletions, and
+  a fix for its failure. It offers Sync now, per-ecosystem Download now and
+  Retry now, and a confirmed Full check. The startup summary gains a blocklist
+  line. The sync's bytes are reported there only: like the OSV scanner's
+  requests, they stay out of the Overview's upstream, background and saved
+  figures and the Prometheus upstream counters.
+- A PyPI legacy archive or RubyGems gem whose index cannot prove its identity is
+  checked under every reading of its filename. It is refused only for a
+  known-malicious reading (MALICIOUS_BLOCKED), a snapshot exclusion
+  (SNAPSHOT_BLOCKED), or a positive minimum release age for its ecosystem
+  (QUARANTINED).
+- GET /api/v1/admin/blocklist/status reports per-ecosystem objects (state,
+  layout, data times, bytes, progress, error_kind) with source, proxy and
+  proxy_source, instead of last_sync_at, last_success_at, last_error,
+  duration_ms, per_ecosystem, ecosystem_sync and next_sync_at. POST
+  /api/v1/admin/blocklist/sync accepts {ecosystem, full} and coalesces repeated
+  requests instead of answering 409 SYNC_RUNNING. It answers 409 OFFLINE in
+  isolated mode and 409 NOT_SERVED for an ecosystem the instance does not serve.
 
 ### Fixed
 - Writes no longer fail or get lost while another write to the database is in
-  progress. A transaction that read before it wrote could not wait for the
-  write lock: SQLite failed it at once, and only some paths retried for a few
+  progress. A transaction that read before it wrote could not wait for the write
+  lock: SQLite failed it at once, and only some paths retried for a few
   milliseconds. Audit records were lost (the audit logger dropped its whole
-  batch of up to 100 policy blocks), a finished blocklist sync could lose its
-  record, so the status reported no successful sync until the next run, by
-  default six hours later, and audit retention, dependency-set activation,
-  Upstream changes and dependency-usage evidence could fail. Every write
-  transaction now takes the write lock when it begins and waits for other
+  batch of up to 100 policy blocks), and audit retention, dependency-set
+  activation, Upstream changes and dependency-usage evidence could fail. Every
+  write transaction now takes the write lock when it begins and waits for other
   writers for up to the 5-second busy timeout; read-only snapshots, such as
   audit verification, take no lock.
 - A blocklist sync writes only the advisories that changed, a few hundred
@@ -350,6 +384,18 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 - Upstream bytes read after a client disconnected, by index refreshes (including
   manual ones from Admin) and by warmup no longer go missing from the traffic
   figures.
+- Restarts, including the restart after setup, no longer download the blocklist
+  again from the beginning. Setup completion no longer waits for a blocklist
+  download: about 0.06 s on a fresh instance, where the deployment guide warned
+  of up to about 45 seconds.
+- The blocklist sync now completes on slow links and behind buffering proxies.
+  Bounded Range requests with a 2-minute idle timeout replace the 10-minute
+  total timeout, within which syncs below about 3 Mbit/s could not finish.
+- An isolated instance can no longer start a blocklist download from Admin.
+- A security.proxy written without a scheme is no longer ignored silently: it
+  stops startup with the key named.
+- An unproven PyPI legacy archive or RubyGems gem is no longer refused merely
+  because the blocklist is enabled, including before any data was imported.
 
 ### Security
 - The embedded web interface uses react-router 8.5.3 and i18next 26.7.2,
