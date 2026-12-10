@@ -98,7 +98,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   the compiler cache and the dependency-set store) defaults to `data/` beside
   config.toml, wherever Depsilo starts. Before setup, when `DEPSILO_CONFIG`
   names a file that does not exist yet, first-run state goes beside that file
-  instead of under `~/.depsilo`.
+  instead of under `~/.depsilo`. Setup no longer writes a `[compile_cache]`
+  table: the compiler cache stays off with its store in
+  `data/compile-cache`, and adding the table to enable it no longer fails
+  with a duplicate-table error.
 - `GET /api/v1/stats` adds `ecosystems` (the package ecosystems whose routes
   answer from this instance), `service.offline`, and per Upstream
   `has_observations`, which stays `false` until a probe or a request has
@@ -191,7 +194,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   predates the schema baseline, was migrated by a newer release, or holds no
   Depsilo schema. The startup error for a database from before the baseline
   names the database file and points to the upgrade section of the deployment
-  guide.
+  guide. `depsilo reset-password` refuses such a database the same way instead
+  of advising a start that would fail.
 
 ### Security
 - The embedded web interface uses react-router 8.5.3 and i18next 26.7.2,
