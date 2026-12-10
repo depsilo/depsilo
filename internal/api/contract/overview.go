@@ -125,7 +125,8 @@ type DashboardTopPackage struct {
 
 // DashboardResponse answers GET /admin/dashboard. Prev is absent for the all
 // range, which has no previous period; CacheUsagePercent is absent when the
-// cache has no size quota.
+// cache has no size quota. PublicClients, like Usage and Upstreams, does not
+// depend on the range.
 type DashboardResponse struct {
 	Usage          DashboardUsage       `json:"usage"`
 	Range          DashboardRangeSpan   `json:"range"`
@@ -141,7 +142,8 @@ type DashboardResponse struct {
 	CacheUsagePercent *float64                         `json:"cache_usage_percent,omitempty"`
 	// CacheLRUThresholdPercent is the usage at which LRU cleanup evicts down
 	// to its target. A healthy cache sits just below it.
-	CacheLRUThresholdPercent int `json:"cache_lru_threshold_percent"`
+	CacheLRUThresholdPercent int           `json:"cache_lru_threshold_percent"`
+	PublicClients            PublicClients `json:"public_clients"`
 }
 
 // DashboardTrendPoint is one bucket of the Overview trend. Bucket is unix

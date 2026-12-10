@@ -13,6 +13,7 @@ import (
 	"depsilo/internal/accesslog"
 	"depsilo/internal/api/contract"
 	"depsilo/internal/db"
+	"depsilo/internal/exposure"
 	"depsilo/internal/upstream"
 )
 
@@ -27,6 +28,7 @@ type DashboardHandler struct {
 	lruThresholdPercent int
 	now                 func() time.Time
 	usage               accesslog.UsageReader
+	publicClients       *exposure.Monitor
 }
 
 func NewDashboardHandler(database *gorm.DB, pools map[string]*upstream.Pool, ecosystems []string, useRollup bool, maxBytes int64, lruThresholdPercent int, usageReaders ...accesslog.UsageReader) *DashboardHandler {
@@ -44,6 +46,12 @@ func NewDashboardHandler(database *gorm.DB, pools map[string]*upstream.Pool, eco
 		handler.usage = usageReaders[0]
 	}
 	return handler
+}
+
+// SetPublicClients adds the record of clients from public networks, and its
+// acknowledgement, to the dashboard. Without it the record is empty.
+func (h *DashboardHandler) SetPublicClients(monitor *exposure.Monitor) {
+	h.publicClients = monitor
 }
 
 func (h *DashboardHandler) GetDashboard(c *gin.Context) {
@@ -299,6 +307,12 @@ func (h *DashboardHandler) GetDashboard(c *gin.Context) {
 		percent := float64(totalSize) / float64(h.maxBytes) * 100
 		response.CacheUsagePercent = &percent
 	}
+	publicClients, err := h.publicClients.Report(ctx)
+	if err != nil {
+		dashboardDatabaseError(c, err)
+		return
+	}
+	response.PublicClients = publicClientsContract(publicClients)
 
 	c.JSON(http.StatusOK, response)
 }

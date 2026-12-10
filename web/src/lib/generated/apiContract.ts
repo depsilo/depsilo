@@ -1438,7 +1438,8 @@ export interface DashboardTopPackage {
 /**
  * DashboardResponse answers GET /admin/dashboard. Prev is absent for the all
  * range, which has no previous period; CacheUsagePercent is absent when the
- * cache has no size quota.
+ * cache has no size quota. PublicClients, like Usage and Upstreams, does not
+ * depend on the range.
  */
 export interface DashboardResponse {
   usage: DashboardUsage;
@@ -1460,6 +1461,7 @@ export interface DashboardResponse {
    * to its target. A healthy cache sits just below it.
    */
   cache_lru_threshold_percent: number /* int */;
+  public_clients: PublicClients;
 }
 /**
  * DashboardTrendPoint is one bucket of the Overview trend. Bucket is unix
@@ -2345,6 +2347,64 @@ export interface DiscoverResponse {
   service: string;
   setup_required: boolean;
   version: string;
+}
+
+//////////
+// source: public_clients.go
+
+/**
+ * PublicClientRoute is a kind of route a client from a public network asked
+ * for: a package route; the Portal and its files; another API route, the MCP
+ * endpoint or metrics; or Admin, its pages, its API and sign-in. The liveness
+ * and readiness probes do not count.
+ */
+export const PublicClientRoutePackage = "package";
+export const PublicClientRoutePortal = "portal";
+export const PublicClientRouteAPI = "api";
+export const PublicClientRouteAdmin = "admin";
+export type PublicClientRoute = typeof PublicClientRoutePackage | typeof PublicClientRoutePortal | typeof PublicClientRouteAPI | typeof PublicClientRouteAdmin;
+/**
+ * PublicClientNetwork is one public network, an IPv4 /24 or an IPv6 /48, that
+ * requests came from since the service started. A client address is never
+ * reported.
+ */
+export interface PublicClientNetwork {
+  network: string;
+  first_seen_at: string;
+  last_seen_at: string;
+  requests: number /* int64 */;
+  routes: PublicClientRoute[];
+}
+/**
+ * PublicClientOther sums the requests from public networks beyond the ones
+ * listed.
+ */
+export interface PublicClientOther {
+  first_seen_at: string;
+  last_seen_at: string;
+  requests: number /* int64 */;
+  routes: PublicClientRoute[];
+}
+/**
+ * PublicClientAcknowledgement records that an administrator accepted that
+ * the instance is reachable from public networks. By is the administrator's
+ * user name at the time.
+ */
+export interface PublicClientAcknowledgement {
+  by: string;
+  at: string;
+}
+/**
+ * PublicClients is the public_clients field of GET /admin/dashboard, and it
+ * answers GET /admin/public-clients and the POST and DELETE of
+ * /admin/public-clients/acknowledgement. Networks lists at most 32 networks,
+ * most recently seen first; the record lives in the running process and
+ * starts empty at every start. The acknowledgement is durable.
+ */
+export interface PublicClients {
+  networks: PublicClientNetwork[];
+  other: PublicClientOther | null;
+  acknowledgement: PublicClientAcknowledgement | null;
 }
 
 //////////

@@ -19,6 +19,7 @@ import (
 	"depsilo/internal/compilecache"
 	"depsilo/internal/config"
 	"depsilo/internal/distribution"
+	"depsilo/internal/exposure"
 	"depsilo/internal/identity"
 	"depsilo/internal/middleware"
 	"depsilo/internal/notify"
@@ -105,6 +106,10 @@ type Deps struct {
 	DependencyUsage accesslog.UsageReader
 	// Runtime is the shared process/storage sampler owned by the server.
 	Runtime *sysmetrics.Sampler
+	// PublicClients records the clients that reach this instance from public
+	// networks; its middleware runs on every route. Nil in isolated tests,
+	// where the record stays empty.
+	PublicClients *exposure.Monitor
 
 	// CacheMaxBytes is the package cache size of this run, automatic or
 	// fixed; CacheSizeAutomatic says which. Zero falls back to the fixed
@@ -285,6 +290,7 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 
 	// Dashboard
 	dashHandler := admin.NewDashboardHandler(deps.DB, deps.Pools, deps.Ecosystems, deps.Config.AccessLog.RollupEnabled, deps.cacheMaxBytes(), deps.Config.Cache.LRUThreshold, deps.DependencyUsage)
+	dashHandler.SetPublicClients(deps.PublicClients)
 	adminRead.GET("/dashboard", dashHandler.GetDashboard)
 	adminRead.GET("/dashboard/recent-downloads", dashHandler.GetRecentDownloads)
 	adminRead.GET("/dashboard/trends", dashHandler.GetTrends)
@@ -305,6 +311,14 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	// reads its last-known status and never forces a database refresh.
 	policyHandler := admin.NewPolicyHandler(deps.PolicyStatusProvider)
 	adminRead.GET("/policy/status", policyHandler.Status)
+
+	// Clients from public networks: the record of the running process, which
+	// the dashboard reports too, and an administrator's durable, audited
+	// acknowledgement that the exposure is intended.
+	publicClientsHandler := admin.NewPublicClientsHandler(deps.PublicClients)
+	adminRead.GET("/public-clients", publicClientsHandler.Get)
+	adminWrite.POST("/public-clients/acknowledgement", publicClientsHandler.Acknowledge)
+	adminWrite.DELETE("/public-clients/acknowledgement", publicClientsHandler.Withdraw)
 
 	// Bandwidth report
 	bandwidthHandler := admin.NewBandwidthHandler(deps.DB, deps.Config.AccessLog.RollupEnabled)

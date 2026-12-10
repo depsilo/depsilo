@@ -28,6 +28,7 @@ import (
 	"depsilo/internal/db"
 	"depsilo/internal/digest"
 	"depsilo/internal/distribution"
+	"depsilo/internal/exposure"
 	"depsilo/internal/identity"
 	"depsilo/internal/middleware"
 	"depsilo/internal/notify"
@@ -710,9 +711,15 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		}
 		extraPackageRuleRoutes = append(extraPackageRuleRoutes, descriptor)
 	}
+	// Package routes and the Portal answer without sign-in, so a client from a
+	// public network means the instance is an open mirror. The monitor only
+	// notices it: it logs the first such client and tells Admin, and never
+	// refuses a request.
+	publicClients := exposure.NewMonitor(database)
 	r.Use(middleware.Recovery())
 	r.Use(middleware.RequestID())
 	r.Use(middleware.Logger())
+	r.Use(publicClients.Middleware())
 	r.Use(rules.Middleware(rulesEngine, extraPackageRuleRoutes...))
 	r.Use(middleware.ProjectTokenMiddleware(database))
 
@@ -784,6 +791,7 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		TrafficMeter:               trafficMeter,
 		DependencyUsage:            usageReader,
 		Runtime:                    resourceSampler,
+		PublicClients:              publicClients,
 	})
 
 	// Project-scoped proxy routes (/p/:slug/...) share Registry-owned Pools
