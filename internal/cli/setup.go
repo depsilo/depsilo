@@ -92,17 +92,37 @@ func runSetup(args []string) int {
 	// intentionally has no effect: token retrieval belongs to local state,
 	// and a different remote instance cannot validate that state's lifecycle.
 	statusURL := strings.TrimSuffix(daemonReadinessURL(cfg.Server.Host, cfg.Server.Port), "/ready") + "/api/v1/setup/status"
-	if err := checkSetupTokenStatus(statusURL); err != nil {
+	if err := checkSetupPending(statusURL); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		return 1
 	}
 	token, err := config.ReadBootstrapToken(cfg.ConfigPath)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "Error: cannot read the current bootstrap token; run this command as the service user with the same configuration, or restart Depsilo to publish it")
+		fmt.Fprintf(os.Stderr, "Error: %v\n", bootstrapTokenReadError(statusURL, cfg.ConfigPath, err))
 		return 1
 	}
 	fmt.Fprintln(os.Stdout, token)
 	return 0
+}
+
+// bootstrapTokenReadError explains why the token of an instance that still
+// needs setup could not be read. The server publishes its token, generated or
+// set through DEPSILO_BOOTSTRAP_TOKEN, before it serves, so a missing file
+// means that this command resolved another state directory than the
+// instance: another user, HOME or configuration.
+func bootstrapTokenReadError(statusURL, configPath string, err error) error {
+	path, pathErr := config.BootstrapTokenPath(configPath)
+	if pathErr != nil {
+		path = "data/secrets/bootstrap.token"
+	}
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return fmt.Errorf("the Depsilo at %s still needs setup, but no bootstrap token was found at %s; run this command as the user Depsilo runs as, with its configuration (--config PATH or DEPSILO_CONFIG), or restart Depsilo to publish the token again", statusURL, path)
+	case errors.Is(err, os.ErrPermission):
+		return fmt.Errorf("cannot read the bootstrap token at %s: permission denied; run this command as the user Depsilo runs as", path)
+	default:
+		return fmt.Errorf("cannot read the current bootstrap token at %s; run this command as the user Depsilo runs as, with its configuration, or restart Depsilo to publish the token again", path)
+	}
 }
 
 func printSetupHelp(w io.Writer) {
@@ -128,7 +148,14 @@ In Docker Compose: docker compose exec depsilo depsilo setup token
 The token is not the JWT signing key and is unavailable after setup completes.`)
 }
 
-func checkSetupTokenStatus(statusURL string) error {
+// checkSetupPending asks the running instance whether initial setup is still
+// pending, so that a token file a stopped or configured instance left behind
+// is never printed. The answer's token_required is not consulted: it is
+// about this request only, and the instance may let a request like it, from
+// loopback, complete setup without the token, while a browser that comes
+// through a container's published port or from another machine still needs
+// the token this command prints.
+func checkSetupPending(statusURL string) error {
 	client := newDaemonReadinessClient()
 	// Do not attach a stored administrator credential, follow a redirect, or
 	// echo an untrusted response body into a terminal that will display a secret.
@@ -142,18 +169,14 @@ func checkSetupTokenStatus(statusURL string) error {
 		return fmt.Errorf("local Depsilo setup status returned HTTP %d; no token was read", response.StatusCode)
 	}
 	var status struct {
-		NeedsSetup    *bool `json:"needs_setup"`
-		TokenRequired *bool `json:"token_required"`
+		NeedsSetup *bool `json:"needs_setup"`
 	}
 	decoder := json.NewDecoder(io.LimitReader(response.Body, 4096))
-	if err := decoder.Decode(&status); err != nil || status.NeedsSetup == nil || status.TokenRequired == nil {
+	if err := decoder.Decode(&status); err != nil || status.NeedsSetup == nil {
 		return errors.New("local Depsilo returned an invalid setup status; no token was read")
 	}
 	if !*status.NeedsSetup {
-		return fmt.Errorf("initial setup is already complete on the Depsilo at %s; no bootstrap token is available (use --port and --host to ask a different local listener)", statusURL)
-	}
-	if !*status.TokenRequired {
-		return errors.New("the running instance does not require a bootstrap token")
+		return fmt.Errorf("initial setup is already complete on the Depsilo at %s, so it has no bootstrap token; sign in to Admin instead (use --port and --host to ask a different local listener)", statusURL)
 	}
 	return nil
 }

@@ -220,6 +220,17 @@ if ! grep -q '/api/v1/setup/complete' <<<"$smoke_step" ||
     echo "release smoke must complete setup and prove container backup/restore" >&2
     exit 1
 fi
+exec_token_check='test "$(docker exec "$container_id" depsilo setup token)" = "$bootstrap_token"'
+if ! grep -Fq "$exec_token_check" <<<"$smoke_step"; then
+    echo "release smoke must prove that docker exec ... depsilo setup token prints the logged bootstrap token" >&2
+    exit 1
+fi
+exec_token_line=$(grep -n -m1 -F "$exec_token_check" <<<"$smoke_step" | cut -d: -f1)
+setup_request_line=$(grep -n -m1 '/api/v1/setup/complete' <<<"$smoke_step" | cut -d: -f1)
+if [ "$exec_token_line" -ge "$setup_request_line" ]; then
+    echo "release smoke must read the bootstrap token with docker exec before setup completes" >&2
+    exit 1
+fi
 if grep -q 'release-smoke.toml\|DEPSILO_CONFIG=/app/config.toml' <<<"$smoke_step"; then
     echo "release smoke must not bypass image defaults with a prepared config" >&2
     exit 1

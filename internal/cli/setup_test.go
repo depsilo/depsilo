@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -9,12 +10,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	"depsilo/internal/api"
 	"depsilo/internal/config"
+	"github.com/gin-gonic/gin"
 )
 
 const setupTestToken = "private-bootstrap-token-0123456789abcdef0123456789"
@@ -102,12 +107,12 @@ func TestSetupTokenCLIRejectsStaleOrUnavailableToken(t *testing.T) {
 	}{
 		{"completed", http.StatusOK, `{"needs_setup":false,"token_required":false}`, false, "already complete"},
 		{"completed-without-file", http.StatusOK, `{"needs_setup":false,"token_required":false}`, true, "already complete"},
-		{"token-not-required", http.StatusOK, `{"needs_setup":true,"token_required":false}`, false, "does not require"},
+		{"restart-pending", http.StatusOK, `{"needs_setup":false,"token_required":false,"restart_pending":true}`, false, "already complete"},
 		{"unreachable", 0, "", false, "cannot contact"},
 		{"unavailable", http.StatusServiceUnavailable, setupTestToken, false, "HTTP 503"},
 		{"invalid-status", http.StatusOK, setupTestToken, false, "invalid setup status"},
 		{"missing-status-fields", http.StatusOK, `{}`, false, "invalid setup status"},
-		{"missing-file", http.StatusOK, `{"needs_setup":true,"token_required":true}`, true, "cannot read the current bootstrap token"},
+		{"missing-file", http.StatusOK, `{"needs_setup":true,"token_required":true}`, true, "still needs setup, but no bootstrap token was found at"},
 		{"redirect", http.StatusFound, setupTestToken, false, "HTTP 302"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -148,7 +153,171 @@ func TestSetupTokenCLIRejectsStaleOrUnavailableToken(t *testing.T) {
 			if test.wantError == "already complete" && !strings.Contains(stderr, probed) {
 				t.Fatalf("the already-complete error does not name the probed URL %s: %q", probed, stderr)
 			}
+			// A missing file usually means another user, HOME or
+			// configuration, so the error names the file it looked for.
+			tokenPath, err := config.BootstrapTokenPath(configPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if test.name == "missing-file" && !strings.Contains(stderr, tokenPath) {
+				t.Fatalf("the missing-token error does not name %s: %q", tokenPath, stderr)
+			}
 		})
+	}
+}
+
+// A user other than the service user cannot open the private token
+// directory; the error says so and names the file, not a generic failure.
+func TestSetupTokenCLIExplainsATokenItMayNotRead(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs POSIX permissions that bind the current user")
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"needs_setup":true,"token_required":true}`)
+	}))
+	defer server.Close()
+	root := t.TempDir()
+	configPath := filepath.Join(root, "config.toml")
+	writeSetupCLIConfig(t, configPath, setupServerPort(t, server))
+	tokenPath := writeSetupCLIToken(t, configPath)
+	if err := os.Chmod(filepath.Dir(tokenPath), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Dir(tokenPath), 0o700) })
+
+	stdout, stderr, err := runSetupCLI(t, root, nil, "setup", "token", "--config", configPath)
+	if err == nil || stdout != "" || !strings.Contains(stderr, "permission denied") || !strings.Contains(stderr, tokenPath) {
+		t.Fatalf("setup token did not explain the unreadable token: error=%v, stdout length=%d, stderr=%q", err, len(stdout), stderr)
+	}
+}
+
+// The command asks the instance over loopback, and the setup handler lets a
+// direct loopback request complete setup without a generated token: it then
+// answers token_required false to the command itself. A browser that comes
+// through a container's published port still needs the token, so the
+// command prints it whenever setup is pending, whatever token_required says.
+// The handler here is the real one, not a stub.
+func TestSetupTokenCLIPrintsThePendingTokenTheSetupHandlerWaivesForLoopback(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, test := range []struct {
+		name          string
+		configured    bool
+		generated     bool
+		tokenRequired bool
+		wantError     string
+	}{
+		{name: "generated token", generated: true, tokenRequired: false},
+		{name: "token set through DEPSILO_BOOTSTRAP_TOKEN", generated: false, tokenRequired: true},
+		{name: "setup complete", configured: true, wantError: "already complete"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			configPath := filepath.Join(root, "instance", "config.toml")
+			instance := &config.Config{
+				IsDefault:               !test.configured,
+				ConfigPath:              configPath,
+				BootstrapToken:          setupTestToken,
+				BootstrapTokenGenerated: test.generated,
+			}
+			// The server publishes the file before it serves; a configured
+			// instance has removed it, so a file left here is stale.
+			if err := config.WriteBootstrapToken(configPath, setupTestToken); err != nil {
+				t.Fatal(err)
+			}
+			router := gin.New()
+			router.GET("/api/v1/setup/status", api.NewSetupHandler(instance, nil).Status)
+			server := httptest.NewServer(router)
+			defer server.Close()
+			writeSetupCLIConfig(t, configPath, setupServerPort(t, server))
+
+			if test.configured {
+				assertSetupStatus(t, server.URL, false, false)
+			} else {
+				assertSetupStatus(t, server.URL, true, test.tokenRequired)
+			}
+			stdout, stderr, err := runSetupCLI(t, root, nil, "setup", "token", "--config", configPath)
+			if test.wantError != "" {
+				if err == nil || stdout != "" || !strings.Contains(stderr, test.wantError) || strings.Contains(stderr, setupTestToken) {
+					t.Fatalf("setup token did not refuse safely: error=%v, stdout length=%d, stderr=%q", err, len(stdout), stderr)
+				}
+				return
+			}
+			if err != nil || stdout != setupTestToken+"\n" || stderr != "" {
+				t.Fatalf("setup token did not print the pending token: error=%v, stdout length=%d, stderr=%q", err, len(stdout), stderr)
+			}
+		})
+	}
+}
+
+// The official image runs "docker exec <container> depsilo setup token" with
+// the server's own user, HOME and listener environment, and a binary install
+// runs the bare command beside "depsilo serve". Both find the token the
+// running server published and generated at start.
+func TestSetupTokenCLIPrintsTheTokenOfARunningServer(t *testing.T) {
+	home := t.TempDir()
+	port := availablePort(t)
+	logPath := filepath.Join(t.TempDir(), "serve.log")
+	logFile, err := os.Create(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer logFile.Close()
+	serve := exec.Command(os.Args[0], "-test.run=^TestCLIHelperProcess$", "--", "serve")
+	for _, value := range os.Environ() {
+		if !strings.HasPrefix(value, "DEPSILO_") && !strings.HasPrefix(value, cliHelperEnv+"=") {
+			serve.Env = append(serve.Env, value)
+		}
+	}
+	listener := []string{"DEPSILO_SERVER_HOST=127.0.0.1", "DEPSILO_SERVER_PORT=" + strconv.Itoa(port)}
+	serve.Env = append(serve.Env, cliHelperEnv+"=1", "HOME="+home, "USERPROFILE="+home)
+	serve.Env = append(serve.Env, listener...)
+	serve.Stdout, serve.Stderr = logFile, logFile
+	if err := serve.Start(); err != nil {
+		t.Fatalf("start serve helper: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- serve.Wait() }()
+	defer func() {
+		_ = serve.Process.Kill()
+		<-done
+	}()
+	baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
+	waitForCLIReady(t, baseURL+"/ready", done)
+
+	// The command's own request is one the server waives the token for.
+	assertSetupStatus(t, baseURL, true, false)
+	output, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	match := regexp.MustCompile(`Bootstrap token: (\S+)`).FindSubmatch(output)
+	if match == nil {
+		t.Fatalf("the startup summary shows no generated bootstrap token:\n%s", output)
+	}
+	stdout, stderr, err := runSetupCLI(t, home, listener, "setup", "token")
+	if err != nil || stdout != string(match[1])+"\n" || stderr != "" {
+		t.Fatalf("setup token did not print the running server's token: error=%v, stdout length=%d, stderr=%q", err, len(stdout), stderr)
+	}
+}
+
+// assertSetupStatus checks what the instance at baseURL answers to a request
+// like the command's own: a plain GET from loopback without browser headers.
+func assertSetupStatus(t *testing.T, baseURL string, needsSetup, tokenRequired bool) {
+	t.Helper()
+	response, err := http.Get(baseURL + "/api/v1/setup/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var status struct {
+		NeedsSetup    bool `json:"needs_setup"`
+		TokenRequired bool `json:"token_required"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status.NeedsSetup != needsSetup || status.TokenRequired != tokenRequired {
+		t.Fatalf("setup status = %+v, want needs_setup %v and token_required %v", status, needsSetup, tokenRequired)
 	}
 }
 

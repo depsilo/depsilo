@@ -461,6 +461,11 @@ jobs:
             | grep -Eo 'Bootstrap token: [A-Za-z0-9_-]{24,}' \
             | tail -1 | awk '{print $3}')"
           [[ "$bootstrap_token" =~ ^[A-Za-z0-9_-]{24,}$ ]]
+          # The README, the startup summary and the setup page name this
+          # command. Inside the container it asks the instance over loopback,
+          # a request that needs no token itself, and must still print the
+          # token that a browser coming through the published port needs.
+          test "$(docker exec "$container_id" depsilo setup token)" = "$bootstrap_token"
           setup_payload="$(jq -nc '{
             server: {port: 23333},
             storage: {path: "/root/.depsilo/data/cache"},
