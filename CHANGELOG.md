@@ -95,6 +95,31 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   `base_created_at`, `anchors.pruned`) and `depsilo audit verify` show how far
   history was pruned, and checkpoints before the base count as pruned, not
   broken.
+- Integrity verification, with no switch: every download Depsilo caches is
+  checked against the digests that the cache key, the request's metadata (npm
+  `integrity`/`shasum`, PyPI file hashes, resolved Cargo and RubyGems checksums,
+  a cascade child's digests) or the response (Hugging Face `X-Linked-Etag`)
+  declare, whichever group member served it. A mismatch is delivered to the
+  client but never cached, and raises an `integrity_mismatch` event, a critical
+  webhook and `depsilo_cache_integrity_failures_total`. Cache hits are checked
+  against the stored SHA-256, and a corrupt object is fetched again.
+- Package purge: `depsilo flush <ecosystem> <package>`, `POST
+  /api/v1/admin/cache/packages/purge` and a confirmed "Purge package" action on
+  the Admin cache page remove every cached object recorded under one package.
+  Indexes the cache records without a package name, such as Maven
+  `maven-metadata.xml` and Cargo index files, are not purged; they revalidate
+  within `cache.metadata_ttl`. A cascade child then asks its parent to
+  revalidate the purged files for a day.
+- Background upstream traffic (index refreshes, including manual ones from
+  Admin, warmup, and downloads finished after a client left) is counted:
+  Overview `background_upstream_*` and `saved_bytes` fields, rollup columns, and
+  the Prometheus subsets `depsilo_upstream_background_response_bytes_total` and
+  `depsilo_upstream_background_exchanges_total`. Health probes, including the
+  measured groups' `HEAD` probes, stay out of every traffic figure.
+- The Admin cache list shows each object's freshness ("Never expires", or when
+  it is rechecked). The API reports `freshness` and `content_sha256`, the cache
+  distribution reports `lru_threshold_percent`, and the dashboard reports
+  `cache_lru_threshold_percent`.
 
 ### Changed
 - SQLite connections begin write transactions with `BEGIN IMMEDIATE`
@@ -191,6 +216,45 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   `server.log_level = "debug"` to see each one; Admin's access log records
   every request) and a server error as a warning. `compose.yaml` uses Docker's
   `local` log driver, which rotates the container log.
+- Cached artifacts (versioned, content-addressed and commit-pinned files) no
+  longer expire or download again in the background. They stay until LRU
+  cleanup, a purge or a delete in Admin removes them, and they are served
+  without contacting an upstream, even when every upstream is down. Each
+  artifact crosses the upstream link once per instance (once per cascade mesh)
+  until it is evicted.
+- Expired metadata is revalidated with a conditional request (`If-None-Match` /
+  `If-Modified-Since`) after `cache.metadata_ttl` (5 minutes by default), so an
+  unchanged index costs one `304` whichever member of a measured group answers.
+  Files that change in place are now revalidated as metadata instead of being
+  frozen: APT Translation, Contents and dep11 indexes, `maven-metadata.xml`
+  checksum sidecars, Maven `.meta`/`.index` files, Go branch and revision
+  queries, and Alpine release files.
+- Cache cleanup is LRU-only. Every pass first applies
+  `[cache.ecosystem_share_percent]`: an ecosystem that reaches the
+  `cache.lru_threshold` percentage of its share gives up its own least recently
+  used files down to the cleanup target percentage of it, at any total usage.
+  The periodic pass then evicts down to the cleanup target once usage reaches
+  `cache.lru_threshold`. `depsilo flush` and the Admin cleanup dialog evict down
+  to the target at any usage, and `depsilo flush` reports what it freed. A cache
+  between 80% and 90% of its automatic or fixed size is normal: `depsilo
+  doctor`, the Overview and Attention warn only when usage passes
+  `cache.lru_threshold` by more than five points, and `doctor` fails at 100%.
+- The Overview's "Traffic saved" tile shows client downloads minus every
+  upstream byte (background reads included), never below zero, instead of
+  cache-hit bytes. It is empty while origin metering does not cover the whole
+  period. The origin tile names its background part, and the bandwidth report's
+  savings rate is net.
+- Tamper detection compares a refill after eviction or purge with the first-seen
+  SHA-256 and raises one alert per new hash; the new bytes are served and
+  cached. Composer dists, CRAN binaries and Maven checksum sidecars, which
+  mirrors rebuild, are tracked without alerts.
+  `supply_chain.tamper_detection.enabled` now controls only the ledger and the
+  alerts.
+- Cascade: a child sends artifacts without a TTL, plus up to four expected
+  digests (`X-Depsilo-Relay-Digest`). The parent keeps relayed artifacts until
+  LRU eviction, verifies the digests and answers a matching `If-None-Match` with
+  `304` itself. `cascade.max_ttl` now bounds index entries only. A parent's
+  relay traffic still shows only in its Prometheus counters.
 
 ### Fixed
 - Writes no longer fail or get lost while another write to the database is in
@@ -279,6 +343,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   names the database file and points to the upgrade section of the deployment
   guide. `depsilo reset-password` refuses such a database the same way instead
   of advising a start that would fail.
+- Go branch and revision queries and `maven-metadata.xml` checksum sidecars are
+  no longer frozen at their first bytes when tamper detection is on.
+- Manual cleanup and `depsilo flush` free space down to the cleanup target even
+  when usage is below the LRU threshold.
+- Upstream bytes read after a client disconnected, by index refreshes (including
+  manual ones from Admin) and by warmup no longer go missing from the traffic
+  figures.
 
 ### Security
 - The embedded web interface uses react-router 8.5.3 and i18next 26.7.2,
@@ -346,6 +417,19 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   is configured, in setup or in config.toml.
 - The loader's hidden default Alpine Upstream, and `make test-e2e
   E2E_ORIGIN_FIRST=1` with `scripts/e2e-origin-first.py`.
+- Configuration keys `cache.ttl_blob` and
+  `supply_chain.tamper_detection.immutable_threshold_seconds` are removed, and
+  `cache.ttl_index` is renamed `cache.metadata_ttl` (also in Admin Settings and
+  as `DEPSILO_CACHE_METADATA_TTL`). Setup and `config.example.toml` write
+  `metadata_ttl = "5m"`. A configuration that still sets an old key fails to
+  load.
+- API: removed the cleanup response's `expired_removed`, the cleanup preview's
+  `expires_at` and `reason` (the preview lists the entries an ecosystem gives up
+  to its share first), and the settings paths `cache.ttl_index` and
+  `cache.ttl_blob`. `GET /api/v1/admin/cache` now reports `expires_at: null` for
+  objects that never expire.
+- Extra-index PyPI artifact URLs signed with token formats v1 and v2 are
+  refused; format v3 carries the sha256 the index declared.
 
 ## [0.15.0] - 2026-11-19
 
