@@ -101,9 +101,14 @@ func exportDistribution(ctx context.Context, client *http.Client, endpoint, outP
 	if resp.StatusCode != http.StatusOK {
 		return distributionResponse(resp)
 	}
-	temp, err := os.CreateTemp(filepath.Dir(outPath), ".depsilo-bundle-*")
+	// The declared length is exact. Refuse a destination that cannot hold it
+	// before a byte is written, rather than after most of the stream.
+	if err := checkExportDestination(filepath.Dir(outPath), resp.ContentLength); err != nil {
+		return nil, err
+	}
+	temp, err := createBundleTemp(filepath.Dir(outPath))
 	if err != nil {
-		return nil, errors.New("cannot create a temporary file beside the output path")
+		return nil, fmt.Errorf("cannot create a temporary file beside the output path: %v", fileErrorCause(err))
 	}
 	tempPath := temp.Name()
 	published := false
@@ -117,26 +122,37 @@ func exportDistribution(ctx context.Context, client *http.Client, endpoint, outP
 		return nil, errors.New("cannot restrict temporary bundle permissions")
 	}
 	written := &countingWriter{writer: temp}
+	// A full disk or a file system's file-size limit surfaces as a failed
+	// write; say so rather than blaming the download.
+	writeFailed := func() error {
+		return fmt.Errorf("cannot write the bundle beside the output path: %v; nothing was saved", fileErrorCause(written.err))
+	}
 	summary, err := distribution.InspectBundle(ctx, io.TeeReader(resp.Body, written))
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		if written.err != nil {
+			return nil, writeFailed()
 		}
 		return nil, errors.New("downloaded bundle is incomplete or failed verification; nothing was saved")
 	}
 	// Drain anything InspectBundle did not need so the saved file and the
 	// declared Content-Length can be compared exactly.
 	if _, err := io.Copy(written, resp.Body); err != nil {
+		if written.err != nil {
+			return nil, writeFailed()
+		}
 		return nil, errors.New("bundle download ended unexpectedly; nothing was saved")
 	}
 	if resp.ContentLength >= 0 && written.n != resp.ContentLength {
 		return nil, errors.New("bundle length differs from the server declaration; nothing was saved")
 	}
 	if err := temp.Sync(); err != nil {
-		return nil, errors.New("cannot flush the bundle to disk")
+		return nil, fmt.Errorf("cannot flush the bundle to disk: %v; nothing was saved", fileErrorCause(err))
 	}
 	if err := temp.Close(); err != nil {
-		return nil, errors.New("cannot close the bundle file")
+		return nil, fmt.Errorf("cannot close the bundle file: %v; nothing was saved", fileErrorCause(err))
 	}
 	if err := publishBundle(tempPath, outPath); err != nil {
 		return nil, err
@@ -151,10 +167,17 @@ func exportDistribution(ctx context.Context, client *http.Client, endpoint, outP
 // linkFile is replaceable in tests that simulate filesystems without links.
 var linkFile = os.Link
 
+// createBundleTemp is replaceable in tests that simulate a write that fails.
+var createBundleTemp = func(directory string) (*os.File, error) {
+	return os.CreateTemp(directory, ".depsilo-bundle-*")
+}
+
 // publishBundle prefers a hard link, which cannot replace a destination created
 // meanwhile. exFAT/FAT32 removable media and many network shares, the usual
 // offline transfer targets, lack hard links; there it falls back to rename
 // after a fresh existence check, accepting that narrow race over failing.
+// FAT32 also ends a file below 4 GiB: checkExportDestination refused a larger
+// bundle there before the download began.
 func publishBundle(tempPath, outPath string) error {
 	err := linkFile(tempPath, outPath)
 	if err == nil {
@@ -173,14 +196,20 @@ func publishBundle(tempPath, outPath string) error {
 	return nil
 }
 
+// countingWriter counts what reached the writer and keeps the first error
+// the writer returned.
 type countingWriter struct {
 	writer io.Writer
 	n      int64
+	err    error
 }
 
 func (w *countingWriter) Write(p []byte) (int, error) {
 	n, err := w.writer.Write(p)
 	w.n += int64(n)
+	if err != nil && w.err == nil {
+		w.err = err
+	}
 	return n, err
 }
 

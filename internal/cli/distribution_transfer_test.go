@@ -297,6 +297,142 @@ func TestDistributionCLIExportFallsBackWithoutHardLinks(t *testing.T) {
 	}
 }
 
+// A bundle is one uncompressed tar file, and the usual targets are removable
+// media. A FAT32 disk cannot hold a file of 4 GiB, and a full disk fails only
+// after most of the stream; both are refused from the declared length before
+// anything is written.
+func TestDistributionCLIExportRefusesADestinationThatCannotHoldTheBundle(t *testing.T) {
+	t.Setenv("DEPSILO_TOKEN", "token")
+	id := strings.Repeat("a", 64)
+	declared := func(size int64) *httptest.Server {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Only the headers matter: the refusal comes before the body is read.
+			w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+			w.WriteHeader(http.StatusOK)
+		}))
+		t.Cleanup(server.Close)
+		return server
+	}
+	export := func(t *testing.T, server *httptest.Server) (string, string) {
+		t.Helper()
+		dir := t.TempDir()
+		output, code := captureCLIStdout(t, func() int {
+			return Run("distribution", []string{"export", id, "--out", filepath.Join(dir, "set.tar"), "--url", server.URL, "--json"})
+		})
+		var report struct {
+			Error string `json:"error"`
+		}
+		if code != 1 || json.Unmarshal([]byte(output), &report) != nil {
+			t.Fatalf("export code=%d output=%s, want a refusal", code, output)
+		}
+		if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+			t.Fatalf("a refused export left %s", entries[0].Name())
+		}
+		return report.Error, dir
+	}
+
+	t.Run("FAT32 media and a bundle of 4 GiB or more", func(t *testing.T) {
+		original := inspectExportVolume
+		t.Cleanup(func() { inspectExportVolume = original })
+		inspectExportVolume = func(string) (exportVolume, error) {
+			return exportVolume{available: 1 << 40, knownSpace: true, fileSystem: "msdos", maxFileBytes: fatMaxFileBytes}, nil
+		}
+		message, dir := export(t, declared(5<<30))
+		for _, want := range []string{"the bundle is 5.0 GB", dir + " is on a msdos (FAT) file system", "cannot hold a file of 4 GiB or more",
+			"exFAT, NTFS or ext4", "Nothing was saved"} {
+			if !strings.Contains(message, want) {
+				t.Errorf("error %q does not contain %q", message, want)
+			}
+		}
+	})
+	t.Run("too little free space", func(t *testing.T) {
+		original := inspectExportVolume
+		t.Cleanup(func() { inspectExportVolume = original })
+		inspectExportVolume = func(string) (exportVolume, error) {
+			return exportVolume{available: 1 << 20, knownSpace: true}, nil
+		}
+		message, dir := export(t, declared(3<<20))
+		if want := "the bundle is 3 MB, but only 1 MB is free at " + dir; !strings.Contains(message, want) {
+			t.Errorf("error %q does not contain %q", message, want)
+		}
+	})
+	t.Run("free space read from the real file system", func(t *testing.T) {
+		if volume, err := exportVolumeOf(t.TempDir()); err != nil || !volume.knownSpace {
+			t.Skipf("this platform does not report free space: %+v %v", volume, err)
+		}
+		message, _ := export(t, declared(1<<62))
+		if !strings.Contains(message, "is free at") || !strings.Contains(message, "Nothing was saved") {
+			t.Errorf("error %q is not the free-space refusal", message)
+		}
+	})
+}
+
+// Where the platform cannot tell a FAT file system or the free space, the
+// write fails partway; the error names that cause, not the download, and the
+// partial file goes away.
+func TestDistributionCLIExportReportsAFailedWrite(t *testing.T) {
+	t.Setenv("DEPSILO_TOKEN", "token")
+	bundle, id, _ := transferCLIBundle(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(len(bundle)))
+		_, _ = w.Write(bundle)
+	}))
+	defer server.Close()
+	original := createBundleTemp
+	t.Cleanup(func() { createBundleTemp = original })
+	// A file opened only for reading refuses every write, as a full disk or
+	// a file-size limit would.
+	createBundleTemp = func(directory string) (*os.File, error) {
+		path := filepath.Join(directory, ".depsilo-bundle-readonly")
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			return nil, err
+		}
+		return os.Open(path)
+	}
+	dir := t.TempDir()
+	output, code := captureCLIStdout(t, func() int {
+		return Run("distribution", []string{"export", id, "--out", filepath.Join(dir, "set.tar"), "--url", server.URL, "--json"})
+	})
+	var report struct {
+		Error string `json:"error"`
+	}
+	if code != 1 || json.Unmarshal([]byte(output), &report) != nil ||
+		!strings.HasPrefix(report.Error, "cannot write the bundle beside the output path: ") || !strings.HasSuffix(report.Error, "; nothing was saved") {
+		t.Fatalf("export with a failing write: code=%d output=%s", code, output)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("a failed write left %s", entries[0].Name())
+	}
+}
+
+func TestExportDestinationLimits(t *testing.T) {
+	original := inspectExportVolume
+	t.Cleanup(func() { inspectExportVolume = original })
+	fat := exportVolume{available: 1 << 40, knownSpace: true, fileSystem: "vfat", maxFileBytes: fatMaxFileBytes}
+	for _, test := range []struct {
+		name   string
+		volume exportVolume
+		size   int64
+		ok     bool
+	}{
+		{"largest file FAT holds", fat, fatMaxFileBytes, true},
+		{"one byte more than FAT holds", fat, fatMaxFileBytes + 1, false},
+		{"exactly the free space", exportVolume{available: 4096, knownSpace: true}, 4096, true},
+		{"one byte more than the free space", exportVolume{available: 4096, knownSpace: true}, 4097, false},
+		{"unknown length", exportVolume{available: 1, knownSpace: true}, -1, true},
+		{"nothing known about the volume", exportVolume{}, 1 << 50, true},
+	} {
+		inspectExportVolume = func(string) (exportVolume, error) { return test.volume, nil }
+		if err := checkExportDestination("/media/usb", test.size); (err == nil) != test.ok {
+			t.Errorf("%s: checkExportDestination(%d) = %v, want ok=%v", test.name, test.size, err, test.ok)
+		}
+	}
+	inspectExportVolume = func(string) (exportVolume, error) { return exportVolume{}, errors.New("statfs failed") }
+	if err := checkExportDestination("/media/usb", 1<<50); err != nil {
+		t.Errorf("an unreadable volume refused the export instead of letting the write decide: %v", err)
+	}
+}
+
 func TestDistributionCLIImportFailureKeepsServerDiagnostics(t *testing.T) {
 	t.Setenv("DEPSILO_TOKEN", "token")
 	bundle, id, trusted := transferCLIBundle(t)

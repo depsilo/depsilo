@@ -366,8 +366,19 @@ existing file. Where the destination filesystem lacks hard links, as on
 exFAT/FAT32 removable media and many network shares, it publishes by rename
 after rechecking that the destination is still absent. The server audits
 `dist_export` when streaming begins, because signed material leaves with the
-first bytes, and `dist_export_incomplete` if the stream fails. Its `signature_verified: false` output is expected: only the
-importing instance makes a trust decision.
+first bytes, and `dist_export_incomplete` if the stream fails. Its
+`signature_verified: false` output is expected: only the importing instance
+makes a trust decision.
+
+The bundle is one file as large as the set. Before the CLI writes anything,
+it compares the declared length with the free space at the destination, and
+on Linux, macOS and Windows it refuses a FAT destination (FAT32; macOS calls
+it `msdos`, Linux `vfat`) for a bundle of 4 GiB or more, which FAT cannot hold
+in one file. Format removable media for large sets as exFAT, NTFS or ext4;
+exFAT works on Linux, macOS and Windows alike. Such a refusal comes after the
+server began the stream, so the audit shows `dist_export`, usually followed by
+`dist_export_incomplete`. Where the platform cannot tell, a write that fails
+removes the partial file and reports its cause.
 
 ### Import
 
