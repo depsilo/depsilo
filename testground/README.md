@@ -24,8 +24,8 @@ both networks.
 make test-e2e
 ```
 
-This starts a local Depsilo and checks the 14 fixtures in turn: PyPI (pip, uv
-and Poetry), APT (Ubuntu, and Debian with `debian-security`), npm, Go, Cargo,
+This starts a local Depsilo and checks the 14 fixtures in turn: PyPI (pip, uv,
+Poetry, Pipenv and PDM), APT (Ubuntu, and Debian with `debian-security`), npm, Go, Cargo,
 Maven, RubyGems,
 Composer, NuGet, Conda, CRAN, Alpine, Helm and Hugging Face (anonymously, and
 again with a token Hugging Face would refuse).
@@ -91,19 +91,28 @@ for the artifact path npm reports must get 404 with the code
 Each successful step prints one line naming the client, its version and what
 was checked; a failed check prints a line starting with `FAILED:`.
 
-## The PyPI fixture: pip, uv and Poetry
+## The PyPI fixture: pip, uv, Poetry, Pipenv and PDM
 
-`make test-docker-pypi` runs three real clients, configured the way the Portal
-shows them: pip with the index URL and trusted host, then uv 0.13.10 and
-Poetry 2.5.2, which are installed through Depsilo themselves. uv installs once
-with `UV_DEFAULT_INDEX` and once as a project with the Portal's
-`[[tool.uv.index]]` block, followed by `uv sync --frozen` into a new
-environment; Poetry adds the Portal's source with
-`poetry source add --priority=primary`, then installs from its lockfile into a
-new environment. Every install starts from an empty client cache, and the
-fixture fails when `uv.lock` names a public PyPI URL or a locked Poetry
-package comes from another source: a client whose setting did not take effect
-installs from PyPI without any error.
+`make test-docker-pypi` runs five real clients, each configured the way the
+Portal shows it: pip with the index URL and trusted host, then uv 0.13.10,
+Poetry 2.5.2, Pipenv 2026.12.1 and PDM 2.29.7, which are installed through
+Depsilo themselves.
+
+| Client | Setting it reads | Checked |
+| --- | --- | --- |
+| pip | `--index-url` with `--trusted-host` | install |
+| uv | `UV_DEFAULT_INDEX`, and `[[tool.uv.index]]` in `pyproject.toml` | `uv pip install`; `uv add`, then `uv sync --frozen` into a new environment |
+| Poetry | `poetry source add --priority=primary` | `poetry add`, then `poetry install` into a new environment |
+| Pipenv | `[[source]]` in `Pipfile` | `pipenv lock`, then `pipenv sync` |
+| PDM | `pdm config pypi.url` with `pdm config pypi.verify_ssl false` | `pdm add`, then `pdm sync` into a new environment |
+
+Every step runs with the proxy variables naming a closed port and `NO_PROXY`
+naming only Depsilo (`docker-pypi/lib.sh`), so a client that tries any other
+host fails instead of quietly installing from PyPI. Every install starts from
+an empty client cache, and the lockfiles are checked as well: `uv.lock` must
+name Depsilo as its registry and no public file URL, every locked Poetry
+package must come from the `depsilo` source, and `Pipfile.lock` must name
+Depsilo as its only source.
 
 ## The Docker registry (run separately)
 
