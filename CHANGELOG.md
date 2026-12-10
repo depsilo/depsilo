@@ -94,6 +94,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   refresh. `GET /api/v1/admin/blocklist/status` adds per-ecosystem
   `ecosystem_sync`, Admin separates failed ecosystems that kept data from those
   with no data yet, and capability facts report each ecosystem's own freshness.
+- A state path that config.toml leaves out (the database, the package cache,
+  the compiler cache and the dependency-set store) defaults to `data/` beside
+  config.toml, wherever Depsilo starts. Before setup, when `DEPSILO_CONFIG`
+  names a file that does not exist yet, first-run state goes beside that file
+  instead of under `~/.depsilo`.
 
 ### Fixed
 - Writes no longer fail or get lost while another write to the database is in
@@ -128,12 +133,58 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 - npm prerelease versions such as `1.0.0-beta.1` are no longer cut to
   `beta.1` in the access log, recent downloads, tamper events and the
   connection check.
+- `depsilo setup token`, including `docker exec <container> depsilo setup token`
+  as the README, the startup summary and the setup page name it, failed with
+  `the running instance does not require a bootstrap token` whenever the
+  command's own loopback request was let through without the token, which was
+  always the case in the official image, while a browser through the published
+  port still needed it. It now prints the current token whenever setup is
+  pending, names the file it looked for when the token cannot be read, and
+  still exits `1` once setup is complete.
+- When the server asks for the bootstrap token although the setup status said
+  it was not needed, for example behind a proxy on the same host that sends a
+  loopback `Host`, the setup page shows the token field and the commands that
+  print the token instead of an error with no field to fill in.
+- Enabling dependency sets with a bare `[distribution] enabled = true` no longer
+  makes the official container restart in a loop, and no longer puts the store
+  into the working directory of a binary install.
+- `depsilo distribution keygen` says why it cannot create the key file (it
+  exists, the directory is missing, permission is denied) and prints the key's
+  absolute path for config.toml.
+- `depsilo distribution prepare --help` and `-h` print the prepare usage
+  instead of the distribution usage that pointed back to it.
+- `depsilo distribution prepare` checks the token and whether dependency sets
+  are enabled before it starts Docker, and the `503 DISTRIBUTION_DISABLED`
+  message names `[distribution] enabled = true`. A failed image pull says what
+  to do: Docker Hub, which networks in mainland China usually cannot reach,
+  can be replaced with the same image from a mirror through `--image` or the
+  engine's registry mirrors.
+- `depsilo distribution export` refuses, before writing anything, a destination
+  with too little free space and FAT32 media for a bundle of 4 GiB or more, and
+  a write that fails reports its cause.
+- `depsilo restore` refuses, before replacing anything, a backup whose database
+  predates the schema baseline, was migrated by a newer release, or holds no
+  Depsilo schema. The startup error for a database from before the baseline
+  names the database file and points to the upgrade section of the deployment
+  guide.
 
 ### Security
 - The embedded web interface uses react-router 8.5.3 and i18next 26.7.2,
   past the advisories GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj and
   GHSA-mjj8-rxh9-q8f5 (react-router) and GHSA-6jcc-5g8w-32mx (i18next).
   Development tooling moves to cross-spawn 7.1.2 and minimatch 11.0.10.
+- First-run setup could be completed cross-site on an instance listening on
+  `127.0.0.1` with a generated bootstrap token: a page on any site could make
+  the operator's browser send `POST /api/v1/setup/complete` (a text/plain
+  fetch, an HTML form or DNS rebinding) and choose the administrator, the
+  cache path, the Upstreams and their proxy. Without the token, a loopback
+  request is now accepted only when its `Host` is a loopback address or
+  `localhost`, `Sec-Fetch-Site` is absent, `same-origin` or `none`, `Origin` is
+  absent or the request's own origin, and the body is declared as
+  `application/json`. Every other request gets `403 BOOTSTRAP_TOKEN_REQUIRED`,
+  and `GET /api/v1/setup/status` reports `token_required` by the same rules.
+  curl or wget with a JSON body on the server, the setup page at `127.0.0.1`
+  or `localhost`, and an SSH tunnel to it still need no token.
 
 ### Removed
 - The Admin License page and the `/api/v1/admin/license/*` routes, the
@@ -169,6 +220,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 - `auth.enabled`, which never switched authentication off. Setup no longer
   writes it, and a configuration file that still contains it fails to load
   until the line is removed.
+- The placeholder Homebrew formula `Formula/depsilo.rb` (version 0.5.0 with
+  invalid checksums). Homebrew is not a supported installation channel.
 
 ## [0.15.0] - 2026-11-19
 
