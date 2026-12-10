@@ -252,6 +252,9 @@ type poolSnapshot struct {
 
 type Pool struct {
 	snapshot atomic.Pointer[poolSnapshot]
+	// rank holds each group's incumbent. It outlives snapshot replacements,
+	// so an Admin edit of one member does not reset every group.
+	rank *rankState
 }
 
 // NewPool creates an upstream pool from config.
@@ -326,7 +329,7 @@ func NewPoolFromRecordsWithOptions(records []db.UpstreamRecord, options PoolOpti
 	if err != nil {
 		return nil, err
 	}
-	pool := &Pool{}
+	pool := &Pool{rank: newRankState()}
 	pool.Replace(next)
 	return pool, nil
 }

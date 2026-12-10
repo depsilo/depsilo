@@ -18,6 +18,10 @@ type PassiveRecoverySelector struct {
 	pool     *Pool
 	cooldown time.Duration
 	now      func() time.Time
+	// include admits the members a request may use; nil admits all. prefer
+	// moves the healthy members it admits ahead of the others. View sets
+	// both, so the filter survives the cache's detached fill context.
+	include, prefer func(*Upstream) bool
 }
 
 // NewPassiveRecoverySelector creates a selector that gives passive upstreams
@@ -34,8 +38,17 @@ func newPassiveRecoverySelector(pool *Pool, cooldown time.Duration, now func() t
 	}
 }
 
-// Select returns the highest-priority healthy upstream, or an unhealthy
-// passive upstream when the pool has no healthy member.
+// View returns a selector over the same pool, cooldown and clock that admits
+// only the members include admits (nil admits all) and tries the healthy
+// members prefer admits first (nil keeps the normal order). A request that
+// must stay on some members, such as an APT repository or a Hugging Face
+// request that carries a client token, selects through a view.
+func (s *PassiveRecoverySelector) View(include, prefer func(*Upstream) bool) *PassiveRecoverySelector {
+	return &PassiveRecoverySelector{pool: s.pool, cooldown: s.cooldown, now: s.now, include: include, prefer: prefer}
+}
+
+// Select returns the first healthy upstream in selection order, or an
+// unhealthy passive upstream when the pool has no healthy member.
 func (s *PassiveRecoverySelector) Select(ctx context.Context) (*Upstream, error) {
 	return s.selectCandidate(ctx)
 }
@@ -63,7 +76,10 @@ func (s *PassiveRecoverySelector) SelectExcludingAll(ctx context.Context, exclud
 }
 
 func (s *PassiveRecoverySelector) selectCandidate(_ context.Context, excluded ...*Upstream) (*Upstream, error) {
-	upstreams := orderedUpstreams(s.pool)
+	upstreams := s.pool.order(s.include, s.prefer)
+	if len(upstreams) == 0 && s.include != nil {
+		return nil, ErrNoEligibleUpstream
+	}
 
 	for _, candidate := range upstreams {
 		if slices.Contains(excluded, candidate) {

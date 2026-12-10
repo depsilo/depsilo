@@ -53,7 +53,7 @@ func TestConsecutiveSlowFailuresTakeAnUpstreamOutOfSelection(t *testing.T) {
 		}
 	}
 
-	active := orderedUpstreams(pool)[0]
+	active := pool.order(nil, nil)[0]
 	active.applyProbe(ProbeResult{Healthy: true, CheckedAt: time.Now()})
 	active.Report(slowFailureLatency, false)
 	if !active.IsHealthy() {
@@ -69,7 +69,7 @@ func TestTrippedPassiveUpstreamGetsHalfOpenRequestsWhileAnotherMemberServes(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	ordered := orderedUpstreams(pool)
+	ordered := pool.order(nil, nil)
 	mirror, official := seasoned(ordered[0]), seasoned(ordered[1])
 	now := time.Date(2026, 11, 11, 8, 0, 0, 0, time.UTC)
 	selector := newPassiveRecoverySelector(pool, time.Minute, func() time.Time { return now })
@@ -111,8 +111,8 @@ func TestTrippedPassiveUpstreamGetsHalfOpenRequestsWhileAnotherMemberServes(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	activeMirror := seasoned(orderedUpstreams(activePool)[0])
-	seasoned(orderedUpstreams(activePool)[1])
+	activeMirror := seasoned(activePool.order(nil, nil)[0])
+	seasoned(activePool.order(nil, nil)[1])
 	activeMirror.Report(slowFailureLatency, false)
 	activeMirror.Report(slowFailureLatency, false)
 	if u, err := newPassiveRecoverySelector(activePool, time.Minute, func() time.Time { return now }).Select(context.Background()); err != nil || u.Name != "official" {

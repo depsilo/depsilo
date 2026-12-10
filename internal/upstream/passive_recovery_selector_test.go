@@ -272,7 +272,7 @@ func TestSelectorsSkipEverySourceThatFailedTheRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ordered := orderedUpstreams(pool)
+	ordered := pool.order(nil, nil)
 	ctx := context.Background()
 	for name, selector := range map[string]interface {
 		SelectExcludingAll(context.Context, ...*Upstream) (*Upstream, error)

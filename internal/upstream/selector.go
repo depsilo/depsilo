@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"sort"
 )
 
 // Selector picks an upstream from the pool.
@@ -16,14 +15,6 @@ type Selector interface {
 // excludesAny reports whether a request-local exclusion names a source.
 func excludesAny(excluded []*Upstream) bool {
 	return slices.ContainsFunc(excluded, func(u *Upstream) bool { return u != nil })
-}
-
-func orderedUpstreams(pool *Pool) []*Upstream {
-	upstreams := pool.Snapshot()
-	sort.SliceStable(upstreams, func(i, j int) bool {
-		return upstreams[i].Priority < upstreams[j].Priority
-	})
-	return upstreams
 }
 
 // egressDocs is where the deployment guide explains the outbound guard and
