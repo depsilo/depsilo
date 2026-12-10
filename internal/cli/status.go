@@ -23,6 +23,7 @@ type statsResponse struct {
 		Version       string `json:"version"`
 		UptimeSeconds int64  `json:"uptime_seconds"`
 		Status        string `json:"status"`
+		Offline       bool   `json:"offline"`
 	} `json:"service"`
 	Today struct {
 		TotalRequests int64   `json:"total_requests"`
@@ -36,13 +37,24 @@ type statsResponse struct {
 		TotalFiles     int64 `json:"total_files"`
 		TotalSizeBytes int64 `json:"total_size_bytes"`
 	} `json:"cache"`
-	Upstreams []struct {
-		Name         string  `json:"name"`
-		Adapter      string  `json:"adapter"`
-		Healthy      bool    `json:"healthy"`
-		AvgLatencyMs int64   `json:"avg_latency_ms"`
-		SuccessRate  float64 `json:"success_rate"`
-	} `json:"upstreams"`
+	Upstreams []statsUpstream `json:"upstreams"`
+}
+
+type statsUpstream struct {
+	Name            string  `json:"name"`
+	Adapter         string  `json:"adapter"`
+	Healthy         bool    `json:"healthy"`
+	AvgLatencyMs    int64   `json:"avg_latency_ms"`
+	SuccessRate     float64 `json:"success_rate"`
+	HasObservations bool    `json:"has_observations"`
+}
+
+// checked reports whether the Upstream's figures are results. Nothing has
+// measured an Upstream without observations, and an isolated instance
+// contacts none. A failure counts as a result without an observation: it
+// stays visible, as in the Portal.
+func (u statsUpstream) checked(isolated bool) bool {
+	return !isolated && (u.HasObservations || !u.Healthy)
 }
 
 type cacheDistResponse struct {
@@ -171,8 +183,16 @@ func runStatus(args []string) int {
 
 	// 4. Upstreams
 	if len(stats.Upstreams) > 0 {
-		fmt.Println("Upstreams:")
+		if health.Offline {
+			fmt.Println("Upstreams (not contacted in isolated mode):")
+		} else {
+			fmt.Println("Upstreams:")
+		}
 		for _, u := range stats.Upstreams {
+			if !u.checked(health.Offline) {
+				fmt.Printf("  · %s/%-20s %8s  not checked\n", u.Adapter, u.Name, "—")
+				continue
+			}
 			icon := "✓"
 			if !u.Healthy {
 				icon = "✗"

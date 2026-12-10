@@ -291,7 +291,11 @@ requires `[distribution] enabled = true` and cannot be combined with
 - Upstream health checks, the blocklist and advisory sync, and proactive
   metadata updates do not start. Policy checks use the data last synced before
   the instance was isolated.
-- `/health` reports `"offline": true`, and `depsilo status` shows the mode.
+- `/health` reports `"offline": true`, and `/api/v1/stats` reports
+  `service.offline: true` and every Upstream with `has_observations: false`;
+  Upstreams do not count toward its service status. `depsilo status` shows
+  the mode and lists the Upstreams as not checked, and `depsilo doctor`
+  reports the mode in place of an Upstream check.
 - `/api/v1/discover` reports `"offline": true` and lists PyPI alone, whatever
   Upstreams are configured. The agent prompt, and so the file that
   `depsilo init-agent` writes, the integration prompt and the MCP tools say

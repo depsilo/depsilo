@@ -1934,7 +1934,11 @@ registry: its current digest cannot be confirmed offline.
 
 `status` reports service health and available statistics; `doctor` performs
 read-only checks for reachability, readiness, version mismatch, storage,
-Upstream health, and recent cache activity, with actionable hints:
+Upstream health, and recent cache activity, with actionable hints. An
+Upstream that no probe or request has measured yet is reported as not
+checked rather than healthy. In [isolated mode](distribution.md#isolated-mode)
+no Upstream is contacted: `status` lists every one as not checked, and
+`doctor` reports the mode instead of an Upstream check:
 
 ```bash
 depsilo --version

@@ -71,6 +71,16 @@ func runDoctor(args []string) int {
 		Message: baseURL,
 	})
 
+	// An isolated instance contacts no Upstream, so there is no Upstream
+	// health to check; the mode line takes the place of that check.
+	if health.Offline {
+		checks = append(checks, doctorCheck{
+			Name:    "Mode",
+			Level:   levelInfo,
+			Message: "isolated (offline.enabled): serves only the projects of the activated dependency sets on /pypi/simple/; Upstreams are not contacted",
+		})
+	}
+
 	// Before first-run setup the package routes already serve, from the
 	// built-in Upstreams; only Admin waits for an administrator. That is a
 	// note, not a failure. The hint names where, and deliberately carries no
@@ -217,22 +227,28 @@ func runDoctor(args []string) int {
 		return finalizeDoctor(checks, jsonMode, baseURL, hasFail, setupRequired)
 	}
 
-	if len(stats.Upstreams) == 0 {
+	switch {
+	case health.Offline:
+		// The Mode check above stands in for the Upstream check.
+	case len(stats.Upstreams) == 0:
 		checks = append(checks, doctorCheck{
 			Name:    "Upstream health",
 			Level:   levelWarn,
 			Message: "no upstreams configured",
 			Hint:    "add upstreams in config.toml or via /admin/upstreams",
 		})
-	} else {
+	default:
 		healthy := 0
 		degraded := 0
+		unchecked := 0
 		failed := []string{}
 		highLatency := []string{}
 		for _, u := range stats.Upstreams {
 			switch {
 			case !u.Healthy:
 				failed = append(failed, u.Adapter+"/"+u.Name)
+			case !u.checked(false):
+				unchecked++
 			case u.AvgLatencyMs >= slowUpstreamLatencyMs:
 				degraded++
 				highLatency = append(highLatency, fmt.Sprintf("%s/%s (%dms)", u.Adapter, u.Name, u.AvgLatencyMs))
@@ -241,6 +257,10 @@ func runDoctor(args []string) int {
 			}
 		}
 		total := len(stats.Upstreams)
+		notChecked := ""
+		if unchecked > 0 {
+			notChecked = fmt.Sprintf(", %d not checked yet", unchecked)
+		}
 		switch {
 		case len(failed) > 0:
 			message := fmt.Sprintf("%d/%d failed: %s", len(failed), total, strings.Join(failed, ", "))
@@ -259,7 +279,20 @@ func runDoctor(args []string) int {
 			checks = append(checks, doctorCheck{
 				Name:    "Upstream health",
 				Level:   levelWarn,
-				Message: fmt.Sprintf("%d healthy, %d slow: %s", healthy, degraded, strings.Join(highLatency, ", ")),
+				Message: fmt.Sprintf("%d healthy, %d slow%s: %s", healthy, degraded, notChecked, strings.Join(highLatency, ", ")),
+			})
+		case unchecked == total:
+			checks = append(checks, doctorCheck{
+				Name:    "Upstream health",
+				Level:   levelInfo,
+				Message: fmt.Sprintf("none of the %d upstreams checked yet", total),
+				Hint:    "active upstreams are probed when Depsilo starts, passive ones by the first requests; run doctor again shortly",
+			})
+		case unchecked > 0:
+			checks = append(checks, doctorCheck{
+				Name:    "Upstream health",
+				Level:   levelOK,
+				Message: fmt.Sprintf("%d healthy%s", healthy, notChecked),
 			})
 		default:
 			checks = append(checks, doctorCheck{

@@ -119,26 +119,14 @@ func fetchStatusTitle(client *http.Client, baseURL string) string {
 	}
 
 	// Public stats is fine too; auth is not required.
-	var stats struct {
-		Today struct {
-			HitRate float64 `json:"hit_rate"`
-		} `json:"today"`
-		Upstreams []struct {
-			Healthy bool `json:"healthy"`
-		} `json:"upstreams"`
-	}
+	var stats trayStats
 	hitTxt := ""
 	statsOK := false
 	anyUpstreamDown := false
 	if err := getJSON(client, baseURL+"/api/v1/stats", &stats); err == nil {
 		statsOK = true
 		hitTxt = fmt.Sprintf(" · %.1f%% hit", stats.Today.HitRate*100)
-		for _, u := range stats.Upstreams {
-			if !u.Healthy {
-				anyUpstreamDown = true
-				break
-			}
-		}
+		anyUpstreamDown = stats.anyUpstreamDown()
 	}
 
 	icon := statusIcon(health.Status, statsOK, anyUpstreamDown)
@@ -151,6 +139,58 @@ func fetchStatusTitle(client *http.Client, baseURL string) string {
 		statusTxt = "unknown"
 	}
 	return fmt.Sprintf("%s %s%s%s", icon, statusTxt, hitTxt, verTxt)
+}
+
+// trayStats is the part of the public GET /api/v1/stats the tray reads.
+type trayStats struct {
+	Service struct {
+		Offline bool `json:"offline"`
+	} `json:"service"`
+	Today struct {
+		TotalRequests int64   `json:"total_requests"`
+		HitRate       float64 `json:"hit_rate"`
+	} `json:"today"`
+	Upstreams []struct {
+		Healthy         bool `json:"healthy"`
+		HasObservations bool `json:"has_observations"`
+	} `json:"upstreams"`
+}
+
+// anyUpstreamDown reports a failed Upstream. An isolated instance uses none.
+func (s trayStats) anyUpstreamDown() bool {
+	if s.Service.Offline {
+		return false
+	}
+	for _, u := range s.Upstreams {
+		if !u.Healthy {
+			return true
+		}
+	}
+	return false
+}
+
+// upstreamSummary says how the Upstreams are doing, as "depsilo doctor"
+// does: an isolated instance contacts none, and an Upstream nothing has
+// measured yet does not count as healthy.
+func (s trayStats) upstreamSummary() string {
+	if s.Service.Offline {
+		return "isolated mode: Upstreams are not contacted"
+	}
+	healthy, unchecked := 0, 0
+	for _, u := range s.Upstreams {
+		switch {
+		case !u.Healthy:
+		case !u.HasObservations:
+			unchecked++
+		default:
+			healthy++
+		}
+	}
+	summary := fmt.Sprintf("%d/%d upstreams healthy", healthy, len(s.Upstreams))
+	if unchecked > 0 {
+		summary += fmt.Sprintf(", %d not checked yet", unchecked)
+	}
+	return summary
 }
 
 // statusIcon returns a single unicode glyph reflecting overall health.
@@ -182,30 +222,11 @@ func runDoctor(baseURL string) {
 		return
 	}
 
-	var stats struct {
-		Today struct {
-			TotalRequests int64   `json:"total_requests"`
-			HitRate       float64 `json:"hit_rate"`
-		} `json:"today"`
-		Upstreams []struct {
-			Name    string `json:"name"`
-			Adapter string `json:"adapter"`
-			Healthy bool   `json:"healthy"`
-		} `json:"upstreams"`
-	}
+	var stats trayStats
 	_ = getJSON(client, baseURL+"/api/v1/stats", &stats)
 
-	healthy, failed := 0, 0
-	for _, u := range stats.Upstreams {
-		if u.Healthy {
-			healthy++
-		} else {
-			failed++
-		}
-	}
-
 	subtitle := fmt.Sprintf("%s, uptime %s", health.Status, health.Uptime)
-	msg := fmt.Sprintf("%d/%d upstreams healthy", healthy, healthy+failed)
+	msg := stats.upstreamSummary()
 	if stats.Today.TotalRequests > 0 {
 		msg += fmt.Sprintf(" · %.1f%% hit today", stats.Today.HitRate*100)
 	}

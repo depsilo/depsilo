@@ -201,8 +201,8 @@ func TestDoctorCallsAnUpstreamSlowAtTheSharedOneSecondLine(t *testing.T) {
 				"/ready":               `{"status":"ready"}`,
 				"/api/v1/setup/status": `{"needs_setup":false,"token_required":false}`,
 				"/api/v1/stats": fmt.Sprintf(`{"service":{"uptime_seconds":7200},"upstreams":[`+
-					`{"name":"official","adapter":"pypi","healthy":true,"avg_latency_ms":%d},`+
-					`{"name":"mirror","adapter":"npm","healthy":true,"avg_latency_ms":40}]}`, test.latencyMs),
+					`{"name":"official","adapter":"pypi","healthy":true,"avg_latency_ms":%d,"has_observations":true},`+
+					`{"name":"mirror","adapter":"npm","healthy":true,"avg_latency_ms":40,"has_observations":true}]}`, test.latencyMs),
 			})
 			report, output, _ := runDoctorJSON(t)
 			for _, check := range report.Checks {
@@ -216,6 +216,96 @@ func TestDoctorCallsAnUpstreamSlowAtTheSharedOneSecondLine(t *testing.T) {
 			}
 			t.Fatalf("doctor reported no upstream health check; output=%s", output)
 		})
+	}
+}
+
+// An Upstream nothing has measured yet, a new one or a passive one without
+// traffic, is neither healthy nor failed: doctor says it is not checked.
+func TestDoctorDoesNotCallAnUncheckedUpstreamHealthy(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		upstreams   string
+		wantLevel   string
+		wantMessage string
+	}{
+		{
+			name: "one of two checked",
+			upstreams: `{"name":"official","adapter":"pypi","healthy":true,"avg_latency_ms":80,"has_observations":true},` +
+				`{"name":"passive","adapter":"npm","healthy":true,"avg_latency_ms":0,"has_observations":false}`,
+			wantLevel:   "ok",
+			wantMessage: "1 healthy, 1 not checked yet",
+		},
+		{
+			name: "none checked",
+			upstreams: `{"name":"official","adapter":"pypi","healthy":true,"has_observations":false},` +
+				`{"name":"mirror","adapter":"npm","healthy":true,"has_observations":false}`,
+			wantLevel:   "info",
+			wantMessage: "none of the 2 upstreams checked yet",
+		},
+		{
+			name: "a slow one beside an unchecked one",
+			upstreams: `{"name":"official","adapter":"pypi","healthy":true,"avg_latency_ms":1500,"has_observations":true},` +
+				`{"name":"mirror","adapter":"npm","healthy":true,"has_observations":false}`,
+			wantLevel:   "warn",
+			wantMessage: "0 healthy, 1 slow, 1 not checked yet: pypi/official (1500ms)",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			newFakeDepsilo(t, map[string]string{
+				"/health":              `{"status":"healthy","version":"dev","uptime":"1m"}`,
+				"/ready":               `{"status":"ready"}`,
+				"/api/v1/setup/status": `{"needs_setup":false,"token_required":false}`,
+				"/api/v1/stats":        `{"service":{"uptime_seconds":7200},"upstreams":[` + test.upstreams + `]}`,
+			})
+			report, output, exitCode := runDoctorJSON(t)
+			if exitCode != 0 || !report.OK {
+				t.Fatalf("doctor failed: exit=%d output=%s", exitCode, output)
+			}
+			for _, check := range report.Checks {
+				if check.Name == "Upstream health" {
+					if check.Level != test.wantLevel || check.Message != test.wantMessage {
+						t.Fatalf("upstream health = %s %q, want %s %q", check.Level, check.Message, test.wantLevel, test.wantMessage)
+					}
+					return
+				}
+			}
+			t.Fatalf("doctor reported no upstream health check; output=%s", output)
+		})
+	}
+}
+
+// An isolated instance contacts no Upstream. doctor reports the mode in
+// place of the Upstream check, whatever the Upstreams' stored health says.
+func TestDoctorReportsIsolatedModeInsteadOfUpstreamHealth(t *testing.T) {
+	newFakeDepsilo(t, map[string]string{
+		"/health":              `{"status":"healthy","version":"dev","uptime":"1m","offline":true}`,
+		"/ready":               `{"status":"ready","checks":{"database":"ready","storage":"ready"}}`,
+		"/api/v1/setup/status": `{"needs_setup":false,"token_required":false}`,
+		"/api/v1/stats": `{"service":{"uptime_seconds":7200,"status":"healthy","offline":true},"upstreams":[` +
+			`{"name":"official","adapter":"pypi","healthy":true,"has_observations":false},` +
+			`{"name":"stale","adapter":"npm","healthy":false,"has_observations":false}]}`,
+	})
+	report, output, exitCode := runDoctorJSON(t)
+	if exitCode != 0 || !report.OK {
+		t.Fatalf("doctor failed an isolated instance: exit=%d output=%s", exitCode, output)
+	}
+	found := false
+	for _, check := range report.Checks {
+		switch check.Name {
+		case "Mode":
+			found = true
+			if check.Level != "info" || !strings.Contains(check.Message, "isolated") || !strings.Contains(check.Message, "activated dependency sets") {
+				t.Errorf("mode check = %+v", check)
+			}
+		case "Upstream health":
+			t.Errorf("isolated instance got an upstream check: %+v", check)
+		}
+	}
+	if !found {
+		t.Fatalf("doctor reported no mode; output=%s", output)
+	}
+	if strings.Contains(output, "upstreams healthy") {
+		t.Fatalf("doctor called the upstreams of an isolated instance healthy; output=%s", output)
 	}
 }
 
