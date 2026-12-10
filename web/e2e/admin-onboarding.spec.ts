@@ -136,8 +136,10 @@ for (const { status, url, overview } of [
     await page.getByLabel('Confirm password').fill('Tr0ub4dor&Correct')
     await page.getByRole('button', { name: 'Complete setup' }).click()
     await page.clock.fastForward(2_000)
+    // /admin is also the page's starting URL, so the URL alone does not show
+    // that the sign-in happened; wait for the request itself.
+    await expect.poll(() => loginBody).toEqual({ username: 'admin', password: 'Tr0ub4dor&Correct' })
     await expect(page).toHaveURL(url)
-    expect(loginBody).toEqual({ username: 'admin', password: 'Tr0ub4dor&Correct' })
     if (overview) await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible()
   })
 }
