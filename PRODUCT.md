@@ -11,8 +11,9 @@ Homelab operators, and teams with repeated dependency downloads across
 development machines and CI workers. Operators of isolated networks are a
 target audience for the offline dependency-transfer workflow, which exists for
 Python in a first form: two manual disconnected pip installations have
-passed, the second from a set built by `depsilo distribution prepare`, and it
-is not yet covered by automated or negative native-client runs.
+passed, the second from a set built by `depsilo distribution prepare`.
+Release qualification now repeats that installation automatically; it is not
+yet covered by negative native-client runs.
 
 The hands-on Operator may be an individual developer, a technical founder, or
 a DevOps/platform engineer in a small team. They deploy Depsilo, configure
@@ -90,8 +91,9 @@ An activated set is served to pip on the ordinary PyPI route, and an isolated
 mode serves only activated sets without contacting any Upstream; two manual
 disconnected pip installations of the fixture passed. `depsilo distribution
 prepare` builds a set from a requirements file with native pip in a target
-container. Automated and negative native-client runs, dependency closure
-verification, and incremental transfer are still planned.
+container, and release qualification repeats the disconnected installation
+automatically. Negative native-client runs, dependency closure verification,
+and incremental transfer are still planned.
 
 The next sequence is to validate shared/cascade reuse, complete one scoped
 offline workflow, then add baseline-based incremental transfer before expanding

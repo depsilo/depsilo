@@ -10,8 +10,10 @@ an [isolated network](#isolated-mode). This is the first part of
 requirements file with native pip; Depsilo itself has no dependency resolver.
 There is no incremental transfer or Admin UI for it yet. Manual disconnected
 pip installs of the [fixture](../testground/offline-pypi/README.md) passed,
-the second from a set built by `prepare`; no disconnected native-client run is
-part of the automated checks.
+the second from a set built by `prepare`. Release qualification repeats the
+whole procedure, from `prepare` on a connected instance to the disconnected
+install from the official image
+([automated acceptance](../testground/offline-pypi/README.md#automated-acceptance)).
 
 The current draft format accepts PyPI wheels and wheel metadata for an explicit
 Linux/amd64 Python target. For a hand-made set, the target and source URL are

@@ -8,8 +8,10 @@ qualification run of the real-client workflow. Qualification exercises all 14
 package-manager clients (from a GitHub runner, where the measured built-in
 groups serve from the official sources; run `make test-e2e` from a host in
 mainland China too, see `docs/development/testing.md`), Docker OCI, pinned
-ccache and sccache clients, and real S3 storage behavior. Dispatch it on the
-commit to tag:
+ccache and sccache clients, real S3 storage behavior, and offline delivery:
+a dependency set prepared and exported on a connected instance, imported into
+the official image alone on an internal Docker network, and installed there
+with native pip. Dispatch it on the commit to tag:
 
 ```bash
 gh workflow run real-client-e2e.yml --ref <branch> -f release_qualification=true
@@ -32,6 +34,7 @@ make test-e2e
 make test-docker-docker
 make test-compiler-cache-qualified
 make test-s3
+make test-offline-acceptance
 make release-check
 make release-dry-run
 ```

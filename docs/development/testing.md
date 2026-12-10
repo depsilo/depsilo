@@ -24,6 +24,7 @@ the changed interface.
 | Compiler clients | `make test-compiler-cache` | Client-dependent | Installed ccache and sccache against a running service |
 | Qualified compiler clients | `make test-compiler-cache-qualified` | No upstream network after client install | Bootstrap a service and credential, then prove ccache and sccache miss/write/remote-hit behavior |
 | S3 storage contract | `make test-s3` | Local Docker | Signed known/unknown-length streaming, metadata, listing, deletion, and failed multipart cleanup against pinned RustFS |
+| Offline delivery acceptance | `make test-offline-acceptance` | Yes | Build the official image, prepare and export a dependency set on a connected instance, import and activate it on the image alone on an internal Docker network, then install it with native pip there |
 | Development scripts | `make verify-scripts` | No | Make workflows, paired Vite/backend lifecycle, and development proxy coverage |
 
 A fresh checkout or worktree has no `web/dist/`, and four packages embed it:
@@ -79,9 +80,10 @@ same variable.
 
 Release qualification is a dispatch of the real-client workflow with
 `release_qualification=true` on the commit to tag; it adds Docker OCI,
-compiler-cache, and S3 to the 14 package clients. The tag-triggered release
-workflow requires that run and a passed CI run for the same commit, and runs
-neither again. The weekly run keeps the package-client matrix only.
+compiler-cache, S3, and the offline delivery acceptance to the 14 package
+clients. The tag-triggered release workflow requires that run and a passed CI
+run for the same commit, and runs neither again. The weekly run keeps the
+package-client matrix only.
 
 The real-client server reads a copy of `config.example.toml`, which serves the
 built-in Upstreams of every ecosystem, with the chart repository of
@@ -107,6 +109,7 @@ release; the workflow covers only the first.
 | Portal/Admin interaction | focused Playwright file | `make check`; full `make verify` for shared shell/primitives |
 | Embedded frontend or release delivery | `make test-ui-production` | `make test-ui-production` plus release checks |
 | Storage backend or schema compatibility | focused storage/migration test | `make test-s3`; `make verify` for a schema change |
+| Dependency sets, transfer bundles or isolated mode | focused `internal/distribution` or `internal/cli` test | `make verify`; `make test-offline-acceptance` when Docker and the network are available |
 | i18n or UI copy | `make lint-i18n`; the spec that asserts the old text | `make check` |
 | Makefile, installer, dev or release scripts | relevant `scripts/test-*.sh` | `make verify-scripts` or `make verify` |
 | Dependency versions or release inputs | focused build | `make security` plus release checks |
@@ -182,11 +185,13 @@ owns disposable nodes and verifies direct/peer traffic with native clients;
 it does not reset existing services. Its script contracts run in `verify-scripts`.
 The [Python offline acceptance fixture](../../testground/offline-pypi/README.md)
 also has offline guard tests in that gate. Its disconnected native install
-requires a separately prepared isolated target and is not part of `make verify`.
+needs Docker and the network and is not part of `make verify`:
+`make test-offline-acceptance` prepares the isolated target from the official
+image and runs it, and release qualification runs that target
+([automated acceptance](../../testground/offline-pypi/README.md#automated-acceptance)).
 Set activation, serving on `/pypi/simple/` and the `[offline]` mode are covered
 by Go tests (`internal/distribution/serving_test.go`,
-`internal/adapter/pypi/local_test.go`, `internal/server/offline_mode_test.go`);
-no disconnected native-client run is automated yet.
+`internal/adapter/pypi/local_test.go`, `internal/server/offline_mode_test.go`).
 
 For changes to local hot reload, run the focused lifecycle and route contracts
 before the aggregate script gate:

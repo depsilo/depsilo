@@ -19,9 +19,9 @@ guides only when the current task needs them; do not preload historical plans.
 - Depsilo is a self-hosted dependency cache and distribution service for company
   networks and Homelabs. Shared caching, cascade, signed transfer-bundle
   export/import, and serving activated Python dependency sets (with an
-  isolated `[offline]` mode) are implemented; automated disconnected
-  native-client runs and incremental delivery are planned. For product scope
-  or roadmap work, read
+  isolated `[offline]` mode) are implemented, and release qualification runs
+  a disconnected native pip install; negative native-client runs and
+  incremental delivery are planned. For product scope or roadmap work, read
   [ADR-0008](docs/adr/0008-dependency-cache-and-distribution.md).
 - The supported deployment authority is SQLite plus local or S3 object
   storage. Shared-database multi-instance/HA is not shipped.

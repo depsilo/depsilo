@@ -22,12 +22,17 @@
 - [ ] `make test-docker-docker` passes with the Docker Registry client and dind
 - [ ] `make test-compiler-cache-qualified` passes with pinned ccache and sccache
 - [ ] `make test-s3` passes against the pinned S3 contract image (RustFS)
-- [ ] Offline delivery passes on the candidate, from a native Linux host:
+- [ ] Offline delivery passes on the candidate. The release-qualification
+      run covers it: its `Offline delivery acceptance` job runs
+      `make test-offline-acceptance` on a native Linux runner, which builds
+      the official image from the `Dockerfile`, runs
       `depsilo distribution prepare` and `export` on a connected instance,
-      `import --activate` on an `[offline] enabled = true` instance attached
-      to a `docker network create --internal` network, then
-      `testground/offline-pypi/run.py` against it. Keep the evidence
-      directory and name it in the release notes
+      `import --activate` on the image with `[offline] enabled = true`
+      attached only to a `docker network create --internal` network, then
+      `testground/offline-pypi/run.py` against it. The release notes name
+      that run and its `offline-acceptance-evidence` artifact: once the
+      release workflow has published them, add both to the GitHub release.
+      GitHub keeps the artifact for 90 days
 - [ ] The real-client run also passes from a mainland China network without a
       proxy (the built-in groups stay on the mirrors there), or the gaps are
       listed in the release notes
