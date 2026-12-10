@@ -5,6 +5,32 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Upgrade notes
+- **There is no in-place upgrade from 0.15.0 or an earlier release.** Start
+  this release on an empty state directory or volume: a new Docker volume
+  (for example `-v depsilo-data-016:/root/.depsilo`), a new volume name in
+  Compose, or `mv ~/.depsilo ~/.depsilo-0.15` for a binary install. A
+  `config.toml` that 0.15.0's setup wrote fails first with
+  `'auth' has invalid keys: enabled`; removing that line only leads to the
+  database refusal, so start fresh instead of editing the old file. A backup
+  taken by 0.15.0 cannot be restored into this release; keep it only for
+  going back to 0.15.0. See
+  [Upgrade](docs/deployment.md#releases-before-the-schema-baseline).
+- On the new instance, create the administrator, users and API tokens again,
+  and add back the OIDC or LDAP sources, changed Upstreams, package rules and
+  projects you need. The cache fills again from the Upstreams, one download
+  per package.
+- Lockfiles that recorded URLs signed by the old instance stop working,
+  because the new instance signs with a new secret: npm lockfiles with signed
+  tarball URLs, and uv or Poetry lockfiles made through the PyTorch index
+  (`/pypi-torch/`) or through `/pypi/` with a minimum release age. Regenerate
+  them, as [Node lockfiles](docs/package-rules.md#node-lockfiles) describes
+  for npm.
+- With S3 storage, use a new bucket or prefix for the new instance.
+- From this release on, the [compatibility policy](docs/compatibility.md) is
+  in force: later releases upgrade the database in place, and configuration
+  and API changes are announced a release ahead.
+
 ### Added
 - Activated dependency sets are served to pip on `/pypi/simple/`.
   `depsilo distribution activate <set-id>` verifies a set, checks that every

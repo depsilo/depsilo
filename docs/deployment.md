@@ -2233,7 +2233,9 @@ To go back to the older version, stop Depsilo, install the older binary or
 image, and [restore](#back-up-and-restore) the backup from step 1. Changes
 made after that backup are lost.
 
-**Releases before the schema baseline.** There is no upgrade path from 0.15.0
+### Releases before the schema baseline
+
+There is no upgrade path from 0.15.0
 or an earlier release: the database schema restarts from a baseline dated
 2026-12, and a database an earlier release created is refused. Depsilo stops
 at startup with an error that names the database file:
@@ -2242,9 +2244,38 @@ at startup with an error that names the database file:
 the database at <path> was created by a Depsilo release before the current schema baseline, and its upgrade path was removed; start from an empty state directory, as the Upgrade section of the deployment guide describes: docs/deployment.md#upgrade
 ```
 
-Start the new version on an empty state directory or volume and complete
-first-run setup again. A backup that an earlier release took holds such a
-database; `depsilo restore` refuses it before it replaces anything:
+A `config.toml` that the earlier release's setup wrote stops the start even
+earlier, because it still has the removed `auth.enabled` key:
+
+```text
+decode config schema: decoding failed due to the following error(s): 'auth' has invalid keys: enabled; remove unknown keys or consult config.example.toml
+```
+
+Removing that line only leads to the database refusal above, so do not edit
+the old state. Start the new version on an empty state directory or volume
+and complete first-run setup again:
+
+- **Docker**: run the new image on a new volume, for example
+  `--volume depsilo-data-016:/root/.depsilo`, and keep the old volume until
+  you no longer need 0.15.0.
+- **Docker Compose**: rename the volume in `compose.yaml` (both under the
+  service and under `volumes:`), then `docker compose up -d`.
+- **Binary**: stop Depsilo and move the state aside with
+  `mv ~/.depsilo ~/.depsilo-0.15` before starting the new binary.
+- **S3 storage**: give the new instance a new bucket or prefix.
+
+Then create the administrator, users and API tokens again and add back the
+OIDC or LDAP sources, changed Upstreams, package rules and projects you need.
+The cache fills again from the Upstreams. Lockfiles that recorded URLs signed
+by the old instance (npm tarball URLs, and PyTorch-index or release-age
+signed PyPI URLs in uv or Poetry lockfiles) must be regenerated, because the
+new instance signs with a new secret; see
+[Node lockfiles](package-rules.md#node-lockfiles).
+
+A backup that an earlier release took cannot be restored into the new
+version. Its archived `config.toml` usually fails the same configuration
+check first; otherwise `depsilo restore` refuses its database before it
+replaces anything:
 
 ```text
 the backup was made by a Depsilo release before the current schema baseline (0.15.0 or earlier), whose database this version cannot use; restore it with that release, or start this one from an empty state directory (docs/deployment.md#upgrade). Nothing was replaced
