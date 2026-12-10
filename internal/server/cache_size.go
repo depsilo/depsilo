@@ -4,6 +4,7 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 
+	"depsilo/internal/cache"
 	"depsilo/internal/config"
 	"depsilo/internal/sysmetrics"
 )
@@ -19,6 +20,34 @@ type cacheSizing struct {
 	// freeKnown and free describe the cache filesystem at start.
 	freeKnown bool
 	free      int64
+}
+
+// freeSpaceReserve is the free space a single Hugging Face file must leave
+// on the cache disk to be stored.
+const freeSpaceReserve = int64(1) << 30
+
+// huggingFaceGuard reports whether a Hugging Face file of the announced size
+// may be stored: at most the share's target (so one file cannot flush the
+// share at once) and, on local storage, at most the current free space less
+// 1 GiB. A file it refuses streams to the client without being stored.
+func (sizing cacheSizing) huggingFaceGuard(cfg *config.Config) func(size int64) bool {
+	limit := sizing.maxBytes
+	if share, ok := sizing.shares["huggingface"]; ok {
+		limit = share
+	}
+	limit = limit / 100 * int64(cache.DefaultRetentionPolicy(limit, cfg.Cache.LRUThreshold).TargetPercent)
+	local := cfg.Storage.Type != "s3"
+	path := cfg.Storage.Path
+	return func(size int64) bool {
+		if size > limit {
+			return false
+		}
+		if !local {
+			return true
+		}
+		_, free, err := sysmetrics.DiskSpace(path)
+		return err != nil || size <= free-freeSpaceReserve
+	}
 }
 
 // resolveCacheSizing measures the cache filesystem and what the cache holds,

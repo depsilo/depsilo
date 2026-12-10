@@ -320,10 +320,9 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	cacheMgr = cache.NewManager(storage, database, eventBus, immutableThreshold)
 	resources.cacheManager = cacheMgr
 	cacheSize := resolveCacheSizing(database, cfg)
-	cacheRetention, err := cache.NewRetention(cacheMgr, cache.DefaultRetentionPolicy(
-		cacheSize.maxBytes,
-		cfg.Cache.LRUThreshold,
-	))
+	retentionPolicy := cache.DefaultRetentionPolicy(cacheSize.maxBytes, cfg.Cache.LRUThreshold)
+	retentionPolicy.Shares = cacheSize.shares
+	cacheRetention, err := cache.NewRetention(cacheMgr, retentionPolicy)
 	if err != nil {
 		return nil, fmt.Errorf("configure cache retention: %w", err)
 	}
@@ -781,8 +780,12 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		wiring.pypiLocal = distributionStore
 	}
 	wiring.offline = cfg.Offline.Enabled
+	wiring.huggingFaceCacheGuard = cacheSize.huggingFaceGuard(cfg)
 	if err := registerActiveAdapters(r, projectGroup, activeDefs, pools, cacheMgr, cfg.Cache, database, wiring); err != nil {
 		return nil, err
+	}
+	if !cfg.Offline.Enabled {
+		registerNotServedRoutes(r, projectGroup, bootstrap.ActiveEcosystems)
 	}
 
 	// In isolated mode registerActiveAdapters has already answered /v2.

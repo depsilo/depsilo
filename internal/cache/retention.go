@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"gorm.io/gorm"
@@ -26,6 +27,11 @@ type RetentionPolicy struct {
 	MaxBytes         int64
 	ThresholdPercent int
 	TargetPercent    int
+	// Shares caps the logical bytes of an ecosystem (adapter type). Once an
+	// ecosystem reaches ThresholdPercent of its share, its own least
+	// recently used entries are evicted down to TargetPercent of it, before
+	// and apart from the global pass.
+	Shares map[string]int64
 }
 
 // DefaultRetentionPolicy derives a low-water mark from the configured high-
@@ -70,6 +76,7 @@ type ReclaimReport struct {
 	ExpiredRemoved  int   `json:"expired_removed"`
 	LRURemoved      int   `json:"lru_removed"`
 	StagingRemoved  int   `json:"staging_removed"`
+	ShareRemoved    int   `json:"share_removed"` // evicted by an ecosystem share
 	StagingFailures int   `json:"staging_failures"`
 	UsageBefore     int64 `json:"usage_before"`
 	UsageAfter      int64 `json:"usage_after"`
@@ -236,8 +243,22 @@ func (retention *Retention) Preview(ctx context.Context, page, pageSize int) (Re
 	preview.UsageBytes = usage
 	preview.PhysicalUsageKnown = true
 
+	// Entries an ecosystem gives up to its share come first, as in Reclaim;
+	// the expired and LRU lists leave them out.
+	shareRows, shareBytes, err := retention.shareCandidates(ctx)
+	if err != nil {
+		return preview, err
+	}
+	shareIDs := make([]uint, 0, len(shareRows))
+	for _, row := range shareRows {
+		shareIDs = append(shareIDs, row.ID)
+	}
 	newQuery := func() *gorm.DB {
-		return retention.manager.db.WithContext(ctx).Model(&db.CacheEntry{})
+		query := retention.manager.db.WithContext(ctx).Model(&db.CacheEntry{})
+		if len(shareIDs) > 0 {
+			query = query.Where("id NOT IN ?", shareIDs)
+		}
+		return query
 	}
 	expired := newQuery().Where("datetime(expires_at) < datetime(?)", now)
 	var expiredCount int64
@@ -252,7 +273,7 @@ func (retention *Retention) Preview(ctx context.Context, page, pageSize int) (Re
 	if expiredBytes < 0 {
 		expiredBytes = 0
 	}
-	postExpiryUsage := usage - expiredBytes
+	postExpiryUsage := usage - expiredBytes - shareBytes
 	if postExpiryUsage < 0 {
 		postExpiryUsage = 0
 	}
@@ -287,8 +308,8 @@ func (retention *Retention) Preview(ctx context.Context, page, pageSize int) (Re
 			cursorTime, cursorID = last.LastAccessed, last.ID
 		}
 	}
-	preview.CandidateCount = expiredCount
-	preview.LogicalBytes = expiredBytes
+	preview.CandidateCount = int64(len(shareRows)) + expiredCount
+	preview.LogicalBytes = shareBytes + expiredBytes
 	if lruEnabled {
 		preview.CandidateCount += lruCount
 		preview.LogicalBytes += lruBytes
@@ -310,16 +331,20 @@ func (retention *Retention) Preview(ctx context.Context, page, pageSize int) (Re
 			remaining--
 		}
 	}
-	if offset < int(expiredCount) {
-		limit := pageSize
+	if offset < len(shareRows) {
+		appendRows(shareRows[offset:], "share")
+	}
+	expiredOffset := max(offset-len(shareRows), 0)
+	if expiredOffset < int(expiredCount) && remaining > 0 {
+		limit := remaining
 		var rows []db.CacheEntry
-		if err := expired.Order("expires_at ASC, id ASC").Offset(offset).Limit(limit).Find(&rows).Error; err != nil {
+		if err := expired.Order("expires_at ASC, id ASC").Offset(expiredOffset).Limit(limit).Find(&rows).Error; err != nil {
 			return preview, fmt.Errorf("list expired cache preview: %w", err)
 		}
 		appendRows(rows, "expired")
 	}
 	if lruEnabled && remaining > 0 {
-		lruOffset := offset - int(expiredCount)
+		lruOffset := offset - len(shareRows) - int(expiredCount)
 		if lruOffset < 0 {
 			lruOffset = 0
 		}
@@ -463,6 +488,21 @@ func (retention *Retention) Reclaim(ctx context.Context, mode ReclaimMode) (Recl
 		}
 	}
 
+	// An ecosystem over its share gives up its own least recently used
+	// entries first, so one ecosystem of very large files cannot evict all
+	// the others before the global pass runs.
+	if len(retention.policy.Shares) > 0 {
+		reclaimErrors = append(reclaimErrors, retention.reclaimShares(ctx, &report)...)
+		if report.ShareRemoved > 0 {
+			usage, err = retention.manager.storage.TotalSize(ctx)
+			if err != nil {
+				reclaimErrors = append(reclaimErrors, fmt.Errorf("measure cache usage after share reclaim: %w", err))
+				return report, errors.Join(reclaimErrors...)
+			}
+			report.UsageAfter = usage
+		}
+	}
+
 	if mode == ReclaimModeCapacity && usage < retention.threshold {
 		return report, errors.Join(reclaimErrors...)
 	}
@@ -565,6 +605,82 @@ func (retention *Retention) Reclaim(ctx context.Context, mode ReclaimMode) (Recl
 		}
 	}
 	return report, errors.Join(reclaimErrors...)
+}
+
+// shareCandidates returns, for every ecosystem whose logical bytes reached
+// ThresholdPercent of its share, its least recently used entries until the
+// rest fits in TargetPercent of the share, and their logical bytes.
+func (retention *Retention) shareCandidates(ctx context.Context) ([]db.CacheEntry, int64, error) {
+	names := make([]string, 0, len(retention.policy.Shares))
+	for name := range retention.policy.Shares {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var candidates []db.CacheEntry
+	var total int64
+	for _, name := range names {
+		share := retention.policy.Shares[name]
+		if share <= 0 {
+			continue
+		}
+		var used int64
+		if err := retention.manager.db.WithContext(ctx).Model(&db.CacheEntry{}).
+			Where("adapter_type = ?", name).Select("COALESCE(SUM(size), 0)").Scan(&used).Error; err != nil {
+			return nil, 0, fmt.Errorf("measure the %s share: %w", name, err)
+		}
+		if used < percentOf(share, retention.policy.ThresholdPercent) {
+			continue
+		}
+		target := percentOf(share, retention.policy.TargetPercent)
+		var rows []db.CacheEntry
+		if err := retention.manager.db.WithContext(ctx).
+			Where("adapter_type = ?", name).
+			Order("last_accessed ASC, id ASC").
+			Find(&rows).Error; err != nil {
+			return nil, 0, fmt.Errorf("list the %s share: %w", name, err)
+		}
+		for _, row := range rows {
+			if used <= target {
+				break
+			}
+			size := maxInt64(row.Size, 0)
+			candidates = append(candidates, row)
+			total += size
+			used -= size
+		}
+	}
+	return candidates, total, nil
+}
+
+func (retention *Retention) reclaimShares(ctx context.Context, report *ReclaimReport) []error {
+	candidates, _, err := retention.shareCandidates(ctx)
+	if err != nil {
+		return []error{err}
+	}
+	var reclaimErrors []error
+	for _, candidate := range candidates {
+		if err := ctx.Err(); err != nil {
+			return append(reclaimErrors, err)
+		}
+		report.Examined++
+		adapterType := candidate.AdapterType
+		removal, attempted, removeErr := retention.removeCandidate(ctx, candidate, func(current db.CacheEntry) bool {
+			return current.AdapterType == adapterType
+		})
+		if attempted {
+			report.ReclaimedBytes += removal.ReclaimedBytes
+		}
+		if removeErr != nil {
+			report.Failed++
+			reclaimErrors = append(reclaimErrors, fmt.Errorf("remove %s share entry %d: %w", adapterType, candidate.ID, removeErr))
+			continue
+		}
+		if removal.MetadataRemoved {
+			report.Removed++
+			report.ShareRemoved++
+		}
+	}
+	return reclaimErrors
 }
 
 func (retention *Retention) reclaimStaging(ctx context.Context) (int, int64, []error) {

@@ -172,6 +172,10 @@ type adapterProvenanceWiring struct {
 
 	// pypiLocal serves activated dependency sets ahead of the PyPI Upstreams.
 	pypiLocal pypi.LocalSets
+	// huggingFaceCacheGuard keeps a file too large for the Hugging Face share,
+	// or for the free space, out of the cache; nil stores every size.
+	huggingFaceCacheGuard func(size int64) bool
+
 	// offline mounts the isolated-mode routes instead of the adapters: PyPI
 	// answers from the active sets alone, and every other package route
 	// answers OFFLINE_NO_UPSTREAM.
@@ -290,6 +294,15 @@ func registerActiveAdapters(root *gin.Engine, project *gin.RouterGroup, definiti
 			}
 			setter.SetProvenanceRequired(true)
 		}
+		if definition.name == "huggingface" && wiring.huggingFaceCacheGuard != nil {
+			setter, ok := handler.(interface {
+				SetCacheObjectGuard(func(int64) bool)
+			})
+			if !ok {
+				return fmt.Errorf("huggingface adapter does not support a cache object guard")
+			}
+			setter.SetCacheObjectGuard(wiring.huggingFaceCacheGuard)
+		}
 		handler.Register(root.Group(definition.route))
 		handler.Register(project.Group(definition.route))
 	}
@@ -329,6 +342,38 @@ func registerOfflineRoutes(group *gin.RouterGroup) {
 			"message": "this instance runs in isolated mode (offline.enabled) and serves only activated PyPI dependency sets",
 		})
 	})
+}
+
+// registerNotServedRoutes answers the package routes of the standard
+// ecosystems this instance does not serve with 404 ECOSYSTEM_NOT_SERVED and
+// how to turn the ecosystem on, before a request could fall through to the
+// SPA. huggingface_hub shows X-Error-Message, so Hugging Face also gets it.
+func registerNotServedRoutes(root *gin.Engine, project *gin.RouterGroup, active []string) {
+	served := make(map[string]bool, len(active))
+	for _, name := range active {
+		served[name] = true
+	}
+	for _, definition := range ecosystem.StandardUpstreamDefinitions() {
+		if served[definition.Name] {
+			continue
+		}
+		message := notServedMessage(definition.Name)
+		answer := func(c *gin.Context) {
+			if definition.Name == "huggingface" {
+				c.Header("X-Error-Message", message)
+			}
+			c.JSON(http.StatusNotFound, gin.H{"code": "ECOSYSTEM_NOT_SERVED", "message": message})
+		}
+		root.Group(definition.Route).Any("/*path", answer)
+		project.Group(definition.Route).Any("/*path", answer)
+	}
+}
+
+func notServedMessage(name string) string {
+	if len(ecosystem.DefaultUpstreams(name)) == 0 {
+		return fmt.Sprintf("this instance does not serve %s; add the repository to serve under [[%s.upstreams]] in config.toml and restart", name, name)
+	}
+	return fmt.Sprintf("this instance does not serve %s; set [%s] builtin_upstreams = true in config.toml, or add [[%s.upstreams]], and restart", name, name, name)
 }
 
 // noUpstreamSelector backs the isolated-mode PyPI route, which serves the
