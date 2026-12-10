@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       release_qualification:
-        description: Include OCI, compiler-cache, and S3 contracts
+        description: Include OCI, compiler-cache, S3, and offline-delivery checks
         required: false
         default: false
         type: boolean
@@ -141,3 +141,46 @@ jobs:
 
       - name: Run S3-compatible storage contract
         run: make test-s3
+
+  offline-acceptance:
+    name: Offline delivery acceptance
+    if: inputs.release_qualification == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # Builds the official image from the Dockerfile as the candidate,
+      # prepares and exports the testground/offline-pypi set on a connected
+      # instance, imports it with --activate on the candidate attached only
+      # to a `docker network create --internal` network with [offline]
+      # enabled, then runs testground/offline-pypi/run.py against it.
+      - name: Run offline delivery acceptance
+        env:
+          OFFLINE_ACCEPTANCE_OUT: ${{ runner.temp }}/offline-acceptance
+        run: make test-offline-acceptance
+
+      # The release notes name this artifact; GitHub deletes it after 90 days.
+      - name: Upload acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: offline-acceptance-evidence
+          path: ${{ runner.temp }}/offline-acceptance/evidence
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Upload server logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: offline-acceptance-server-logs
+          path: ${{ runner.temp }}/offline-acceptance/logs
+          if-no-files-found: ignore
+          retention-days: 90

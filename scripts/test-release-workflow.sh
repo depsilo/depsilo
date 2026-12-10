@@ -56,10 +56,47 @@ if ! grep -Fq 'bash scripts/check-release-qualification.sh "$GITHUB_REPOSITORY" 
     echo "release workflow must require passed CI and release qualification for the tagged commit" >&2
     exit 1
 fi
-for job in "All 14 ecosystems" "Docker OCI client" "ccache and sccache clients" "S3 storage contract"; do
+for job in "All 14 ecosystems" "Docker OCI client" "ccache and sccache clients" "S3 storage contract" \
+    "Offline delivery acceptance"; do
     if ! grep -Fq "\"$job\"" "$ROOT/scripts/check-release-qualification.sh" ||
         ! grep -Fq "name: $job" "$REAL_CLIENT_WORKFLOW"; then
         echo "release qualification gate and real-client workflow disagree on job: $job" >&2
+        exit 1
+    fi
+done
+# Release qualification runs every job of the real-client workflow, so the
+# gate must require each one: a job left out of the list would not stop a tag.
+real_client_jobs=$(sed -n 's/^    name: //p' "$REAL_CLIENT_WORKFLOW")
+if [ -z "$real_client_jobs" ]; then
+    echo "could not read the job names of the real-client workflow" >&2
+    exit 1
+fi
+while IFS= read -r job; do
+    if ! grep -Fqx "    \"$job\"" "$ROOT/scripts/check-release-qualification.sh"; then
+        echo "release qualification gate does not require the real-client job: $job" >&2
+        exit 1
+    fi
+done <<<"$real_client_jobs"
+offline_job=$(sed -n '/^  offline-acceptance:/,/^  [a-zA-Z0-9_-]*:/p' "$REAL_CLIENT_WORKFLOW")
+if ! grep -Fqx '    if: inputs.release_qualification == true' <<<"$offline_job" ||
+    ! grep -Fqx '    runs-on: ubuntu-latest' <<<"$offline_job" ||
+    ! grep -Fqx '        run: make test-offline-acceptance' <<<"$offline_job"; then
+    echo "offline delivery acceptance must run make test-offline-acceptance on a Linux runner, in release qualification only" >&2
+    exit 1
+fi
+# The uploads are the evidence/ and logs/ directories the run writes, kept
+# after a failure too.
+offline_out=$(sed -n 's/^          OFFLINE_ACCEPTANCE_OUT: //p' <<<"$offline_job")
+for upload in 'Upload acceptance evidence|offline-acceptance-evidence|evidence' \
+    'Upload server logs|offline-acceptance-server-logs|logs'; do
+    IFS='|' read -r step_name artifact directory <<<"$upload"
+    upload_step=$(sed -n "/- name: $step_name\$/,/^      - /p" <<<"$offline_job")
+    if [ -z "$offline_out" ] ||
+        ! grep -Fqx '        if: always()' <<<"$upload_step" ||
+        ! grep -Fqx "          name: $artifact" <<<"$upload_step" ||
+        ! grep -Fqx "          path: $offline_out/$directory" <<<"$upload_step" ||
+        ! grep -Eqx '          retention-days: [0-9]+' <<<"$upload_step"; then
+        echo "offline delivery acceptance must always upload $directory/ of OFFLINE_ACCEPTANCE_OUT as $artifact, with a stated retention" >&2
         exit 1
     fi
 done
@@ -133,7 +170,8 @@ if [ "$macos_embed_line" -ge "$macos_daemon_line" ]; then
     echo "macOS release qualification must prepare Go embed assets before compiling CLI tests" >&2
     exit 1
 fi
-for command in 'make test-e2e' 'make test-docker-docker' 'make test-compiler-cache-qualified' 'make test-s3'; do
+for command in 'make test-e2e' 'make test-docker-docker' 'make test-compiler-cache-qualified' 'make test-s3' \
+    'make test-offline-acceptance'; do
     if ! grep -q "$command" "$REAL_CLIENT_WORKFLOW"; then
         echo "release qualification is missing: $command" >&2
         exit 1

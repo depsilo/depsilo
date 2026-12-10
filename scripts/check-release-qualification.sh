@@ -17,6 +17,7 @@ required_jobs=(
     "Docker OCI client"
     "ccache and sccache clients"
     "S3 storage contract"
+    "Offline delivery acceptance"
 )
 
 successful_runs() {
