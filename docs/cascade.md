@@ -237,7 +237,10 @@ error responses, automatically followed intermediate redirects, headers, and
 TCP/TLS overhead. Reads can be after HTTP transport decompression, so these
 are not encoded wire-byte measurements. They reset on process restart. A cache hit adds no upstream
 exchange or bytes. The parent's relay fetch is included, even when no ordinary
-package request reaches that parent.
+package request reaches that parent. A parent writes no access-log rows for
+relay requests, so its Admin Overview, rollups and saving leave out both what
+it fetched for children and what it served to them; these counters are where
+a parent's relay traffic shows.
 
 A fresh PyPI child may still look up an upstream redirect before reaching a
 wheel already held by its parent. Relay deliberately does not cache Location

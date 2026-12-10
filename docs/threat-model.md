@@ -660,8 +660,10 @@ needs `https`, or plain `http` to a loopback host.
 
 **Residual:** the name of a private or gated repository that a logged-in user
 requests reaches hf-mirror.com when huggingface.co is not usable at that
-moment. hf-mirror.com is trusted for public content with Hugging Face's own
-commit (`X-Repo-Commit`) and size checks only. An operator who sets
+moment. hf-mirror.com is trusted for public content: the commit
+(`X-Repo-Commit`), the size and the `X-Linked-Etag` digest that Depsilo checks
+before caching a commit-pinned file all come from the mirror's own answer, so
+they catch corruption, not a mirror that lies. An operator who sets
 `forward_credentials` on another host hands that host every client's token,
 which it can use on huggingface.co as that user; Admin warns at the field and
 before saving, and every start logs a warning that names the host.

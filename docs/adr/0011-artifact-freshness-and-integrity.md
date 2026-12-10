@@ -109,6 +109,37 @@ an explicit block such as a known-malicious entry or an operator rule.
 - Configuration: `cache.ttl_index` becomes `cache.metadata_ttl`;
   `cache.ttl_blob` and `supply_chain.tamper_detection.immutable_threshold_seconds`
   are removed without a compatibility path, under the 0.16.0 reset.
+- A cascade parent writes no access-log rows for relay traffic, so its
+  Overview and rollups leave out what it fetched for children and served to
+  them; its Prometheus upstream counters include those fetches.
+
+## Interaction with the built-in Upstream groups
+
+[ADR-0012](0012-built-in-upstreams-and-hugging-face.md) ships in the same
+release; the two decisions meet in four places.
+
+- **Retention order.** Every retention pass, the 5-minute capacity pass and
+  a manual one alike, first applies the `[cache.ecosystem_share_percent]`
+  shares at any total usage: an ecosystem that reaches the threshold
+  percentage of its share gives up its own least recently used entries down
+  to the target percentage of it. A capacity pass then stops below
+  `cache.lru_threshold`; otherwise it, or a manual pass at any usage, evicts
+  least recently used entries down to the target. Because artifacts never
+  expire, the share is what keeps commit-pinned Hugging Face files within
+  60% of the cache, and every percentage applies to the effective size,
+  automatic by default.
+- **Hugging Face files that do not fit.** A file larger than the Hugging Face
+  share's target, or than the free disk space less 1 GiB, still streams
+  without being stored, so Depsilo neither verifies nor keeps it; any other
+  commit-pinned file is checked against `X-Linked-Etag` before it is cached.
+- **Probes are not traffic.** The `HEAD` probes that measure a group read no
+  body and count neither as client nor as background upstream traffic, as
+  health probes never did.
+- **Revalidation across a group.** A conditional request goes to whichever
+  member the group selects, which may not be the member that filled the
+  entry. That member judges the stored validators against its own copy: a
+  `304` keeps the cached bytes, and an unknown `ETag` costs one full
+  response. Declared digests and integrity checks apply to every member.
 
 ## Alternatives considered
 

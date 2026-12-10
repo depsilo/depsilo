@@ -179,7 +179,9 @@ consequence.
   never expires, with its `freshness` (`immutable` or `revalidate`) and
   `content_sha256`; `GET /api/v1/admin/cache/indexes` lists only metadata
   that expires. `POST /api/v1/admin/cache/cleanup` evicts by least recent use
-  only. `POST /api/v1/admin/cache/packages/purge` answers `400 BAD_REQUEST`
+  only, an ecosystem over its share first; the cleanup preview lists those
+  entries first, and its items carry no reason.
+  `POST /api/v1/admin/cache/packages/purge` answers `400 BAD_REQUEST`
   for an ecosystem the instance does not serve or a package name its
   ecosystem rejects, and reports a purge that left an object readable with
   `safe_to_restore: false` rather than as an error.

@@ -2119,12 +2119,16 @@ registry: its current digest cannot be confirmed offline.
 
 Expiry never deletes cached content, and artifacts do not expire at all: they
 leave the cache only through LRU cleanup, a purge or a delete in Admin. When
-usage reaches `cache.lru_threshold` (90% of `cache.max_size_gb` by default),
-Depsilo evicts the least recently used entries down to the cleanup target,
-ten points lower and at most 80%. A busy cache therefore settles between 80%
-and 90% full; that is its normal state, and `depsilo doctor`, the Admin
-Overview and Attention warn only when usage passes the threshold by more than
-five points.
+usage reaches `cache.lru_threshold` (90% of the [cache size](#cache-size) by
+default), Depsilo evicts the least recently used entries down to the cleanup
+target, ten points lower and at most 80%. A busy cache therefore settles
+between 80% and 90% full; that is its normal state, and `depsilo doctor`, the
+Admin Overview and Attention warn only when usage passes the threshold by more
+than five points. Before that, every cleanup checks each ecosystem's share
+(`[cache.ecosystem_share_percent]`, Hugging Face 60% by default) the same way,
+however full the cache is: an ecosystem that reaches the threshold percentage
+of its share gives up its own least recently used files down to the target
+percentage of it.
 
 `depsilo flush` runs the same cleanup now and reports what it freed.
 `depsilo flush <ecosystem> <package>`, or **Purge package** on the Admin cache

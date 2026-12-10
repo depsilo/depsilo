@@ -65,6 +65,10 @@ Coding agents should begin at [AGENTS.md](../AGENTS.md). Product scope lives in
 - [Free self-hosted product](adr/0010-free-self-hosted-product.md) records
   that every capability is free without limits; it supersedes the
   usage-limited free edition of ADR-0009.
+- [Artifact freshness and integrity](adr/0011-artifact-freshness-and-integrity.md)
+  records that versioned artifacts never expire, metadata revalidates with
+  conditional requests, downloads are verified against declared digests and
+  cleanup is LRU-only.
 - [Measured built-in Upstream groups](adr/0012-built-in-upstreams-and-hugging-face.md)
   records the built-in Upstreams for every network, the equal-priority
   measured groups, public-first Hugging Face tokens and the automatic cache
