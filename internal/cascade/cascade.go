@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"depsilo/internal/digest"
 )
 
 const (
@@ -30,8 +32,9 @@ const (
 	HeaderTarget = "X-Depsilo-Relay-Target"
 	// HeaderCache reports HIT, MISS, or BYPASS for the parent cache decision.
 	HeaderCache = "X-Depsilo-Relay-Cache"
-	// HeaderTTL carries the freshness budget the child uses for the response.
-	// The parent clamps it to its configured maximum.
+	// HeaderTTL carries the freshness budget the child uses for an index
+	// response. It is sent only with KindIndex; the parent clamps it to its
+	// configured maximum.
 	HeaderTTL = "X-Depsilo-Relay-TTL"
 	// HeaderSource names the child's upstream origin (base URL). A parent that
 	// has the same origin configured can reuse that upstream's own egress
@@ -42,6 +45,11 @@ const (
 	// mutable index metadata or an immutable artifact. The parent uses the same
 	// distinction for its own staleness policy.
 	HeaderKind = "X-Depsilo-Relay-Kind"
+	// HeaderDigest carries the digests the child expects the response to
+	// match, as "sha256=<hex>, blake2b-256=<hex>" (at most four values). The
+	// parent verifies its fill against them and refills a stored copy whose
+	// SHA-256 they contradict. Invalid values are ignored.
+	HeaderDigest = "X-Depsilo-Relay-Digest"
 	// HeaderToken authenticates the requesting instance.
 	HeaderToken = "X-Depsilo-Cascade-Token"
 	// HeaderChain lists the instance IDs already traversed, oldest first, and
@@ -63,10 +71,12 @@ const (
 	CacheBypass = "BYPASS"
 
 	// KindIndex marks mutable protocol metadata; the parent refreshes it
-	// synchronously on expiry.
+	// synchronously once the child's TTL, clamped to the parent's maximum,
+	// has passed.
 	KindIndex = "index"
-	// KindArtifact marks immutable content; the parent may serve it stale while
-	// refreshing in the background.
+	// KindArtifact marks content that is immutable for the exact target URL;
+	// the parent keeps it without expiry until LRU eviction, and revalidates
+	// it only when the child sends Cache-Control: no-cache after a purge.
 	KindArtifact = "artifact"
 
 	// DefaultMaxHops bounds relay recursion for deployments that leave the
@@ -249,6 +259,49 @@ func FetchKindFrom(ctx context.Context) (string, bool) {
 	}
 	kind, ok := ctx.Value(fetchKindContextKey{}).(string)
 	return kind, ok
+}
+
+type fetchDigestsContextKey struct{}
+
+// WithFetchDigests records the digests the surrounding cache entry expects,
+// so a peer transport can ask the parent to verify them too.
+func WithFetchDigests(ctx context.Context, digests []digest.Digest) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if len(digests) == 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, fetchDigestsContextKey{}, append([]digest.Digest(nil), digests...))
+}
+
+// FetchDigestsFrom returns the recorded digests.
+func FetchDigestsFrom(ctx context.Context) []digest.Digest {
+	if ctx == nil {
+		return nil
+	}
+	digests, _ := ctx.Value(fetchDigestsContextKey{}).([]digest.Digest)
+	return digests
+}
+
+type revalidateContextKey struct{}
+
+// WithRevalidate asks the parent to revalidate its copy of this fetch,
+// immutable or not, because the child purged the package it belongs to.
+func WithRevalidate(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, revalidateContextKey{}, true)
+}
+
+// RevalidateFrom reports whether the fetch asks the parent to revalidate.
+func RevalidateFrom(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	revalidate, _ := ctx.Value(revalidateContextKey{}).(bool)
+	return revalidate
 }
 
 // ParseTTLHeader decodes the seconds value carried by HeaderTTL.

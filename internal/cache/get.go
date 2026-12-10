@@ -426,12 +426,17 @@ func (m *Manager) fetchPassthrough(
 
 // withCascadeHints tells a cascade parent how to keep what it relays for this
 // key: the wire kind from the key's class, an index TTL only for a
-// revalidated key, and the digests the child expects.
+// revalidated key, and the digests the child expects (the key's own and the
+// request's declarations).
 func (m *Manager) withCascadeHints(target, request context.Context, adapterType, key string) context.Context {
 	keyClass := class(adapterType, key)
 	target = cascade.WithFetchKind(target, relayFetchKind(keyClass))
 	if !keyClass.Immutable() {
 		target = cascade.WithFetchTTL(target, m.revalidationTTL(request))
 	}
-	return target
+	var declared []digest.Digest
+	for _, expectation := range append(keyClass.AddressExpectations(), expectedDigestsFrom(request)...) {
+		declared = append(declared, expectation.AnyOf...)
+	}
+	return cascade.WithFetchDigests(target, declared)
 }

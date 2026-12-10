@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"depsilo/internal/cascade"
+	"depsilo/internal/digest"
 )
 
 // PeerEgress is one resolved cascade peer a local upstream may egress through.
@@ -159,15 +160,25 @@ func (t *peerTransport) RoundTrip(request *http.Request) (*http.Response, error)
 	outbound.Header.Set(cascade.HeaderSource, t.source)
 	outbound.Header.Set(cascade.HeaderToken, t.peer.Token)
 	outbound.Header.Set(cascade.HeaderChain, chain.String())
-	if ttl, ok := cascade.FetchTTLFrom(request.Context()); ok {
+	kind, hasKind := cascade.FetchKindFrom(request.Context())
+	if hasKind {
+		outbound.Header.Set(cascade.HeaderKind, kind)
+	} else {
+		outbound.Header.Del(cascade.HeaderKind)
+	}
+	// An artifact never expires at the parent, so only an index carries a TTL.
+	if ttl, ok := cascade.FetchTTLFrom(request.Context()); ok && kind != cascade.KindArtifact {
 		outbound.Header.Set(cascade.HeaderTTL, cascade.FormatTTLHeader(ttl))
 	} else {
 		outbound.Header.Del(cascade.HeaderTTL)
 	}
-	if kind, ok := cascade.FetchKindFrom(request.Context()); ok {
-		outbound.Header.Set(cascade.HeaderKind, kind)
+	if digests := digest.FormatRelayHeader(cascade.FetchDigestsFrom(request.Context())); digests != "" {
+		outbound.Header.Set(cascade.HeaderDigest, digests)
 	} else {
-		outbound.Header.Del(cascade.HeaderKind)
+		outbound.Header.Del(cascade.HeaderDigest)
+	}
+	if cascade.RevalidateFrom(request.Context()) {
+		outbound.Header.Set("Cache-Control", "no-cache")
 	}
 
 	response, err := t.base.RoundTrip(outbound)

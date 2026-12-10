@@ -281,7 +281,7 @@ func TestHandlerDoesNotServeStaleBytesAfterAuthoritativeRemoval(t *testing.T) {
 	}
 }
 
-func TestHandlerBypassesCacheWithoutTTL(t *testing.T) {
+func TestHandlerBypassesCacheForAnIndexWithoutTTL(t *testing.T) {
 	meter := traffic.NewMeter()
 	upstream.SetTrafficMeter(meter)
 	t.Cleanup(func() { upstream.SetTrafficMeter(nil) })
@@ -292,6 +292,7 @@ func TestHandlerBypassesCacheWithoutTTL(t *testing.T) {
 	for index := 0; index < 2; index++ {
 		recorder := httptest.NewRecorder()
 		fixture.handler.ServeHTTP(recorder, relayRequest(t, fixture.origin, func(request *http.Request) {
+			request.Header.Set(cascade.HeaderKind, cascade.KindIndex)
 			request.Header.Del(cascade.HeaderTTL)
 		}))
 		if recorder.Code != http.StatusOK {

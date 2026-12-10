@@ -26,6 +26,7 @@ import (
 
 	"depsilo/internal/cache"
 	"depsilo/internal/cascade"
+	"depsilo/internal/digest"
 	"depsilo/internal/upstream"
 )
 
@@ -35,6 +36,7 @@ const (
 	cacheAdapterType = "relay"
 	cacheKeyPrefix   = "relay-v1/"
 	// minRelayTTL keeps a peer from turning the parent into a no-op cache.
+	// It bounds index entries only; artifact entries never expire.
 	minRelayTTL = 30 * time.Second
 	// defaultMaxTTL matches the configuration default when the field is left
 	// unset by a caller that constructs Handler directly (tests).
@@ -69,10 +71,16 @@ type plan struct {
 	sourceURL *url.URL
 	kind      string
 	ttl       time.Duration
-	chain     cascade.Chain
-	next      cascade.Chain
-	headers   http.Header
-	cacheKey  string
+	// digests are what the child expects the response to match; any one
+	// of them passes, since they may be alternative readings of one fact.
+	digests []digest.Digest
+	// revalidate is set when the child sent Cache-Control: no-cache after
+	// purging the package this response belongs to.
+	revalidate bool
+	chain      cascade.Chain
+	next       cascade.Chain
+	headers    http.Header
+	cacheKey   string
 }
 
 // ServeHTTP implements http.Handler.
@@ -106,7 +114,7 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	exchange.next = exchange.chain.With(h.Identity)
 
 	cacheable := exchange.method == http.MethodGet &&
-		exchange.ttl > 0 &&
+		(exchange.kind == cascade.KindArtifact || exchange.ttl > 0) &&
 		exchange.headers.Get("Range") == "" &&
 		h.Cache != nil
 	if !cacheable {
@@ -163,15 +171,26 @@ func (h *Handler) planRequest(request *http.Request) (*plan, error) {
 	if kind != cascade.KindArtifact {
 		kind = cascade.KindIndex
 	}
-	ttl, _, err := cascade.ParseTTLHeader(request.Header.Get(cascade.HeaderTTL))
-	if err != nil {
-		return nil, errors.New("relay TTL is invalid")
+	// An artifact is immutable for its exact target and kept without
+	// expiry; only an index carries a TTL, clamped to this node's bounds.
+	var ttl time.Duration
+	if kind == cascade.KindIndex {
+		parsed, _, err := cascade.ParseTTLHeader(request.Header.Get(cascade.HeaderTTL))
+		if err != nil {
+			return nil, errors.New("relay TTL is invalid")
+		}
+		ttl = parsed
+		if ttl > h.maxTTL() {
+			ttl = h.maxTTL()
+		}
+		if ttl > 0 && ttl < minRelayTTL {
+			ttl = minRelayTTL
+		}
 	}
-	if ttl > h.maxTTL() {
-		ttl = h.maxTTL()
-	}
-	if ttl > 0 && ttl < minRelayTTL {
-		ttl = minRelayTTL
+	digests, valid := digest.ParseRelayHeader(request.Header.Get(cascade.HeaderDigest))
+	if !valid {
+		// A malformed declaration is ignored, never enforced.
+		zap.L().Debug("ignoring an invalid relay digest header", zap.String("target_host", target.Hostname()))
 	}
 
 	source := strings.TrimSpace(request.Header.Get(cascade.HeaderSource))
@@ -182,15 +201,17 @@ func (h *Handler) planRequest(request *http.Request) (*plan, error) {
 		}
 	}
 	exchange := &plan{
-		method:    request.Method,
-		target:    target,
-		targetRaw: target.String(),
-		source:    source,
-		sourceURL: sourceURL,
-		kind:      kind,
-		ttl:       ttl,
-		chain:     chain,
-		headers:   request.Header.Clone(),
+		method:     request.Method,
+		target:     target,
+		targetRaw:  target.String(),
+		source:     source,
+		sourceURL:  sourceURL,
+		kind:       kind,
+		ttl:        ttl,
+		digests:    digests,
+		revalidate: requestsRevalidation(request.Header),
+		chain:      chain,
+		headers:    request.Header.Clone(),
 	}
 	exchange.cacheKey = relayCacheKey(exchange)
 	return exchange, nil
@@ -217,6 +238,13 @@ func (h *Handler) clientFor(exchange *plan) *http.Client {
 
 func (h *Handler) serveCached(writer http.ResponseWriter, request *http.Request, exchange *plan) {
 	ctx := cascade.WithChain(request.Context(), exchange.next)
+	ctx = cache.WithExpectation(ctx, exchange.digests...)
+	if exchange.kind == cascade.KindIndex {
+		ctx = cache.WithMetadataTTL(ctx, exchange.ttl)
+	}
+	if exchange.revalidate {
+		ctx = cache.WithRevalidate(ctx)
+	}
 	result, err := h.Cache.Get(ctx, exchange.cacheKey, cacheAdapterType, func(fetchCtx context.Context) (io.ReadCloser, string, int64, string, error) {
 		return h.fetch(fetchCtx, request, exchange)
 	})
@@ -254,6 +282,17 @@ func (h *Handler) serveCached(writer http.ResponseWriter, request *http.Request,
 
 	for name, values := range result.Headers {
 		writer.Header()[name] = append([]string(nil), values...)
+	}
+	if strongETagMatch(request.Header.Get("If-None-Match"), result.Headers.Get("ETag")) {
+		// The child already holds this representation: confirm it instead
+		// of sending the body again.
+		if result.Hit {
+			writer.Header().Set(cascade.HeaderCache, cascade.CacheHit)
+		} else {
+			writer.Header().Set(cascade.HeaderCache, cascade.CacheMiss)
+		}
+		writer.WriteHeader(http.StatusNotModified)
+		return
 	}
 	contentType := result.ContentType
 	if contentType == "" {
@@ -408,6 +447,33 @@ func copyRelayResponseHeaders(destination http.Header, response *http.Response) 
 	if response.ContentLength > 0 {
 		destination.Set("Content-Length", fmt.Sprintf("%d", response.ContentLength))
 	}
+}
+
+// requestsRevalidation reports whether a child asked for Cache-Control:
+// no-cache.
+func requestsRevalidation(header http.Header) bool {
+	for _, value := range header.Values("Cache-Control") {
+		for _, directive := range strings.Split(value, ",") {
+			if strings.EqualFold(strings.TrimSpace(directive), "no-cache") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// strongETagMatch reports whether an If-None-Match header names the strong
+// ETag of the representation the relay would serve.
+func strongETagMatch(ifNoneMatch, etag string) bool {
+	if etag == "" || strings.HasPrefix(etag, "W/") {
+		return false
+	}
+	for _, candidate := range strings.Split(ifNoneMatch, ",") {
+		if strings.TrimSpace(candidate) == etag {
+			return true
+		}
+	}
+	return false
 }
 
 var errRelayRedirect = errors.New("relay upstream returned a redirect")
