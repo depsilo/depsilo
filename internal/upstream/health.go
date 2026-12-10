@@ -62,7 +62,7 @@ func StartHealthCheck(ctx context.Context, pool *Pool, database *gorm.DB, defaul
 	var workers sync.WaitGroup
 	for _, u := range pool.Snapshot() {
 		if u.ProbeMode != "active" {
-			zap.L().Info("upstream in passive probe mode, skipping health check",
+			zap.L().Debug("upstream in passive probe mode, skipping health check",
 				zap.String("upstream", u.Name))
 			continue
 		}
@@ -92,7 +92,7 @@ func runUpstreamHealthCheck(ctx context.Context, u *Upstream, database *gorm.DB,
 }
 
 func runUpstreamHealthCheckWithTiming(ctx context.Context, u *Upstream, database *gorm.DB, interval time.Duration, timing healthWorkerTiming) {
-	zap.L().Info("starting health check goroutine",
+	zap.L().Debug("starting health check goroutine",
 		zap.String("upstream", u.Name),
 		zap.Duration("interval", interval))
 	apply := func(result ProbeResult) {
