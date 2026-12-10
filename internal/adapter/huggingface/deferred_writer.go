@@ -164,7 +164,7 @@ func (w *deferredWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return nil, nil, errors.New("a Hugging Face pass cannot hijack the connection")
 }
 
-//lint:ignore SA1019 gin.ResponseWriter still requires CloseNotifier.
+// CloseNotify is part of gin.ResponseWriter.
 func (w *deferredWriter) CloseNotify() <-chan bool {
 	return w.underlying.CloseNotify()
 }

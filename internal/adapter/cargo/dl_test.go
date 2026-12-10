@@ -97,8 +97,7 @@ func download(router http.Handler, crate, version string) *httptest.ResponseReco
 func TestEachMemberDownloadsFromItsOwnDL(t *testing.T) {
 	// The leading member's dl lives on another path prefix and answers 404
 	// for this crate; the second member's dl redirects as rsproxy does.
-	var cdn *httptest.Server
-	cdn = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cdn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/objects/serde/1.0.0/download" {
 			_, _ = io.WriteString(w, "crate from the second member")
 			return
