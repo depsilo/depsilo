@@ -12,7 +12,7 @@ owner.
 | Package protocol | `internal/adapter/<ecosystem>/` | adjacent adapter tests | relevant dated spec only if needed |
 | Shared cache behavior | `internal/cache/` | adjacent cache tests | cache interfaces in source |
 | Retained dependency-set preparation | `internal/distribution/`, `internal/api/admin/distribution.go`, `internal/cli/distribution.go`, `internal/cli/distribution_transfer.go` | distribution Store/storage/transfer, API, and CLI tests; `make test-s3` for S3 | [Preparation catalog and transfer bundles](../distribution.md) |
-| Upstream selection/health | `internal/upstream/` | adjacent upstream tests | ADR-0001, Admin authority guide |
+| Upstream selection/health | `internal/upstream/` (measured groups in `rank.go`, probes in `probe.go` and `health.go`, built-in rows in `bootstrap.go`) | adjacent upstream tests, `tests/integration/selection_test.go` | ADR-0001, ADR-0012, Admin authority guide |
 | Upstream egress guard, default proxy, declared private ranges, check failure reasons | `internal/egress/`, `internal/upstream/request.go`, `internal/upstream/failure.go`, `internal/config/egress.go`; Docker registries: `internal/adapter/docker/egress.go` | `internal/egress/*_test.go`, `internal/upstream/egress_failure_test.go`, `internal/upstream/request_test.go`, `internal/adapter/docker/egress_test.go`, `internal/server/docker_egress_test.go` | [Upstream network egress](../deployment.md#upstream-network-egress) |
 | Public/Admin HTTP contract | `internal/api/`; response bodies are typed in `internal/api/contract/` and `make generate` writes `web/src/lib/generated/apiContract.ts` (re-exported by `web/src/lib/adminApi.types.ts`). Endpoints not yet migrated keep hand-written types in `adminApi.types.ts` | adjacent contract/handler tests, `internal/api/contract/rules_test.go` | Admin authority guide, `internal/api/contract/doc.go` |
 | First-run setup and operator credentials | `internal/api/setup.go`, `internal/api/setup_validation.go`, `internal/api/auth.go`, `internal/api/admin/user.go`, `internal/credential/`, `internal/config/bootstrap_runtime.go`, `internal/config/setup_backup.go`, `internal/cli/setup.go`, `internal/cli/resetpassword.go`, `web/src/setup/`, `web/src/lib/passwordPolicy.ts` | `internal/api/setup_test.go`, `internal/api/auth_test.go`, `internal/credential/*_test.go`, `internal/cli/setup_test.go`, `internal/cli/resetpassword_test.go`, `web/unit/passwordPolicy.test.ts`, `web/e2e/auth-setup-state.spec.ts` | The password rules exist twice: `internal/credential/policy.go` and `web/src/lib/passwordPolicy.ts`. Change both and add a case to the shared vectors in `internal/credential/testdata/password_vectors.json`, which both suites run. [First-run setup](../deployment.md#first-run-setup) |
@@ -47,11 +47,14 @@ The lists below are kept by hand, so account for every affected interface:
    `web/vite.config.ts`.
 3. Config/bootstrap and runtime discovery: the `Config` field in
    `internal/config/config.go`, the cascade list in
-   `internal/config/cascade.go`, built-in default Upstreams in
-   `internal/config/loader.go`, the example section in `config.example.toml`,
-   and the purpose text in `internal/api/public/discover.go`. An instance that
-   already stores Upstreams turns a new ecosystem on only when `config.toml`
-   lists `<ecosystem>.upstreams` (`internal/upstream/bootstrap.go`).
+   `internal/config/cascade.go`, the built-in Upstreams in
+   `internal/ecosystem/defaults.go` (then `make generate` for the setup
+   wizard), the catalog's `ProbePath` in `internal/ecosystem/catalog.go`, the
+   example section in `config.example.toml`, and the purpose text in
+   `internal/api/public/discover.go`. An instance that already stores
+   Upstreams turns a new ecosystem on only when `config.toml` lists
+   `<ecosystem>.upstreams` or sets `builtin_upstreams = true`
+   (`internal/upstream/bootstrap.go`).
 4. Portal configuration data and both locales:
    `web/src/lib/ecosystemData.ts`, `web/src/i18n/zh.ts`, and
    `web/src/i18n/en.ts`. The frontend's ecosystem lists are

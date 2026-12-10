@@ -26,8 +26,10 @@ The runtime flow is documented in `docs/development/architecture.md`.
 - Fail closed for authentication, authorization, config validation, and
   revocation. Preserve documented availability behavior for transient Upstream
   and cache-storage failures.
-- Ordinary Upstreams are database-authoritative after bootstrap. Docker
-  registries and extra indexes remain config-authoritative.
+- Ordinary Upstreams are database-authoritative after bootstrap; rows with
+  `builtin = true` follow the running release's defaults until an operator
+  changes their identity fields or deletes them. Docker registries and extra
+  indexes remain config-authoritative.
 - SQLite and process-local coordination imply one active instance per state
   directory/database.
 - SQLite write transactions begin IMMEDIATE (the DSN in

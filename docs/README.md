@@ -14,7 +14,7 @@ says otherwise.
 | Change `config.toml` of a container | [Editing config.toml in a container](deployment.md#editing-configtoml-in-a-container) |
 | Serve clients through a reverse proxy | [Reverse proxy and TLS](deployment.md#reverse-proxy-and-tls) |
 | Remove Depsilo | [Uninstall](deployment.md#uninstall) |
-| Find configuration fields and defaults | [Configuration reference](../config.example.toml) (comments partly in Chinese) |
+| Find configuration fields and defaults | [Configuration reference](../config.example.toml) |
 | Install a Node project whose lockfile was created against another registry | [Node lockfiles](package-rules.md#node-lockfiles) |
 | Choose supply-chain controls | [Policy overview](supply-chain.md) · [Package rules and ecosystem coverage](package-rules.md) |
 | Connect a login provider or directory | [OIDC](oidc.md) · [LDAP / LDAPS](ldap.md) |
@@ -65,6 +65,10 @@ Coding agents should begin at [AGENTS.md](../AGENTS.md). Product scope lives in
 - [Free self-hosted product](adr/0010-free-self-hosted-product.md) records
   that every capability is free without limits; it supersedes the
   usage-limited free edition of ADR-0009.
+- [Measured built-in Upstream groups](adr/0012-built-in-upstreams-and-hugging-face.md)
+  records the built-in Upstreams for every network, the equal-priority
+  measured groups, public-first Hugging Face tokens and the automatic cache
+  size.
 - [Specs](specs/) and [research](research/) are dated evidence, not current
   implementation instructions. The running code and current guides may have
   evolved since they were written.

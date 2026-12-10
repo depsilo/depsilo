@@ -90,6 +90,24 @@ _Avoid_: Driver, Plugin (we don't have a plugin system)
 A remote mirror Depsilo proxies for an Ecosystem (e.g. `tuna.tsinghua` for PyPI). Each Upstream has its own health, latency, and optional HTTP proxy.
 _Avoid_: Mirror (Operator-facing the UI uses 上游源), Origin, Source
 
+**Upstream group**:
+The Upstreams of one Ecosystem that share a priority. The first-declared member
+serves while it is healthy; another takes over only when its probe average is at
+most half of the serving member's and at least 50 ms lower. The member that leads
+or served within the last hour is **in use**; the others are **standby**.
+_Avoid_: Pool (the code's name for all of an Ecosystem's Upstreams), Failover group
+
+**Built-in Upstream**:
+An Upstream that Depsilo ships and manages (`builtin_upstreams = true`): every start
+keeps it equal to the running release until an operator changes where it points or
+deletes it, which makes it an ordinary Upstream or keeps it removed until restored.
+_Avoid_: Default upstream (the code's catalog type), Preset (that is an extra index family)
+
+**Credential-trusted Upstream**:
+An Upstream with `forward_credentials`, the only way a client credential reaches an
+Upstream. Unset, it is true for `https://huggingface.co` alone.
+_Avoid_: Authenticated upstream, Token upstream
+
 **Cascade Peer**:
 A parent Depsilo node that another node can use to reach an Upstream and reuse
 cached responses. Each node retains its own cache and policy authority.

@@ -8,8 +8,10 @@
 
 - [ ] Docker 20.10 or later: `docker --version`
 - [ ] The port is free: `ss -tlnp | grep :23333` prints nothing
-- [ ] Enough disk for the cache, the database, logs and cleanup headroom; see
-      the storage section of the [deployment guide](deployment.md)
+- [ ] Enough disk for the cache, the database, logs and cleanup headroom. By
+      default the cache takes half of the free space on its disk (with less
+      than 10 GB free, the smaller of 10 GB and 80% of the free space); see
+      the [deployment guide](deployment.md)
 - [ ] One node only: the database is SQLite. Artifacts can live locally or in
       S3, but S3 does not make the deployment a multi-instance or HA setup
 - [ ] List the ecosystems your team really uses. Depsilo has 14 regular
@@ -40,7 +42,9 @@ docker run -d --name depsilo \
       `http://localhost:23333/admin`, enter the token and create the first
       administrator
 - [ ] `/api/v1/discover` lists in `ecosystems` exactly the ecosystems this
-      instance serves, and the Portal marks the others as not enabled
+      instance serves: 13 with the setup defaults, Hugging Face included, and
+      14 once Helm has a chart repository; Docker OCI is served separately on
+      `/v2/`. The Portal marks the others as not enabled
 - [ ] Sign in to `/admin` with the administrator you created; there is no
       default `admin/admin` password
 - [ ] After a container restart, the configuration, database and cache are
@@ -117,11 +121,11 @@ apt, alpine and Docker with the commands the Portal shows for this instance.
 The Docker daemon's `registry-mirrors` must point at the service's root URL;
 the client requests `/v2/` itself, so do not append `/docker/`.
 
-An ecosystem this instance does not serve answers 404 and the Portal marks it
-as not enabled. Docker is served once an administrator selects **Enable Docker
-Hub** on the Admin page **Connect a client**, or adds a registry to
-`config.toml`; other ecosystems need an Upstream in `config.toml` and a
-restart.
+An ecosystem this instance does not serve answers `404 ECOSYSTEM_NOT_SERVED`
+and the Portal marks it as not enabled. The setup defaults serve neither Helm
+nor Docker: give Helm a chart repository in setup or in `config.toml`, and
+serve Docker by selecting **Enable Docker Hub** on the Admin page **Connect a
+client** or adding a registry to `config.toml`.
 
 ## 3. Functional checks
 

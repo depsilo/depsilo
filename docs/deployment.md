@@ -391,13 +391,15 @@ complete; print it again after a restart. A token preset through
 `DEPSILO_BOOTSTRAP_TOKEN` stays the same across restarts.
 
 **Before setup.** Setup is needed only for Admin. An instance without
-`config.toml` serves every ecosystem the setup page offers, from the Upstreams
-the page proposes (regional mirrors first, then the official registry), and
-the Portal, its client guide, the agent prompts, and `depsilo init-agent`
-work as on a configured instance. Admin and sign-in wait for setup, which
-starts when you open `/admin`. Finishing setup replaces those Upstreams with the ones
-in the form when the service restarts. Cached files stay when the cache path
-is unchanged, and the form proposes the port already in use.
+`config.toml` serves every ecosystem that has
+[built-in Upstreams](#built-in-upstreams), Hugging Face included (all but
+Helm and Docker), from those groups, and [sizes its cache](#cache-size) from
+the free disk space. The Portal, its client guide, the agent prompts, and
+`depsilo init-agent` work as on a configured instance. Admin and sign-in wait
+for setup, which starts when you open `/admin`. The form keeps the built-ins
+by default; finishing setup applies its choice when the service restarts.
+Cached files stay when the cache path is unchanged, and the form proposes the
+port already in use.
 
 1. Open `/admin` at the address exposed by your deployment and enter the
    bootstrap token, unless the page does not ask for it (see below).
@@ -444,9 +446,9 @@ already has a configuration file.
 
 Finishing a reopened setup replaces `config.toml` with a generated file. The
 generated file keeps the database location and the signing key, and takes the
-port, the cache path and the Upstreams from the setup form. Other settings are
-not carried over, so sections such as `[egress]` and a changed cache size are
-gone. Before replacing the file, Depsilo copies it beside itself as
+port, the cache path and size, the outbound proxy and the Upstreams from the
+setup form. Other settings are not carried over, so sections such as
+`[cascade]` and the `[egress]` keys other than `upstream_proxy` are gone. Before replacing the file, Depsilo copies it beside itself as
 `config.toml.pre-setup-<UTC timestamp>.bak`, for example
 `config.toml.pre-setup-20261116T101500Z.bak`, with mode `0600`, and logs
 `kept the previous config before setup replaces it` with the path in
@@ -601,18 +603,14 @@ every step on the server itself.
      "storage": { "path": "./data/cache" },
      "admin": { "username": "<admin-username>", "password": "<admin-password>" },
      "ecosystems": {
-       "pypi": {
-         "enabled": true,
-         "upstreams": [
-           { "name": "official", "url": "https://pypi.org", "priority": 1 }
-         ]
-       },
+       "pypi": { "enabled": true, "builtin_upstreams": true },
        "npm": {
          "enabled": true,
          "upstreams": [
-           { "name": "official", "url": "https://registry.npmjs.org", "priority": 1 }
+           { "name": "company", "url": "https://npm.example.com", "priority": 1 }
          ]
-       }
+       },
+       "huggingface": { "enabled": true, "builtin_upstreams": true }
      }
    }
    ```
@@ -621,14 +619,16 @@ every step on the server itself.
    | --- | --- |
    | `server.port` | Listen port written to `config.toml`, from 1 to 65535. Use the port the instance listens on now; in a container that is `23333`. |
    | `storage.path` | Directory of the package cache. Required. A relative path is resolved against the directory of `config.toml`, so `./data/cache` is the [default path](#default-paths). |
+   | `cache.max_size_gb` | Optional. `0` or absent sizes the cache [automatically](#cache-size); a positive number up to 100000 is a fixed size in GiB. |
+   | `egress.upstream_proxy` | Optional outbound proxy, an `http://` or `https://` URL with a host, written as [`[egress] upstream_proxy`](#upstream-network-egress). It carries the package Upstreams, the blocklist sync and the OSV scanner. |
    | `admin.username` | 3 to 64 characters: letters, digits, `.`, `_` and `-`, starting with a letter or digit. |
    | `admin.password` | At least 12 characters from three of the four classes lower case, upper case, digit and other, or at least 20 characters. At most 72 bytes, and it must not contain the user name. Control characters and a few well-known passwords are refused. |
-   | `ecosystems` | One entry per ecosystem to serve, keyed by `pypi`, `apt`, `npm`, `go`, `cargo`, `maven`, `rubygems`, `composer`, `nuget`, `conda`, `cran`, `alpine` or `helm`. At least one must have `"enabled": true`. |
-   | `ecosystems.<name>.upstreams` | At least one Upstream for an enabled ecosystem. `name` is unique within the ecosystem, `url` is an `http://` or `https://` URL, and `priority` is a positive integer; lower numbers are tried first. An optional `proxy` is an HTTP(S) proxy URL for that Upstream. |
+   | `ecosystems` | One entry per ecosystem to serve, keyed by `pypi`, `apt`, `npm`, `go`, `cargo`, `maven`, `rubygems`, `composer`, `nuget`, `conda`, `cran`, `alpine`, `helm` or `huggingface`. At least one must have `"enabled": true`. Without `ecosystems`, every ecosystem that has [built-in Upstreams](#built-in-upstreams) is served from them, as the setup page proposes. |
+   | `ecosystems.<name>.builtin_upstreams` | `true` serves the ecosystem's built-in Upstreams, which Depsilo keeps up to date. Helm has none. |
+   | `ecosystems.<name>.upstreams` | Upstreams of your own; an enabled ecosystem needs `builtin_upstreams` or at least one. `name` is unique within the ecosystem and differs from the built-ins' names, `url` is an `http://` or `https://` URL, and `priority` is a positive integer; lower numbers are tried first, and the built-ins use 10. An optional `proxy` is an HTTP(S) proxy URL for that Upstream, `repos` lists the repositories an APT Upstream serves, and `forward_credentials` trusts a Hugging Face Upstream with client tokens (see [Hugging Face tokens](#hugging-face-tokens)). |
 
-   The request configures only the ecosystems it lists; the default Upstream
-   list of the setup page is not applied. Docker Registry and Hugging Face are
-   not accepted here; add them afterwards as described under
+   The request configures only the ecosystems it lists. Docker Registry is not
+   accepted here; add it afterwards as described under
    [Optional ecosystems](#optional-ecosystems).
 
 3. Send the request to the loopback address. The token header and the body
@@ -687,7 +687,7 @@ every step on the server itself.
 
    | Status | Code | Meaning |
    | --- | --- | --- |
-   | `400` | `INVALID_BODY`, `INVALID_PORT`, `INVALID_STORAGE_PATH`, `INVALID_ECOSYSTEM`, `INVALID_UPSTREAM`, `NO_ECOSYSTEM`, `INVALID_ADMIN_CREDENTIALS` | The body breaks a rule from the table above; `message` says which. |
+   | `400` | `INVALID_BODY`, `INVALID_PORT`, `INVALID_STORAGE_PATH`, `INVALID_CACHE_SIZE`, `INVALID_EGRESS_PROXY`, `INVALID_ECOSYSTEM`, `INVALID_UPSTREAM`, `NO_ECOSYSTEM`, `INVALID_ADMIN_CREDENTIALS` | The body breaks a rule from the table above; `message` says which. |
    | `403` | `BOOTSTRAP_TOKEN_REQUIRED` | The header is missing or the token is not the current one. |
    | `409` | `ALREADY_CONFIGURED` | Setup is already complete. |
    | `409` | `ADMIN_CREDENTIALS_MISMATCH` | A local administrator already exists. Send that account's current user name and password. |
@@ -741,17 +741,17 @@ Write the configuration file first, for example as
 `/var/lib/depsilo/config.toml`:
 
 ```toml
-[[pypi.upstreams]]
-name = "official"
-url = "https://pypi.org"
-priority = 1
+[pypi]
+builtin_upstreams = true
 ```
 
 The database, the caches and the signing key then live in `data/` beside the
 file, here `/var/lib/depsilo/data`, wherever the process is started; see
 [Default paths](#default-paths). To put the database or the cache elsewhere,
 set `dsn` under `[database]` or `path` under `[storage]` to an absolute path.
-An ecosystem without an `upstreams` entry in the file is not served.
+An ecosystem that the file gives neither `builtin_upstreams = true` nor an
+`upstreams` entry is not served; [`config.example.toml`](../config.example.toml)
+serves every ecosystem that has built-in Upstreams.
 
 Start Depsilo with the file and both variables, reading the password from a
 file that only you can read:
@@ -945,17 +945,20 @@ the database directly in two cases: no Go Upstream mirrors it, or no Go
 Upstream can be reached and Depsilo holds no earlier answer. Depsilo answers
 `404` in both, and the client machine must then reach the database. A Go
 Upstream mirrors the database when
-`<upstream-url>/sumdb/sum.golang.org/supported` answers `200`. Of the two Go
-Upstreams that the setup page proposes, `goproxy.cn` answers `200` and
-`proxy.golang.org` answers `404`. Where neither a mirroring Upstream nor
-`sum.golang.org` is reachable, set `GOSUMDB=sum.golang.google.cn` on the
-client.
+`<upstream-url>/sumdb/sum.golang.org/supported` answers `200`. Of the two
+built-in Go Upstreams, `goproxy.cn` answers `200` and `proxy.golang.org`
+answers `404`. Either one may serve the module requests (see
+[Upstream selection](#upstream-selection)); checksum requests reach
+`goproxy.cn` either way, because a member that does not mirror the database
+answers `404` and Depsilo then asks the next one. Where neither a mirroring
+Upstream nor `sum.golang.org` is reachable, set
+`GOSUMDB=sum.golang.google.cn` on the client.
 
 **Helm chart URLs.** A repository's `index.yaml` usually lists each chart as
 an absolute URL. Depsilo serves the index with every chart URL under the
 directory of the Upstream that served it made relative: from the Upstream
-`https://mirror.azure.cn/kubernetes/charts`, the chart URL
-`https://mirror.azure.cn/kubernetes/charts/nginx-1.2.3.tgz` becomes
+`https://charts.example.com/stable`, the chart URL
+`https://charts.example.com/stable/nginx-1.2.3.tgz` becomes
 `nginx-1.2.3.tgz`. Helm resolves it against the repository URL given to
 `helm repo add`, so `helm pull` and `helm install` download the chart through
 Depsilo, on a project route too. Any other chart URL keeps its value, and
@@ -964,12 +967,17 @@ Helm downloads that chart from its origin directly: one that is not a plain
 another host, `http` under an `https` Upstream, or a URL with a query,
 fragment or user information), one written as an escaped quoted string or in a
 flow list spanning several lines, a line over 64 KiB, and every URL of an index
-in JSON form. A Helm pool may join different repositories, as the default one
-does; the cached index is then the one the member that last refreshed it
-serves, and a chart download that one member answers with 404 is asked of the
-other members, so a chart listed by an index filled during a failover still
-downloads after the first member recovers. When two such repositories hold a
-chart archive of the same file name, the first member that has it serves it.
+in JSON form. Helm has no built-in repository (see
+[Optional ecosystems](#optional-ecosystems)). Upstreams of one priority group
+should mirror the same repository: the group serves from whichever member
+measures fastest, so with different repositories the served index would change
+with the network. A pool may still join different repositories at different
+priorities, as a failover; the cached index is then the one the member that
+last refreshed it serves, and a chart download that one member answers with
+404 is asked of the other members, so a chart listed by an index filled during
+a failover still downloads after the first member recovers. When two such
+repositories hold a chart archive of the same file name, the first member that
+has it serves it.
 
 **NuGet resources.** Depsilo writes its own address into the service index for
 every resource whose URL is under the URL of the Upstream that served the
@@ -987,8 +995,8 @@ not routed through Depsilo for those resources.
 
 ### Optional ecosystems
 
-Docker Registry and Hugging Face have client instructions but are not activated
-by the initial setup wizard:
+Every other ecosystem works without configuration, Hugging Face included (see
+[Hugging Face tokens](#hugging-face-tokens)). Two need a step of their own:
 
 - **Docker:** an administrator can select Docker in **Connect a client** and
   initialize Docker Hub when no registries are configured, the configuration
@@ -997,10 +1005,20 @@ by the initial setup wizard:
   `[docker]` and `[[docker.registries]]`; ordinary Upstream management does not
   change them. The OCI route caches client `GET` and `HEAD` pulls, not image
   pushes or hosted repositories.
-- **Hugging Face:** add `[[huggingface.upstreams]]` to the active configuration
-  and restart to activate the ecosystem for the first time. After activation,
-  its ordinary Upstreams can be added, edited, and removed through Admin's
-  Upstreams page without restarting.
+- **Helm:** Depsilo has no built-in chart repository, so Helm stays off until
+  you name one. Check Helm in the setup form and enter the repository URL, or
+  add it to the active configuration and restart:
+
+  ```toml
+  [[helm.upstreams]]
+  name     = "bitnami"
+  url      = "https://charts.bitnami.com/bitnami"
+  priority = 10
+  ```
+
+  After activation, Admin's Upstreams page manages its Upstreams without
+  restarting. Until then the Portal's Helm guide says how to add a repository,
+  and `/helm` answers `404` with the code `ECOSYSTEM_NOT_SERVED`.
 
 Use [`config.example.toml`](../config.example.toml) for the relevant sections and
 [Admin control plane](admin-control-plane.md#authority) for configuration versus
@@ -1356,6 +1374,167 @@ address that starts with `http://` means the `X-Forwarded-Proto` line is
 missing. The backend's address or port `23333` means the `Host` line is
 missing. Clients that do not trust the certificate's authority need it
 named, for example with `--cafile` for npm and `--cert` for pip.
+
+## Upstream selection
+
+Each ecosystem tries its Upstreams by priority, lowest number first.
+Upstreams with the same priority form a group, and Depsilo decides which
+member of a group serves from measurements:
+
+- Every Upstream is probed with a `HEAD` request for a small file of its
+  protocol, such as `simple/pip/` on a PyPI Upstream or the `dists/` tree of
+  the first repository of a scoped APT Upstream. Each start takes three
+  probes two seconds apart and keeps their median as the probe average, so an
+  average measured on another network does not linger; afterwards the average
+  follows the healthy probes of every probe interval. An Upstream that keeps
+  answering requests slowly is probed again early, at most once a minute.
+- The first-declared member of a group serves while it is healthy; the
+  built-ins come first, in release order. Another member takes over only when
+  its probe average is at most half of the serving member's and at least
+  50 ms lower, so members of similar speed do not trade places. An unhealthy
+  member gives way at once, and so does one not measured yet when another is.
+- A request that the serving member fails moves on to the next member, as
+  before.
+
+Built-in groups therefore serve from the mirror in mainland China and from
+the official source elsewhere, without configuration. Each change by
+measurement is logged as `upstream selection changed`, with the ecosystem,
+the priority, both members and their probe averages. To pin an Upstream, give
+it a priority number below the group's: priority 1 is always tried before the
+built-ins at 10.
+
+Admin, the Portal's Monitor and `depsilo status` mark an Upstream **In use**
+when it leads its ecosystem or served a request in the last hour, and
+**Standby** otherwise. An unreachable standby Upstream, such as an official
+source that a network in mainland China blocks, neither degrades the service
+status nor fails `depsilo doctor`; an ecosystem without any healthy Upstream
+does both.
+
+## Built-in Upstreams
+
+Depsilo ships a group of Upstreams for every ecosystem except Helm and
+Docker, all at priority 10, the mirror first:
+
+| Ecosystem | Built-in Upstreams |
+| --- | --- |
+| PyPI | TUNA, pypi.org |
+| APT | TUNA, Aliyun, deb.debian.org (`debian`, `debian-security`), archive.ubuntu.com (`ubuntu`), ports.ubuntu.com (`ubuntu-ports`) |
+| npm | npmmirror, registry.npmjs.org |
+| Go | goproxy.cn, proxy.golang.org |
+| Cargo | rsproxy.cn, index.crates.io |
+| Maven | Aliyun, Maven Central |
+| RubyGems | TUNA, rubygems.org |
+| Composer | Aliyun, repo.packagist.org |
+| NuGet | api.nuget.org |
+| Conda | TUNA, repo.anaconda.com |
+| CRAN | TUNA, cloud.r-project.org |
+| Alpine | TUNA, dl-cdn.alpinelinux.org |
+| Hugging Face | hf-mirror.com, huggingface.co |
+
+An APT client names the repository in the first path segment after `/apt/`.
+The mirrors serve every repository; an official APT source serves only the
+repositories in parentheses, its `repos`. A request for a repository that no
+Upstream serves answers `404` with the code `APT_REPOSITORY_NOT_SERVED`, and
+one for an ecosystem the instance does not serve answers `404` with
+`ECOSYSTEM_NOT_SERVED`.
+
+Setup writes `builtin_upstreams = true` for each ecosystem kept on its
+defaults, and a hand-written `config.toml` can do the same:
+
+```toml
+[pypi]
+builtin_upstreams = true
+```
+
+Admin marks these rows **Built-in**, and Depsilo keeps them equal to the
+running release at every start: a release that moves a built-in source
+updates its row, adds a new built-in, and removes a retired one. Changing a
+built-in's proxy, `via` or probe settings keeps it managed. Changing its name,
+URL, priority, repositories or credential trust makes it an ordinary Upstream
+that releases leave alone, and Admin asks before saving such a change. A
+deleted built-in stays deleted across restarts and releases until **Restore
+built-in upstreams** on the Upstreams page, or
+`POST /api/v1/admin/upstreams/restore-builtin` with
+`{"adapter_type": "<ecosystem>"}`, adds back the built-ins whose names no
+Upstream holds.
+
+Upstreams of your own add to the built-ins: a priority below 10 is tried
+first, and 10 joins the measured group.
+
+### Conda and Anaconda's terms
+
+The Conda built-ins serve Anaconda's `defaults` channels (`pkgs/main`,
+`pkgs/r`) from TUNA and repo.anaconda.com. Anaconda's terms of service
+require a paid license for organizations of 200 or more people that use those
+channels, mirrors included. conda-forge needs no license. To serve it
+instead, replace the Conda Upstreams with ones that carry conda-forge, in
+Admin, or in `config.toml` before the first start:
+
+```toml
+[[conda.upstreams]]
+name     = "tuna-cloud"
+url      = "https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud"
+priority = 10
+
+[[conda.upstreams]]
+name     = "anaconda-org"
+url      = "https://conda.anaconda.org"
+priority = 10
+```
+
+Clients then use the channel `<Depsilo URL>/conda/conda-forge` and no
+`defaults` channels, as the Portal's Conda guide shows.
+
+## Hugging Face tokens
+
+Clients keep `HF_TOKEN` set as usual. Depsilo answers a request that carries
+a Hugging Face token in two passes:
+
+1. Without the token, through the shared cache. Public files come from the
+   cache for every client, with or without a token. While Depsilo does not
+   know whether the repository is public, this pass asks huggingface.co first
+   whenever it is healthy, so the name of a private repository stays there.
+2. Only when that pass cannot serve the request (`401`, `403`, `404`, `429`,
+   a `5xx` or a network failure), again with the token, uncached, and only
+   from Upstreams with `forward_credentials = true`. By default that is
+   `https://huggingface.co` alone; hf-mirror.com never receives a token.
+
+Depsilo remembers for ten minutes which repositories are public and which
+need a token. A response to a request with a token is never cached. When no
+trusted Upstream answers, the client gets the answer of the first pass, or
+`503`, with an `X-Error-Message` that says why. In mainland China, public
+models therefore keep coming through hf-mirror.com, while gated and private
+repositories need huggingface.co reachable, for example through
+`[egress] upstream_proxy`. Hugging Face's `RateLimit` and `RateLimit-Policy`
+headers pass through to the client.
+
+**Trusting another host with tokens.** You can set
+`forward_credentials = true` on another Hugging Face Upstream, in
+`config.toml` or in Admin, for example an internal Hub that must see the
+tokens. That host then receives the Hugging Face token of every client that
+sends one, and can use it on huggingface.co as that user. Depsilo accepts it
+only over `https`, or plain `http` to a loopback host; Admin warns at the
+field and again before saving, and every start logs a warning that names the
+host. Set it only for a host you would trust with your users' Hugging Face
+accounts.
+
+## Cache size
+
+`[cache] max_size_gb = 0`, the default, sizes the package cache at every
+start: half of the space available to it, which is the free space on the
+cache disk plus what the cache already holds. When that half is under
+10 GiB, the cache takes 10 GiB or 80% of the available space, whichever is
+smaller, and it never exceeds 1 TiB. S3 storage gets 100 GiB, and a disk whose
+free space cannot be read 20 GiB. The startup log line `cache size` shows the
+result, and Admin's Settings page shows it with the shares below. A start
+with less than 1 GiB for the cache logs a warning. A positive `max_size_gb`
+is a fixed size in GiB.
+
+`[cache.ecosystem_share_percent]` caps an ecosystem at a share of that size.
+Hugging Face gets 60% by default, so model files cannot push every package
+out of the cache: past its share, cleanup removes the ecosystem's least
+recently used files first, and a Hugging Face file larger than its share is
+served without being cached.
 
 ## Upstream network egress
 

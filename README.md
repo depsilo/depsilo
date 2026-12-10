@@ -69,10 +69,13 @@ Depsilo on one machine only, use `-p 127.0.0.1:23333:23333`.
 ### 2. Connect a client
 
 Open **<http://127.0.0.1:23333>**. Downloads already work through the built-in
-upstreams, which for most ecosystems try a mainland-China mirror first and the
-official registry second. Choose your package manager and apply the lines it
-shows on each machine that installs dependencies, or choose **AI setup** to
-hand that to a coding agent.
+upstreams, which pair a mainland-China mirror with the official source of each
+ecosystem; APT includes the official Debian and Ubuntu archives. Depsilo
+measures both from where it runs and keeps the mirror unless the official
+source answers at least twice as fast, so the same defaults work in mainland
+China and elsewhere. The cache sizes itself from the free disk space. Choose
+your package manager and apply the lines it shows on each machine that
+installs dependencies, or choose **AI setup** to hand that to a coding agent.
 
 The commands use the address in your browser. For clients on other machines,
 open Depsilo at the server's network address, such as
@@ -190,7 +193,10 @@ transfer keys that sign and verify bundles.
 | Container images | Docker / OCI pulls, including containerd and Podman |
 | Compiler caches | ccache and sccache; [separate setup](docs/compile-cache.md) |
 
-Docker and Hugging Face need [additional setup](docs/deployment.md#optional-ecosystems).
+Only Docker needs [additional setup](docs/deployment.md#optional-ecosystems),
+and Helm a [chart repository](docs/deployment.md#optional-ecosystems) of your choice. Hugging
+Face is served by default, and Depsilo sends a client's `HF_TOKEN` only to
+huggingface.co.
 A Node project whose lockfile was created against another registry needs a
 [one-time lockfile change](docs/package-rules.md#node-lockfiles) before its
 installs go through Depsilo.

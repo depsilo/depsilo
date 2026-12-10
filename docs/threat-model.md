@@ -43,6 +43,7 @@ Assumptions, all operator-controlled:
 | Setup bootstrap token | current process and private `data/secrets/bootstrap.token` during initialization | Authorizes initial administrator creation | Mode-0600 file, refreshed before serving, removed after setup; local `depsilo setup token` prints it only while the service is awaiting setup; no public token-read endpoint; strength rule for generated and preset tokens; a generated token is waived only for a direct, same-origin loopback request (§5.7) |
 | Ordinary Upstream and proxy URL credentials | SQLite | Upstream/proxy accounts | Full URLs are available to write-capable Principals; masked for other Principals |
 | Docker registry credentials and extra-index keys | config file | Config-owned package sources | Private configuration; not exposed through Admin responses |
+| Client Hugging Face tokens | in transit only | They act on huggingface.co as the user | Sent only to Upstreams with `forward_credentials` (`https://huggingface.co` by default) and only after the token-free pass fails; never stored, cached or logged; a response to a request with a token is never cached (§5.14) |
 | Webhook and SIEM collector URLs | SQLite | Outbound data path | Full URLs are available to write-capable Principals; masked for other Principals |
 | SIEM collector tokens (incl. Splunk HEC) | SQLite | Collector authentication | Write-only in the API; responses expose configured state, not the token |
 | Cascade shared/peer tokens | config file | Authenticated parent relay | Write-only in the API; responses expose configured state, not the token |
@@ -59,6 +60,7 @@ Assumptions, all operator-controlled:
 | --- | --- | --- |
 | Malicious package publisher | Publishes malware, typosquats, or a rushed fresh release | Yes |
 | Compromised or malicious upstream/mirror | Serves altered bytes or metadata for an existing version | Yes |
+| Third-party mirror operator (TUNA, Aliyun, hf-mirror.com and the other built-in mirrors) | Sees the package and repository names requested through it, and serves the bytes of what it serves | Yes (§5.5, §5.14) |
 | On-path network attacker | Reads/modifies traffic between clients, Depsilo, and upstreams | Yes |
 | Authenticated but low-privilege operator | Read-only admin, valid client credentials | Yes |
 | Rogue administrator | Can change policy, create overrides, read logs | Yes (audited; host-level trust is assumed) |
@@ -77,7 +79,7 @@ Assumptions, all operator-controlled:
 | MCP client → `/mcp` | Session JWT or API token with read capability, read-only tools, and resource reads never fetch caller-supplied hosts (SSRF contract test). |
 | Portal → anonymous status | Public by design; exposes service health and guidance only. The integration prompt (`GET /api/v1/integration-prompt`) writes a service address into instructions an AI agent follows, so its `url` parameter accepts only a bare `http` or `https` origin; any other value is refused with `400 INVALID_URL` instead of reaching the prompt. |
 | Monitoring and status clients → `/metrics`, `/api/v1/stats` | **Open by design.** Both answer without sign-in. `/metrics` exposes Prometheus series: requests per adapter, upstream requests per Upstream name, upstream exchanges per route (direct or peer), cache and compiler-cache size, policy-snapshot state, and process runtime. `/api/v1/stats` exposes the version, uptime, request and cache totals, a 5-minute request series, each Upstream's name, origin without credentials, and health, and the name, kind, and path of each configured extra index. Neither returns package names, client addresses, or credentials. The network restriction that `SECURITY.md` requires for the proxy covers both. |
-| Depsilo → upstream | HTTPS; per-ecosystem provenance binding to the serving upstream; HTTPS→HTTP downgrade rejected; guarded dialer re-checks the resolved IP at connect time (loopback, link-local, multicast, unspecified rejected). |
+| Depsilo → upstream | HTTPS; per-ecosystem provenance binding to the serving upstream; HTTPS→HTTP downgrade rejected; guarded dialer re-checks the resolved IP at connect time (loopback, link-local, multicast, unspecified rejected). A built-in group serves from its mirror or its official source by measurement; an operator pins one with a lower priority number. Client credentials reach only Upstreams trusted with them (§5.14). |
 | Depsilo → collector (webhook / SIEM) | Operator-configured destinations; audit forwarding is at-least-once with a per-exporter cursor. |
 | Transfer bundle → importing instance | The signature over the transfer manifest must verify with a configured trusted key before any object is read. The archive must follow format v1 exactly (member order, regular files only, no links, devices or PAX records, exact sizes, zero padding after the end marker), and its declared sizes must fit the storage and object limits. Every object is verified by length and SHA-256. A failed import never activates, and activation is a separate, explicit operator action (§5.13). |
 | Process ↔ local disk/DB | The state directory is the trust root; file-level access equals full compromise. |
@@ -144,6 +146,11 @@ Artifact provenance is bound to the serving upstream (signed references for
 npm/PyPI), `extra:` PyPI indexes canonicalize into the PyPI blocklist
 namespace, and PyPI serves the legacy HTML shape for clients that reject JSON
 so the signed path is never silently bypassed.
+
+Any member of a built-in group may serve metadata and artifacts, the mirror
+on one network and the official source on another, and a group falls back to
+its other members on failure. The same provenance bindings apply to whichever
+member served.
 
 **Residual:** ecosystems without a metadata checksum trust upstream bytes at
 first fetch; tamper detection only notices later changes.
@@ -627,6 +634,28 @@ once activated, answers pip on `/pypi/simple/` for every project it contains
 an activated set is trusted as its preparer declared it; and a set pins its
 projects for every client of the instance.
 
+### 5.14 Client credentials and third-party mirrors
+
+A Hugging Face client that is logged in sends its token with every request,
+and Hugging Face is served by default through a group that includes
+hf-mirror.com. Depsilo answers such a request without the token first,
+through the shared cache, and sends the token only to Upstreams with
+`forward_credentials = true` (`https://huggingface.co` by default), only when
+the token-free pass cannot serve the request. hf-mirror.com and every other
+Upstream never receive a client token. A response to a request with a token
+is never cached, so a gated or private file never reaches another client
+from the cache. While a repository's visibility is unknown, the token-free
+pass asks huggingface.co first whenever it is healthy. `forward_credentials`
+needs `https`, or plain `http` to a loopback host.
+
+**Residual:** the name of a private or gated repository that a logged-in user
+requests reaches hf-mirror.com when huggingface.co is not usable at that
+moment. hf-mirror.com is trusted for public content with Hugging Face's own
+commit (`X-Repo-Commit`) and size checks only. An operator who sets
+`forward_credentials` on another host hands that host every client's token,
+which it can use on huggingface.co as that user; Admin warns at the field and
+before saving, and every start logs a warning that names the host.
+
 ## 6. Accepted risks and non-goals
 
 These are deliberate, documented, and not vulnerabilities:
@@ -663,6 +692,10 @@ These are deliberate, documented, and not vulnerabilities:
   are trusted egress components, and so, while `[egress] allow_fake_ip` is
   on, is the proxy software whose TUN carries Depsilo's connections to
   fake-IP answers.
+- The built-in mirrors stay in every network's groups for availability: an
+  instance outside mainland China serves from its official sources while
+  they measure faster, and still falls back to the mirrors when they fail.
+  Operators who must not use a third-party mirror delete those built-ins.
 
 ## 7. Verification map
 
@@ -683,6 +716,8 @@ These are deliberate, documented, and not vulnerabilities:
 | Integration prompt `url` validation | `internal/prompts/baseurl_test.go`, `internal/api/public/integration_prompt_test.go` |
 | External login, explicit binding, and bounded sessions | `internal/identity`, `internal/api/oidc.go`, `internal/api/ldap.go`, `internal/middleware/identity_auth_test.go`; isolated fixtures under `testground/oidc-casdoor` and `testground/ldap` |
 | Audit forwarding integrity of delivery | `internal/audit/forwarder_test.go`, `internal/api/admin/audit_exporters_test.go` |
+| Hugging Face tokens only to trusted Upstreams, public first | `internal/adapter/huggingface/credentials_test.go`, `tests/integration/huggingface_credentials_test.go`, `internal/config/upstream_declarations_test.go` (`forward_credentials` rules) |
+| Measured groups and managed built-ins | `internal/upstream/rank_test.go`, `internal/upstream/builtin_test.go`, `tests/integration/selection_test.go` |
 | Dependencies and known CVEs | `make security` (govulncheck + `scripts/npm-audit-gate.py` with `web/npm-audit-allowlist.json`), `scripts/test-npm-audit-gate.py` |
 | Release artifacts | `docs/release-verification.md`, release workflow tests in `make verify` |
 | Transfer bundle verification and activation | `internal/distribution/transfer_test.go`, `internal/distribution/serving_test.go`, `internal/cli/distribution_transfer_test.go`, `internal/api/admin/distribution_test.go`, `internal/server/offline_mode_test.go` |

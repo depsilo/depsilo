@@ -316,7 +316,9 @@ When no rule matches, the response keeps `matched_rule: null`, returns an empty
 `GET /api/v1/admin/settings` returns complete `configured` and `effective` snapshots plus
 `sources`, `overrides`, `editable`, `pending_restart`, and `config_writable`. The editable
 paths are `server.log_level`, `cache.max_size_gb`, `cache.ttl_index`, `cache.ttl_blob`,
-`cache.lru_threshold`, and `auth.token_ttl`.
+`cache.lru_threshold`, and `auth.token_ttl`. `cache.max_size_gb` accepts `0`, the
+automatic size; the response's `cache_runtime` reports the size and the per-ecosystem
+shares in effect for the running process.
 
 `PUT /api/v1/admin/settings` accepts a nested partial patch. Its response adds `changed`,
 `applied_now`, `restart_required`, and `blocked_by_override`. An environment-overridden
@@ -332,17 +334,38 @@ Admin draft.
 
 The first start imports ordinary configured upstreams and records the active
 ecosystems. After that seed, the database is authoritative for active ecosystems; restart
-does not restore a row deleted through Admin. Adding config upstreams for a previously
-inactive supported ecosystem activates and imports that ecosystem on the next restart.
-An instance without a config file seeds the Upstreams the setup page proposes
+does not restore a row deleted through Admin. Adding config upstreams, or
+`builtin_upstreams = true`, for a previously inactive supported ecosystem activates and
+imports that ecosystem on the next restart.
+An instance without a config file seeds the built-in Upstreams
 (`internal/ecosystem/defaults.go`) when no ordinary Upstream is persisted yet, so package
-routes serve before first-run setup. Those rows are marked as built-in: the first start
-with a config file deletes them and their probe history and imports the config as on a
-fresh database, so the setup form's choice replaces the defaults instead of merging with
-them. A database that already holds Upstreams keeps them and gains no defaults.
+routes serve before first-run setup. The first start with a config file deletes those
+seeded rows and their probe history and imports the config as on a fresh database, so
+the setup form's choice replaces the defaults instead of merging with them. A database
+that already holds Upstreams keeps them and gains no defaults.
 
-Active probe workers check once when they start and then continue on their configured
-interval. Request selection always prefers the highest-priority healthy Upstream.
+**Managed built-ins.** `builtin_upstreams = true` imports the ecosystem's built-in
+Upstreams as rows with `builtin: true`. Every start brings those rows in line with the
+running release: it updates their URL, priority, `repos` and `forward_credentials`, adds
+built-ins the release introduced, and removes ones it retired (detaching instead of
+deleting an ecosystem's last row). Updating a managed row's `proxy`, `via`, `probe_mode`
+or `probe_interval` keeps it managed; changing its `name`, `url`, `priority`, `repos` or
+`forward_credentials` turns it into an ordinary row (`builtin: false`) that releases no
+longer touch. Deleting a managed row records a tombstone in `control_plane_states`
+(`upstreams_builtin_removed_v1`) so no start adds it again.
+`POST /api/v1/admin/upstreams/restore-builtin` with `{"adapter_type": "<ecosystem>"}`
+clears that ecosystem's tombstones, adds the built-ins whose names no row holds, and
+returns the ecosystem's runtime resources; an ecosystem without built-ins fails with
+`422 INVALID_UPSTREAM`.
+
+Active probe workers probe the catalog's protocol path (`ProbePath`) with `HEAD`: three
+warm-up probes two seconds apart whose median replaces the persisted average, then the
+configured interval. Request selection orders Upstreams by priority. Equal priorities
+form a measured group: the first-declared member (built-ins first, in release order)
+serves while it is healthy and measured, and another healthy member takes over only when
+its probe average is at most half of the serving member's and at least 50 ms lower
+(`upstream selection changed` in the log). Runtime resources report `in_use` for the
+member that leads its ecosystem or served a request within the last hour.
 Only when none is healthy may an unhealthy passive Upstream receive one cooldown-limited
 half-open request. A critical protocol-failure latch is never eligible for recovery.
 An Upstream whose requests fail slowly twice in a row, each waiting at least 10 seconds
@@ -354,13 +377,24 @@ traffic. Failures that return at once do not count.
 When the selected Upstream cannot serve a PyPI artifact or a file of the APT, Alpine,
 Conda, CRAN, Go, Helm, Maven or RubyGems proxies, because the connection fails or it
 answers 5xx or 429, each remaining Upstream of the ecosystem is asked once before the
-request fails. For PyPI, APT, Alpine, Conda and Go an immutable package that a member
-answers with 404 moves on as well: a mirror can lack PEP 658 core metadata or a release
+request fails. For PyPI, APT, Alpine, Conda, Go, Maven, RubyGems and CRAN an immutable
+package that a member answers with 404 moves on as well: a mirror can lack PEP 658 core metadata or a release
 it has not synchronized yet, and those clients verify packages against hashes in their
 signed or checksum-bound metadata. Index and metadata files never move on a 404, so one
 request never mixes snapshots of different mirrors, and a file every member reports
 missing is answered with 404. A 404 does not mark an Upstream unhealthy. npm tarballs and
 signed external artifact references stay bound to the source whose metadata named them.
+A Cargo crate downloads from the `dl` template of the member that serves it, read from
+that member's `config.json`.
+
+An APT Upstream with `repos` serves only those repositories (the first path segment after
+`/apt/`); a request for a repository that no Upstream serves answers
+`404 APT_REPOSITORY_NOT_SERVED`. A package route of an ecosystem the instance does not
+serve answers `404 ECOSYSTEM_NOT_SERVED`. Create and Update accept `repos` (APT only:
+lowercase repository names, at most 32) and `forward_credentials` (Hugging Face only;
+`true` needs `https` or a loopback `http` host). Unset `forward_credentials` means `true`
+exactly for `https://huggingface.co`; a Hugging Face client token reaches no other
+Upstream, and every start logs a warning for each other host that has it.
 
 `GET /api/v1/admin/upstreams` returns `{items,total}` runtime resources. Create and full
 Update return the resulting runtime resource; Delete returns `{deleted_id,adapter_type}`.

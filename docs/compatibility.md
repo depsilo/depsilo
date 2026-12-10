@@ -115,15 +115,28 @@ consequence.
 - `GET /api/v1/discover` carries `setup_required` and lists
   `endpoints.setup_status`. `GET /api/v1/setup/status` always returns
   `needs_setup` and `token_required`. While setup is pending it also returns
-  `listen_port`, `config_exists`, and `token_command`, the command that
+  `listen_port`, `config_exists`, `token_command`, the command that
   prints the bootstrap token on the server itself (with `--port` and
-  `--host` where 127.0.0.1 on port 23333 does not reach the listener); all
-  three are absent once setup is complete.
+  `--host` where 127.0.0.1 on port 23333 does not reach the listener), and
+  `cache_automatic_size_gb`, the size in GiB an automatic cache would take on
+  this instance; all four are absent once setup is complete.
   From a completed setup until the process restarts it also returns
   `"restart_pending": true`; the field is never `false` and is absent in
   every other state. Package routes serve before setup too, from the
-  built-in Upstreams; once a `200` answer has `needs_setup` false and no
+  built-in Upstream groups of every ecosystem that has them, Hugging Face
+  included; once a `200` answer has `needs_setup` false and no
   `restart_pending`, they serve from the Upstreams chosen in setup.
+- From 0.16.0, Upstreams of one ecosystem with the same priority form a
+  measured group: the first-declared member serves while it is healthy, and
+  another takes over only when its probe average is at most half of the
+  serving member's and at least 50 ms lower. Distinct priorities are tried
+  strictly in order. Rows with `builtin: true` follow the running release's
+  built-in Upstreams at every start until an operator changes their name,
+  URL, priority, `repos` or `forward_credentials`, or deletes them; a deleted
+  built-in returns only through
+  `POST /api/v1/admin/upstreams/restore-builtin`. A Hugging Face client token
+  reaches only Upstreams with `forward_credentials`, which unset means
+  `https://huggingface.co` alone.
   `token_required` is `false` for a request that setup would accept without
   the bootstrap token: while the token is generated, a direct loopback
   request without forwarding headers whose `Host` is a loopback address or

@@ -63,8 +63,10 @@ docker run -d --name depsilo \
 
 ### 2. 接入客户端
 
-打开 **<http://127.0.0.1:23333>**。依赖下载已经可以通过内置上游完成：多数生态以中国大陆镜像
-（清华 TUNA、npmmirror、goproxy.cn 等）为首选、官方源为备用。在首页选择包管理器，
+打开 **<http://127.0.0.1:23333>**。依赖下载已经可以通过内置上游完成：每个生态都把中国大陆镜像
+（清华 TUNA、npmmirror、goproxy.cn 等）与官方源配成一组，APT 还包含 Debian 和 Ubuntu 官方源。
+Depsilo 在所在网络中测量两者的速度，除非官方源快一倍以上，否则继续使用镜像，因此同一套默认配置
+在中国大陆和其他地区都能直接使用。缓存大小按磁盘剩余空间自动确定。在首页选择包管理器，
 并在每台需要安装依赖的机器上应用页面给出的配置；也可以选择 **AI 接入**，交由编码 Agent 完成。
 
 首页的命令按浏览器地址栏中的地址生成。客户端位于其他机器时，请用服务器的网络地址
@@ -161,7 +163,9 @@ depsilo distribution import --bundle web.depsilo-bundle.tar --activate
 | 容器镜像 | Docker / OCI 拉取，包括 containerd 和 Podman |
 | 编译缓存 | ccache、sccache，需[单独配置](compile-cache.md) |
 
-Docker 与 Hugging Face 需要[额外配置](deployment.md#optional-ecosystems)。
+只有 Docker 需要[额外配置](deployment.md#optional-ecosystems)，Helm 需要自行指定一个
+[Chart 仓库](deployment.md#optional-ecosystems)。Hugging Face 默认可用，Depsilo 只会把客户端的 `HF_TOKEN`
+发送给 huggingface.co。
 lockfile 是对着其他源生成的 Node 项目，需要先对 lockfile 做[一次性调整](package-rules.md#node-lockfiles)，安装才会经过 Depsilo。
 
 ## 它不做什么
