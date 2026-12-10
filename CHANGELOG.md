@@ -425,6 +425,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 - `DEPSILO_DISTRIBUTION_TRANSFER_SIGNING_KEY_FILE` and
   `DEPSILO_COMPLIANCE_SIGNING_KEY_FILE` take effect on their own; before, they
   worked only when `config.toml` already named the key.
+- An Upstream that answers in under a millisecond, for example one on the same
+  LAN or host, reports a latency of 1 ms in Admin, the Portal, the API and the
+  health log instead of 0 ms, which read as not measured: Admin hid its latency,
+  and a restart restored it as unmeasured.
 
 ### Security
 - The embedded web interface uses react-router 8.5.3 and i18next 26.7.2,
