@@ -619,12 +619,13 @@ func TestResetPasswordRefusesADatabaseOfAnotherSchemaVersion(t *testing.T) {
 		change string
 		want   []string
 	}{
-		"older database": {
-			change: "DELETE FROM schema_migrations WHERE version = (SELECT MAX(version) FROM schema_migrations)",
+		// A database whose tables carry no baseline record was created by a
+		// release before the baseline; start and restore refuse it the same way.
+		"database from before the schema baseline": {
+			change: "DELETE FROM schema_migrations",
 			want: []string{
-				"older than this Depsilo binary expects",
-				"Start this Depsilo version once so it migrates the database, stop it, then run the command again",
-				"or use the Depsilo binary that last ran this instance",
+				"was created by a Depsilo release before the current schema baseline",
+				"docs/deployment.md#upgrade",
 			},
 		},
 		"newer database": {

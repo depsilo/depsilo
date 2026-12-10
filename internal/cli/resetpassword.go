@@ -277,16 +277,18 @@ func resetPasswordInDatabase(databasePath, connectionOptions, username string, s
 	}
 
 	// This command never migrates: a migration belongs to a server start,
-	// which also repairs and backfills what a version change requires.
-	recorded, err := db.RecordedSchemaVersion(database)
+	// which also repairs and backfills what a version change requires. The
+	// check is the one start and restore use, so a database from before the
+	// schema baseline is refused the same way.
+	recorded, err := db.CheckSchemaVersion(database)
+	if newer := (*db.NewerSchemaError)(nil); errors.As(err, &newer) {
+		return fail("the database at %s has schema version %d, newer than this Depsilo binary supports (%d). Run reset-password with the Depsilo binary that matches the database.", databasePath, newer.Recorded, db.CurrentSchemaVersion)
+	}
 	if err != nil {
 		return fail("%v", err)
 	}
 	if recorded < db.CurrentSchemaVersion {
 		return fail("the database at %s has schema version %d, older than this Depsilo binary expects (%d). Start this Depsilo version once so it migrates the database, stop it, then run the command again; or use the Depsilo binary that last ran this instance.", databasePath, recorded, db.CurrentSchemaVersion)
-	}
-	if recorded > db.CurrentSchemaVersion {
-		return fail("the database at %s has schema version %d, newer than this Depsilo binary supports (%d). Run reset-password with the Depsilo binary that matches the database.", databasePath, recorded, db.CurrentSchemaVersion)
 	}
 
 	var users []db.User
