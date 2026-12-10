@@ -270,7 +270,7 @@ func (e preBaselineDatabaseError) Error() string {
 	if e.path != "" {
 		database = "the database at " + e.path
 	}
-	return database + " was created by a Depsilo release before the current schema baseline, and its upgrade path was removed; " +
+	return database + " was created by a Depsilo release or development build before the current schema baseline, and its upgrade path was removed; " +
 		"start from an empty state directory, as the Upgrade section of the deployment guide describes: docs/deployment.md#upgrade"
 }
 

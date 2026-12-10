@@ -2457,12 +2457,13 @@ made after that backup are lost.
 ### Releases before the schema baseline
 
 There is no upgrade path from 0.15.0
-or an earlier release: the database schema restarts from a baseline dated
-2026-12, and a database an earlier release created is refused. Depsilo stops
-at startup with an error that names the database file:
+or an earlier release: the database schema restarts from the 0.16.0 baseline,
+and a database an earlier release or an unreleased development build created
+is refused. Depsilo stops at startup with an error that names the database
+file:
 
 ```text
-the database at <path> was created by a Depsilo release before the current schema baseline, and its upgrade path was removed; start from an empty state directory, as the Upgrade section of the deployment guide describes: docs/deployment.md#upgrade
+the database at <path> was created by a Depsilo release or development build before the current schema baseline, and its upgrade path was removed; start from an empty state directory, as the Upgrade section of the deployment guide describes: docs/deployment.md#upgrade
 ```
 
 A `config.toml` that the earlier release's setup wrote stops the start even
@@ -2499,7 +2500,7 @@ check first; otherwise `depsilo restore` refuses its database before it
 replaces anything:
 
 ```text
-the backup was made by a Depsilo release before the current schema baseline (0.15.0 or earlier), whose database this version cannot use; restore it with that release, or start this one from an empty state directory (docs/deployment.md#upgrade). Nothing was replaced
+the backup was made by a Depsilo release or development build before the current schema baseline (0.15.0 or earlier, or a build before 0.16.0), whose database this version cannot use; restore it with that release, or start this one from an empty state directory (docs/deployment.md#upgrade). Nothing was replaced
 ```
 
 The baseline is schema version 20, above every version an earlier release

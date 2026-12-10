@@ -21,10 +21,12 @@ var schemaSQL string
 // number follows them: a binary from before the baseline reads version 20 as
 // newer than it supports and refuses the database instead of applying its own
 // migrations to it. A database created before the baseline has no baseline
-// entry and is refused rather than upgraded.
+// entry and is refused rather than upgraded. Development builds before 0.16.0
+// recorded the same number as "baseline 2026-12" with other tables; the name
+// tells their databases apart, so they are refused too.
 const (
 	baselineVersion = 20
-	baselineName    = "baseline 2026-12"
+	baselineName    = "baseline 0.16.0"
 )
 
 // OriginTrafficCoverageKey records when origin metering began, which is when

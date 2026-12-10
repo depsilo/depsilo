@@ -27,6 +27,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   them, as [Node lockfiles](docs/package-rules.md#node-lockfiles) describes
   for npm.
 - With S3 storage, use a new bucket or prefix for the new instance.
+- A state directory created by an unreleased development build before 0.16.0
+  is refused the same way: its database records an earlier baseline whose
+  tables differ. Start such an instance on an empty state directory too.
 - From this release on, the [compatibility policy](docs/compatibility.md) is
   in force: later releases upgrade the database in place, and configuration
   and API changes are announced a release ahead.

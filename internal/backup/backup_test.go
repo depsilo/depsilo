@@ -275,7 +275,7 @@ func TestRestoreRefusesADatabaseThisBinaryCannotStartWith(t *testing.T) {
 			seed: func(database *gorm.DB) error {
 				return database.Exec("CREATE TABLE cache_entries (id INTEGER PRIMARY KEY)").Error
 			},
-			want: []string{"made by a Depsilo release before the current schema baseline (0.15.0 or earlier)",
+			want: []string{"made by a Depsilo release or development build before the current schema baseline (0.15.0 or earlier, or a build before 0.16.0)",
 				"restore it with that release", "docs/deployment.md#upgrade", "Nothing was replaced"},
 		},
 		"with a ledger from before the baseline": {
@@ -283,7 +283,7 @@ func TestRestoreRefusesADatabaseThisBinaryCannotStartWith(t *testing.T) {
 				return database.Exec("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at DATETIME NOT NULL); " +
 					"INSERT INTO schema_migrations VALUES (19, 'free self-hosted product', CURRENT_TIMESTAMP)").Error
 			},
-			want: []string{"before the current schema baseline (0.15.0 or earlier)", "Nothing was replaced"},
+			want: []string{"before the current schema baseline (0.15.0 or earlier, or a build before 0.16.0)", "Nothing was replaced"},
 		},
 		"migrated by a newer binary": {
 			seed: func(database *gorm.DB) error {

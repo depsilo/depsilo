@@ -624,7 +624,7 @@ func TestResetPasswordRefusesADatabaseOfAnotherSchemaVersion(t *testing.T) {
 		"database from before the schema baseline": {
 			change: "DELETE FROM schema_migrations",
 			want: []string{
-				"was created by a Depsilo release before the current schema baseline",
+				"was created by a Depsilo release or development build before the current schema baseline",
 				"docs/deployment.md#upgrade",
 			},
 		},

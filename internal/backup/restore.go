@@ -190,7 +190,7 @@ func validateRestorableSchema(ctx context.Context, path string) (err error) {
 	var newer *db.NewerSchemaError
 	switch {
 	case errors.Is(err, db.ErrPreBaselineDatabase):
-		return errors.New("the backup was made by a Depsilo release before the current schema baseline (0.15.0 or earlier), " +
+		return errors.New("the backup was made by a Depsilo release or development build before the current schema baseline (0.15.0 or earlier, or a build before 0.16.0), " +
 			"whose database this version cannot use; restore it with that release, or start this one from an empty state directory " +
 			"(docs/deployment.md#upgrade). Nothing was replaced")
 	case errors.As(err, &newer):

@@ -22,7 +22,7 @@ after the [deprecation window](#deprecation-window). Changes made before
 | Health, readiness, and metrics | `/health`, `/live`, `/ready`, `/metrics` | this file |
 | Compiler-cache HTTP APIs | `/ccache/v1`, `/sccache/v1` | this file |
 | Configuration file | `config_version` + the schema in `config.example.toml` | this file |
-| Database schema | numbered migration ledger from the 2026-12 baseline | this file |
+| Database schema | numbered migration ledger from the 0.16.0 baseline | this file |
 | Exported documents | format identifiers ending in `/vN` (`depsilo/snapshot/v1`, `depsilo/cra-technical-file/v1`) | this file |
 | Webhook payloads, Prometheus metrics, CLI output | additive fields | this file |
 | Package-proxy routes (`/pypi`, `/npm`, `/maven`, `/v2`, …) | the upstream client protocol | the package manager, not Depsilo |
@@ -431,20 +431,16 @@ consequence.
 
 ## Database and backups
 
-- There is no upgrade path from releases before the 2026-12 schema baseline
+- There is no upgrade path from releases before the 0.16.0 schema baseline
   (0.15.0 and earlier); database compatibility promises start at that
   baseline. A new database is created at schema version 20, recorded as
-  `baseline 2026-12` in `schema_migrations`; the number follows the 19
+  `baseline 0.16.0` in `schema_migrations`; the number follows the 19
   migrations it replaced, so an earlier release refuses it as written by a
   newer binary. Startup refuses a database that an earlier release created,
-  with an error that asks to start from an empty state directory.
-- The baseline changed in place before 0.16.0, without a new number: it adds
-  the known-malicious sync tables `blocklist_feed` and `blocklist_advisory`,
-  drops `blocklist_sync_state`, and drops the `modified` and `imported_at`
-  columns of `malicious_package`. No release created a baseline database
-  before that change, but a database created by an unreleased build since
-  2026-12-08 records the same version and name without these tables; start
-  such an instance from an empty state directory.
+  with an error that asks to start from an empty state directory. The same
+  refusal applies to a database from an unreleased development build before
+  0.16.0: those recorded version 20 as `baseline 2026-12`, with tables that
+  differ from the released baseline.
 - Schema changes after the baseline are numbered, one-way migrations applied
   exactly once on top of it and recorded in `schema_migrations`. A database
   written by a newer binary is rejected at startup instead of being mutated by

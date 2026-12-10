@@ -98,6 +98,14 @@ func TestAutoMigrateRefusesDatabasesFromBeforeTheBaseline(t *testing.T) {
 			}
 			return nil
 		},
+		"development build before 0.16.0": func(database *gorm.DB) error {
+			if err := database.AutoMigrate(&schemaMigrationRecord{}); err != nil {
+				return err
+			}
+			// Unreleased builds recorded the baseline's number under an
+			// earlier name, with tables that differ from this baseline.
+			return database.Create(&schemaMigrationRecord{Version: baselineVersion, Name: "baseline 2026-12", AppliedAt: time.Now().UTC()}).Error
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			database := openTestDatabase(t)
@@ -111,7 +119,7 @@ func TestAutoMigrateRefusesDatabasesFromBeforeTheBaseline(t *testing.T) {
 			}
 			// The operator learns which file to move aside and where the
 			// way forward is described.
-			for _, want := range []string{"the database at ", string(filepath.Separator) + "depsilo.db was created by a Depsilo release before the current schema baseline",
+			for _, want := range []string{"the database at ", string(filepath.Separator) + "depsilo.db was created by a Depsilo release or development build before the current schema baseline",
 				"start from an empty state directory", "docs/deployment.md#upgrade"} {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("error %q does not contain %q", err, want)
