@@ -133,48 +133,59 @@ func min(a, b int) int {
 }
 
 // adminToken is the cached JWT for the test administrator.
-// It is populated lazily by loginAdmin() on first call.
+// It is populated lazily by adminLogin() on first call.
 var (
 	adminTokenOnce  sync.Once
 	adminTokenValue string
+	adminTokenErr   error
 )
 
 const integrationAdminPassword = "Test&Credential-2026!"
 
-// loginAdmin logs in as the test administrator and caches the token.
-// Subsequent calls return the cached token.
+// adminLogin logs in to the shared server as the test administrator once
+// and caches the token.
+func adminLogin() (string, error) {
+	adminTokenOnce.Do(func() {
+		adminTokenValue, adminTokenErr = loginAt(depsiloURL)
+	})
+	return adminTokenValue, adminTokenErr
+}
+
+// loginAdmin is adminLogin for a test: a failed login fails the test.
 func loginAdmin(t *testing.T) string {
 	t.Helper()
-	adminTokenOnce.Do(func() {
-		body := strings.NewReader(`{"username":"admin","password":"` + integrationAdminPassword + `"}`)
-		req, err := http.NewRequest(http.MethodPost, depsiloURL+"/api/v1/auth/login", body)
-		if err != nil {
-			t.Errorf("create login request: %v", err)
-			return
-		}
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Errorf("login request: %v", err)
-			return
-		}
-		defer resp.Body.Close()
-		raw, _ := io.ReadAll(resp.Body)
-		if resp.StatusCode != http.StatusOK {
-			t.Errorf("login failed: status %d, body: %s", resp.StatusCode, raw)
-			return
-		}
-		// Extract token from {"token":"...","expires_at":...,"user":{...}}
-		var result struct {
-			Token string `json:"token"`
-		}
-		if err := json.Unmarshal(raw, &result); err != nil {
-			t.Errorf("unmarshal login response: %v; body: %s", err, raw)
-			return
-		}
-		adminTokenValue = result.Token
-	})
-	return adminTokenValue
+	token, err := adminLogin()
+	if err != nil {
+		t.Error(err)
+	}
+	return token
+}
+
+// loginAt logs in as the test administrator at the instance baseURL.
+func loginAt(baseURL string) (string, error) {
+	body := strings.NewReader(`{"username":"admin","password":"` + integrationAdminPassword + `"}`)
+	req, err := http.NewRequest(http.MethodPost, baseURL+"/api/v1/auth/login", body)
+	if err != nil {
+		return "", fmt.Errorf("create login request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("login request: %w", err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("login failed: status %d, body: %s", resp.StatusCode, raw)
+	}
+	// Extract token from {"token":"...","expires_at":...,"user":{...}}
+	var result struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return "", fmt.Errorf("unmarshal login response: %w; body: %s", err, raw)
+	}
+	return result.Token, nil
 }
 
 // adminGet sends an authenticated GET request using the test administrator token.

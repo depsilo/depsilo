@@ -12,7 +12,13 @@ import (
 
 func npmVersionTarballURL(t *testing.T, packageName, version string) string {
 	t.Helper()
-	response := httpGet(t, depsiloURL+"/npm/"+packageName)
+	return npmVersionTarballURLAt(t, depsiloURL, packageName, version)
+}
+
+// npmVersionTarballURLAt is npmVersionTarballURL for the instance at baseURL.
+func npmVersionTarballURLAt(t *testing.T, baseURL, packageName, version string) string {
+	t.Helper()
+	response := httpGet(t, baseURL+"/npm/"+packageName)
 	assertStatus(t, response, http.StatusOK)
 	defer response.Body.Close()
 	var document struct {

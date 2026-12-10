@@ -1,8 +1,6 @@
 package mock
 
 import (
-	"archive/zip"
-	"bytes"
 	"crypto/rand"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -46,6 +44,7 @@ type MockUpstream struct {
 	tamperBody atomic.Value // string; the current bytes served at /tamperpkg/-/tamperpkg-1.0.0.tgz
 	mavenJar   atomic.Value // string; the current bytes of org.example:swapped's jar
 	goSumDBKey string
+	osv        *OSVBucket
 	// delay holds every answer back, in nanoseconds, so selection tests
 	// can make one member measurably slower than another.
 	delay atomic.Int64
@@ -60,13 +59,18 @@ func NewMockUpstream() *MockUpstream {
 		mux: http.NewServeMux(),
 	}
 	m.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		m.mu.Lock()
-		m.requests = append(m.requests, RecordedRequest{
-			Method: r.Method, Path: r.URL.Path, RawQuery: r.URL.RawQuery,
-			IfNoneMatch: r.Header.Get("If-None-Match"), Time: time.Now(),
-			Authorization: r.Header.Get("Authorization"),
-		})
-		m.mu.Unlock()
+		// The OSV bucket counts its own requests: the blocklist sync runs in
+		// the background, and its requests are not package traffic, so they
+		// never reach the list that tests count upstream contacts in.
+		if handler, _ := m.mux.Handler(r); m.osv == nil || handler != http.Handler(m.osv) {
+			m.mu.Lock()
+			m.requests = append(m.requests, RecordedRequest{
+				Method: r.Method, Path: r.URL.Path, RawQuery: r.URL.RawQuery,
+				IfNoneMatch: r.Header.Get("If-None-Match"), Time: time.Now(),
+				Authorization: r.Header.Get("Authorization"),
+			})
+			m.mu.Unlock()
+		}
 		if delay := time.Duration(m.delay.Load()); delay > 0 {
 			time.Sleep(delay)
 		}
@@ -96,7 +100,8 @@ func (m *MockUpstream) HandleFunc(pattern string, handler http.HandlerFunc) {
 // Close shuts down the mock server.
 func (m *MockUpstream) Close() { m.server.Close() }
 
-// Requests returns a copy of all recorded requests.
+// Requests returns a copy of all recorded requests, which exclude the OSV
+// bucket's (see OSVBucket.Requests).
 func (m *MockUpstream) Requests() []RecordedRequest {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -230,6 +235,19 @@ func (m *MockUpstream) RegisterNpm() {
 		w.Header().Set("Content-Type", "application/gzip")
 		_, _ = w.Write([]byte("FAKE_MALICIOUS_NPM_TARBALL"))
 	})
+	// retracted-pkg is malicious in the initial OSV dataset and
+	// fresh-malware is not; the blocklist tests withdraw the one and add the
+	// other at runtime.
+	for _, name := range []string{"retracted-pkg", "fresh-malware"} {
+		m.mux.HandleFunc("/"+name, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"name":%q,"versions":{"1.0.0":{"name":%q,"version":"1.0.0","dist":{"tarball":"%s/%s/-/%s-1.0.0.tgz"}}}}`, name, name, m.URL(), name, name)
+		})
+		m.mux.HandleFunc("/"+name+"/-/"+name+"-1.0.0.tgz", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/gzip")
+			_, _ = w.Write([]byte("FAKE_NPM_TARBALL_" + name))
+		})
+	}
 	m.mux.HandleFunc("/onboarding-fixture", func(w http.ResponseWriter, r *http.Request) {
 		versions := make(map[string]any, 64)
 		for patch := 1; patch <= 64; patch++ {
@@ -635,43 +653,17 @@ func (m *MockUpstream) RegisterAll() {
 	m.RegisterTamper()
 }
 
-// RegisterOSVBlocklist serves the OSV bulk-data layout the blocklist
-// syncer downloads ({Ecosystem}/all.zip). Every ecosystem archive is
-// the same tiny zip holding one MAL advisory that marks npm's
-// "malicious-pkg" (every version) as malware — enough to drive the
-// end-to-end 451 MALICIOUS_BLOCKED test.
+// RegisterOSVBlocklist serves the OSV bucket layout the blocklist sync reads
+// (see OSVBucket) under /{Ecosystem}/ for the eight dataset ecosystems. It
+// marks npm's malicious-pkg and retracted-pkg and Go's github.com/evil/module
+// malicious in every version, which drives the end-to-end 451
+// MALICIOUS_BLOCKED tests, and OSV() changes the dataset at runtime.
 func (m *MockUpstream) RegisterOSVBlocklist() {
-	const advisory = `{
-		"id": "MAL-2026-0001",
-		"summary": "malicious-pkg exfiltrates environment variables",
-		"modified": "2026-07-01T00:00:00Z",
-		"affected": [{
-			"package": {"ecosystem": "npm", "name": "malicious-pkg"},
-			"ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}]}]
-		}]
-	}`
-	const goAdvisory = `{
-		"id": "MAL-2026-0002",
-		"summary": "evil Go module runs curl|sh in go generate",
-		"modified": "2026-07-01T00:00:00Z",
-		"affected": [{
-			"package": {"ecosystem": "Go", "name": "github.com/evil/module"},
-			"ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}]}]
-		}]
-	}`
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	w, _ := zw.Create("MAL-2026-0001.json")
-	_, _ = w.Write([]byte(advisory))
-	w2, _ := zw.Create("MAL-2026-0002.json")
-	_, _ = w2.Write([]byte(goAdvisory))
-	_ = zw.Close()
-	archive := buf.Bytes()
-
-	for _, eco := range []string{"npm", "PyPI", "crates.io", "RubyGems", "Packagist", "NuGet", "Go", "Maven"} {
-		m.mux.HandleFunc("/"+eco+"/all.zip", func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/zip")
-			_, _ = w.Write(archive)
-		})
+	m.osv = newOSVBucket()
+	for _, directory := range osvDirectories {
+		m.mux.Handle("/"+directory+"/", m.osv)
 	}
 }
+
+// OSV is the bucket RegisterOSVBlocklist serves.
+func (m *MockUpstream) OSV() *OSVBucket { return m.osv }

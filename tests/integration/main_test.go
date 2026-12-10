@@ -76,10 +76,22 @@ func runIntegrationTests(m *testing.M) int {
 		return 1
 	}
 
-	// 6. Run tests
+	// 6. Record the blocklist before any package request, then download the
+	// npm and Go data the blocklist tests read; every other ecosystem
+	// downloads on its first use.
+	if err := primeBlocklist(); err != nil {
+		fmt.Fprintf(os.Stderr, "prime the blocklist: %v\n", err)
+		cancel()
+		if shutdownErr := waitForDepsiloShutdown(depsiloDone); shutdownErr != nil {
+			fmt.Fprintf(os.Stderr, "stop depsilo after the blocklist failure: %v\n", shutdownErr)
+		}
+		return 1
+	}
+
+	// 7. Run tests
 	code := m.Run()
 
-	// 7. Shutdown Depsilo before mock server closes
+	// 8. Shutdown Depsilo before mock server closes
 	cancel()
 	if err := waitForDepsiloShutdown(depsiloDone); err != nil {
 		fmt.Fprintf(os.Stderr, "stop depsilo: %v\n", err)
@@ -120,13 +132,13 @@ jwt_secret = "integration-artifact-signing-secret-0123456789abcdef"
 [supply_chain]
 min_release_age_enabled = false
 
-# The malicious blocklist syncs from the mock's OSV endpoint — it
-# marks npm "malicious-pkg" as malware, driving the end-to-end 451
+# The malicious blocklist syncs from the mock's OSV bucket, which marks
+# npm "malicious-pkg" as malware, driving the end-to-end 451
 # MALICIOUS_BLOCKED test. The age-gate switch above does not disable the
 # blocklist: malware blocking is checker step 0, before threshold logic.
 [supply_chain.blocklist]
 enabled = true
-sync_interval = "6h"
+sync_interval = "1h"
 mirror_url = "%s"
 
 # Tamper detection ships enabled by default: it records first-seen hashes
@@ -216,7 +228,7 @@ default_registry = "mock"
 name = "mock"
 url = "%s"
 `, port, dir, dir, integrationCascadeToken,
-		upstreamURL, // blocklist mirror_url (mock OSV endpoint)
+		upstreamURL, // blocklist mirror_url (the mock's OSV bucket)
 		upstreamURL, pypiOfficialURL, upstreamURL, upstreamURL, upstreamURL,
 		upstreamURL, upstreamURL, upstreamURL, upstreamURL,
 		upstreamURL, upstreamURL, upstreamURL, upstreamURL,
