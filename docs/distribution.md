@@ -439,6 +439,26 @@ docker exec -e DEPSILO_TOKEN depsilo \
 docker exec depsilo rm /tmp/python-v1.depsilo-bundle.tar
 ```
 
+Create the token in Admin from a browser on the isolated network. Without
+one, sign in and create it from inside the container with the image's BusyBox
+`wget`. Keep the sign-in body in a file only you can read, for example
+`login.json` with `{"username": "<admin-username>", "password": "<admin-password>"}`;
+both requests read their bodies from standard input:
+
+```bash
+docker exec -i depsilo wget -q -O - --header 'Content-Type: application/json' \
+  --post-file /dev/stdin http://127.0.0.1:23333/api/v1/auth/login < login.json
+read -rs DEPSILO_SESSION && export DEPSILO_SESSION    # paste the "token" it printed
+echo '{"name": "import", "permissions": "readwrite", "ttl_days": 1}' |
+  docker exec -i -e DEPSILO_SESSION depsilo sh -c 'wget -q -O - \
+    --header "Content-Type: application/json" \
+    --header "Authorization: Bearer $DEPSILO_SESSION" \
+    --post-file /dev/stdin http://127.0.0.1:23333/api/v1/admin/tokens'
+```
+
+The second answer's `token` is the API token for `DEPSILO_TOKEN` above; it
+expires after a day.
+
 ### Format v1
 
 A bundle is an uncompressed tar archive. Its members appear in this exact
