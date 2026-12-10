@@ -42,6 +42,11 @@ type readinessResponse struct {
 // web/src/lib/upstreamStatus.ts, so doctor, status and the Portal agree.
 const slowUpstreamLatencyMs = 1000
 
+// cacheFullHint names both remedies for a full cache: the size is automatic
+// (half the free space) unless config.toml sets a fixed one, so the first
+// lever is free disk space, not a bigger number.
+const cacheFullHint = "depsilo flush, free disk space, or set a larger fixed cache.max_size_gb in config.toml (0 sizes the cache from free space)"
+
 func runDoctor(args []string) int {
 	jsonMode, _ := stripJSONFlag(args)
 	baseURL := getServerURL()
@@ -203,7 +208,7 @@ func runDoctor(args []string) int {
 				Name:    "Storage backend",
 				Level:   levelFail,
 				Message: fmt.Sprintf("%s used (%.1f%%, full)", size, usage),
-				Hint:    "depsilo flush  — or raise cache.max_size_gb in config.toml",
+				Hint:    cacheFullHint,
 			})
 			hasFail = true
 		case usage > float64(threshold+5):
@@ -212,7 +217,7 @@ func runDoctor(args []string) int {
 				Level: levelWarn,
 				Message: fmt.Sprintf("%s used (%.1f%%, cleanup threshold %d%%): LRU cleanup is not keeping up",
 					size, usage, threshold),
-				Hint: "depsilo flush  — or raise cache.max_size_gb in config.toml",
+				Hint: cacheFullHint,
 			})
 		default:
 			checks = append(checks, doctorCheck{
