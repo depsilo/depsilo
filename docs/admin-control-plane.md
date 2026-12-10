@@ -315,7 +315,7 @@ When no rule matches, the response keeps `matched_rule: null`, returns an empty
 
 `GET /api/v1/admin/settings` returns complete `configured` and `effective` snapshots plus
 `sources`, `overrides`, `editable`, `pending_restart`, and `config_writable`. The editable
-paths are `server.log_level`, `cache.max_size_gb`, `cache.ttl_index`, `cache.ttl_blob`,
+paths are `server.log_level`, `cache.max_size_gb`, `cache.metadata_ttl`,
 `cache.lru_threshold`, and `auth.token_ttl`. `cache.max_size_gb` accepts `0`, the
 automatic size; the response's `cache_runtime` reports the size and the per-ecosystem
 shares in effect for the running process.

@@ -16,7 +16,8 @@ persisted policy is applied.
 | Known-malicious blocklist | On; `block`; sync every 6 hours | Refuses a matching imported advisory with `451 MALICIOUS_BLOCKED`. Requires a successful dataset sync first. |
 | Minimum release age | Off; all thresholds `0` | When enabled for a supported ecosystem, quarantines artifacts younger than its threshold. Default mode is `block`, with `fail_closed = true`. |
 | Freeze / golden snapshot | Off; no active snapshot | When activated, refuses artifact versions outside the snapshot with `451 SNAPSHOT_BLOCKED`. |
-| Tamper detection | On; alert-only | Records first-seen hashes and alerts on changed immutable artifacts; it is not a download-blocking integrity gate. |
+| Tamper detection | On; alert-only | Records each artifact's first-seen SHA-256 and alerts once when a refill after eviction or purge brings different bytes; the new bytes are served. It is not a download-blocking gate. |
+| Integrity verification | On; no switch | A download whose bytes do not match the digest its key, metadata or response declares is delivered but never cached; a corrupt stored object is fetched again. |
 | Package allow / deny rules | No operator rules; unmatched requests allowed | Applies only the selectors and request surfaces supported by the Package Rule matrix. |
 | Vulnerability auto-blocking | Safety-disabled for every ecosystem | OSV scan findings do not automatically create Package Rules. Reviewed manual rules remain available. |
 
@@ -149,11 +150,27 @@ one does not populate the cache or make every download available offline.
 Imported hashes seed tamper baselines; membership enforcement is not a
 byte-for-byte verification gate. See the [snapshot format and API](specs/2026-10-06-freeze-snapshot.md#export--import).
 
-Tamper detection compares immutable artifacts against their first-seen SHA-256
-when they are naturally fetched again. A background-refresh mismatch keeps
-the existing cached copy, rejects its replacement and emits an alert. A cache
-miss after eviction can alert but cannot restore evicted bytes. Detection is
-alert-only, and a first-seen hash is not independent authenticity proof.
+Tamper detection records each artifact's SHA-256 when it is first
+downloaded. Cached artifacts never expire and are not downloaded again in the
+background, so the first-seen bytes are what clients receive until LRU
+cleanup or a purge removes them. When a refill after eviction or purge brings
+different bytes, Depsilo raises one `tamper_detected` alert per new hash and
+serves and caches the new bytes; the first-seen hash stays the baseline.
+Files that mirrors legitimately rebuild (Composer dists, CRAN binaries, Maven
+checksum sidecars) are tracked without alerts. Detection is alert-only, and a
+first-seen hash is not independent authenticity proof; to refuse a changed
+version, block it with a package rule.
+
+Integrity verification is separate and always on. A download is checked
+against every digest Depsilo already has for it: the digest in its cache key
+(PyPI files, APT by-hash indexes, Docker blobs and manifests), the metadata of
+the request (npm `integrity`, the PyPI file hash, resolved Cargo and RubyGems
+checksums, a cascade child's digests) and the response (Hugging Face
+`X-Linked-Etag`). Bytes that do not match are still delivered, because the
+native client checks the same digest, but they are never cached, and an
+`integrity_mismatch` event and critical webhook name the Upstream. A cached
+object is checked against its stored SHA-256 each time it is served; a
+corrupt one is dropped and fetched again on the next request.
 
 Go modules have a client-side check as well. Depsilo relays the go command's
 checksum-database requests (`/go/sumdb/`) to its Go Upstreams and does not
@@ -167,7 +184,8 @@ probe and the go command contacts the database directly.
 Use [`config.example.toml`](../config.example.toml) for the full schema:
 `[supply_chain]` and `[supply_chain.min_release_age]` control age policy;
 `[supply_chain.blocklist]` controls malware sync and decisions;
-`[supply_chain.tamper_detection]` controls hash recording and alerts.
+`[supply_chain.tamper_detection]` controls first-seen hashes and tamper
+alerts; integrity verification has no switch.
 These file settings load at startup and require a restart to change.
 
 Admin provides package rules, quarantine events and approvals, malware sync

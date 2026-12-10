@@ -34,7 +34,7 @@ Assumptions, all operator-controlled:
 
 | Asset | Where it lives | Why it matters | Primary controls |
 | --- | --- | --- | --- |
-| Cached artifact bytes | storage dir or S3 bucket | Builds install these bytes | Tamper detection (first-seen SHA-256, mismatch alert, first-seen copy kept), upstream provenance bindings, ecosystem checksums/signatures preserved end to end |
+| Cached artifact bytes | storage dir or S3 bucket | Builds install these bytes | Integrity verification against the digests a key, the request's metadata or the response declares (mismatches never cached), a SHA-256 check of every hit against the stored hash, tamper detection (first-seen SHA-256, alert when a refill differs), upstream provenance bindings, ecosystem checksums/signatures preserved end to end |
 | Policy data (package rules, blocklist, snapshots, approvals, allow-lists) | SQLite | Decides what may be served | Authenticated admin writes, audited mutations, fail-closed gates |
 | Admin credentials and API tokens | SQLite (bcrypt password hashes, hashed tokens) | Full control plane | Read/write capability groups, bootstrap-token flow with its loopback waiver; local `depsilo reset-password` recovery needs state-directory access and is audited (§5.7) |
 | External Operator identities and sessions | SQLite | Account binding, admission, revocation | Stable source ownership plus exact issuer/subject identity; explicit password-proven binding; absolute session lifetime and local account checks |
@@ -123,11 +123,17 @@ the gate remain mutable.
 
 ### 5.3 Republished artifact (same version, different bytes)
 
-Tamper detection records the first-seen SHA-256 per immutable artifact and
-alerts when a refresh returns different bytes, keeping the trusted copy.
+Cached artifacts never expire, so a republish does not replace cached bytes.
+It is caught where a digest identifies the file: a content-addressed key
+changes, and a declared digest that differs from the stored copy's makes
+Depsilo fetch the file again, verified against the new declaration.
+Name-addressed artifacts without a declared digest keep their cached bytes
+until eviction or purge; a refill that brings different bytes raises one
+tamper alert per new hash, and the new bytes are served.
 
 **Residual:** alert-only, and the first observation is not independent
-authenticity proof (`SECURITY.md`).
+authenticity proof (`SECURITY.md`); an operator refuses a republished version
+with a package rule.
 
 ### 5.4 Enforcement bypass through alternate request surfaces
 
@@ -149,11 +155,15 @@ so the signed path is never silently bypassed.
 
 Any member of a built-in group may serve metadata and artifacts, the mirror
 on one network and the official source on another, and a group falls back to
-its other members on failure. The same provenance bindings apply to whichever
-member served.
+its other members on failure. The same provenance bindings and declared
+digests apply to whichever member served.
 
-**Residual:** ecosystems without a metadata checksum trust upstream bytes at
-first fetch; tamper detection only notices later changes.
+**Residual:** ecosystems without a declared digest trust upstream bytes at
+first fetch, and nothing re-checks them periodically; tamper detection notices
+a change only on a refill after eviction or purge. Hugging Face revocation (a
+repository that becomes private, gated or deleted) is detected only through
+ref resolution and API metadata revalidation; files requested directly by
+commit are served until eviction.
 
 ### 5.6 Credential leakage through the API/UI
 
@@ -676,6 +686,8 @@ These are deliberate, documented, and not vulnerabilities:
   threshold is rejected at startup. Go and APT have no publish-time authority
   and no gate.
 - Tamper detection is alert-only and does not prove upstream authenticity.
+- Integrity verification covers only digests the protocol declares; an
+  artifact without one is trusted at its first fetch.
 - Activated dependency sets are exempt from the minimum release age, and a
   project in any active set is answered only from the active sets for every
   client of the instance (§5.13).
@@ -704,6 +716,8 @@ These are deliberate, documented, and not vulnerabilities:
 | Malware gate, overrides, dataset coverage | `internal/blocklist`, `internal/quarantine` tests; `docs/siem-audit-routing.md` |
 | Minimum release age provenance | `internal/adapter/*/provenance_test.go` (including Docker's tag-resolve/observe/pin flow), `internal/quarantine/policy_capability_test.go`, `docs/specs/2026-10-06-min-release-age-provenance.md` |
 | Tamper detection | `internal/tamper/recorder_test.go`, `internal/cache` tamper paths |
+| Freshness classes (immutable entries never expire) | `internal/adapter/packagekey/freshness_test.go`, `internal/cache/freshness_test.go` |
+| Integrity verification at fill and hit | `internal/cache/integrity_test.go`, `internal/digest/digest_test.go`, `internal/adapter/npm/integrity_test.go`, `internal/adapter/pypi/digest_test.go`, `internal/adapter/cargo/integrity_test.go`, `internal/adapter/huggingface/integrity_test.go`, `internal/adapter/transparent_proxy_expect_test.go`, `internal/relay/freshness_test.go` |
 | Snapshot-only mode | `internal/snapshot`, `internal/quarantine/snapshot_gate_test.go`, `docs/specs/2026-10-06-freeze-snapshot.md` |
 | SSRF and redirect guards | `internal/upstream/request` tests, `internal/upstream/egress_failure_test.go`, `internal/upstream/fake_ip_dial_test.go` (fake-IP answers dialed, not carried, or refused), `internal/egress/egress_test.go` (fake-IP and proxy-software ranges, local interface addresses), `internal/api/mcp_ssrf_test.go`, Docker resolver and egress tests (`internal/adapter/docker/egress_test.go`, `internal/adapter/docker/fake_ip_test.go`) |
 | Docker `502` text and its log redaction | `internal/adapter/docker/bad_gateway_test.go`, `internal/adapter/docker/failure_test.go` |

@@ -43,6 +43,11 @@ policy exactly as they are. No adapter knows that a peer was involved.
 
 ### 2. The parent cache is the child's freshness shadow
 
+> Superseded for artifacts by [ADR-0011](0011-artifact-freshness-and-integrity.md):
+> an artifact travels without a TTL and the parent keeps it until LRU evicts
+> it, verifying the digests the child sends. Index entries still carry the
+> child's TTL, clamped to `cascade.max_ttl`.
+
 The child's cache manager already knows whether an entry is mutable index
 metadata or immutable artifact content, and how long its own freshness window
 is. Those two facts travel with the relay request, so the parent applies the

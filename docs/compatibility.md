@@ -175,6 +175,14 @@ consequence.
   any entry that is not index metadata, with `422` and code
   `NOT_REFRESHABLE`. `GET /api/v1/admin/cache` lists these entries with
   `cache_kind` `metadata`.
+- `GET /api/v1/admin/cache` reports `expires_at` as `null` for an object that
+  never expires, with its `freshness` (`immutable` or `revalidate`) and
+  `content_sha256`; `GET /api/v1/admin/cache/indexes` lists only metadata
+  that expires. `POST /api/v1/admin/cache/cleanup` evicts by least recent use
+  only. `POST /api/v1/admin/cache/packages/purge` answers `400 BAD_REQUEST`
+  for an ecosystem the instance does not serve or a package name its
+  ecosystem rejects, and reports a purge that left an object readable with
+  `safe_to_restore: false` rather than as an error.
 - `GET /api/v1/admin/audit-logs` and `GET /api/v1/admin/audit-logs/export`
   answer `400` with code `BAD_REQUEST` when `start` or `end` is not an RFC
   3339 time or `end` is before `start`.

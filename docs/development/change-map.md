@@ -35,12 +35,13 @@ Start from the catalog entry in `internal/ecosystem/catalog.go`. Routing, setup
 validation, the written configuration, and Upstream bootstrap range over it.
 The lists below are kept by hand, so account for every affected interface:
 
-1. Protocol handler, cache keys, rewrites, TTL, and Upstream behavior:
-   `internal/adapter/<ecosystem>/`, bound to the catalog entry in
+1. Protocol handler, cache keys, rewrites, declared digests, and Upstream
+   behavior: `internal/adapter/<ecosystem>/`, bound to the catalog entry in
    `internal/server/ecosystem_adapters.go`. Cache kinds are classified in
-   `internal/db/cache_kind.go`, package names and package files are read from
-   cache keys in `internal/adapter/packagekey/extract.go` and `classify.go`,
-   and the default minimum release age is set in
+   `internal/db/cache_kind.go`, freshness classes (immutable or revalidated)
+   in `internal/adapter/packagekey/freshness.go`, package names and package
+   files are read from cache keys in `internal/adapter/packagekey/extract.go`
+   and `classify.go`, and the default minimum release age is set in
    `internal/quarantine/policy.go`.
 2. Root and project-scoped routing where applicable: both follow the catalog
    entry's `Route`. The development proxy keeps its own prefix list in

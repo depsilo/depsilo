@@ -33,8 +33,11 @@ package client
 ```
 
 The adapter interface hides protocol-specific URL parsing, metadata rewriting,
-cache-key construction, and TTL choices. `cache.Manager` owns shared hit/miss,
-streaming, coalescing, stale, retention, and immutable-artifact behavior.
+cache-key construction, and the digests a request declares.
+`packagekey.Classify` decides from the key alone whether an entry is
+immutable (never expires) or revalidated metadata. `cache.Manager` owns shared
+hit/miss, streaming, coalescing, conditional revalidation, stale fallback,
+LRU retention, and integrity verification at fill and hit.
 `internal/upstream` owns live selection and health; adapters should not grow a
 second selection implementation.
 

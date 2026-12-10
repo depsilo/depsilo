@@ -2089,11 +2089,13 @@ registry to nominate its authentication service.
 
 ## When Upstreams are unreachable
 
-Expiry never deletes cached content. When a package index expires, Depsilo
-refreshes it before answering; if the refresh fails, or is still waiting after
-10 seconds, the cached index is served while the refresh continues. Cached
-artifacts are served directly, so only content that was never cached needs a
-reachable Upstream.
+Versioned, content-addressed and commit-pinned artifacts never expire: once
+cached, they are served without contacting an Upstream. Package metadata,
+such as an index or a tag, is revalidated after `cache.metadata_ttl` (5
+minutes by default) with a conditional request, so an unchanged index costs
+one `304` and no body. If the revalidation fails, or is still waiting after
+10 seconds, the cached metadata is served while the revalidation continues.
+Only content that was never cached needs a reachable Upstream.
 
 An Upstream whose requests fail slowly twice in a row, each waiting at least
 10 seconds as on a link that drops packets, leaves selection. Depsilo re-probes
@@ -2112,6 +2114,24 @@ Docker clients that resolve a tag with `HEAD`, such as containerd, receive the
 cached manifest's digest while the registry or its token service is
 unreachable. With the observation-age gate enabled, a tag still needs the
 registry: its current digest cannot be confirmed offline.
+
+### Cache freshness and eviction
+
+Expiry never deletes cached content, and artifacts do not expire at all: they
+leave the cache only through LRU cleanup, a purge or a delete in Admin. When
+usage reaches `cache.lru_threshold` (90% of `cache.max_size_gb` by default),
+Depsilo evicts the least recently used entries down to the cleanup target,
+ten points lower and at most 80%. A busy cache therefore settles between 80%
+and 90% full; that is its normal state, and `depsilo doctor`, the Admin
+Overview and Attention warn only when usage passes the threshold by more than
+five points.
+
+`depsilo flush` runs the same cleanup now and reports what it freed.
+`depsilo flush <ecosystem> <package>`, or **Purge package** on the Admin cache
+page, removes every cached file and index of one package, so the next request
+downloads it again; use it after an Upstream replaced a published file. A
+cascade child that purges a package asks its parent to revalidate the same
+files on its next fetch of each.
 
 ## Health checks
 

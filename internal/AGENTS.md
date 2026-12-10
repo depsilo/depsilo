@@ -7,7 +7,8 @@ These instructions apply under `internal/`. Read the root `AGENTS.md` first.
 - `server`: constructs and closes the runtime; keep lifecycle ordering here.
 - `config`: config schema, precedence, validation, and durable file updates.
 - `db`: SQLite schema, migrations, and repositories.
-- `adapter`: protocol-specific request parsing, keys, TTLs, and rewrites.
+- `adapter`: protocol-specific request parsing, keys, freshness
+  classification, and rewrites.
 - `cache`: shared streaming hit/miss behavior and storage interface.
 - `upstream`: live pools, selection, health, and registry mutation.
 - `api`: public/Admin HTTP interfaces and permission groups.
@@ -23,6 +24,11 @@ The runtime flow is documented in `docs/development/architecture.md`.
 - Cache keys must isolate ecosystems, projects, extra indexes, and variants.
 - A cache hit must not contact the Upstream; an inflight follower must observe
   the same committed representation as the leader.
+- Freshness comes from the key (`packagekey.Classify`), never from
+  `expires_at` alone: an immutable entry never expires and never contacts an
+  Upstream while cached.
+- Bytes that fail a declared digest are never committed to the cache; they
+  may still be delivered to the client that requested them.
 - Fail closed for authentication, authorization, config validation, and
   revocation. Preserve documented availability behavior for transient Upstream
   and cache-storage failures.

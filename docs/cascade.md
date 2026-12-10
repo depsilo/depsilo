@@ -172,10 +172,16 @@ and **Be a parent**) and a link to the client connection guide.
 
 ## Operational notes
 
-- **Cache semantics.** The child sends the TTL and metadata/artifact class it
-  already uses for the entry. The parent clamps that to `cascade.max_ttl`, so
-  a parent cache hit never serves metadata longer than the child's own
-  policy allows.
+- **Cache semantics.** The child sends each entry's class. An artifact is
+  sent without a TTL, and the parent keeps it until LRU evicts it. An index
+  carries the child's metadata TTL, which the parent clamps to
+  `cascade.max_ttl`, so a parent cache hit never serves metadata longer than
+  the child's own policy allows. The child also sends up to four digests it
+  holds for an artifact (`X-Depsilo-Relay-Digest`); the parent verifies its
+  download against them, checks its cached copy's SHA-256, and never caches a
+  mismatch. The parent answers a child's matching `If-None-Match` with `304`
+  itself. After a child purges a package, its next fetch of each purged file
+  within a day asks the parent to revalidate (`Cache-Control: no-cache`).
 - **Observability.** Relayed entries appear in the cache tables with adapter
   type `relay` (`relay-v1/index/...`, `relay-v1/artifact/...`). The
   `X-Depsilo-Relay-Cache` response header reports `HIT`, `MISS`, or
@@ -221,6 +227,8 @@ and **Be a parent**) and a link to the client connection guide.
 | `depsilo_upstream_exchanges_total{route="direct"\|"peer"}` | Eligible upstream GET responses on each transport |
 | `depsilo_upstream_redirect_response_bytes_total{route="direct"\|"peer"}` | Subset of upstream bytes from observed 3xx redirects, excluding 304 |
 | `depsilo_upstream_redirect_exchanges_total{route="direct"\|"peer"}` | Subset of exchanges that returned an observed redirect |
+| `depsilo_upstream_background_response_bytes_total{route="direct"\|"peer"}` | Subset of upstream bytes no client request carried: reads after a client left, index refreshes, warmup, refreshes that outlived their requester |
+| `depsilo_upstream_background_exchanges_total{route="direct"\|"peer"}` | Subset of exchanges no client request carried |
 | `depsilo_service_response_bytes_total` | Bytes reported delivered to dependency clients; excludes relay responses |
 
 Upstream counters cover GET responses with status below 400 and count actual

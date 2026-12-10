@@ -153,6 +153,29 @@ A target network that cannot reach public Upstreams and receives dependencies
 through an approved offline transfer process.
 _Avoid_: Slow network, temporarily unavailable Upstream, Cascade Peer
 
+### Cache
+
+**Immutable Entry**:
+A cached file whose identity pins its bytes: a version-pinned,
+content-addressed or commit-pinned artifact. It never expires; only LRU
+cleanup, a purge or a delete removes it.
+_Avoid_: Blob, permanent cache
+
+**Revalidated Entry**:
+Cached mutable metadata, such as a package index or a tag, that Depsilo checks
+with the Upstream once `cache.metadata_ttl` has passed.
+_Avoid_: Stale entry (any entry past its TTL), Index (also an ecosystem term)
+
+**Integrity Mismatch**:
+A download whose bytes do not match a digest declared for them by the cache
+key, the request's metadata or the response. It is delivered but never cached.
+_Avoid_: Tamper (a cached file's first-seen hash that a refill no longer matches), Corruption
+
+**Background Upstream Traffic**:
+Upstream bytes no client request carried, such as an index refresh, warmup, or
+a download finished after its client left. It counts in the upstream totals.
+_Avoid_: Prefetch, Hidden traffic
+
 ## Relationships
 
 - A **Buyer** signs off on adoption; an **Operator** runs the product; **End Users** consume it. All three must be satisfied for adoption to stick.
