@@ -284,7 +284,6 @@ func currentSchemaModelsForTest() []any {
 		&QuarantineEvent{},
 		&MaliciousPackage{},
 		&MalwareOverride{},
-		&BlocklistSyncState{},
 		&BlocklistFeed{},
 		&BlocklistAdvisory{},
 		&TamperRecord{},

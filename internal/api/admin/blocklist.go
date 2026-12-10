@@ -3,6 +3,7 @@ package admin
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -12,7 +13,6 @@ import (
 	"go.uber.org/zap"
 
 	"depsilo/internal/api/contract"
-	"depsilo/internal/asyncruntime"
 	"depsilo/internal/blocklist"
 	"depsilo/internal/db"
 )
@@ -23,19 +23,23 @@ import (
 // events endpoint (action = malware_blocked / malware_warned /
 // malware_bypassed).
 type BlocklistHandler struct {
-	store  *blocklist.Store
-	syncer *blocklist.Syncer
-	tasks  asyncruntime.Submitter
-	mode   string
+	store   *blocklist.Store
+	syncer  *blocklist.Syncer
+	mode    string
+	offline bool
+	served  []string
 }
 
-// NewBlocklistHandler binds manual syncs to the server's async runtime.
-func NewBlocklistHandler(tasks asyncruntime.Submitter, store *blocklist.Store, syncer *blocklist.Syncer, mode string) *BlocklistHandler {
+// NewBlocklistHandler serves the blocklist endpoints. syncer is nil in
+// isolated mode and when this instance serves no dataset ecosystem; served
+// lists the dataset ecosystems it serves.
+func NewBlocklistHandler(store *blocklist.Store, syncer *blocklist.Syncer, mode string, offline bool, served []string) *BlocklistHandler {
 	return &BlocklistHandler{
-		store:  store,
-		syncer: syncer,
-		tasks:  tasks,
-		mode:   mode,
+		store:   store,
+		syncer:  syncer,
+		mode:    mode,
+		offline: offline,
+		served:  append([]string(nil), served...),
 	}
 }
 
@@ -68,63 +72,84 @@ func (h *BlocklistHandler) Status(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	st, err := h.store.SyncState(ctx)
+	var status blocklist.Status
+	var err error
+	if h.syncer != nil {
+		status, err = h.syncer.Status(ctx)
+	} else {
+		status.Ecosystems, err = h.store.EcosystemStatuses(ctx, h.served, h.offline)
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"code": "INTERNAL", "message": err.Error()})
 		return
-	}
-	perEco, total, err := h.store.EntryCounts(ctx)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"code": "INTERNAL", "message": err.Error()})
-		return
-	}
-	ecosystemStates, err := h.store.EcosystemSyncStates(ctx)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"code": "INTERNAL", "message": err.Error()})
-		return
-	}
-	ecosystemSync := make(map[string]contract.BlocklistEcosystemSync, len(ecosystemStates))
-	for eco, state := range ecosystemStates {
-		ecosystemSync[eco] = contract.BlocklistEcosystemSync{LastSuccessAt: state.LastSuccessAt, LastError: state.LastError}
 	}
 	resp := contract.BlocklistStatus{
-		Enabled: true, Mode: h.mode,
-		LastSyncAt: st.LastSyncAt, LastSuccessAt: st.LastSuccessAt, LastError: st.LastError,
-		DurationMs: st.DurationMs, EntryCount: total, PerEcosystem: perEco,
-		Ecosystems: blocklist.SyncedEcosystems(), EcosystemSync: ecosystemSync,
+		Enabled: true, Mode: h.mode, Offline: h.offline, Source: status.Source,
+		Running: status.Running, SyncIntervalSeconds: int64(status.Interval.Seconds()),
+		Ecosystems: make([]contract.BlocklistEcosystem, 0, len(status.Ecosystems)),
 	}
 	if h.syncer != nil {
-		running := h.syncer.Running()
-		interval := int64(h.syncer.Interval().Seconds())
-		resp.Running, resp.SyncIntervalSeconds = &running, &interval
-		if st.LastSyncAt != nil {
-			next := st.LastSyncAt.Add(h.syncer.Interval())
-			resp.NextSyncAt = &next
-		}
+		resp.ProxySource, resp.Proxy = contract.BlocklistProxySource(status.ProxySource), status.ProxyOrigin
+	}
+	for _, ecosystem := range status.Ecosystems {
+		resp.EntryCount += ecosystem.Entries
+		resp.Ecosystems = append(resp.Ecosystems, toBlocklistEcosystem(ecosystem))
 	}
 	c.JSON(http.StatusOK, resp)
 }
 
+func toBlocklistEcosystem(status blocklist.EcosystemStatus) contract.BlocklistEcosystem {
+	out := contract.BlocklistEcosystem{
+		Ecosystem: status.Ecosystem, State: contract.BlocklistEcosystemState(status.State),
+		Layout: contract.BlocklistSourceLayout(status.Layout), Entries: status.Entries, Advisories: status.Advisories,
+		ActivatedAt: status.ActivatedAt, ImportedAt: status.ImportedAt, DataAsOf: status.DataAsOf,
+		CheckedAt: status.CheckedAt, LastFullCheckAt: status.LastFullAt, NextCheckAt: status.NextCheckAt,
+		LastError: status.LastError, ErrorKind: contract.BlocklistErrorKind(status.ErrorKind), HTTPStatus: status.HTTPStatus,
+		HeldDeletions: status.HeldDeletions, BytesLastRun: status.BytesLastRun, BytesTotal: status.BytesTotal,
+	}
+	if status.Progress != nil {
+		out.Progress = &contract.BlocklistImportProgress{
+			Phase: contract.BlocklistImportPhase(status.Progress.Phase), Done: status.Progress.Done, Total: status.Progress.Total,
+		}
+	}
+	return out
+}
+
 // ── POST /admin/blocklist/sync ────────────────────────────────────
 //
-// Kicks a server-owned task and returns immediately — a full
-// refresh downloads several archives and can take minutes; the UI
-// polls /status for the outcome. It outlives the triggering HTTP request but
-// is cancelled and joined during server shutdown.
+// Asks the background sync to check one ecosystem, or every served one, now
+// and returns at once; it activates an ecosystem that is still waiting for
+// its first use. full also reads the whole change feed and applies the
+// deletions the usual cap held back. Requests coalesce, so a second click
+// while a sync runs is accepted too; the UI polls /status for the outcome.
 
 func (h *BlocklistHandler) TriggerSync(c *gin.Context) {
+	if h.offline {
+		c.JSON(http.StatusConflict, gin.H{"code": "OFFLINE", "message": "this instance runs in isolated mode and never downloads the blocklist"})
+		return
+	}
 	if h.disabledMutation(c) {
 		return
 	}
+	var request contract.BlocklistSyncRequest
+	if c.Request.ContentLength != 0 {
+		if err := c.ShouldBindJSON(&request); err != nil && !errors.Is(err, io.EOF) {
+			c.JSON(http.StatusBadRequest, gin.H{"code": "BAD_REQUEST", "message": err.Error()})
+			return
+		}
+	}
 	if h.syncer == nil {
-		c.JSON(http.StatusConflict, gin.H{"code": "NO_SYNCER", "message": "blocklist syncer not running"})
+		c.JSON(http.StatusConflict, gin.H{"code": "NOT_SERVED", "message": "this instance serves no ecosystem that the known-malicious dataset covers"})
 		return
 	}
-	err := h.syncer.TryStartSync(h.tasks)
+	err := h.syncer.Trigger(request.Ecosystem, request.Full)
 	switch {
 	case err == nil:
-	case errors.Is(err, blocklist.ErrSyncInProgress):
-		c.JSON(http.StatusConflict, gin.H{"code": "SYNC_RUNNING", "message": "a sync is already in progress"})
+	case errors.Is(err, blocklist.ErrUnknownEcosystem):
+		c.JSON(http.StatusBadRequest, gin.H{"code": "UNKNOWN_ECOSYSTEM", "message": fmt.Sprintf("the blocklist covers: %s", strings.Join(blocklist.SyncedEcosystems(), ", "))})
+		return
+	case errors.Is(err, blocklist.ErrNotServed):
+		c.JSON(http.StatusConflict, gin.H{"code": "NOT_SERVED", "message": fmt.Sprintf("this instance does not serve %s", request.Ecosystem)})
 		return
 	case errors.Is(err, blocklist.ErrSyncUnavailable):
 		c.JSON(http.StatusServiceUnavailable, gin.H{"code": "SERVER_SHUTTING_DOWN", "message": "blocklist sync is unavailable"})
@@ -133,7 +158,8 @@ func (h *BlocklistHandler) TriggerSync(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"code": "INTERNAL", "message": err.Error()})
 		return
 	}
-	zap.L().Info("blocklist: manual sync triggered", zap.Uint("actor", userIDFromContext(c)))
+	zap.L().Info("blocklist: manual sync requested", zap.Uint("actor", userIDFromContext(c)),
+		zap.String("ecosystem", request.Ecosystem), zap.Bool("full", request.Full))
 	c.JSON(http.StatusAccepted, contract.BlocklistSyncResponse{Status: "sync started"})
 }
 

@@ -104,16 +104,27 @@ func (h *CapabilityHandler) rulesFact(name string, supported bool) contract.Capa
 	return f
 }
 
-// blocklistSyncStates loads every ecosystem's blocklist sync outcome once
-// per summary; nil without a blocklist store.
-func (h *CapabilityHandler) blocklistSyncStates(ctx context.Context) (map[string]blocklist.EcosystemSync, error) {
+// blocklistSyncStates loads every ecosystem's blocklist sync state once per
+// summary; nil without a blocklist store.
+func (h *CapabilityHandler) blocklistSyncStates(ctx context.Context) (map[string]db.BlocklistFeed, error) {
 	if h.blocklistStore == nil {
 		return nil, nil
 	}
-	return h.blocklistStore.EcosystemSyncStates(ctx)
+	return h.blocklistStore.FeedStates(ctx)
 }
 
-func (h *CapabilityHandler) blocklistFact(name string, supported bool, states map[string]blocklist.EcosystemSync, statesErr error) contract.CapabilityFact {
+// blocklistInterval is how often an activated ecosystem checks its change
+// feed.
+func (h *CapabilityHandler) blocklistInterval() time.Duration {
+	if h.config != nil {
+		if interval, err := time.ParseDuration(h.config.SupplyChain.Blocklist.SyncInterval); err == nil && interval > 0 {
+			return interval
+		}
+	}
+	return blocklist.DefaultSyncInterval
+}
+
+func (h *CapabilityHandler) blocklistFact(name string, supported bool, states map[string]db.BlocklistFeed, statesErr error) contract.CapabilityFact {
 	f := contract.CapabilityFact{Name: "malicious_blocklist", Ecosystem: name, Support: contract.CapabilitySupportUnsupported, Mode: "off", DataStatus: contract.CapabilityDataStatusNeverSynced}
 	if !supported {
 		return f
@@ -132,20 +143,20 @@ func (h *CapabilityHandler) blocklistFact(name string, supported bool, states ma
 		return f
 	}
 	// Ecosystems sync independently: this fact reflects only this
-	// ecosystem's own last refresh and failure.
+	// ecosystem's own data and last failure. Data that has not arrived
+	// blocks nothing; imported data keeps blocking while checks fail.
 	st := states[blocklist.CanonicalEcosystem(name)]
-	f.LastSuccessAt = timePointerPtr(st.LastSuccessAt)
+	f.LastSuccessAt = timePointerPtr(st.CheckedAt)
 	f.RecentFailure = st.LastError
-	if st.LastSuccessAt == nil {
-		if st.LastError != "" {
-			f.DataStatus = contract.CapabilityDataStatusError
-		}
-		return f
-	}
-	if st.LastError != "" {
-		f.DataStatus = contract.CapabilityDataStatusStale
-	} else {
+	switch {
+	case st.ImportedAt == nil && st.LastError != "":
+		f.DataStatus = contract.CapabilityDataStatusError
+	case st.ImportedAt == nil:
+		f.DataStatus = contract.CapabilityDataStatusNeverSynced
+	case st.LastError == "" && st.CheckedAt != nil && time.Since(*st.CheckedAt) <= 3*h.blocklistInterval():
 		f.DataStatus = contract.CapabilityDataStatusFresh
+	default:
+		f.DataStatus = contract.CapabilityDataStatusStale
 	}
 	return f
 }

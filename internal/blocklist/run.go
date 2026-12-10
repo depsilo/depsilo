@@ -112,18 +112,24 @@ type run struct {
 	interval   time.Duration
 	// forceFull runs the full check now and lifts the deletion cap.
 	forceFull bool
-	// committed reports whether this run committed advisories or a resume
-	// point.
-	committed bool
+	// progressed reports whether this run applied an advisory or moved an
+	// import's resume point forward.
+	progressed bool
+	// restreamed reports that this run streamed the archive's block again,
+	// so it does not switch to it a second time.
+	restreamed bool
 	// startBytes is BytesTotal when the run started.
 	startBytes int64
 	// cdOffset is where the archive's central directory starts, which ends
 	// the members of an unsorted archive.
-	cdOffset  int64
-	malformed atomic.Int64
-	recordMu  sync.Mutex
-	applied   int
-	deleted   int
+	cdOffset int64
+	// archiveValidator is the validator of the archive an import completed
+	// in this run.
+	archiveValidator string
+	malformed        atomic.Int64
+	recordMu         sync.Mutex
+	applied          int
+	deleted          int
 }
 
 func (r *run) archivePath() string { return url.PathEscape(r.osv) + "/all.zip" }
@@ -144,7 +150,6 @@ func (r *run) save(ctx context.Context) error {
 	if err := r.store.SaveFeedState(ctx, r.st); err != nil {
 		return &storeError{err: err}
 	}
-	r.committed = true
 	return nil
 }
 
@@ -155,7 +160,9 @@ func (r *run) apply(ctx context.Context, advisories []advisory, force bool) (int
 	if err != nil {
 		return applied, &storeError{err: err}
 	}
-	r.committed = true
+	if applied > 0 {
+		r.progressed = true
+	}
 	r.applied += applied
 	return applied, nil
 }
@@ -245,6 +252,8 @@ func (r *run) importStep(ctx context.Context) (string, error) {
 	case err == nil && !done:
 		return outcomeImporting, nil
 	case err == nil:
+		// The feed is read from the archive's version on, at once.
+		r.restreamed = true
 		if _, err := r.headCheck(ctx); err != nil {
 			return outcomeImportDone, err
 		}
@@ -305,16 +314,21 @@ func (r *run) headCheck(ctx context.Context) (string, error) {
 	}
 	r.progress.set(phaseFeed, 0, 0)
 	result, err := r.readFeed(ctx, feedHead)
+	now := r.now()
 	var layout *layoutError
 	if errors.As(err, &layout) {
 		st.Layout = layoutArchiveOnly
 		st.FeedETag, st.FeedLastModified = "", nil
+		if r.archiveValidator != "" {
+			// The archive this run just imported is current.
+			st.FeedETag, st.CheckedAt = r.archiveValidator, &now
+			return outcomeNotModified, nil
+		}
 		return r.archiveCheck(ctx)
 	}
 	if err != nil {
 		return "", err
 	}
-	now := r.now()
 	if result.notModified {
 		st.CheckedAt = &now
 		return outcomeNotModified, nil
@@ -497,21 +511,36 @@ func (r *run) fullCheck(ctx context.Context) (string, error) {
 	if result.stale {
 		return outcomeStale, nil
 	}
-	ledgerIDs := make(map[string]int)
-	if err := r.store.LedgerIDs(ctx, r.eco, func(id string, rows int) error {
-		ledgerIDs[id] = rows
-		return nil
-	}); err != nil {
-		return "", &storeError{err: err}
+	ledgerIDs, err := r.ledgerIDs(ctx)
+	if err != nil {
+		return "", err
 	}
 	if len(result.malIDs) == 0 && len(ledgerIDs) > 0 {
 		return "", invalidData("%s lists no MAL advisory while %d are recorded", r.feedPath(), len(ledgerIDs))
 	}
 	r.noteFeedVersion(result)
-	if st.Layout != layoutRecordsOnly && st.BlockBytes > 0 &&
+	if !r.restreamed && st.Layout != layoutRecordsOnly && st.BlockBytes > 0 &&
 		float64(int64(len(result.pending))*max(st.RecordBytes, defaultRecordBytes)) > archiveCostFactor*float64(st.BlockBytes+64<<10) {
+		// Streaming the block costs less than the records. Deletions are
+		// reconciled once it is complete; until then the full check stays
+		// due.
 		r.restartImport(false)
-		return r.importStep(ctx)
+		r.restreamed = true
+		done, err := r.importBlock(ctx, r.now().Add(r.cfg.importSlice))
+		if err != nil || !done {
+			return outcomeImporting, err
+		}
+		if ledgerIDs, err = r.ledgerIDs(ctx); err != nil {
+			return "", err
+		}
+		if err := r.reconcileDeletions(ctx, result.malIDs, ledgerIDs); err != nil {
+			return "", err
+		}
+		st.LastFullAt = &now
+		if _, err := r.headCheck(ctx); err != nil {
+			return "", err
+		}
+		return outcomeUpdated, nil
 	}
 	unresolved, _, err := r.applyPending(ctx, result.pending, time.Time{})
 	if err != nil {
@@ -526,6 +555,18 @@ func (r *run) fullCheck(ctx context.Context) (string, error) {
 		return outcomeUpdated, nil
 	}
 	return outcomeNotModified, nil
+}
+
+// ledgerIDs reads every advisory the ledger holds, with its row count.
+func (r *run) ledgerIDs(ctx context.Context) (map[string]int, error) {
+	ids := make(map[string]int)
+	if err := r.store.LedgerIDs(ctx, r.eco, func(id string, rows int) error {
+		ids[id] = rows
+		return nil
+	}); err != nil {
+		return nil, &storeError{err: err}
+	}
+	return ids, nil
 }
 
 // reconcileDeletions deletes the recorded advisories the full feed no longer
@@ -619,7 +660,7 @@ func (r *run) finish(err error) {
 		st.NextCheckAt = &next
 		return
 	}
-	if r.committed {
+	if r.progressed {
 		st.Failures = 1
 	} else {
 		st.Failures++

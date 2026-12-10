@@ -293,7 +293,7 @@ func (f *feedReader) resolveCandidates(ctx context.Context) error {
 	}
 	f.candidates = make(map[string]time.Time)
 	st := &f.r.st
-	if f.mode == feedHead && st.Layout != layoutRecordsOnly && st.BlockBytes > 0 &&
+	if f.mode == feedHead && !f.r.restreamed && st.Layout != layoutRecordsOnly && st.BlockBytes > 0 &&
 		float64(int64(len(f.result.pending))*max(st.RecordBytes, defaultRecordBytes)) > archiveCostFactor*float64(st.BlockBytes+64<<10) {
 		f.result.switchToArchive = true
 		f.stopped = true

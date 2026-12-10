@@ -85,7 +85,9 @@ type Deps struct {
 	QuarantineApprovalsEnabled bool
 	// BlocklistStore / BlocklistSyncer power the known-malicious
 	// blocklist admin endpoints (status / manual sync / overrides).
-	// Both nil when [supply_chain.blocklist] enabled = false.
+	// Both nil when [supply_chain.blocklist] enabled = false; the syncer is
+	// also nil in isolated mode and when no served ecosystem has a dataset.
+	// BlocklistServed lists the dataset ecosystems this instance serves.
 	BlocklistStore    *blocklist.Store
 	SnapshotStore     *snapshot.Store
 	DistributionStore *distribution.Store
@@ -93,6 +95,7 @@ type Deps struct {
 	AuditAnchor       *audit.Anchor
 	BlocklistSyncer   *blocklist.Syncer
 	BlocklistMode     string
+	BlocklistServed   []string
 	Tasks             asyncruntime.Submitter
 
 	// TrafficMeter is the process-wide client/origin byte-rate meter. Nil in
@@ -478,7 +481,7 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	// Open-source like quarantine; blocked and observe-mode warning
 	// events surface via /quarantine/events (action = malware_blocked /
 	// malware_warned).
-	blocklistHandler := admin.NewBlocklistHandler(deps.Tasks, deps.BlocklistStore, deps.BlocklistSyncer, deps.BlocklistMode)
+	blocklistHandler := admin.NewBlocklistHandler(deps.BlocklistStore, deps.BlocklistSyncer, deps.BlocklistMode, offline, deps.BlocklistServed)
 	adminRead.GET("/blocklist/status", blocklistHandler.Status)
 	adminRead.GET("/blocklist/overrides", blocklistHandler.ListOverrides)
 	adminWrite.POST("/blocklist/sync", blocklistHandler.TriggerSync)

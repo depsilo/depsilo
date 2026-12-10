@@ -272,6 +272,25 @@ token_ttl = "1h"
 			t.Fatalf("%s in isolated mode: %d %s", path, other.Code, other.Body.String())
 		}
 	}
+	// An operator cannot start a blocklist download either.
+	login := httptest.NewRecorder()
+	loginRequest := httptest.NewRequest(http.MethodPost, "http://depsilo.internal/api/v1/auth/login",
+		strings.NewReader(`{"username":"admin","password":"integration-Test-password-123"}`))
+	loginRequest.Header.Set("Content-Type", "application/json")
+	srv.Handler.ServeHTTP(login, loginRequest)
+	var session struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(login.Body.Bytes(), &session); err != nil || session.Token == "" {
+		t.Fatalf("admin login: %d %s", login.Code, login.Body.String())
+	}
+	syncResponse := httptest.NewRecorder()
+	syncRequest := httptest.NewRequest(http.MethodPost, "http://depsilo.internal/api/v1/admin/blocklist/sync", nil)
+	syncRequest.Header.Set("Authorization", "Bearer "+session.Token)
+	srv.Handler.ServeHTTP(syncResponse, syncRequest)
+	if syncResponse.Code != http.StatusConflict || !strings.Contains(syncResponse.Body.String(), `"code":"OFFLINE"`) {
+		t.Fatalf("blocklist sync in isolated mode: %d %s", syncResponse.Code, syncResponse.Body.String())
+	}
 	// Give every background task several of its configured intervals.
 	time.Sleep(2500 * time.Millisecond)
 	if n := outbound.Load(); n != 0 {

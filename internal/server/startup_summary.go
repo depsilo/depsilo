@@ -34,6 +34,9 @@ type startupSummary struct {
 	// set for a password the operator supplied.
 	GeneratedAdminUsername string
 	GeneratedAdminPassword string
+	// Blocklist is one line about the known-malicious dataset, printed after
+	// the ready checks; empty prints nothing.
+	Blocklist string
 }
 
 // reportInitialAdmin carries the headless administrator outcome into the
@@ -101,7 +104,11 @@ func writeStartupSummary(writer io.Writer, summary startupSummary) error {
 	fmt.Fprintf(&output, "\nDepsilo %s\n\n", startupDisplayVersion(summary.Version))
 	output.WriteString("✓ Server ready\n")
 	output.WriteString("✓ Database ready\n")
-	output.WriteString("✓ Cache ready\n\n")
+	output.WriteString("✓ Cache ready\n")
+	if summary.Blocklist != "" {
+		fmt.Fprintf(&output, "  %s\n", summary.Blocklist)
+	}
+	output.WriteString("\n")
 	fmt.Fprintf(&output, "Portal:\n  %s\n", summary.PortalURL)
 	if summary.SetupRequired {
 		if summary.SetupReopened {

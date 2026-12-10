@@ -199,6 +199,23 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	if err != nil {
 		return nil, err
 	}
+	// Build ordered ecosystem name list (defines UI iteration order)
+	ecosystemNames := make([]string, 0, len(activeDefs))
+	for _, eco := range activeDefs {
+		ecosystemNames = append(ecosystemNames, eco.name)
+	}
+	if len(cfg.Docker.Registries) > 0 {
+		ecosystemNames = append(ecosystemNames, "docker")
+	}
+	// The package routes that answer from this instance, the one answer to
+	// what it serves for discover, stats, the agent prompts and the blocklist
+	// sync. An isolated instance serves PyPI alone, from its active dependency
+	// sets, whatever Upstreams it has (registerActiveAdapters mounts its
+	// routes).
+	servedEcosystems := ecosystemNames
+	if cfg.Offline.Enabled {
+		servedEcosystems = []string{"pypi"}
+	}
 
 	// A config file is considered published only alongside a durable
 	// administrator. Reconcile old/interrupted states before the headless
@@ -451,25 +468,21 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	)
 
 	// Known-malicious blocklist (DIRECTION Task 2) — wired in as the
-	// checker's step 0. Enabled by default; the sync scheduler degrades
-	// on failure (blocking continues on the last good dataset; no data
-	// at all means no malware blocking, never a broken proxy).
+	// checker's step 0. Enabled by default; each served ecosystem's data
+	// downloads on its first use, and the sync degrades on failure (blocking
+	// continues on the last good data; no data at all means no malware
+	// blocking, never a broken proxy).
 	var blocklistStore *blocklist.Store
 	var blocklistSyncer *blocklist.Syncer
+	// The dataset ecosystems among the served ones, plus PyPI for extra
+	// indexes: what this instance serves decides what it syncs.
+	blocklistServed := blocklist.ServedEcosystems(servedEcosystems, len(cfg.ExtraIndexes) > 0)
 	blocklistMode := quarantine.ModeBlock
-	blocklistMirror := cfg.SupplyChain.Blocklist.MirrorURL
-	if blocklistMirror == "" {
-		blocklistMirror = blocklist.DefaultMirrorURL
-	}
-	blocklistProxy, _, proxyWarning := egressPolicy.SyncProxyFor(blocklistMirror, cfg.SupplyChain.Blocklist.Proxy, environmentProxy)
-	if proxyWarning != nil {
-		zap.L().Warn("blocklist sync: the environment proxy is ignored", zap.Error(proxyWarning))
-	}
 	blCfg := blocklist.Config{
 		Enabled:      cfg.SupplyChain.Blocklist.Enabled,
 		SyncInterval: cfg.SupplyChain.Blocklist.SyncInterval,
 		MirrorURL:    cfg.SupplyChain.Blocklist.MirrorURL,
-		Proxy:        blocklistProxy,
+		Proxy:        cfg.SupplyChain.Blocklist.Proxy,
 		Mode:         cfg.SupplyChain.Blocklist.Mode,
 	}
 	if blCfg.IsEnabled() {
@@ -482,20 +495,22 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 			return nil, fmt.Errorf("blocklist: unsupported mode %q (want block | warn)", blCfg.Mode)
 		}
 		blocklistStore = blocklist.NewStore(database)
-		blocklistSyncer, err = blocklist.NewSyncer(blocklistStore, blCfg)
-		if err != nil {
-			return nil, fmt.Errorf("blocklist: %w", err)
-		}
-		quarantineChecker.SetBlocklist(blocklistStore.QuarantineBridge(nil))
-		quarantineChecker.SetBlocklistMode(blocklistMode)
 		// An isolated instance keeps checking against its last synced data
-		// but never downloads the dataset.
-		if cfg.Offline.Enabled {
-			zap.L().Info("blocklist sync disabled in isolated mode; checks use the last synced data")
-		} else if err := submitBackground("blocklist synchronizer", func(ctx context.Context) {
-			blocklistSyncer.Start(ctx)
-		}); err != nil {
+		// but never downloads the dataset: it has no syncer.
+		blocklistSyncer, err = newBlocklistSyncer(cfg, blocklistStore, blocklistServed, egressPolicy)
+		if err != nil {
 			return nil, err
+		}
+		var observeUse func(string)
+		if blocklistSyncer != nil {
+			observeUse = blocklistSyncer.NoteUse
+		}
+		quarantineChecker.SetBlocklist(blocklistStore.QuarantineBridge(observeUse))
+		quarantineChecker.SetBlocklistMode(blocklistMode)
+		if blocklistSyncer != nil {
+			if err := submitBackground("blocklist synchronizer", blocklistSyncer.Start); err != nil {
+				return nil, err
+			}
 		}
 	} else {
 		zap.L().Info("malicious-package blocklist disabled by config")
@@ -727,22 +742,6 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		)
 	}
 
-	// Build ordered ecosystem name list (defines UI iteration order)
-	ecosystemNames := make([]string, 0, len(activeDefs))
-	for _, eco := range activeDefs {
-		ecosystemNames = append(ecosystemNames, eco.name)
-	}
-	if len(cfg.Docker.Registries) > 0 {
-		ecosystemNames = append(ecosystemNames, "docker")
-	}
-	// The package routes that answer from this instance. An isolated instance
-	// serves PyPI alone, from its active dependency sets, whatever Upstreams
-	// it has (registerActiveAdapters mounts its routes).
-	servedEcosystems := ecosystemNames
-	if cfg.Offline.Enabled {
-		servedEcosystems = []string{"pypi"}
-	}
-
 	// Register all API routes
 	indexRefresher := api.NewCacheIndexRefresher(r, cfg.ExtraIndexes, cfg.Docker, cacheMgr.RecordBackgroundTraffic)
 	api.RegisterRoutes(r, api.Deps{
@@ -776,6 +775,7 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		BlocklistStore:             blocklistStore,
 		BlocklistSyncer:            blocklistSyncer,
 		BlocklistMode:              string(blocklistMode),
+		BlocklistServed:            blocklistServed,
 		SnapshotStore:              snapshotStore,
 		DistributionStore:          distributionStore,
 		AuditForwarder:             auditForwarder,
@@ -985,6 +985,13 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	)
 	summary.SetupReopened = config.SetupReplacesConfig(cfg)
 	summary.reportInitialAdmin(initialAdmin)
+	var blocklistStates map[string]db.BlocklistFeed
+	if blocklistStore != nil {
+		if blocklistStates, err = blocklistStore.FeedStates(serverCtx); err != nil {
+			zap.L().Warn("blocklist: read the sync state for the startup summary", zap.Error(err))
+		}
+	}
+	summary.Blocklist = blocklistStartupLine(blCfg.IsEnabled(), cfg.Offline.Enabled, blocklistServed, blocklistStates)
 	zap.L().Info("server ready",
 		zap.String("addr", listener.Addr().String()),
 		zap.String("portal_url", summary.PortalURL),

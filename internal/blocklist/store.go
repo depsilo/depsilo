@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -398,109 +397,4 @@ func (s *Store) LedgerIDs(ctx context.Context, ecosystem string, fn func(id stri
 		}
 		return rows.Err()
 	}, db.ReadOnlyTx())
-}
-
-// SyncState returns the singleton status row (zero value when the
-// first sync hasn't happened yet).
-func (s *Store) SyncState(ctx context.Context) (db.BlocklistSyncState, error) {
-	var st db.BlocklistSyncState
-	err := s.db.WithContext(ctx).First(&st, 1).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return db.BlocklistSyncState{ID: 1}, nil
-	}
-	return st, err
-}
-
-// ecosystemSyncKey names the control-plane row holding each ecosystem's own
-// sync outcome as JSON, alongside the run-level blocklist_sync_state row.
-const ecosystemSyncKey = "blocklist_ecosystem_sync"
-
-// EcosystemSync is one ecosystem's own sync outcome. A failed attempt
-// records LastError and keeps LastSuccessAt, because that ecosystem keeps
-// blocking on the data it last imported.
-type EcosystemSync struct {
-	LastSuccessAt *time.Time `json:"last_success_at,omitempty"`
-	LastError     string     `json:"last_error,omitempty"`
-}
-
-// EcosystemSyncStates returns every covered ecosystem's sync outcome.
-func (s *Store) EcosystemSyncStates(ctx context.Context) (map[string]EcosystemSync, error) {
-	return ecosystemSyncStates(s.db.WithContext(ctx))
-}
-
-// ecosystemSyncStates reads the per-ecosystem record. An ecosystem missing
-// from it has never been attempted and reports the zero value: never synced.
-func ecosystemSyncStates(tx *gorm.DB) (map[string]EcosystemSync, error) {
-	var rows []db.ControlPlaneState
-	if err := tx.Where("key = ?", ecosystemSyncKey).Limit(1).Find(&rows).Error; err != nil {
-		return nil, fmt.Errorf("read blocklist ecosystem sync state: %w", err)
-	}
-	recorded := make(map[string]EcosystemSync)
-	if len(rows) > 0 {
-		if err := json.Unmarshal([]byte(rows[0].Value), &recorded); err != nil {
-			return nil, fmt.Errorf("decode blocklist ecosystem sync state: %w", err)
-		}
-	}
-	out := make(map[string]EcosystemSync, len(SyncedEcosystems()))
-	for eco, state := range recorded {
-		out[eco] = state
-	}
-	for _, eco := range SyncedEcosystems() {
-		if _, ok := out[eco]; !ok {
-			out[eco] = EcosystemSync{}
-		}
-	}
-	return out, nil
-}
-
-// RecordSync persists the outcome of a sync run. Each ecosystem's own
-// state is updated from the result. The run-level row keeps its original
-// meaning for existing readers: LastSyncAt is the attempt, LastError is
-// empty only when every ecosystem refreshed (otherwise it names each failed
-// ecosystem), and LastSuccessAt/EntryCount move only when every covered
-// ecosystem refreshed in the same run, so they never claim a fresher
-// dataset than the stalest ecosystem holds.
-func (s *Store) RecordSync(ctx context.Context, result SyncResult, took time.Duration) error {
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var st db.BlocklistSyncState
-		if err := tx.Limit(1).Find(&st, 1).Error; err != nil {
-			return err
-		}
-		perEcosystem, err := ecosystemSyncStates(tx)
-		if err != nil {
-			return err
-		}
-		now := s.now()
-		for eco := range result.Refreshed {
-			perEcosystem[eco] = EcosystemSync{LastSuccessAt: &now}
-		}
-		for eco, failure := range result.Failed {
-			state := perEcosystem[eco]
-			state.LastError = failure.Error()
-			perEcosystem[eco] = state
-		}
-		encoded, err := json.Marshal(perEcosystem)
-		if err != nil {
-			return err
-		}
-		if err := tx.Save(&db.ControlPlaneState{Key: ecosystemSyncKey, Value: string(encoded)}).Error; err != nil {
-			return fmt.Errorf("record blocklist ecosystem sync state: %w", err)
-		}
-
-		st.ID = 1
-		st.LastSyncAt = &now
-		st.DurationMs = took.Milliseconds()
-		if len(result.Failed) > 0 {
-			failures := make([]string, 0, len(result.Failed))
-			for _, eco := range sortedKeys(result.Failed) {
-				failures = append(failures, eco+": "+result.Failed[eco].Error())
-			}
-			st.LastError = strings.Join(failures, "; ")
-		} else {
-			st.LastError = ""
-			st.LastSuccessAt = &now
-			st.EntryCount = result.Imported()
-		}
-		return tx.Save(&st).Error
-	})
 }

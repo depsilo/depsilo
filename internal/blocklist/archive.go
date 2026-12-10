@@ -565,6 +565,9 @@ func (r *run) stream(ctx context.Context, deadline time.Time) error {
 	commit := func() error {
 		resumable := st.BulkState != bulkWhole
 		if resumable {
+			if nextOffset > st.BulkOffset {
+				r.progressed = true
+			}
 			st.BulkOffset, st.BulkLastName = nextOffset, lastName
 		}
 		if _, err := r.apply(ctx, batch, st.BulkForce); err != nil {
@@ -646,9 +649,15 @@ func (r *run) completeImport(ctx context.Context) error {
 		st.DataAsOf = &versionAt
 	}
 	st.ParserVersion = r.cfg.parserVersion
+	// A source without a change feed is validated by its archive; any other
+	// reads its feed next, from the cursor.
+	r.archiveValidator = st.BulkETag
+	st.FeedETag, st.FeedLastModified = "", nil
+	if st.Layout == layoutArchiveOnly {
+		st.FeedETag = r.archiveValidator
+	}
 	st.BulkState, st.BulkETag, st.BulkVersionAt, st.BulkLastName, st.BulkForce = "", "", nil, "", false
 	st.BulkStart, st.BulkEnd, st.BulkOffset = 0, 0, 0
-	st.FeedETag, st.FeedLastModified = "", nil
 	st.NextCheckAt = &now
 	return r.save(ctx)
 }

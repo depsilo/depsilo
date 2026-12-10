@@ -2543,38 +2543,145 @@ export interface QuarantineRevokeResponse {
 /**
  * BlocklistStatus answers GET /admin/blocklist/status while the malicious
  * blocklist is enabled. A disabled blocklist answers BlocklistDisabled
- * instead. Running and SyncIntervalSeconds are present when a syncer runs;
- * NextSyncAt also needs a previous sync.
- * Ecosystems sync independently. LastSyncAt is the latest attempt.
- * LastSuccessAt is the latest run in which every covered ecosystem
- * refreshed, and LastError is empty only when the latest run refreshed every
- * ecosystem; otherwise it names each failed ecosystem. EcosystemSync carries
- * each ecosystem's own outcome: a failed ecosystem keeps blocking on the data
- * of its own LastSuccessAt.
+ * instead.
+ * Each dataset ecosystem syncs on its own: it downloads its data when this
+ * instance first serves it (or on Sync now), then checks its change feed
+ * every SyncIntervalSeconds. Source is the dataset's base URL without
+ * credentials or query. ProxySource and Proxy (scheme://host:port) are
+ * present while a sync runs; in isolated mode Offline is true and nothing
+ * syncs. EntryCount counts every stored row.
  */
 export interface BlocklistStatus {
   enabled: boolean;
   mode: string;
-  last_sync_at: string | null;
-  last_success_at: string | null;
-  last_error: string;
-  duration_ms: number /* int64 */;
+  offline: boolean;
+  source: string;
+  proxy_source?: BlocklistProxySource;
+  proxy?: string;
+  running: boolean;
+  sync_interval_seconds: number /* int64 */;
   entry_count: number /* int64 */;
-  per_ecosystem: { [key: string]: number /* int64 */};
-  ecosystems: string[];
-  ecosystem_sync?: { [key: string]: BlocklistEcosystemSync};
-  running?: boolean;
-  sync_interval_seconds?: number /* int64 */;
-  next_sync_at?: string;
+  ecosystems: BlocklistEcosystem[];
 }
 /**
- * BlocklistEcosystemSync is one covered ecosystem's own sync outcome.
- * LastError is empty when its latest attempt refreshed it; LastSuccessAt is
- * null until it has refreshed once.
+ * BlocklistProxySource names where the sync's proxy came from: its own key,
+ * [egress] upstream_proxy, the environment, or none.
  */
-export interface BlocklistEcosystemSync {
-  last_success_at: string | null;
+export const BlocklistProxySourceOwn = "own";
+export const BlocklistProxySourceEgress = "egress";
+export const BlocklistProxySourceEnvironment = "environment";
+export const BlocklistProxySourceDirect = "direct";
+export type BlocklistProxySource = typeof BlocklistProxySourceOwn | typeof BlocklistProxySourceEgress | typeof BlocklistProxySourceEnvironment | typeof BlocklistProxySourceDirect;
+/**
+ * BlocklistEcosystemState is one dataset ecosystem's sync state.
+ */
+/**
+ * BlocklistEcosystemStateNotServed: this instance does not serve it.
+ */
+export const BlocklistEcosystemStateNotServed = "not_served";
+/**
+ * BlocklistEcosystemStateWaiting: no data yet; it downloads when first
+ * used or on Sync now. Its packages are served meanwhile.
+ */
+export const BlocklistEcosystemStateWaiting = "waiting";
+/**
+ * BlocklistEcosystemStateImporting: its data is downloading.
+ */
+export const BlocklistEcosystemStateImporting = "importing";
+/**
+ * BlocklistEcosystemStateCurrent: imported, and the last check passed.
+ */
+export const BlocklistEcosystemStateCurrent = "current";
+/**
+ * BlocklistEcosystemStateFailing: the last attempt failed; the data it
+ * already has keeps blocking.
+ */
+export const BlocklistEcosystemStateFailing = "failing";
+/**
+ * BlocklistEcosystemStateOffline: isolated mode; checks use the data as
+ * last synced.
+ */
+export const BlocklistEcosystemStateOffline = "offline";
+export type BlocklistEcosystemState = typeof BlocklistEcosystemStateNotServed | typeof BlocklistEcosystemStateWaiting | typeof BlocklistEcosystemStateImporting | typeof BlocklistEcosystemStateCurrent | typeof BlocklistEcosystemStateFailing | typeof BlocklistEcosystemStateOffline;
+/**
+ * BlocklistSourceLayout is what the source serves for an ecosystem: the
+ * change feed, records and archive (full), the archive without a feed, or
+ * the feed and records without an archive.
+ */
+export const BlocklistSourceLayoutFull = "full";
+export const BlocklistSourceLayoutArchiveOnly = "archive_only";
+export const BlocklistSourceLayoutRecordsOnly = "records_only";
+export type BlocklistSourceLayout = typeof BlocklistSourceLayoutFull | typeof BlocklistSourceLayoutArchiveOnly | typeof BlocklistSourceLayoutRecordsOnly;
+/**
+ * BlocklistErrorKind classifies an ecosystem's last failure, for a fix hint.
+ */
+export const BlocklistErrorKindEgressFakeIP = "egress_fake_ip";
+export const BlocklistErrorKindEgressSharedAddress = "egress_shared_address";
+export const BlocklistErrorKindEgressReserved = "egress_reserved";
+export const BlocklistErrorKindEgressPrivate = "egress_private";
+export const BlocklistErrorKindEgressProxy = "egress_proxy";
+export const BlocklistErrorKindDNS = "dns";
+export const BlocklistErrorKindTimeout = "timeout";
+export const BlocklistErrorKindTLS = "tls";
+export const BlocklistErrorKindConnectionRefused = "connection_refused";
+export const BlocklistErrorKindHTTPStatus = "http_status";
+export const BlocklistErrorKindNetwork = "network";
+export const BlocklistErrorKindMissingLayout = "missing_layout";
+export const BlocklistErrorKindInvalidData = "invalid_data";
+export const BlocklistErrorKindStore = "store";
+export type BlocklistErrorKind = typeof BlocklistErrorKindEgressFakeIP | typeof BlocklistErrorKindEgressSharedAddress | typeof BlocklistErrorKindEgressReserved | typeof BlocklistErrorKindEgressPrivate | typeof BlocklistErrorKindEgressProxy | typeof BlocklistErrorKindDNS | typeof BlocklistErrorKindTimeout | typeof BlocklistErrorKindTLS | typeof BlocklistErrorKindConnectionRefused | typeof BlocklistErrorKindHTTPStatus | typeof BlocklistErrorKindNetwork | typeof BlocklistErrorKindMissingLayout | typeof BlocklistErrorKindInvalidData | typeof BlocklistErrorKindStore;
+/**
+ * BlocklistImportPhase is the work in flight: streaming the archive's
+ * malware block, fetching records, or reading the change feed.
+ */
+export const BlocklistImportPhaseArchive = "archive";
+export const BlocklistImportPhaseRecords = "records";
+export const BlocklistImportPhaseFeed = "feed";
+export type BlocklistImportPhase = typeof BlocklistImportPhaseArchive | typeof BlocklistImportPhaseRecords | typeof BlocklistImportPhaseFeed;
+/**
+ * BlocklistImportProgress is an ecosystem's work in flight: bytes of the
+ * archive block, or records, done out of total (0 when unknown).
+ */
+export interface BlocklistImportProgress {
+  phase: BlocklistImportPhase;
+  done: number /* int64 */;
+  total: number /* int64 */;
+}
+/**
+ * BlocklistEcosystem is one dataset ecosystem's sync state. Entries are its
+ * stored rows and Advisories the advisories that hold one. DataAsOf is the
+ * cursor: every change before it is applied. HeldDeletions counts advisories
+ * that left the dataset beyond one run's deletion cap; a Full check applies
+ * them. BytesLastRun and BytesTotal count downloaded body bytes.
+ */
+export interface BlocklistEcosystem {
+  ecosystem: string;
+  state: BlocklistEcosystemState;
+  layout: BlocklistSourceLayout;
+  entries: number /* int64 */;
+  advisories: number /* int64 */;
+  activated_at: string | null;
+  imported_at: string | null;
+  data_as_of: string | null;
+  checked_at: string | null;
+  last_full_check_at: string | null;
+  next_check_at: string | null;
   last_error: string;
+  error_kind?: BlocklistErrorKind;
+  http_status?: number /* int */;
+  held_deletions: number /* int64 */;
+  bytes_last_run: number /* int64 */;
+  bytes_total: number /* int64 */;
+  progress?: BlocklistImportProgress;
+}
+/**
+ * BlocklistSyncRequest is the optional body of POST /admin/blocklist/sync:
+ * sync one ecosystem (all served ones when empty); Full also reads the whole
+ * change feed and applies deletions beyond the usual cap.
+ */
+export interface BlocklistSyncRequest {
+  ecosystem?: string;
+  full?: boolean;
 }
 /**
  * BlocklistDisabled answers the blocklist read endpoints when
@@ -2585,7 +2692,8 @@ export interface BlocklistDisabled {
 }
 /**
  * BlocklistSyncResponse answers POST /admin/blocklist/sync (202); the sync
- * runs in the background and the status endpoint reports its outcome.
+ * runs in the background, repeated requests coalesce, and the status
+ * endpoint reports its outcome.
  */
 export interface BlocklistSyncResponse {
   status: 'sync started';

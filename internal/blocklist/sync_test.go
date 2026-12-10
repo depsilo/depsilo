@@ -1,12 +1,12 @@
 package blocklist
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
 	"errors"
-	"net/http"
-	"net/http/httptest"
+	"fmt"
+	"math/rand/v2"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -15,112 +15,8 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
-	"depsilo/internal/asyncruntime"
 	"depsilo/internal/db"
 )
-
-func TestSyncMatchesPyPIAndRubyGemsRequestIdentities(t *testing.T) {
-	archive := buildZip(t, map[string]string{
-		"MAL-2026-PYPI.json": `{
-			"id":"MAL-2026-PYPI",
-			"modified":"2026-07-01T00:00:00Z",
-			"summary":"malicious PyPI release",
-			"affected":[{
-				"package":{"ecosystem":"PyPI","name":"Evil_Package"},
-				"versions":["1.0.0","2.0.0RC1"]
-			}]
-		}`,
-		"MAL-2026-PYPI-ALL.json": `{
-			"id":"MAL-2026-PYPI-ALL",
-			"modified":"2026-07-01T00:00:00Z",
-			"summary":"typosquat",
-			"affected":[{
-				"package":{"ecosystem":"PyPI","name":"ascii2text"},
-				"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"}]}]
-			}]
-		}`,
-		"MAL-2026-GEM.json": `{
-			"id":"MAL-2026-GEM",
-			"modified":"2026-07-01T00:00:00Z",
-			"summary":"malicious gem release",
-			"affected":[{
-				"package":{"ecosystem":"RubyGems","name":"evil_gem"},
-				"versions":["6.0.1","1.0.0.pre.1"]
-			}]
-		}`,
-	})
-	srv := newMockOSV(t, archive)
-	defer srv.Close()
-
-	store := testStore(t)
-	syncer, err := NewSyncer(store, Config{MirrorURL: srv.URL, SyncInterval: "6h"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := context.Background()
-	if _, err := syncer.SyncOnce(ctx); err != nil {
-		t.Fatal(err)
-	}
-
-	// The adapter normalizes artifact identity before the check, so every
-	// PEP 503 spelling of the dataset row must match.
-	for _, spelling := range []string{"Evil_Package", "evil-package", "evil_package"} {
-		if m, _, err := store.Check(ctx, "pypi", spelling, "1.0.0"); err != nil || m == nil {
-			t.Fatalf("pypi check(%q) = %+v, %v; want match", spelling, m, err)
-		}
-	}
-	// The PEP 440 dialect normalizes the dataset's version spelling too.
-	if m, _, err := store.Check(ctx, "pypi", "evil-package", "2.0.0rc1"); err != nil || m == nil {
-		t.Fatalf("pypi normalized prerelease check = %+v, %v; want match", m, err)
-	}
-	if m, _, _ := store.Check(ctx, "pypi", "evil-package", "2.0.0"); m != nil {
-		t.Fatalf("pypi unrelated version matched: %+v", m)
-	}
-	// An advisory that marks every range as affected, the dataset's dominant
-	// shape, blocks every version.
-	if m, _, err := store.Check(ctx, "pypi", "ascii2text", "9.9.9"); err != nil || m == nil {
-		t.Fatalf("pypi all-versions check = %+v, %v; want match", m, err)
-	}
-
-	// RubyGems names keep their exact case; the adapter resolves the base
-	// version before checking, so platform artifacts match here too.
-	// RubyGems versions keep their exact spelling, prerelease dots included.
-	for _, version := range []string{"6.0.1", "1.0.0.pre.1"} {
-		if m, _, err := store.Check(ctx, "rubygems", "evil_gem", version); err != nil || m == nil {
-			t.Fatalf("rubygems check(%q) = %+v, %v; want match", version, m, err)
-		}
-	}
-	if m, _, _ := store.Check(ctx, "rubygems", "Evil_Gem", "6.0.1"); m != nil {
-		t.Fatalf("rubygems case-folded name matched: %+v", m)
-	}
-	if m, _, _ := store.Check(ctx, "rubygems", "evil_gem", "7.0.0"); m != nil {
-		t.Fatalf("rubygems unrelated version matched: %+v", m)
-	}
-}
-
-type submitterFunc func(asyncruntime.Task) error
-
-func (submit submitterFunc) Submit(task asyncruntime.Task) error { return submit(task) }
-
-// buildZip assembles an in-memory OSV-style archive: name → JSON body.
-func buildZip(t *testing.T, files map[string]string) []byte {
-	t.Helper()
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	for name, body := range files {
-		w, err := zw.Create(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := w.Write([]byte(body)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return buf.Bytes()
-}
 
 const malAllVersions = `{
 	"id": "MAL-2026-1111",
@@ -132,469 +28,6 @@ const malAllVersions = `{
 		"ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}]}]
 	}]
 }`
-
-const malVersionList = `{
-	"id": "MAL-2026-2222",
-	"summary": "compromised release of sometimes-evil",
-	"modified": "2026-07-02T00:00:00Z",
-	"affected": [{
-		"package": {"ecosystem": "npm", "name": "sometimes-evil"},
-		"versions": ["1.2.3"],
-		"ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "1.2.3"}, {"fixed": "1.2.4"}]}]
-	}]
-}`
-
-const ghsaEntry = `{
-	"id": "GHSA-zzzz-yyyy-xxxx",
-	"summary": "an ordinary CVE that must NOT be imported",
-	"modified": "2026-07-03T00:00:00Z",
-	"affected": [{"package": {"ecosystem": "npm", "name": "left-pad"}, "versions": ["1.0.0"]}]
-}`
-
-// newMockOSV serves the same archive for every ecosystem path.
-func newMockOSV(t *testing.T, archive []byte) *httptest.Server {
-	t.Helper()
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasSuffix(r.URL.Path, "/all.zip") {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "application/zip")
-		_, _ = w.Write(archive)
-	}))
-}
-
-func TestSyncOnce(t *testing.T) {
-	archive := buildZip(t, map[string]string{
-		"MAL-2026-1111.json":       malAllVersions,
-		"MAL-2026-2222.json":       malVersionList,
-		"GHSA-zzzz-yyyy-xxxx.json": ghsaEntry,
-		"MAL-2026-3333.json":       `{not json`, // malformed → skipped, not fatal
-	})
-	srv := newMockOSV(t, archive)
-	defer srv.Close()
-
-	store := testStore(t)
-	syncer, err := NewSyncer(store, Config{MirrorURL: srv.URL, SyncInterval: "6h"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	ctx := context.Background()
-	result, err := syncer.SyncOnce(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The same archive is served for every ecosystem, but each import
-	// keeps only its own ecosystem's affected sections — the two npm
-	// advisories land exactly once, under npm.
-	if count := result.Imported(); count != 2 || result.Refreshed["npm"] != 2 {
-		t.Fatalf("imported %d rows (%v), want 2 under npm", count, result.Refreshed)
-	}
-
-	t.Run("GHSA entries are never imported", func(t *testing.T) {
-		if m, _, _ := store.Check(ctx, "npm", "left-pad", "1.0.0"); m != nil {
-			t.Errorf("GHSA advisory imported: %+v", m)
-		}
-	})
-
-	t.Run("all-versions advisory preserves name + matches exactly", func(t *testing.T) {
-		m, _, err := store.Check(ctx, "npm", "Evil-Pkg", "42.0.0")
-		if err != nil || m == nil {
-			t.Fatalf("m=%v err=%v", m, err)
-		}
-		if m.SourceID != "MAL-2026-1111" {
-			t.Errorf("SourceID = %s", m.SourceID)
-		}
-		if m, _, err := store.Check(ctx, "npm", "evil-pkg", "42.0.0"); err != nil || m != nil {
-			t.Fatalf("case-distinct request matched Evil-Pkg: m=%v err=%v", m, err)
-		}
-	})
-
-	t.Run("version-list advisory matches only listed versions", func(t *testing.T) {
-		if m, _, _ := store.Check(ctx, "npm", "sometimes-evil", "1.2.3"); m == nil {
-			t.Error("listed version should match")
-		}
-		if m, _, _ := store.Check(ctx, "npm", "sometimes-evil", "1.2.4"); m != nil {
-			t.Error("fixed version must not match")
-		}
-	})
-
-	t.Run("sync state records success", func(t *testing.T) {
-		// SyncOnce alone doesn't record state (runOnce does) — record
-		// explicitly the way runOnce would, then read back.
-		if err := store.RecordSync(ctx, result, 0); err != nil {
-			t.Fatal(err)
-		}
-		st, err := store.SyncState(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if st.LastSuccessAt == nil || st.EntryCount != 2 || st.LastError != "" {
-			t.Errorf("unexpected state: %+v", st)
-		}
-		perEcosystem, err := store.EcosystemSyncStates(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, eco := range SyncedEcosystems() {
-			if state := perEcosystem[eco]; state.LastSuccessAt == nil || state.LastError != "" {
-				t.Errorf("%s state = %+v, want fresh", eco, state)
-			}
-		}
-	})
-}
-
-func TestSyncOnceReportsMalformedAdvisoriesInOneLine(t *testing.T) {
-	archive := buildZip(t, map[string]string{
-		"MAL-2026-1111.json": malAllVersions,
-		"MAL-2026-3333.json": `{not json`,
-		"MAL-2026-4444.json": `{also not json`,
-	})
-	srv := newMockOSV(t, archive)
-	defer srv.Close()
-
-	syncer, err := NewSyncer(testStore(t), Config{MirrorURL: srv.URL, SyncInterval: "6h"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	core, logs := observer.New(zap.DebugLevel)
-	t.Cleanup(zap.ReplaceGlobals(zap.New(core)))
-
-	if _, err := syncer.SyncOnce(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-
-	// The mock serves the same archive for every ecosystem, so both
-	// malformed advisories are skipped once per ecosystem.
-	want := 2 * len(SyncedEcosystems())
-	warnings := logs.FilterLevelExact(zap.WarnLevel).All()
-	if len(warnings) != 1 {
-		t.Fatalf("warnings = %+v, want one summary line", warnings)
-	}
-	if got := warnings[0].ContextMap()["count"]; got != int64(want) {
-		t.Fatalf("summary count = %v, want %d", got, want)
-	}
-	if !strings.Contains(warnings[0].Message, "skipped malformed advisories") {
-		t.Fatalf("summary message = %q", warnings[0].Message)
-	}
-
-	details := logs.FilterLevelExact(zap.DebugLevel).FilterMessage("blocklist: skipping malformed advisory").All()
-	if len(details) != want {
-		t.Fatalf("debug detail lines = %d, want %d", len(details), want)
-	}
-	files := make(map[string]bool)
-	for _, entry := range details {
-		files[entry.ContextMap()["file"].(string)] = true
-	}
-	if !files["MAL-2026-3333.json"] || !files["MAL-2026-4444.json"] || len(files) != 2 {
-		t.Fatalf("debug lines name %v, want both malformed advisories", files)
-	}
-}
-
-func TestSyncOnceStaysQuietWithoutMalformedAdvisories(t *testing.T) {
-	srv := newMockOSV(t, buildZip(t, map[string]string{"MAL-2026-1111.json": malAllVersions}))
-	defer srv.Close()
-
-	syncer, err := NewSyncer(testStore(t), Config{MirrorURL: srv.URL, SyncInterval: "6h"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	core, logs := observer.New(zap.WarnLevel)
-	t.Cleanup(zap.ReplaceGlobals(zap.New(core)))
-
-	if _, err := syncer.SyncOnce(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if logs.Len() != 0 {
-		t.Fatalf("warnings = %+v, want none", logs.All())
-	}
-}
-
-// osvMirror serves a per-ecosystem archive by OSV name; an ecosystem with
-// a status code set answers that status instead.
-type osvMirror struct {
-	mu       sync.Mutex
-	archives map[string][]byte
-	statuses map[string]int
-}
-
-func (m *osvMirror) set(osvName string, archive []byte, status int) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.archives[osvName], m.statuses[osvName] = archive, status
-}
-
-func newOSVMirror(t *testing.T, fallback []byte) (*osvMirror, *httptest.Server) {
-	t.Helper()
-	mirror := &osvMirror{archives: map[string][]byte{}, statuses: map[string]int{}}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		osvName, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/"), "/all.zip")
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		mirror.mu.Lock()
-		archive, status := mirror.archives[osvName], mirror.statuses[osvName]
-		mirror.mu.Unlock()
-		if status != 0 && status != http.StatusOK {
-			w.WriteHeader(status)
-			return
-		}
-		if archive == nil {
-			archive = fallback
-		}
-		w.Header().Set("Content-Type", "application/zip")
-		_, _ = w.Write(archive)
-	}))
-	t.Cleanup(srv.Close)
-	return mirror, srv
-}
-
-// steppingClock hands out strictly increasing times so a test can tell
-// which run recorded a timestamp.
-func steppingClock() func() time.Time {
-	var mu sync.Mutex
-	current := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	return func() time.Time {
-		mu.Lock()
-		defer mu.Unlock()
-		current = current.Add(time.Minute)
-		return current
-	}
-}
-
-const malMaven = `{
-	"id": "MAL-2026-7777",
-	"summary": "malicious maven artifact",
-	"modified": "2026-07-01T00:00:00Z",
-	"affected": [{
-		"package": {"ecosystem": "Maven", "name": "com.evil:stealer"},
-		"ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}]}]
-	}]
-}`
-
-const malNPMNew = `{
-	"id": "MAL-2026-8888",
-	"summary": "newly published npm malware",
-	"modified": "2026-07-05T00:00:00Z",
-	"affected": [{
-		"package": {"ecosystem": "npm", "name": "fresh-evil"},
-		"ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}]}]
-	}]
-}`
-
-const malMavenNew = `{
-	"id": "MAL-2026-9999",
-	"summary": "newly published maven malware",
-	"modified": "2026-07-05T00:00:00Z",
-	"affected": [{
-		"package": {"ecosystem": "Maven", "name": "com.evil:fresh"},
-		"ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}]}]
-	}]
-}`
-
-func TestSyncOneFailingEcosystemDoesNotHoldBackTheOthers(t *testing.T) {
-	first := buildZip(t, map[string]string{"MAL-2026-1111.json": malAllVersions, "MAL-2026-7777.json": malMaven})
-	mirror, srv := newOSVMirror(t, first)
-
-	store := testStore(t)
-	store.now = steppingClock()
-	syncer, err := NewSyncer(store, Config{MirrorURL: srv.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := context.Background()
-	syncer.runOnce(ctx)
-	firstRun, _ := store.SyncState(ctx)
-	if firstRun.LastSuccessAt == nil || firstRun.LastError != "" {
-		t.Fatalf("first run state = %+v, want success", firstRun)
-	}
-
-	// The mirror loses Maven; npm publishes a new advisory.
-	mirror.set("Maven", nil, http.StatusInternalServerError)
-	mirror.set("npm", buildZip(t, map[string]string{"MAL-2026-1111.json": malAllVersions, "MAL-2026-8888.json": malNPMNew}), http.StatusOK)
-
-	result, err := syncer.SyncOnce(ctx)
-	if err == nil || !strings.Contains(err.Error(), "maven: fetch") {
-		t.Fatalf("SyncOnce error = %v, want the maven failure", err)
-	}
-	if len(result.Failed) != 1 || result.Failed["maven"] == nil {
-		t.Fatalf("failed = %v, want only maven", result.Failed)
-	}
-	if result.Refreshed["npm"] != 2 || len(result.Refreshed) != len(SyncedEcosystems())-1 {
-		t.Fatalf("refreshed = %v, want every other ecosystem", result.Refreshed)
-	}
-	if m, _, _ := store.Check(ctx, "npm", "fresh-evil", "1.0.0"); m == nil {
-		t.Error("npm did not refresh because maven failed")
-	}
-	if m, _, _ := store.Check(ctx, "maven", "com.evil:stealer", "1.0.0"); m == nil {
-		t.Error("maven lost its last good data")
-	}
-
-	if err := store.RecordSync(ctx, result, 0); err != nil {
-		t.Fatal(err)
-	}
-	st, _ := store.SyncState(ctx)
-	if !strings.HasPrefix(st.LastError, "maven: fetch ") || strings.Contains(st.LastError, "npm") {
-		t.Errorf("run-level error = %q, want only the maven failure", st.LastError)
-	}
-	if st.LastSuccessAt == nil || !st.LastSuccessAt.Equal(*firstRun.LastSuccessAt) || !st.LastSyncAt.After(*firstRun.LastSyncAt) {
-		t.Errorf("partial run state = %+v, want the attempt recorded and the full-success time kept", st)
-	}
-	perEcosystem, err := store.EcosystemSyncStates(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	maven, npm := perEcosystem["maven"], perEcosystem["npm"]
-	if maven.LastSuccessAt == nil || !maven.LastSuccessAt.Equal(*firstRun.LastSuccessAt) || !strings.Contains(maven.LastError, "HTTP 500") {
-		t.Errorf("maven state = %+v, want the first success kept and the failure recorded", maven)
-	}
-	if npm.LastSuccessAt == nil || !npm.LastSuccessAt.Equal(*st.LastSyncAt) || npm.LastError != "" {
-		t.Errorf("npm state = %+v, want refreshed by the second run", npm)
-	}
-
-	// Maven recovers: the run-level success moves and every error clears.
-	mirror.set("Maven", nil, http.StatusOK)
-	syncer.runOnce(ctx)
-	st, _ = store.SyncState(ctx)
-	if st.LastError != "" || !st.LastSuccessAt.Equal(*st.LastSyncAt) {
-		t.Errorf("recovered state = %+v, want a full success", st)
-	}
-	perEcosystem, _ = store.EcosystemSyncStates(ctx)
-	if perEcosystem["maven"].LastError != "" {
-		t.Errorf("maven error survived recovery: %+v", perEcosystem["maven"])
-	}
-}
-
-func TestSyncFailureKeepsLastGoodData(t *testing.T) {
-	archive := buildZip(t, map[string]string{"MAL-2026-1111.json": malAllVersions})
-	srv := newMockOSV(t, archive)
-
-	store := testStore(t)
-	syncer, err := NewSyncer(store, Config{MirrorURL: srv.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := context.Background()
-	syncer.runOnce(ctx)
-	good, _ := store.SyncState(ctx)
-	if good.LastSuccessAt == nil || good.EntryCount != 1 || good.LastError != "" {
-		t.Fatalf("first sync state = %+v", good)
-	}
-
-	// Mirror goes away — every ecosystem fails, data must survive.
-	srv.Close()
-	result, syncErr := syncer.SyncOnce(ctx)
-	if syncErr == nil || len(result.Refreshed) != 0 || len(result.Failed) != len(SyncedEcosystems()) {
-		t.Fatalf("dead mirror: refreshed=%v failed=%v err=%v, want every ecosystem failed", result.Refreshed, result.Failed, syncErr)
-	}
-	if err := store.RecordSync(ctx, result, 0); err != nil {
-		t.Fatal(err)
-	}
-
-	if m, _, _ := store.Check(ctx, "npm", "Evil-Pkg", "1.0.0"); m == nil {
-		t.Error("last good dataset lost after failed sync")
-	}
-	st, _ := store.SyncState(ctx)
-	if st.LastSuccessAt == nil || st.EntryCount != 1 || st.LastError == "" {
-		t.Errorf("success state clobbered by failure: %+v", st)
-	}
-	perEcosystem, _ := store.EcosystemSyncStates(ctx)
-	for _, eco := range SyncedEcosystems() {
-		if state := perEcosystem[eco]; state.LastSuccessAt == nil || state.LastError == "" || !strings.Contains(st.LastError, eco+": ") {
-			t.Errorf("%s state = %+v (run error %q), want last success kept and failure recorded", eco, state, st.LastError)
-		}
-	}
-}
-
-func TestEcosystemAddedAfterPerEcosystemSyncStartsNeverSynced(t *testing.T) {
-	store := testStore(t)
-	ctx := context.Background()
-	synced := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
-	if err := store.db.Create(&db.BlocklistSyncState{ID: 1, LastSyncAt: &synced, LastSuccessAt: &synced}).Error; err != nil {
-		t.Fatal(err)
-	}
-	// A per-ecosystem record written before maven was covered: maven has
-	// never been attempted, so the run-level success must not be lent to it.
-	if err := store.db.Save(&db.ControlPlaneState{Key: ecosystemSyncKey, Value: `{"npm":{"last_success_at":"2026-10-01T00:00:00Z"}}`}).Error; err != nil {
-		t.Fatal(err)
-	}
-	perEcosystem, err := store.EcosystemSyncStates(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if maven := perEcosystem["maven"]; maven.LastSuccessAt != nil || maven.LastError != "" {
-		t.Errorf("maven state = %+v, want never synced", maven)
-	}
-	if err := store.RecordSync(ctx, SyncResult{Refreshed: map[string]int64{}, Failed: map[string]error{"maven": errors.New("HTTP 404")}}, 0); err != nil {
-		t.Fatal(err)
-	}
-	perEcosystem, _ = store.EcosystemSyncStates(ctx)
-	if maven := perEcosystem["maven"]; maven.LastSuccessAt != nil || maven.LastError != "HTTP 404" {
-		t.Errorf("maven state after failing = %+v, want no success and the failure", maven)
-	}
-}
-
-func TestCancelledSyncStillRecordsTheEcosystemsItCommitted(t *testing.T) {
-	archive := buildZip(t, map[string]string{"MAL-2026-1111.json": malAllVersions})
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	var requests sync.Mutex
-	served := 0
-	// Shutdown arrives while the second ecosystem downloads: the first one
-	// has already replaced its rows.
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests.Lock()
-		served++
-		n := served
-		requests.Unlock()
-		if n > 1 {
-			cancel()
-			<-r.Context().Done()
-			return
-		}
-		w.Header().Set("Content-Type", "application/zip")
-		_, _ = w.Write(archive)
-	}))
-	defer srv.Close()
-
-	store := testStore(t)
-	syncer, err := NewSyncer(store, Config{MirrorURL: srv.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-	syncer.runOnce(ctx)
-
-	first := SyncedEcosystems()[0]
-	perEcosystem, err := store.EcosystemSyncStates(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if state := perEcosystem[first]; state.LastSuccessAt == nil || state.LastError != "" {
-		t.Errorf("%s state = %+v, want the committed refresh recorded despite the cancellation", first, state)
-	}
-	if st, _ := store.SyncState(context.Background()); st.LastSyncAt == nil || st.LastError == "" {
-		t.Errorf("run state = %+v, want the interrupted attempt recorded", st)
-	}
-}
-
-func TestNewSyncerValidation(t *testing.T) {
-	store := testStore(t)
-	if _, err := NewSyncer(store, Config{SyncInterval: "nonsense"}); err == nil {
-		t.Error("invalid interval accepted")
-	}
-	if _, err := NewSyncer(store, Config{SyncInterval: "5s"}); err == nil {
-		t.Error("sub-minute interval accepted")
-	}
-	if _, err := NewSyncer(store, Config{Proxy: "://bad"}); err == nil {
-		t.Error("invalid proxy accepted")
-	}
-}
-
-// ── v0.8.0 review regression tests ─────────────────────────────────
 
 const malWithdrawn = `{
 	"id": "MAL-2026-4444",
@@ -620,153 +53,768 @@ const malBoundedFixed = `{
 	}]
 }`
 
-// The @ledgerhq shape: bounded by last_affected instead of fixed.
-const malBoundedLastAffected = `{
-	"id": "MAL-2026-6666",
-	"summary": "connect-kit-shaped advisory bounded by last_affected",
-	"modified": "2026-07-01T00:00:00Z",
-	"affected": [{
-		"package": {"ecosystem": "npm", "name": "briefly-compromised"},
-		"ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}, {"last_affected": "1.1.7"}]}]
-	}]
-}`
+// testClock is a settable clock for the Syncer's schedule.
+type testClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
 
-func TestSync_ReviewRegressions(t *testing.T) {
-	archive := buildZip(t, map[string]string{
-		"MAL-2026-1111.json": malAllVersions,
-		"MAL-2026-4444.json": malWithdrawn,
-		"MAL-2026-5555.json": malBoundedFixed,
-		"MAL-2026-6666.json": malBoundedLastAffected,
-	})
-	srv := newMockOSV(t, archive)
-	defer srv.Close()
+func (c *testClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
 
-	store := testStore(t)
-	syncer, err := NewSyncer(store, Config{MirrorURL: srv.URL})
+func (c *testClock) advance(d time.Duration) {
+	c.mu.Lock()
+	c.now = c.now.Add(d)
+	c.mu.Unlock()
+}
+
+// newTestSyncer builds a Syncer over the fake bucket with small sizes and a
+// test clock.
+func newTestSyncer(t *testing.T, store *Store, fake *fakeOSV, served ...string) (*Syncer, *testClock) {
+	t.Helper()
+	clock := &testClock{now: time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)}
+	s, err := NewSyncer(store, Options{Source: fake.server.URL, Client: fake.server.Client(), Served: served, Now: clock.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.cfg = testTuning()
+	return s, clock
+}
+
+// drain runs passes until no work is due now.
+func drain(t *testing.T, s *Syncer, startup bool) {
+	t.Helper()
 	ctx := context.Background()
-	result, err := syncer.SyncOnce(ctx)
+	for range 50 {
+		next := s.pass(ctx, startup)
+		startup = false
+		if next.After(s.now()) {
+			return
+		}
+	}
+	t.Fatal("work stayed due after 50 passes")
+}
+
+func feedState(t *testing.T, store *Store, ecosystem string) db.BlocklistFeed {
+	t.Helper()
+	states, err := store.FeedStates(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Only the genuine all-versions advisory imports; withdrawn and
-	// both bounded-range shapes are skipped.
-	if count := result.Imported(); count != 1 {
-		t.Fatalf("imported %d rows, want 1", count)
+	return states[ecosystem]
+}
+
+func blocked(t *testing.T, store *Store, ecosystem, pkg string) bool {
+	t.Helper()
+	match, _, err := store.Check(context.Background(), ecosystem, pkg, "1.0.0")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if m, _, _ := store.Check(ctx, "npm", "vindicated-pkg", "1.0.0"); m != nil {
-		t.Error("withdrawn advisory imported as an active block")
+	return match != nil
+}
+
+// importNPM imports the fake bucket's npm data through first use.
+func importNPM(t *testing.T, store *Store, fake *fakeOSV, served ...string) (*Syncer, *testClock) {
+	t.Helper()
+	if len(served) == 0 {
+		served = []string{"npm"}
 	}
-	if m, _, _ := store.Check(ctx, "npm", "was-compromised", "2.3.3"); m != nil {
-		t.Error("fixed-bounded advisory blocks clean versions")
+	s, clock := newTestSyncer(t, store, fake, served...)
+	s.NoteUse("npm")
+	drain(t, s, true)
+	if st := feedState(t, store, "npm"); st.ImportedAt == nil || st.LastError != "" {
+		t.Fatalf("npm state after the import = %+v", st)
 	}
-	if m, _, _ := store.Check(ctx, "npm", "briefly-compromised", "1.1.8"); m != nil {
-		t.Error("last_affected-bounded advisory blocks clean versions")
+	return s, clock
+}
+
+func TestFirstUseActivatesOnlyThatEcosystem(t *testing.T) {
+	fake := newFakeOSV(t)
+	for _, osv := range []string{"npm", "PyPI", "Maven"} {
+		fake.putMAL(osv, "MAL-"+osv, "evil", time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		fake.publish(osv)
 	}
-	if m, _, _ := store.Check(ctx, "npm", "Evil-Pkg", "1.0.0"); m == nil {
-		t.Error("genuine all-versions advisory should still block")
+	store := testStore(t)
+	s, _ := newTestSyncer(t, store, fake, "npm", "pypi", "maven")
+	// Nothing is used yet: nothing is requested.
+	drain(t, s, true)
+	if requests := fake.requestLog(); len(requests) != 0 {
+		t.Fatalf("an unused instance sent %v", requests)
+	}
+	s.NoteUse("cargo")       // not served
+	s.NoteUse("huggingface") // no dataset
+	s.NoteUse("npm")
+	drain(t, s, false)
+	for _, request := range fake.requestLog() {
+		if !strings.Contains(request, " npm/") {
+			t.Fatalf("an unused ecosystem was requested: %s", request)
+		}
+	}
+	npm, pypi := feedState(t, store, "npm"), feedState(t, store, "pypi")
+	if npm.ActivatedAt == nil || npm.ImportedAt == nil || pypi.ActivatedAt != nil {
+		t.Fatalf("states = npm %+v, pypi %+v", npm, pypi)
+	}
+	if !blocked(t, store, "npm", "evil") || blocked(t, store, "pypi", "evil") {
+		t.Fatal("only npm's data should be imported")
+	}
+	// Activation survives a restart.
+	fake.resetCounters()
+	restarted, _ := newTestSyncer(t, store, fake, "npm", "pypi", "maven")
+	drain(t, restarted, true)
+	if fake.requestCount("npm/modified_id.csv") != 1 || fake.requestCount("PyPI/modified_id.csv") != 0 {
+		t.Fatalf("after a restart: %v", fake.requestLog())
 	}
 }
 
-func TestSync_ZeroWipeGuard(t *testing.T) {
-	good := buildZip(t, map[string]string{"MAL-2026-1111.json": malAllVersions, "MAL-2026-7777.json": malMaven})
-	empty := buildZip(t, map[string]string{"GHSA-not-mal.json": ghsaEntry})
-	mirror, srv := newOSVMirror(t, good)
-
+func TestTriggerActivatesEveryServedEcosystem(t *testing.T) {
+	fake := newFakeOSV(t)
+	for _, osv := range []string{"npm", "PyPI"} {
+		fake.putMAL(osv, "MAL-"+osv, "evil", time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		fake.publish(osv)
+	}
 	store := testStore(t)
-	syncer, err := NewSyncer(store, Config{MirrorURL: srv.URL})
+	s, _ := newTestSyncer(t, store, fake, "npm", "pypi")
+	if err := s.Trigger("huggingface", false); !errors.Is(err, ErrUnknownEcosystem) {
+		t.Fatalf("Trigger(huggingface) = %v", err)
+	}
+	if err := s.Trigger("cargo", false); !errors.Is(err, ErrNotServed) {
+		t.Fatalf("Trigger(cargo) = %v", err)
+	}
+	if err := s.Trigger("", false); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, s, false)
+	if !blocked(t, store, "npm", "evil") || !blocked(t, store, "pypi", "evil") {
+		t.Fatal("Sync now did not import every served ecosystem")
+	}
+	status, err := s.Status(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
+	states := make(map[string]string)
+	for _, ecosystem := range status.Ecosystems {
+		states[ecosystem.Ecosystem] = ecosystem.State
+	}
+	if states["npm"] != StateCurrent || states["pypi"] != StateCurrent || states["cargo"] != StateNotServed || len(status.Ecosystems) != len(SyncedEcosystems()) {
+		t.Fatalf("status states = %v", states)
+	}
+}
+
+// The setup re-exec and every restart send only conditional requests once
+// an ecosystem is imported: nothing is downloaded twice.
+func TestRestartSendsOnlyConditionalRequests(t *testing.T) {
+	fake := newFakeOSV(t)
+	fillArchive(fake, "npm", 20, 30)
+	store := testStore(t)
+	importNPM(t, store, fake)
+	fake.resetCounters()
+	restarted, _ := newTestSyncer(t, store, fake, "npm")
+	drain(t, restarted, true)
+	log := fake.requestLog()
+	if len(log) != 1 || !strings.HasPrefix(log[0], "GET npm/modified_id.csv") || fake.totalBytes() != 0 {
+		t.Fatalf("restart sent %v (%d bytes), want one conditional feed request answered 304", log, fake.totalBytes())
+	}
+}
+
+func TestHeadCheckFetchesOnlyNewerMALRecords(t *testing.T) {
+	fake := newFakeOSV(t)
+	fillArchive(fake, "npm", 20, 30)
+	store := testStore(t)
+	s, clock := importNPM(t, store, fake)
+	later := time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)
+	fake.putMAL("npm", "MAL-2026-9001", "fresh-evil", later)
+	fake.put("npm", "GHSA-9001", `{"id":"GHSA-9001","modified":"2026-12-09T00:00:00Z"}`, later)
+	fake.publish("npm")
+	fake.resetCounters()
+	clock.advance(time.Hour)
+	drain(t, s, false)
+	if !blocked(t, store, "npm", "fresh-evil") {
+		t.Fatal("the new advisory was not applied")
+	}
+	if fake.requestCount("npm/MAL-2026-9001.json") != 1 || fake.requestCount("npm/GHSA-9001.json") != 0 || fake.requestCount("npm/all.zip") != 0 {
+		t.Fatalf("requests = %v", fake.requestLog())
+	}
+	if feed := int64(len(fake.version("npm").feed)); fake.bytesOf("npm/modified_id.csv") >= feed {
+		t.Fatalf("the head check read the whole %d-byte feed", feed)
+	}
+	// Nothing changed since: the next check costs one 304.
+	fake.resetCounters()
+	clock.advance(time.Hour)
+	drain(t, s, false)
+	if log := fake.requestLog(); len(log) != 1 || fake.totalBytes() != 0 {
+		t.Fatalf("an unchanged check sent %v", log)
+	}
+}
+
+func TestWithdrawalUnblocksAndARestampWritesNoRow(t *testing.T) {
+	fake := newFakeOSV(t)
+	fillArchive(fake, "npm", 5, 10)
+	store := testStore(t)
+	s, clock := importNPM(t, store, fake)
+	writes := countWrites(t, store.db)
+	// A re-stamp only moves the version.
+	restamped := time.Date(2026, 12, 9, 1, 0, 0, 0, time.UTC)
+	fake.putMAL("npm", "MAL-2026-0003", "evil-0003", restamped)
+	fake.publish("npm")
+	clock.advance(time.Hour)
+	drain(t, s, false)
+	if n := writes.Load(); n != 0 {
+		t.Fatalf("a re-stamp made %d row writes", n)
+	}
+	if entry := ledgerOf(t, store, "npm")["MAL-2026-0003"]; entry.Modified != restamped.UnixNano() {
+		t.Fatalf("ledger = %+v, want the re-stamped version", entry)
+	}
+	// A withdrawal unblocks the package.
+	withdrawn := restamped.Add(time.Hour)
+	fake.put("npm", "MAL-2026-0004", withdrawnJSON("MAL-2026-0004", "npm", "evil-0004", withdrawn), withdrawn)
+	fake.publish("npm")
+	clock.advance(time.Hour)
+	drain(t, s, false)
+	if blocked(t, store, "npm", "evil-0004") {
+		t.Fatal("a withdrawn advisory still blocks")
+	}
+}
+
+// An edge cache can answer an older feed and older records after newer ones.
+// Versions only move forward, so a stale copy never undoes a change.
+func TestVersionsNeverRegress(t *testing.T) {
+	fake := newFakeOSV(t)
+	fillArchive(fake, "npm", 5, 10)
+	store := testStore(t)
+	s, clock := importNPM(t, store, fake)
+	withdrawn := time.Date(2026, 12, 9, 2, 0, 0, 0, time.UTC)
+	fake.put("npm", "MAL-2026-0005", withdrawnJSON("MAL-2026-0005", "npm", "evil-0005", withdrawn), withdrawn)
+	fake.publish("npm")
+	clock.advance(time.Hour)
+	drain(t, s, false)
+	if blocked(t, store, "npm", "evil-0005") {
+		t.Fatal("the withdrawal was not applied")
+	}
+	// Every other request now answers the previous version.
+	fake.mu.Lock()
+	fake.flap["npm"] = true
+	fake.mu.Unlock()
+	for range 6 {
+		fake.mu.Lock()
+		// Make sure the stale version is the one answered.
+		fake.current["npm"], fake.previous["npm"] = fake.previous["npm"], fake.current["npm"]
+		fake.mu.Unlock()
+		clock.advance(time.Hour)
+		drain(t, s, false)
+		if blocked(t, store, "npm", "evil-0005") {
+			t.Fatal("a stale copy re-applied a withdrawn advisory")
+		}
+	}
+	if entry := ledgerOf(t, store, "npm")["MAL-2026-0005"]; entry.Outcome != outcomeWithdrawn || entry.Modified != withdrawn.UnixNano() {
+		t.Fatalf("ledger = %+v", entry)
+	}
+	// A full check of a stale copy deletes nothing either.
+	fake.remove("npm", "MAL-2026-0006")
+	fake.publish("npm")
+	fake.mu.Lock()
+	fake.flap["npm"] = false
+	fake.current["npm"], fake.previous["npm"] = fake.previous["npm"], fake.current["npm"]
+	fake.mu.Unlock()
+	clock.advance(8 * 24 * time.Hour)
+	drain(t, s, false)
+	if !blocked(t, store, "npm", "evil-0006") {
+		t.Fatal("a full check of a stale feed deleted an advisory")
+	}
+}
+
+func TestUnresolvedRecordHoldsTheCursorThenTheFullCheckRetriesIt(t *testing.T) {
+	fake := newFakeOSV(t)
+	fillArchive(fake, "npm", 5, 10)
+	store := testStore(t)
+	s, clock := importNPM(t, store, fake)
+	line := time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)
+	fake.putMAL("npm", "MAL-2026-7777", "late-evil", line)
+	fake.publish("npm")
+	fake.mu.Lock()
+	fake.status["npm/MAL-2026-7777.json"] = 404
+	fake.mu.Unlock()
+	for run := 1; run <= unresolvedRuns; run++ {
+		clock.advance(time.Hour)
+		drain(t, s, false)
+		st := feedState(t, store, "npm")
+		if run < unresolvedRuns && (st.DataAsOf == nil || !st.DataAsOf.Before(line) || st.FeedETag != "") {
+			t.Fatalf("run %d: cursor %v, etag %q; want the cursor held before the line and no validators", run, st.DataAsOf, st.FeedETag)
+		}
+		if run == unresolvedRuns && (st.DataAsOf.Before(line) || st.FeedETag == "") {
+			t.Fatalf("run %d: cursor %v, etag %q; want the record released", run, st.DataAsOf, st.FeedETag)
+		}
+	}
+	if _, recorded := ledgerOf(t, store, "npm")["MAL-2026-7777"]; recorded {
+		t.Fatal("a record that never arrived was recorded")
+	}
+	fake.mu.Lock()
+	delete(fake.status, "npm/MAL-2026-7777.json")
+	fake.mu.Unlock()
+	clock.advance(8 * 24 * time.Hour)
+	drain(t, s, false)
+	if !blocked(t, store, "npm", "late-evil") || feedState(t, store, "npm").LastFullAt == nil {
+		t.Fatal("the full check did not retry the released record")
+	}
+}
+
+func TestFullCheckDeletesOnlyWithA404Proof(t *testing.T) {
+	fake := newFakeOSV(t)
+	fillArchive(fake, "npm", 5, 10)
+	store := testStore(t)
+	s, clock := importNPM(t, store, fake)
+	fake.remove("npm", "MAL-2026-0001")
+	fake.publish("npm")
+	// MAL-0002 leaves the feed but its record still answers.
+	fake.mu.Lock()
+	version := fake.current["npm"]
+	var kept bytes.Buffer
+	for _, line := range strings.SplitAfter(string(version.feed), "\n") {
+		if !strings.HasSuffix(strings.TrimSpace(line), "MAL-2026-0002") {
+			kept.WriteString(line)
+		}
+	}
+	version.feed = kept.Bytes()
+	fake.mu.Unlock()
+	clock.advance(time.Hour)
+	drain(t, s, false)
+	if !blocked(t, store, "npm", "evil-0001") {
+		t.Fatal("a head check deleted an advisory")
+	}
+	clock.advance(8 * 24 * time.Hour)
+	drain(t, s, false)
+	if blocked(t, store, "npm", "evil-0001") {
+		t.Fatal("the full check kept an advisory whose record is gone")
+	}
+	if !blocked(t, store, "npm", "evil-0002") {
+		t.Fatal("the full check deleted an advisory whose record still answers")
+	}
+}
+
+func TestDeletionCapHoldsUntilAnOperatorFullCheck(t *testing.T) {
+	fake := newFakeOSV(t)
+	fillArchive(fake, "npm", 0, 250)
+	store := testStore(t)
+	s, clock := importNPM(t, store, fake)
+	for index := range 150 {
+		fake.remove("npm", fmt.Sprintf("MAL-2026-%04d", index))
+	}
+	fake.publish("npm")
+	clock.advance(8 * 24 * time.Hour)
+	drain(t, s, false)
+	st := feedState(t, store, "npm")
+	if got := len(ledgerOf(t, store, "npm")); got != 150 || st.HeldDeletions != 50 {
+		t.Fatalf("after a capped full check: %d advisories, %d held; want 150 and 50", got, st.HeldDeletions)
+	}
+	if err := s.Trigger("npm", true); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, s, false)
+	if got, held := len(ledgerOf(t, store, "npm")), feedState(t, store, "npm").HeldDeletions; got != 100 || held != 0 {
+		t.Fatalf("after an operator full check: %d advisories, %d held; want 100 and 0", got, held)
+	}
+}
+
+func TestAFeedWithoutMALLinesIsInvalid(t *testing.T) {
+	fake := newFakeOSV(t)
+	fillArchive(fake, "npm", 5, 10)
+	store := testStore(t)
+	s, clock := importNPM(t, store, fake)
+	fake.mu.Lock()
+	fake.current["npm"].feed = []byte("2026-12-09T00:00:00Z,GHSA-0001\n")
+	fake.mu.Unlock()
+	clock.advance(8 * 24 * time.Hour)
+	drain(t, s, false)
+	st := feedState(t, store, "npm")
+	if st.ErrorKind != kindInvalidData || len(ledgerOf(t, store, "npm")) != 10 || !blocked(t, store, "npm", "evil-0000") {
+		t.Fatalf("state = %+v, want invalid_data and every advisory kept", st)
+	}
+}
+
+// When OSV re-stamps a whole ecosystem, streaming the block is cheaper than
+// fetching every record.
+func TestMassRestampStreamsTheBlockAgain(t *testing.T) {
+	fake := newFakeOSV(t)
+	fillArchive(fake, "npm", 5, 200)
+	store := testStore(t)
+	s, clock := importNPM(t, store, fake)
+	restamped := time.Date(2026, 12, 9, 3, 0, 0, 0, time.UTC)
+	for index := range 200 {
+		fake.putMAL("npm", fmt.Sprintf("MAL-2026-%04d", index), fmt.Sprintf("evil-%04d", index), restamped)
+	}
+	fake.publish("npm")
+	fake.resetCounters()
+	clock.advance(time.Hour)
+	drain(t, s, false)
+	records := 0
+	for _, line := range fake.requestLog() {
+		if strings.Contains(line, ".json") {
+			records++
+		}
+	}
+	if records != 0 || fake.requestCount("npm/all.zip") == 0 {
+		t.Fatalf("a mass re-stamp fetched %d records and %d archive ranges", records, fake.requestCount("npm/all.zip"))
+	}
+	if entry := ledgerOf(t, store, "npm")["MAL-2026-0199"]; entry.Modified != restamped.UnixNano() {
+		t.Fatalf("ledger = %+v, want the re-stamped version", entry)
+	}
+}
+
+func TestAMissingArchiveImportsFromRecords(t *testing.T) {
+	fake := newFakeOSV(t)
+	packages := fillArchive(fake, "npm", 5, 12)
+	fake.mu.Lock()
+	fake.status["npm/all.zip"] = 404
+	fake.mu.Unlock()
+	store := testStore(t)
+	importNPM(t, store, fake)
+	if st := feedState(t, store, "npm"); st.Layout != layoutRecordsOnly {
+		t.Fatalf("layout = %q", st.Layout)
+	}
+	for _, pkg := range packages {
+		if !blocked(t, store, "npm", pkg) {
+			t.Fatalf("%s is not blocked", pkg)
+		}
+	}
+}
+
+func TestAMissingFeedChecksTheArchiveAndNeverDeletes(t *testing.T) {
+	fake := newFakeOSV(t)
+	fillArchive(fake, "npm", 5, 12)
+	fake.mu.Lock()
+	fake.status["npm/modified_id.csv"] = 404
+	fake.mu.Unlock()
+	store := testStore(t)
+	s, clock := importNPM(t, store, fake)
+	if st := feedState(t, store, "npm"); st.Layout != layoutArchiveOnly || st.FeedETag == "" {
+		t.Fatalf("state = %+v, want archive_only with the archive's validator", st)
+	}
+	// An unchanged archive costs one conditional request a day.
+	fake.resetCounters()
+	clock.advance(25 * time.Hour)
+	drain(t, s, false)
+	if log := fake.requestLog(); len(log) != 1 || !strings.HasPrefix(log[0], "HEAD npm/all.zip") {
+		t.Fatalf("archive check sent %v", log)
+	}
+	fake.remove("npm", "MAL-2026-0001")
+	fake.putMAL("npm", "MAL-2026-0100", "added-evil", time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC))
+	fake.publish("npm")
+	clock.advance(8 * 24 * time.Hour)
+	drain(t, s, false)
+	if !blocked(t, store, "npm", "added-evil") || !blocked(t, store, "npm", "evil-0001") {
+		t.Fatal("archive_only should apply additions and never delete")
+	}
+}
+
+func TestAnArchiveThatKeepsFailingItsChecksImportsFromRecords(t *testing.T) {
+	fake := newFakeOSV(t)
+	fake.style = zipStored
+	packages := fillArchive(fake, "npm", 2, 6)
+	fake.mu.Lock()
+	archive := fake.current["npm"].archive
+	archive[bytes.Index(archive, []byte("evil-0003"))] = 'E'
+	fake.mu.Unlock()
+	store := testStore(t)
+	s, clock := newTestSyncer(t, store, fake, "npm")
+	s.NoteUse("npm")
+	for attempt := 1; attempt <= 3; attempt++ {
+		drain(t, s, attempt == 1)
+		if st := feedState(t, store, "npm"); attempt < 3 && (st.ErrorKind != kindInvalidData || st.Layout == layoutRecordsOnly) {
+			t.Fatalf("attempt %d: %+v", attempt, st)
+		}
+		clock.advance(20 * time.Minute)
+	}
+	drain(t, s, false)
+	st := feedState(t, store, "npm")
+	if st.Layout != layoutRecordsOnly || st.ImportedAt == nil {
+		t.Fatalf("state = %+v, want an import from the records", st)
+	}
+	for _, pkg := range packages {
+		if !blocked(t, store, "npm", pkg) {
+			t.Fatalf("%s is not blocked", pkg)
+		}
+	}
+}
+
+func TestAParserChangeStreamsTheBlockAgainWithForce(t *testing.T) {
+	fake := newFakeOSV(t)
+	fillArchive(fake, "npm", 5, 10)
+	store := testStore(t)
+	importNPM(t, store, fake)
+	fake.resetCounters()
+	restarted, _ := newTestSyncer(t, store, fake, "npm")
+	restarted.cfg.parserVersion = parserVersion + 1
+	writes := countWrites(t, store.db)
+	drain(t, restarted, true)
+	st := feedState(t, store, "npm")
+	if fake.requestCount("npm/all.zip") == 0 || st.ParserVersion != parserVersion+1 || st.BulkState != "" || st.BulkForce {
+		t.Fatalf("state = %+v after a parser change (%d archive requests)", st, fake.requestCount("npm/all.zip"))
+	}
+	if n := writes.Load(); n != 0 {
+		t.Fatalf("re-deriving unchanged rows made %d row writes", n)
+	}
+}
+
+func TestASourceChangeResetsValidatorsAndKeepsRows(t *testing.T) {
+	fake := newFakeOSV(t)
+	fillArchive(fake, "npm", 5, 10)
+	store := testStore(t)
+	importNPM(t, store, fake)
+	before := feedState(t, store, "npm")
+	other := strings.Replace(fake.server.URL, "127.0.0.1", "localhost", 1)
+	moved, err := NewSyncer(store, Options{Source: other, Client: fake.server.Client(), Served: []string{"npm"}, Now: func() time.Time { return time.Date(2026, 12, 10, 1, 0, 0, 0, time.UTC) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved.cfg = testTuning()
+	fake.resetCounters()
+	drain(t, moved, true)
+	after := feedState(t, store, "npm")
+	if after.SourceKey == before.SourceKey || after.LastFullAt == nil || after.LastFullAt.Equal(fullCheckForced) {
+		t.Fatalf("state after the source change = %+v", after)
+	}
+	if fake.requestCount("npm/modified_id.csv") == 0 || fake.requestCount("npm/all.zip") != 0 || !blocked(t, store, "npm", "evil-0001") {
+		t.Fatalf("a new source re-read the feed in full and kept the rows: %v", fake.requestLog())
+	}
+}
+
+func TestSyncMatchesPyPIAndRubyGemsRequestIdentities(t *testing.T) {
+	fake := newFakeOSV(t)
+	at := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	fake.put("PyPI", "MAL-2026-PYPI", `{"id":"MAL-2026-PYPI","summary":"malicious PyPI release","modified":"2026-07-01T00:00:00Z",
+		"affected":[{"package":{"ecosystem":"PyPI","name":"Evil_Package"},"versions":["1.0.0","2.0.0RC1"]}]}`, at)
+	fake.put("PyPI", "MAL-2026-PYPI-ALL", `{"id":"MAL-2026-PYPI-ALL","summary":"typosquat","modified":"2026-07-01T00:00:00Z",
+		"affected":[{"package":{"ecosystem":"PyPI","name":"ascii2text"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"}]}]}]}`, at)
+	fake.put("RubyGems", "MAL-2026-GEM", `{"id":"MAL-2026-GEM","summary":"malicious gem release","modified":"2026-07-01T00:00:00Z",
+		"affected":[{"package":{"ecosystem":"RubyGems","name":"evil_gem"},"versions":["6.0.1","1.0.0.pre.1"]}]}`, at)
+	fake.publish("PyPI")
+	fake.publish("RubyGems")
+	store := testStore(t)
+	s, _ := newTestSyncer(t, store, fake, "pypi", "rubygems")
+	if err := s.Trigger("", false); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, s, false)
 	ctx := context.Background()
-	if _, err := syncer.SyncOnce(ctx); err != nil {
-		t.Fatal(err)
+	// The adapter normalizes artifact identity before the check, so every
+	// PEP 503 spelling of the dataset row must match.
+	for _, spelling := range []string{"Evil_Package", "evil-package", "evil_package"} {
+		if m, _, err := store.Check(ctx, "pypi", spelling, "1.0.0"); err != nil || m == nil {
+			t.Fatalf("pypi check(%q) = %+v, %v; want match", spelling, m, err)
+		}
 	}
-
-	// A mirror that starts serving a MAL-free npm archive must not wipe
-	// npm, and must not hold back an ecosystem whose archive is fine.
-	mirror.set("npm", empty, http.StatusOK)
-	mirror.set("Maven", buildZip(t, map[string]string{"MAL-2026-7777.json": malMaven, "MAL-2026-9999.json": malMavenNew}), http.StatusOK)
-	result, err := syncer.SyncOnce(ctx)
-	if err == nil || result.Failed["npm"] == nil || !strings.Contains(result.Failed["npm"].Error(), "refusing to wipe") {
-		t.Fatalf("zero-entry npm archive over a populated store: failed=%v err=%v", result.Failed, err)
+	if m, _, err := store.Check(ctx, "pypi", "evil-package", "2.0.0rc1"); err != nil || m == nil {
+		t.Fatalf("pypi normalized prerelease check = %+v, %v; want match", m, err)
 	}
-	if len(result.Failed) != 1 || result.Refreshed["maven"] != 2 {
-		t.Fatalf("refreshed=%v failed=%v, want only npm held back", result.Refreshed, result.Failed)
+	if m, _, _ := store.Check(ctx, "pypi", "evil-package", "2.0.0"); m != nil {
+		t.Fatalf("pypi unrelated version matched: %+v", m)
 	}
-	if m, _, _ := store.Check(ctx, "npm", "Evil-Pkg", "1.0.0"); m == nil {
-		t.Error("populated ecosystem was wiped by an empty archive")
+	if m, _, err := store.Check(ctx, "pypi", "ascii2text", "9.9.9"); err != nil || m == nil {
+		t.Fatalf("pypi all-versions check = %+v, %v; want match", m, err)
 	}
-	if m, _, _ := store.Check(ctx, "maven", "com.evil:fresh", "1.0.0"); m == nil {
-		t.Error("maven did not refresh because npm hit the zero-wipe guard")
+	for _, version := range []string{"6.0.1", "1.0.0.pre.1"} {
+		if m, _, err := store.Check(ctx, "rubygems", "evil_gem", version); err != nil || m == nil {
+			t.Fatalf("rubygems check(%q) = %+v, %v; want match", version, m, err)
+		}
 	}
-}
-
-func TestSyncer_ConcurrencyGuard(t *testing.T) {
-	store := testStore(t)
-	syncer, err := NewSyncer(store, Config{MirrorURL: "http://127.0.0.1:1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	syncer.running.Store(true) // simulate an in-flight run
-	if err := syncer.TryStartSync(submitterFunc(func(asyncruntime.Task) error {
-		t.Fatal("running sync must not submit another task")
-		return nil
-	})); !errors.Is(err, ErrSyncInProgress) {
-		t.Fatalf("TryStartSync error = %v, want ErrSyncInProgress", err)
-	}
-	if !syncer.Running() {
-		t.Error("Running() should reflect the in-flight state")
+	if m, _, _ := store.Check(ctx, "rubygems", "Evil_Gem", "6.0.1"); m != nil {
+		t.Fatalf("rubygems case-folded name matched: %+v", m)
 	}
 }
 
-func TestTryStartSyncReservesBeforeScheduling(t *testing.T) {
+// Withdrawn and bounded-range advisories never block, and GHSA records are
+// never imported.
+func TestImportSkipsWithdrawnBoundedAndNonMalwareAdvisories(t *testing.T) {
+	fake := newFakeOSV(t)
+	at := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	fake.put("npm", "MAL-2026-1111", malAllVersions, at)
+	fake.put("npm", "MAL-2026-4444", malWithdrawn, at)
+	fake.put("npm", "MAL-2026-5555", malBoundedFixed, at)
+	fake.put("npm", "GHSA-zzzz-yyyy-xxxx", `{"id":"GHSA-zzzz-yyyy-xxxx","modified":"2026-07-03T00:00:00Z","affected":[{"package":{"ecosystem":"npm","name":"left-pad"},"versions":["1.0.0"]}]}`, at)
+	fake.put("npm", "MAL-2026-3333", `{not json`, at)
+	fake.publish("npm")
 	store := testStore(t)
-	syncer, err := NewSyncer(store, Config{MirrorURL: "http://127.0.0.1:1"})
+	core, logs := observer.New(zap.DebugLevel)
+	t.Cleanup(zap.ReplaceGlobals(zap.New(core)))
+	importNPM(t, store, fake)
+	if !blocked(t, store, "npm", "Evil-Pkg") || blocked(t, store, "npm", "evil-pkg") {
+		t.Fatal("the all-versions advisory must match its exact npm name")
+	}
+	for _, pkg := range []string{"vindicated-pkg", "was-compromised", "left-pad"} {
+		if blocked(t, store, "npm", pkg) {
+			t.Fatalf("%s is blocked", pkg)
+		}
+	}
+	summaries := logs.FilterMessage("blocklist: skipped malformed advisories; set server.log_level to debug to list them").All()
+	if len(summaries) != 1 || summaries[0].ContextMap()["count"] != int64(1) {
+		t.Fatalf("malformed summary = %+v", summaries)
+	}
+}
+
+func TestStartRunsUntilCancelledAndTriggerFailsAfterwards(t *testing.T) {
+	fake := newFakeOSV(t)
+	fake.putMAL("npm", "MAL-1", "evil", time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+	fake.publish("npm")
+	store := testStore(t)
+	s, err := NewSyncer(store, Options{Source: fake.server.URL, Client: fake.server.Client(), Served: []string{"npm"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-
+	s.cfg = testTuning()
 	ctx, cancel := context.WithCancel(context.Background())
-	var scheduled asyncruntime.Task
-	submitter := submitterFunc(func(task asyncruntime.Task) error {
-		scheduled = task
-		return nil
-	})
-	if err := syncer.TryStartSync(submitter); err != nil {
-		t.Fatalf("first sync was not accepted: %v", err)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.Start(ctx)
+	}()
+	s.NoteUse("npm")
+	deadline := time.Now().Add(10 * time.Second)
+	for !blocked(t, store, "npm", "evil") {
+		if time.Now().After(deadline) {
+			t.Fatal("first use did not import the dataset")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
-	if scheduled == nil || !syncer.Running() {
-		t.Fatal("accepted sync was not reserved and scheduled")
-	}
-	if err := syncer.TryStartSync(submitterFunc(func(asyncruntime.Task) error {
-		t.Fatal("second sync must not be scheduled")
-		return nil
-	})); !errors.Is(err, ErrSyncInProgress) {
-		t.Fatalf("second sync error = %v, want ErrSyncInProgress", err)
-	}
-
 	cancel()
-	scheduled(ctx)
-	if syncer.Running() {
-		t.Fatal("sync reservation was not released after task exit")
+	<-done
+	if err := s.Trigger("", false); !errors.Is(err, ErrSyncUnavailable) {
+		t.Fatalf("Trigger after shutdown = %v", err)
 	}
 }
 
-func TestTryStartSyncRollsBackWhenRuntimeRejects(t *testing.T) {
+func TestNewSyncerValidation(t *testing.T) {
 	store := testStore(t)
-	syncer, err := NewSyncer(store, Config{MirrorURL: "http://127.0.0.1:1"})
-	if err != nil {
+	client := newFakeOSV(t).server.Client()
+	if _, err := NewSyncer(store, Options{Client: client, Interval: 14 * time.Minute}); err == nil {
+		t.Error("an interval below the minimum was accepted")
+	}
+	if _, err := NewSyncer(store, Options{Client: client, Served: []string{"huggingface"}}); err == nil {
+		t.Error("an ecosystem without a dataset was accepted")
+	}
+	if _, err := NewSyncer(store, Options{}); err == nil {
+		t.Error("a syncer without a client was accepted")
+	}
+	s, err := NewSyncer(store, Options{Client: client, Served: []string{"npm", "extra:corp"}})
+	if err != nil || fmt.Sprint(s.Served()) != "[npm pypi]" || s.Interval() != DefaultSyncInterval {
+		t.Fatalf("syncer = %v, %v", s, err)
+	}
+}
+
+func TestServedEcosystems(t *testing.T) {
+	all := []string{"pypi", "apt", "npm", "go", "cargo", "maven", "rubygems", "composer", "nuget", "conda", "cran", "alpine", "helm", "huggingface"}
+	if got := ServedEcosystems(all, false); fmt.Sprint(got) != fmt.Sprint(SyncedEcosystems()) {
+		t.Fatalf("every setup ecosystem serves %v", got)
+	}
+	if got := ServedEcosystems([]string{"apt", "huggingface"}, true); fmt.Sprint(got) != "[pypi]" {
+		t.Fatalf("an extra index alone serves %v", got)
+	}
+	if got := ServedEcosystems([]string{"apt", "huggingface"}, false); len(got) != 0 {
+		t.Fatalf("no dataset ecosystem serves %v", got)
+	}
+}
+
+// difference lists the entries of a that b lacks.
+func difference(a, b []string) []string {
+	present := make(map[string]bool, len(b))
+	for _, entry := range b {
+		present[entry] = true
+	}
+	var out []string
+	for _, entry := range a {
+		if !present[entry] {
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
+// After any sequence of additions, changes, withdrawals, deletions,
+// re-stamps and stale edge copies, a full check leaves the rows equal to the
+// current records and the ledger equal to the current MAL set.
+func TestPropertyRowsConvergeToTheCurrentRecords(t *testing.T) {
+	random := rand.New(rand.NewPCG(7, 11))
+	fake := newFakeOSV(t)
+	at := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	live := make(map[string]string)
+	put := func(id, pkg string, withdrawn bool) {
+		at = at.Add(time.Minute)
+		if withdrawn {
+			fake.put("npm", id, withdrawnJSON(id, "npm", pkg, at), at)
+			live[id] = ""
+			return
+		}
+		fake.putMAL("npm", id, pkg, at)
+		live[id] = pkg
+	}
+	for index := range 30 {
+		put(fmt.Sprintf("MAL-%03d", index), fmt.Sprintf("pkg-%03d", index), false)
+	}
+	fake.publish("npm")
+	store := testStore(t)
+	s, clock := importNPM(t, store, fake)
+	for round := range 8 {
+		for range 10 {
+			id := fmt.Sprintf("MAL-%03d", random.IntN(45))
+			switch random.IntN(5) {
+			case 0, 1:
+				put(id, fmt.Sprintf("pkg-%03d-r%d", random.IntN(45), round), false)
+			case 2:
+				put(id, "withdrawn-"+id, true)
+			case 3:
+				fake.remove("npm", id)
+				delete(live, id)
+			case 4:
+				if pkg, ok := live[id]; ok && pkg != "" {
+					put(id, pkg, false) // re-stamp
+				}
+			}
+		}
+		fake.publish("npm")
+		stale := random.IntN(2) == 0
+		fake.mu.Lock()
+		fake.flap["npm"] = stale
+		fake.mu.Unlock()
+		clock.advance(time.Hour)
+		drain(t, s, false)
+	}
+	fake.mu.Lock()
+	fake.flap["npm"] = false
+	fake.mu.Unlock()
+	if err := s.Trigger("npm", true); err != nil {
 		t.Fatal(err)
 	}
-	rejecting := submitterFunc(func(asyncruntime.Task) error { return asyncruntime.ErrClosed })
-	err = syncer.TryStartSync(rejecting)
-	if !errors.Is(err, ErrSyncUnavailable) || !errors.Is(err, asyncruntime.ErrClosed) {
-		t.Fatalf("TryStartSync error = %v, want unavailable/closed", err)
+	clock.advance(time.Hour)
+	drain(t, s, false)
+
+	var want []string
+	for id, pkg := range live {
+		if pkg != "" {
+			want = append(want, id+"="+pkg)
+		}
 	}
-	if syncer.Running() {
-		t.Fatal("rejected submission retained running reservation")
+	var got []string
+	var rows []db.MaliciousPackage
+	if err := store.db.Where("ecosystem = ?", "npm").Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		got = append(got, row.SourceID+"="+row.Package)
+	}
+	sort.Strings(want)
+	sort.Strings(got)
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		extra, missing := difference(got, want), difference(want, got)
+		t.Fatalf("rows differ from the bucket: extra %v, missing %v; state %+v", extra, missing, feedState(t, store, "npm"))
+	}
+	ledger := ledgerOf(t, store, "npm")
+	if len(ledger) != len(live) {
+		t.Fatalf("ledger holds %d advisories, the bucket %d", len(ledger), len(live))
+	}
+	for id := range live {
+		if _, ok := ledger[id]; !ok {
+			t.Fatalf("ledger lacks %s", id)
+		}
 	}
 }

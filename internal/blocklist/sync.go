@@ -1,347 +1,513 @@
 package blocklist
 
 import (
-	"archive/zip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"net/url"
-	"os"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"go.uber.org/zap"
 
-	"depsilo/internal/asyncruntime"
 	"depsilo/internal/db"
-	"depsilo/internal/ecosystem"
+	"depsilo/internal/egress"
 )
-
-// Syncer downloads the OSV bulk dataset per ecosystem, keeps only the
-// MAL-* (malicious-packages) advisories, and swaps them into the local
-// store. Built once at server startup; Start runs it on a schedule.
-type Syncer struct {
-	store    *Store
-	client   *http.Client
-	mirror   string
-	interval time.Duration
-	now      func() time.Time
-	// running guards against overlapping syncs — the scheduler tick,
-	// admin "sync now" clicks and slow archives must never interleave
-	// ReplaceEcosystem transactions (v0.8.0 review finding).
-	running atomic.Bool
-}
 
 var (
-	ErrSyncInProgress  = errors.New("blocklist sync already running")
+	// ErrSyncUnavailable reports a sync that has shut down.
 	ErrSyncUnavailable = errors.New("blocklist sync is unavailable")
+	// ErrUnknownEcosystem names an ecosystem without a dataset.
+	ErrUnknownEcosystem = errors.New("the known-malicious dataset does not cover this ecosystem")
+	// ErrNotServed names a dataset ecosystem this instance does not serve.
+	ErrNotServed = errors.New("this instance does not serve the ecosystem")
 )
 
-func NewSyncer(store *Store, cfg Config) (*Syncer, error) {
-	mirror := strings.TrimRight(cfg.MirrorURL, "/")
-	if mirror == "" {
-		mirror = DefaultMirrorURL
-	}
-	interval := DefaultSyncInterval
-	if cfg.SyncInterval != "" {
-		d, err := time.ParseDuration(cfg.SyncInterval)
-		if err != nil {
-			return nil, fmt.Errorf("blocklist: invalid sync_interval %q: %w", cfg.SyncInterval, err)
-		}
-		if d < time.Minute {
-			return nil, fmt.Errorf("blocklist: sync_interval %q is below the 1m floor", cfg.SyncInterval)
-		}
-		interval = d
-	}
-
-	transport := &http.Transport{}
-	if cfg.Proxy != "" {
-		proxyURL, err := url.Parse(cfg.Proxy)
-		if err != nil {
-			return nil, fmt.Errorf("blocklist: parse proxy url: %w", err)
-		}
-		transport.Proxy = http.ProxyURL(proxyURL)
-	}
-
-	return &Syncer{
-		store: store,
-		client: &http.Client{
-			Transport: transport,
-			// Bulk zips are tens of MB; generous but bounded.
-			Timeout: 10 * time.Minute,
-		},
-		mirror:   mirror,
-		interval: interval,
-		now:      func() time.Time { return time.Now().UTC() },
-	}, nil
+// Options configure a Syncer.
+type Options struct {
+	// Source is the dataset base URL; DefaultMirrorURL when empty.
+	Source string
+	// Client carries every request; the composition root builds it with the
+	// Upstream transport and the proxy precedence.
+	Client *http.Client
+	// ProxySource and ProxyOrigin describe the client's proxy for the
+	// status.
+	ProxySource egress.ProxySource
+	ProxyOrigin string
+	// Interval is how often an activated ecosystem checks its change feed;
+	// DefaultSyncInterval when zero.
+	Interval time.Duration
+	// Served lists the dataset ecosystems this instance serves.
+	Served []string
+	// Classify maps a transport failure to its code
+	// (upstream.ClassifyFailure); it may be nil.
+	Classify func(error) string
+	// Now is the clock; time.Now in UTC when nil.
+	Now func() time.Time
 }
 
-// Start blocks until ctx is done, running one sync immediately and
-// then one per interval. Failures degrade per ecosystem: they're logged
-// and recorded in the sync state, and each failed ecosystem keeps
-// blocking on its last good data.
-func (s *Syncer) Start(ctx context.Context) {
-	s.runOnce(ctx)
-	ticker := time.NewTicker(s.interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			s.runOnce(ctx)
-		}
-	}
+// syncRequest is an operator's request for an ecosystem: check it now, and
+// with full also read the whole feed without the deletion cap.
+type syncRequest struct {
+	check bool
+	full  bool
 }
 
-// runOnce wraps SyncOnce with logging + state recording so scheduled
-// and manually-triggered syncs behave identically.
-func (s *Syncer) runOnce(ctx context.Context) {
-	if !s.running.CompareAndSwap(false, true) {
-		zap.L().Info("blocklist: sync already running, skipping")
+// warning remembers the last failure logged at WARN for an ecosystem.
+type warning struct {
+	kind string
+	at   time.Time
+}
+
+// Syncer keeps each served ecosystem's known-malicious data current. An
+// ecosystem is activated by its first package request (NoteUse) or an
+// operator (Trigger); its first import streams the archive's MAL- members,
+// and then it checks its change feed every interval with conditional range
+// requests and fetches only the records that changed, with a weekly full
+// read that reconciles deletions. One background loop does all of this, one
+// ecosystem at a time; no request ever waits for it.
+type Syncer struct {
+	store       *Store
+	client      *http.Client
+	base        string
+	source      string
+	sourceKey   string
+	proxySource egress.ProxySource
+	proxyOrigin string
+	interval    time.Duration
+	served      []string
+	index       map[string]int
+	activated   []atomic.Bool
+	wake        chan struct{}
+	classify    func(error) string
+	now         func() time.Time
+	cfg         tuning
+
+	running atomic.Bool
+	stopped atomic.Bool
+
+	mu         sync.Mutex
+	requests   map[string]syncRequest
+	progress   map[string]*progress
+	unresolved map[string]map[string]int
+	warned     map[string]warning
+}
+
+// NewSyncer builds a Syncer; Start runs it.
+func NewSyncer(store *Store, opts Options) (*Syncer, error) {
+	source := strings.TrimRight(strings.TrimSpace(opts.Source), "/")
+	if source == "" {
+		source = DefaultMirrorURL
+	}
+	interval := opts.Interval
+	if interval == 0 {
+		interval = DefaultSyncInterval
+	}
+	if interval < MinSyncInterval {
+		return nil, fmt.Errorf("blocklist: sync_interval %s is below the %s minimum", interval, MinSyncInterval)
+	}
+	if opts.Client == nil {
+		return nil, errors.New("blocklist: no HTTP client")
+	}
+	now := opts.Now
+	if now == nil {
+		now = func() time.Time { return time.Now().UTC() }
+	}
+	s := &Syncer{
+		store: store, client: opts.Client, base: source, source: sanitizeURL(source),
+		sourceKey:   sourceKey(source),
+		proxySource: opts.ProxySource, proxyOrigin: opts.ProxyOrigin,
+		interval: interval, index: make(map[string]int),
+		wake: make(chan struct{}, 1), classify: opts.Classify, now: now, cfg: defaultTuning(),
+		requests: make(map[string]syncRequest), progress: make(map[string]*progress),
+		unresolved: make(map[string]map[string]int), warned: make(map[string]warning),
+	}
+	for _, ecosystem := range opts.Served {
+		ecosystem = CanonicalEcosystem(ecosystem)
+		if !IsSyncedEcosystem(ecosystem) {
+			return nil, fmt.Errorf("blocklist: %s has no known-malicious dataset", ecosystem)
+		}
+		if _, dup := s.index[ecosystem]; dup {
+			continue
+		}
+		s.index[ecosystem] = len(s.served)
+		s.served = append(s.served, ecosystem)
+	}
+	s.activated = make([]atomic.Bool, len(s.served))
+	return s, nil
+}
+
+// sourceKey identifies a source without storing its URL, which may carry
+// credentials.
+func sourceKey(source string) string {
+	sum := sha256.Sum256([]byte(strings.TrimRight(source, "/")))
+	return hex.EncodeToString(sum[:])
+}
+
+// NoteUse activates an ecosystem on its first package request. It is called
+// on every checked artifact, so it costs one atomic load once the ecosystem
+// is active and never blocks.
+func (s *Syncer) NoteUse(ecosystem string) {
+	index, ok := s.index[ecosystem]
+	if !ok || s.activated[index].Load() {
 		return
 	}
-	s.runReserved(ctx)
+	if s.activated[index].CompareAndSwap(false, true) {
+		s.signal()
+	}
 }
 
-// recordSyncTimeout bounds recording a run's outcome after the run's own
-// context may already be cancelled.
-const recordSyncTimeout = 10 * time.Second
-
-// runReserved executes a sync after the caller has atomically reserved the
-// single in-flight slot.
-func (s *Syncer) runReserved(ctx context.Context) {
-	defer s.running.Store(false)
-	start := s.now()
-	result, err := s.SyncOnce(ctx)
-	took := s.now().Sub(start)
-	// Ecosystems commit one at a time, so a run cancelled partway (shutdown)
-	// has already replaced some datasets. Record outside the caller's
-	// cancellation so the sync state always matches the data it describes.
-	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordSyncTimeout)
-	recErr := s.store.RecordSync(recordCtx, result, took)
-	cancel()
-	if recErr != nil {
-		zap.L().Warn("blocklist: record sync state", zap.Error(recErr))
-	}
-	if err != nil {
-		zap.L().Warn("blocklist: sync failed for some ecosystems — they continue on their last good data",
-			zap.Strings("failed", sortedKeys(result.Failed)), zap.Strings("refreshed", sortedKeys(result.Refreshed)),
-			zap.Error(err), zap.Duration("took", took))
-		return
-	}
-	zap.L().Info("blocklist: sync complete",
-		zap.Int64("entries", result.Imported()), zap.Duration("took", took))
-}
-
-// TryStartSync reserves the single in-flight slot before submitting the work.
-// A rejected submission releases the reservation synchronously, so shutdown
-// cannot leave the status permanently stuck at running.
-func (s *Syncer) TryStartSync(tasks asyncruntime.Submitter) error {
-	if !s.running.CompareAndSwap(false, true) {
-		return ErrSyncInProgress
-	}
-	if tasks == nil {
-		s.running.Store(false)
+// Trigger activates ecosystem, or every served one when it is empty, and
+// asks for a check now; full also reads the whole change feed and lifts the
+// deletion cap. Repeated requests coalesce.
+func (s *Syncer) Trigger(ecosystem string, full bool) error {
+	if s.stopped.Load() {
 		return ErrSyncUnavailable
 	}
-	if err := tasks.Submit(func(ctx context.Context) { s.runReserved(ctx) }); err != nil {
-		s.running.Store(false)
-		return errors.Join(ErrSyncUnavailable, err)
+	targets := s.served
+	if ecosystem = strings.ToLower(strings.TrimSpace(ecosystem)); ecosystem != "" {
+		if !IsSyncedEcosystem(ecosystem) || CanonicalEcosystem(ecosystem) != ecosystem {
+			return ErrUnknownEcosystem
+		}
+		if _, ok := s.index[ecosystem]; !ok {
+			return ErrNotServed
+		}
+		targets = []string{ecosystem}
 	}
+	s.mu.Lock()
+	for _, target := range targets {
+		request := s.requests[target]
+		request.check = true
+		request.full = request.full || full
+		s.requests[target] = request
+		s.activated[s.index[target]].Store(true)
+	}
+	s.mu.Unlock()
+	s.signal()
 	return nil
 }
 
-// Running reports whether a sync is currently in flight (admin status).
+func (s *Syncer) signal() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Running reports whether the loop is working on an ecosystem.
 func (s *Syncer) Running() bool { return s.running.Load() }
 
-// Interval exposes the configured refresh period (admin status).
+// Interval is how often an activated ecosystem checks its change feed.
 func (s *Syncer) Interval() time.Duration { return s.interval }
 
-// SyncResult reports one sync run ecosystem by ecosystem. An ecosystem
-// appears in exactly one of the two maps.
-type SyncResult struct {
-	// Refreshed holds the row count committed for each ecosystem whose
-	// dataset was replaced.
-	Refreshed map[string]int64
-	// Failed holds why each remaining ecosystem kept its last good data.
-	Failed map[string]error
-}
+// Served lists the dataset ecosystems the Syncer serves.
+func (s *Syncer) Served() []string { return append([]string(nil), s.served...) }
 
-// Imported is the number of rows committed by the refreshed ecosystems.
-func (r SyncResult) Imported() int64 {
-	var total int64
-	for _, n := range r.Refreshed {
-		total += n
-	}
-	return total
-}
-
-// Err joins the per-ecosystem failures in stable ecosystem order, or
-// returns nil when every covered ecosystem refreshed.
-func (r SyncResult) Err() error {
-	if len(r.Failed) == 0 {
-		return nil
-	}
-	errs := make([]error, 0, len(r.Failed))
-	for _, eco := range sortedKeys(r.Failed) {
-		errs = append(errs, fmt.Errorf("%s: %w", eco, r.Failed[eco]))
-	}
-	return errors.Join(errs...)
-}
-
-// SyncOnce refreshes every covered ecosystem independently. Each ecosystem
-// downloads, parses and commits on its own: a failure (unreachable archive,
-// a mirror that lacks one ecosystem, a store error, or the zero-wipe guard)
-// leaves that ecosystem on its last good data while the others still
-// refresh. The error is SyncResult.Err: nil only when every ecosystem
-// refreshed.
-func (s *Syncer) SyncOnce(ctx context.Context) (SyncResult, error) {
-	ecosystems := SyncedEcosystems()
-	result := SyncResult{
-		Refreshed: make(map[string]int64, len(ecosystems)),
-		Failed:    make(map[string]error),
-	}
-	// The dataset always carries some advisories the importer cannot use, so
-	// a warning per advisory repeats on every sync and buries the rest of the
-	// log. Report them once per sync; the individual advisories are logged at
-	// debug level by fetchEcosystem.
-	skipped := 0
-	skippedByEcosystem := make(map[string]int)
-	defer func() {
-		if skipped > 0 {
-			zap.L().Warn("blocklist: skipped malformed advisories; set server.log_level to debug to list them",
-				zap.Int("count", skipped), zap.Any("by_ecosystem", skippedByEcosystem))
-		}
-	}()
-
-	// The zero-wipe guard compares each archive with what the store held
-	// before this run. Without that baseline no ecosystem can be guarded,
-	// so none is replaced.
-	existing, _, err := s.store.EntryCounts(ctx)
-	if err != nil {
-		for _, eco := range ecosystems {
-			result.Failed[eco] = fmt.Errorf("entry counts: %w", err)
-		}
-		return result, result.Err()
-	}
-
-	for _, eco := range ecosystems {
-		// Fetch and commit one ecosystem at a time, so only one parsed
-		// archive is held in memory.
-		rows, malformed, err := s.fetchEcosystem(ctx, eco)
-		if malformed > 0 {
-			skipped += malformed
-			skippedByEcosystem[eco] = malformed
-		}
-		if err != nil {
-			result.Failed[eco] = err
+// Start runs the loop until ctx ends. It first resumes interrupted imports
+// and sends a conditional head check for every activated ecosystem, then
+// sleeps until the earliest due check, a first use or an operator request.
+func (s *Syncer) Start(ctx context.Context) {
+	defer s.stopped.Store(true)
+	startup := true
+	for ctx.Err() == nil {
+		next := s.pass(ctx, startup)
+		startup = false
+		wait := next.Sub(s.now())
+		if wait <= 0 {
 			continue
 		}
-		// Zero-wipe guard: a 200 response with a valid zip that contains
-		// no MAL advisories (misrouted mirror, generic file server) must
-		// not silently erase an ecosystem that had entries — that would
-		// turn malware blocking off with a green sync (v0.8.0 review
-		// finding). Ecosystems that were already empty may stay empty.
-		if len(rows) == 0 && existing[eco] > 0 {
-			result.Failed[eco] = fmt.Errorf("archive contained zero MAL advisories but the store holds %d — refusing to wipe (check mirror_url)", existing[eco])
-			continue
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-s.wake:
+			timer.Stop()
+		case <-timer.C:
 		}
-		stored, err := s.store.ReplaceEcosystem(ctx, eco, rows)
-		if err != nil {
-			result.Failed[eco] = fmt.Errorf("store: %w", err)
-			continue
-		}
-		result.Refreshed[eco] = stored
 	}
-	return result, result.Err()
 }
 
-// fetchEcosystem downloads {mirror}/{OSVName}/all.zip to a temp file
-// and extracts the MAL-* entries. The zip member NAME carries the
-// advisory id ("MAL-2026-1234.json"), so non-malicious advisories are
-// skipped without parsing their JSON — the npm archive holds tens of
-// thousands of GHSA entries we never open. The second result counts the
-// MAL advisories that were skipped as malformed.
-func (s *Syncer) fetchEcosystem(ctx context.Context, eco string) ([]db.MaliciousPackage, int, error) {
-	osvName := ecosystem.OSVNameFor(eco)
-	reqURL := fmt.Sprintf("%s/%s/all.zip", s.mirror, url.PathEscape(osvName))
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+// pass does the due work once: every due check first, then one import slice,
+// and returns when the next work is due.
+func (s *Syncer) pass(ctx context.Context, startup bool) time.Time {
+	now := s.now()
+	retry := now.Add(time.Minute)
+	states, err := s.store.FeedStates(ctx)
 	if err != nil {
-		return nil, 0, err
+		zap.L().Warn("blocklist: read the sync state", zap.Error(err))
+		return retry
 	}
-	req.Header.Set("User-Agent", "depsilo-blocklist-sync")
-
-	resp, err := s.client.Do(req)
-	if err != nil {
-		return nil, 0, fmt.Errorf("fetch %s: %w", reqURL, err)
+	requests := s.takeRequests()
+	if startup {
+		for _, ecosystem := range s.served {
+			if states[ecosystem].ActivatedAt == nil {
+				continue
+			}
+			s.activated[s.index[ecosystem]].Store(true)
+			request := requests[ecosystem]
+			request.check = true
+			requests[ecosystem] = request
+		}
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, 0, fmt.Errorf("fetch %s: HTTP %d", reqURL, resp.StatusCode)
-	}
-
-	tmp, err := os.CreateTemp("", "depsilo-osv-*.zip")
-	if err != nil {
-		return nil, 0, err
-	}
-	defer os.Remove(tmp.Name())
-	defer tmp.Close()
-
-	if _, err := io.Copy(tmp, resp.Body); err != nil {
-		return nil, 0, fmt.Errorf("download %s: %w", reqURL, err)
-	}
-
-	zr, err := zip.OpenReader(tmp.Name())
-	if err != nil {
-		return nil, 0, fmt.Errorf("open zip: %w", err)
-	}
-	defer zr.Close()
-
-	var rows []db.MaliciousPackage
-	malformed := 0
-	for _, f := range zr.File {
-		if !strings.HasPrefix(baseName(f.Name), "MAL-") {
+	for _, ecosystem := range s.served {
+		st, known := states[ecosystem]
+		if !s.activated[s.index[ecosystem]].Load() || known && st.ActivatedAt != nil {
 			continue
 		}
-		rc, err := f.Open()
-		if err != nil {
-			return nil, malformed, fmt.Errorf("open %s: %w", f.Name, err)
+		st.Ecosystem, st.ActivatedAt, st.NextCheckAt = ecosystem, &now, &now
+		if err := s.store.SaveFeedState(ctx, st); err != nil {
+			zap.L().Warn("blocklist: record an activation", zap.String("ecosystem", ecosystem), zap.Error(err))
+			return retry
 		}
-		parsed, err := parseAdvisory(rc, eco, osvName)
-		entryRows := parsed.Rows
-		rc.Close()
-		if err != nil {
-			// One malformed advisory shouldn't unprotect the rest of
-			// the ecosystem — count it and keep going. SyncOnce reports
-			// the total in one line.
-			malformed++
-			zap.L().Debug("blocklist: skipping malformed advisory",
-				zap.String("ecosystem", eco), zap.String("file", f.Name), zap.Error(err))
+		states[ecosystem] = st
+		zap.L().Info("blocklist: dataset activated; it downloads in the background while packages are served",
+			zap.String("ecosystem", ecosystem))
+	}
+	due := func(ecosystem string) bool {
+		st := states[ecosystem]
+		return st.ActivatedAt != nil && (requests[ecosystem].check || st.NextCheckAt == nil || !now.Before(*st.NextCheckAt))
+	}
+	var results []string
+	worked := make(map[string]bool)
+	for _, ecosystem := range s.byCost() {
+		if ctx.Err() != nil {
+			break
+		}
+		if !due(ecosystem) || needsImport(states[ecosystem]) {
 			continue
 		}
-		rows = append(rows, entryRows...)
+		results = append(results, s.runEcosystem(ctx, ecosystem, requests[ecosystem]))
+		worked[ecosystem] = true
 	}
-	return rows, malformed, nil
+	for _, ecosystem := range s.byCost() {
+		if ctx.Err() != nil {
+			break
+		}
+		if !due(ecosystem) || !needsImport(states[ecosystem]) {
+			continue
+		}
+		results = append(results, s.runEcosystem(ctx, ecosystem, requests[ecosystem]))
+		worked[ecosystem] = true
+		break
+	}
+	s.restoreRequests(requests, worked)
+	if len(results) > 0 {
+		zap.L().Debug("blocklist: sync pass", zap.Strings("ecosystems", results))
+	}
+	return s.nextDue(ctx)
 }
 
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for key := range m {
-		keys = append(keys, key)
+// byCost orders the served ecosystems by their expected import cost, so the
+// small datasets complete first.
+func (s *Syncer) byCost() []string {
+	order := []string{"maven", "composer", "go", "cargo", "nuget", "rubygems", "pypi", "npm"}
+	rank := make(map[string]int, len(order))
+	for index, ecosystem := range order {
+		rank[ecosystem] = index
 	}
-	sort.Strings(keys)
-	return keys
+	served := append([]string(nil), s.served...)
+	sort.SliceStable(served, func(i, j int) bool { return rank[served[i]] < rank[served[j]] })
+	return served
 }
 
-func baseName(p string) string {
-	if i := strings.LastIndex(p, "/"); i >= 0 {
-		return p[i+1:]
+func (s *Syncer) takeRequests() map[string]syncRequest {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	requests := s.requests
+	s.requests = make(map[string]syncRequest)
+	return requests
+}
+
+// restoreRequests keeps the requests of ecosystems a pass did not reach.
+func (s *Syncer) restoreRequests(requests map[string]syncRequest, worked map[string]bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for ecosystem, request := range requests {
+		if worked[ecosystem] || !request.check {
+			continue
+		}
+		pending := s.requests[ecosystem]
+		pending.check = true
+		pending.full = pending.full || request.full
+		s.requests[ecosystem] = pending
 	}
-	return p
+}
+
+// nextDue returns when the next work is due.
+func (s *Syncer) nextDue(ctx context.Context) time.Time {
+	now := s.now()
+	next := now.Add(s.interval)
+	s.mu.Lock()
+	pending := len(s.requests) > 0
+	s.mu.Unlock()
+	if pending {
+		return now
+	}
+	states, err := s.store.FeedStates(ctx)
+	if err != nil {
+		return now.Add(time.Minute)
+	}
+	for _, ecosystem := range s.served {
+		st := states[ecosystem]
+		if st.ActivatedAt == nil {
+			if s.activated[s.index[ecosystem]].Load() {
+				return now
+			}
+			continue
+		}
+		if st.NextCheckAt == nil {
+			return now
+		}
+		if st.NextCheckAt.Before(next) {
+			next = *st.NextCheckAt
+		}
+	}
+	return next
+}
+
+// runEcosystem does one ecosystem's due work and records its outcome.
+func (s *Syncer) runEcosystem(ctx context.Context, ecosystem string, request syncRequest) string {
+	s.running.Store(true)
+	defer s.running.Store(false)
+	states, err := s.store.FeedStates(ctx)
+	if err != nil {
+		zap.L().Warn("blocklist: read the sync state", zap.String("ecosystem", ecosystem), zap.Error(err))
+		return ecosystem + "=store_error"
+	}
+	r := s.newRun(ecosystem, states[ecosystem])
+	r.forceFull = request.full
+	r.prepare(s.sourceKey)
+	outcome, err := r.work(ctx)
+	if ctx.Err() != nil {
+		// Shutdown: what was applied is committed with its resume point.
+		s.clearProgress(ecosystem)
+		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		r.meter()
+		_ = s.store.SaveFeedState(saveCtx, r.st)
+		cancel()
+		return ecosystem + "=interrupted"
+	}
+	r.finish(err)
+	kind, status := errorKind(err, s.classify)
+	r.st.ErrorKind, r.st.HTTPStatus = kind, status
+	r.meter()
+	saveErr := s.store.SaveFeedState(ctx, r.st)
+	s.clearProgress(ecosystem)
+	if malformed := r.malformed.Load(); malformed > 0 {
+		zap.L().Warn("blocklist: skipped malformed advisories; set server.log_level to debug to list them",
+			zap.String("ecosystem", ecosystem), zap.Int64("count", malformed))
+	}
+	if saveErr != nil {
+		zap.L().Warn("blocklist: record the sync state", zap.String("ecosystem", ecosystem), zap.Error(saveErr))
+	}
+	if err != nil {
+		s.logFailure(ecosystem, kind, err, r.st.NextCheckAt)
+		return ecosystem + "=failed"
+	}
+	s.mu.Lock()
+	delete(s.warned, ecosystem)
+	s.mu.Unlock()
+	described := r.describe(outcome)
+	if outcome != outcomeNotModified || r.applied > 0 || r.deleted > 0 {
+		zap.L().Info("blocklist: "+ecosystem+" "+described,
+			zap.Int64("bytes", r.st.BytesLastRun), zap.Int64("bytes_total", r.st.BytesTotal),
+			zap.Int64("held_deletions", r.st.HeldDeletions))
+	}
+	return ecosystem + "=" + outcome
+}
+
+// newRun prepares one run of ecosystem from its stored state.
+func (s *Syncer) newRun(ecosystem string, st db.BlocklistFeed) *run {
+	st.Ecosystem = ecosystem
+	s.mu.Lock()
+	tracker := s.progress[ecosystem]
+	if tracker == nil {
+		tracker = &progress{}
+		s.progress[ecosystem] = tracker
+	}
+	unresolved := s.unresolved[ecosystem]
+	if unresolved == nil {
+		unresolved = make(map[string]int)
+		s.unresolved[ecosystem] = unresolved
+	}
+	s.mu.Unlock()
+	return &run{
+		store: s.store, cfg: s.cfg, eco: ecosystem, osv: osvName(ecosystem), st: st,
+		t:        &transfer{client: s.client, base: s.base, idle: s.cfg.idleTimeout},
+		now:      s.now,
+		progress: tracker, unresolved: unresolved, interval: s.interval, startBytes: st.BytesTotal,
+	}
+}
+
+func (s *Syncer) clearProgress(ecosystem string) {
+	s.mu.Lock()
+	delete(s.progress, ecosystem)
+	s.mu.Unlock()
+}
+
+// logFailure logs a failure at WARN when its kind changed or once a day, and
+// at DEBUG otherwise.
+func (s *Syncer) logFailure(ecosystem, kind string, err error, next *time.Time) {
+	now := s.now()
+	s.mu.Lock()
+	last := s.warned[ecosystem]
+	loud := last.kind != kind || now.Sub(last.at) >= 24*time.Hour
+	if loud {
+		s.warned[ecosystem] = warning{kind: kind, at: now}
+	}
+	s.mu.Unlock()
+	fields := []zap.Field{zap.String("ecosystem", ecosystem), zap.String("kind", kind), zap.Error(err)}
+	if next != nil {
+		fields = append(fields, zap.Time("next_attempt", *next))
+	}
+	if loud {
+		zap.L().Warn("blocklist: sync failed; the ecosystem keeps its last data and packages are served", fields...)
+		return
+	}
+	zap.L().Debug("blocklist: sync failed again", fields...)
+}
+
+// Status is the sync's state for the Admin status.
+type Status struct {
+	Source      string
+	ProxySource egress.ProxySource
+	ProxyOrigin string
+	Running     bool
+	Interval    time.Duration
+	Ecosystems  []EcosystemStatus
+}
+
+// Status reports every dataset ecosystem's persisted state and any work in
+// flight.
+func (s *Syncer) Status(ctx context.Context) (Status, error) {
+	ecosystems, err := s.store.EcosystemStatuses(ctx, s.served, false)
+	if err != nil {
+		return Status{}, err
+	}
+	s.mu.Lock()
+	for index := range ecosystems {
+		tracker := s.progress[ecosystems[index].Ecosystem]
+		if tracker == nil {
+			continue
+		}
+		phase, done, total := tracker.snapshot()
+		if phase == "" {
+			continue
+		}
+		ecosystems[index].Progress = &Progress{Phase: phase, Done: done, Total: total}
+		if ecosystems[index].State == StateWaiting {
+			ecosystems[index].State = StateImporting
+		}
+	}
+	s.mu.Unlock()
+	return Status{
+		Source: s.source, ProxySource: s.proxySource, ProxyOrigin: s.proxyOrigin,
+		Running: s.Running(), Interval: s.interval, Ecosystems: ecosystems,
+	}, nil
 }
