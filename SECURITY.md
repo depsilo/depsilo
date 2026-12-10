@@ -56,6 +56,15 @@ The following are known limitations, not vulnerabilities:
   through `DEPSILO_BOOTSTRAP_TOKEN` is not printed and does not change, so it
   stays valid until setup is complete. Protect logs and instance state and
   complete setup promptly. There is no default `admin/admin` credential.
+- While a generated bootstrap token is in effect, a request from the server's
+  own machine completes setup without it: the TCP peer must be loopback with
+  no forwarding header, the `Host` a loopback address or `localhost`, and a
+  browser request same-origin, so other sites and DNS rebinding still need the
+  token. Any local account can therefore claim the initial administrator, and
+  so can a client that reaches Depsilo through a reverse proxy on the same
+  host that adds no forwarding header and sends a loopback `Host`; configure
+  such a proxy to add `X-Forwarded-For`, or preset `DEPSILO_BOOTSTRAP_TOKEN`.
+  See [the threat model](docs/threat-model.md), section 5.7.
 - Depsilo generates the initial administrator password in one case: an
   instance that has a `config.toml` and no administrator starts with
   `DEPSILO_ADMIN_USERNAME` set and `DEPSILO_ADMIN_PASSWORD` unset. That start
