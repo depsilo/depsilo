@@ -96,10 +96,12 @@ route_contracts=(
     'conda|/conda/pkgs/main' 'cran|/cran/' 'alpine|/alpine/'
     'helm|/helm' 'huggingface|/huggingface' 'docker|registry-mirrors'
 )
+# A fixture may build its client URLs in a shell helper its Dockerfile
+# sources, as the PyPI fixture's lib.sh does.
 for contract in "${route_contracts[@]}"; do
     ecosystem=${contract%%|*}
     route=${contract#*|}
-    grep -Fq "$route" "$ROOT/testground/docker-${ecosystem}/Dockerfile" \
+    grep -rFq --include=Dockerfile --include='*.sh' "$route" "$ROOT/testground/docker-${ecosystem}" \
         || fail "docker-${ecosystem} lost route contract: $route"
 done
 
