@@ -316,6 +316,22 @@ func TestLoadResolvesRelativePathsAgainstTheStateDirectory(t *testing.T) {
 		assertFilesystemPaths(t, cfg, want)
 	})
 
+	// Neither key file has a default, so its variable must work on its own.
+	t.Run("key files set only by DEPSILO_* variables", func(t *testing.T) {
+		t.Setenv("DEPSILO_CONFIG", configPath)
+		write("config_version = 1\n")
+		t.Setenv("DEPSILO_DISTRIBUTION_TRANSFER_SIGNING_KEY_FILE", filepath.Join("keys", "transfer.pem"))
+		t.Setenv("DEPSILO_COMPLIANCE_SIGNING_KEY_FILE", filepath.Join("keys", "sbom.pem"))
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		assertFilesystemPaths(t, cfg, map[string]string{
+			"distribution.transfer_signing_key_file": filepath.Join(stateDirectory, "keys", "transfer.pem"),
+			"compliance.signing_key_file":            filepath.Join(stateDirectory, "keys", "sbom.pem"),
+		})
+	})
+
 	t.Run("absolute values stay as written", func(t *testing.T) {
 		t.Setenv("DEPSILO_CONFIG", configPath)
 		elsewhere := t.TempDir()

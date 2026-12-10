@@ -79,6 +79,10 @@ func load(keyMode signingKeyLoadMode) (*Config, error) {
 		"egress.no_proxy",
 		"egress.private_ranges",
 		"egress.allow_fake_ip",
+		// These key files have no defaults either; without a binding a
+		// variable took effect only when config.toml already named the key.
+		"distribution.transfer_signing_key_file",
+		"compliance.signing_key_file",
 	} {
 		if err := v.BindEnv(key); err != nil {
 			return nil, fmt.Errorf("bind %s environment override: %w", key, err)
