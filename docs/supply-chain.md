@@ -13,7 +13,7 @@ persisted policy is applied.
 
 | Control | Default | Request behavior |
 | --- | --- | --- |
-| Known-malicious blocklist | On; `block`; sync every 6 hours | Refuses a matching imported advisory with `451 MALICIOUS_BLOCKED`. Requires a successful dataset sync first. |
+| Known-malicious blocklist | On; `block`; downloads each served ecosystem's data when it is first used, then checks hourly | Refuses a matching imported advisory with `451 MALICIOUS_BLOCKED`. An ecosystem blocks nothing until its data has arrived. |
 | Minimum release age | Off; all thresholds `0` | When enabled for a supported ecosystem, quarantines artifacts younger than its threshold. Default mode is `block`, with `fail_closed = true`. |
 | Freeze / golden snapshot | Off; no active snapshot | When activated, refuses artifact versions outside the snapshot with `451 SNAPSHOT_BLOCKED`. |
 | Tamper detection | On; alert-only | Records each artifact's first-seen SHA-256 and alerts once when a refill after eviction or purge brings different bytes; the new bytes are served. It is not a download-blocking gate. |
@@ -33,24 +33,119 @@ all-version advisories. Bounded ranges without an explicit version list are
 skipped; this is not a promise to enforce every OSV range or cover every
 ecosystem.
 
-A fresh instance has no malicious-package coverage until the first successful
-sync imports data. Each ecosystem synchronizes independently: when one
-ecosystem's archive cannot be downloaded or parsed, or would empty a
-populated ecosystem, that ecosystem retains its last good data and records
-the error, while every other ecosystem still refreshes. An empty local dataset
-blocks nothing; a failed sync does not shut down the proxy. Admin shows the
-last run in which every ecosystem refreshed, lists the failed ecosystems
-that kept their last good data separately from those that have never
-refreshed and so block nothing, and reports each ecosystem's own freshness in
-the capability summary. Inspect synchronization status in Admin before relying on
-coverage, and configure a reachable mirror or sync proxy where necessary.
+### How the data arrives
 
-PyPI legacy archives and RubyGems platform gems resolve identity through their
-registry indexes. When the dataset covers that ecosystem, an artifact whose
-identity cannot be proven is refused rather than guessed. Those upstreams
-must therefore serve the corresponding index metadata. PyPI reads the project
+Only the dataset ecosystems this instance serves synchronize: those with an
+active adapter, plus PyPI when extra indexes are configured. The set is fixed
+at startup. Each of them waits for its first use: the first artifact request
+that reaches the blocklist check, on any route including project and
+extra-index routes, or **Sync now** in Admin, activates it, and the activation
+persists. Nothing is downloaded for an ecosystem this instance never serves or
+never uses, and an isolated instance downloads nothing; its checks use the
+data as last synced.
+
+An activated ecosystem's first import streams only the `MAL-` members of OSV's
+`all.zip`. Range requests locate them through the archive's central directory,
+and they are applied in short transactions that also record where to resume,
+so a restart, the restart after setup, or an archive that changes mid-import
+continues from the last applied member instead of starting over. An archive
+that is not sorted by member name is streamed whole and its other members
+skipped. First-import sizes measured on 2026-12-10, probes and the first
+change check included:
+
+| Ecosystem | First import |
+| --- | --- |
+| npm | about 197 MB (its `MAL-` block is 196.6 MB of a 224 MB archive) |
+| PyPI | 12.2 MB |
+| RubyGems | 3.3 MB |
+| NuGet | 0.56 MB |
+| Cargo, Go, Maven, Composer | under 0.1 MB each |
+
+All eight therefore cost about 213 MB once, a Python-only instance about
+12 MB, and an unused ecosystem nothing.
+
+After its import, each activated ecosystem checks OSV's change feed
+(`modified_id.csv`) every `sync_interval` (default `1h`, minimum `15m`) with a
+conditional, ranged request. An unchanged feed answers `304` with no body; a
+changed one costs its newest lines and the advisory records that are newer
+than the stored versions. When many records changed at once, the archive's
+`MAL-` block is streamed again instead. Once a week the whole feed is read to
+reconcile deletions. In steady state all eight ecosystems together download
+about 2.5 MB a day, most of it npm's weekly feed read and its new records; a
+Python-only instance about 0.25 MB.
+
+An advisory version is applied only when it is newer than the stored one, so
+an older copy served by a cache never undoes a newer change, and a withdrawn
+advisory stops blocking at the next check. An advisory that left the dataset
+is deleted only after a complete, current feed omits it and its record
+answers `404`. One run deletes at most 100 advisories or 1% of the
+ecosystem's, whichever is larger; the rest are reported as held deletions
+until an administrator runs **Full check**, which also lifts the cap.
+
+No request waits for the sync. An ecosystem without imported data blocks
+nothing, so its first requests after activation are served unchecked until
+the import completes: seconds for most ecosystems, a few minutes for npm.
+Use **Sync now** to download ahead of use. A failed or stale sync neither adds
+nor removes rows: imported advisories keep blocking, and the other ecosystems
+keep synchronizing. A failed ecosystem is retried after 1, 5 and 15 minutes,
+then at the interval, and reports the kind of failure with a fix in Admin.
+
+### Source and proxy
+
+The source is `https://osv-vulnerabilities.storage.googleapis.com` unless
+`supply_chain.blocklist.mirror_url` names a copy with the same per-ecosystem
+layout: `{Ecosystem}/modified_id.csv`, `{Ecosystem}/{ID}.json` and
+`{Ecosystem}/all.zip`, where `{Ecosystem}` is OSV's directory name (`npm`,
+`PyPI`, `crates.io`, `RubyGems`, `Packagist`, `NuGet`, `Go`, `Maven`). A
+mirror without the change feed runs `archive_only`: each check sends a
+conditional `HEAD` for the archive and streams its `MAL-` block again when it
+changed, and advisories that disappear are never deleted. A mirror without
+the archive runs `records_only`: the import reads the feed and fetches every
+record. Credentials in `mirror_url` are never logged, stored or shown;
+plain `http` logs a warning at startup.
+
+The blocklist sync and the OSV vulnerability scanner each choose a proxy once
+at startup, in this order:
+
+1. their own key, `supply_chain.blocklist.proxy` or `security.proxy`;
+2. `[egress] upstream_proxy` (or `DEPSILO_EGRESS_UPSTREAM_PROXY`): its
+   `no_proxy` entries and loopback hosts stay direct, and that answer is
+   final;
+3. `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` from the environment, used only
+   for an `http` or `https` proxy URL (any other value is logged and ignored);
+4. a direct connection.
+
+The two proxy keys, `mirror_url`, `security.osv_api_url` and `sync_interval`
+are validated when the configuration loads, so a value such as
+`127.0.0.1:7890` stops startup with the key named and the `http://` form
+suggested. Both clients use the Upstream connection guard, with
+`allow_fake_ip` and `private_ranges`. A blocklist request waits at most two
+minutes for more data, and no request transfers more than one 8 MiB range of
+the archive, a 1 MiB range of the feed, or one record, so slow links and
+buffering proxies keep making progress. Where storage.googleapis.com is
+unreachable, as in mainland China, set `[egress] upstream_proxy` once, which
+carries Upstreams, the blocklist and the scanner, or point `mirror_url` at a
+reachable copy.
+
+### Unproven identities
+
+PyPI legacy archives and RubyGems gems resolve identity through their registry
+indexes while the dataset covers that ecosystem. Those upstreams should
+therefore serve the corresponding index metadata. PyPI reads the project
 index through its cache, so an archive that is already cached stays available
-while the upstream is unreachable.
+while the upstream is unreachable. When the index cannot prove an artifact's
+identity:
+
+- with a positive minimum release age for that ecosystem, the artifact is
+  refused with `451 QUARANTINED`;
+- otherwise it is checked under every reading of its filename (each hyphen
+  split whose version is valid, and a platform gem's base version). It is
+  refused only when a reading is a known-malicious version that no override
+  exempts (`451 MALICIOUS_BLOCKED`, or a warning in `warn` mode), or when
+  snapshot-only mode is active and no reading is in the snapshot
+  (`451 SNAPSHOT_BLOCKED`). Otherwise it is served.
+
+### Mode and overrides
 
 The blocklist has its own `block` / `warn` mode. `warn` serves matching requests
 and records `malware_warned`. In block mode, neither the release-age allow-list
@@ -189,7 +284,15 @@ alerts; integrity verification has no switch.
 These file settings load at startup and require a restart to change.
 
 Admin provides package rules, quarantine events and approvals, malware sync
-status and overrides, and snapshot lifecycle operations. Their durable state
+status and overrides, and snapshot lifecycle operations. The Malware
+blocklist view lists every dataset ecosystem with its state (not served,
+waiting, queued, downloading with its percent, current, failing, or isolated),
+advisories and entries, the time its data is current to, its last and next
+check, the bytes downloaded, held deletions, and for a failure a fix chosen by
+its kind, such as setting `[egress] upstream_proxy` when the source is
+unreachable. **Sync now** checks every served ecosystem, and **Download now**
+or **Retry now** one; **Full check** and applying held deletions ask for
+confirmation first. Their durable state
 is separate from the startup configuration; see [Admin authority](admin-control-plane.md#authority).
 Review the [threat model](threat-model.md) for accepted limits and
 [SIEM audit routing](siem-audit-routing.md) for forwarding decisions and alerts.

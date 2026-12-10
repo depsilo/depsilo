@@ -108,6 +108,26 @@ consequence.
   `rubygems` results carry `setup.note`, as does `nuget` for a plain-HTTP
   instance, and the `rubygems` `setup.shell` is the project-scope command
   `bundle config set --local ...`.
+- `GET /api/v1/admin/blocklist/status` reports the known-malicious sync per
+  dataset ecosystem: `ecosystems` is a list of objects with `state`,
+  `layout`, counts, data times, bytes, `progress` and the failure's
+  `error_kind`, and the top level carries `source`, `proxy`, `proxy_source`
+  and `sync_interval_seconds`. The run-level fields `last_sync_at`,
+  `last_success_at`, `last_error`, `duration_ms`, `per_ecosystem`,
+  `ecosystem_sync` and `next_sync_at`, and the earlier list of ecosystem
+  names, do not exist in 0.16.0. `POST /api/v1/admin/blocklist/sync` accepts
+  an optional `{ "ecosystem", "full" }` body and coalesces repeated requests
+  instead of answering `409 SYNC_RUNNING`; it answers `409 OFFLINE` in
+  isolated mode and `409 NOT_SERVED` for an ecosystem the instance does not
+  serve. Fields and codes are listed in the
+  [Admin control plane](admin-control-plane.md#known-malicious-blocklist).
+- A PyPI legacy archive or a RubyGems gem whose package index cannot prove its
+  identity is refused with `451 QUARANTINED` only while a positive minimum
+  release age covers the ecosystem, and that message names only the
+  release-age gate. Otherwise it is refused only with `MALICIOUS_BLOCKED` for a
+  known-malicious reading of its filename or `SNAPSHOT_BLOCKED` when
+  snapshot-only mode excludes every reading; the `451` body's `package` and
+  `version` then name that reading.
 - `GET /api/v1/integration-prompt` accepts in `url` only a bare `http` or
   `https` origin: a host, an optional port, and at most a trailing slash. A
   value with credentials, a path, a query, a fragment, whitespace, or control
@@ -264,6 +284,22 @@ consequence.
   lists take comma-separated values, and an environment list replaces the
   file list as a whole. Environment values pass the same validation as file
   values, so an invalid one fails startup.
+- `[egress] upstream_proxy` (and `DEPSILO_EGRESS_UPSTREAM_PROXY`) is also the
+  default proxy of the known-malicious blocklist sync and the OSV
+  vulnerability scanner when `supply_chain.blocklist.proxy` or
+  `security.proxy` is not set, chosen from their source URL as for an
+  Upstream, so `no_proxy` and loopback sources stay direct. When neither
+  their own key nor `upstream_proxy` is set, those two clients, and only
+  they, read `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`; an environment value
+  that is not an `http` or `https` proxy URL is logged and ignored.
+- `supply_chain.blocklist.sync_interval` is how often each activated
+  ecosystem checks its change feed; it defaults to `1h` and must be at least
+  `15m`. `supply_chain.blocklist.proxy` and `security.proxy` must be `http://`
+  or `https://` proxy URLs with a host and no path, query or fragment;
+  `supply_chain.blocklist.mirror_url` and `security.osv_api_url` must be
+  absolute `http` or `https` URLs with a host and no query or fragment. An
+  invalid value stops startup with the key named; a proxy written without a
+  scheme, such as `127.0.0.1:7890`, gets the `http://` form suggested.
 - `[egress] allow_fake_ip` is new and `true` unless the file or
   `DEPSILO_EGRESS_ALLOW_FAKE_IP` sets it to `false`; like the rest of
   `[egress]`, it is read at startup. Where no proxy carries a request
@@ -402,6 +438,13 @@ consequence.
   migrations it replaced, so an earlier release refuses it as written by a
   newer binary. Startup refuses a database that an earlier release created,
   with an error that asks to start from an empty state directory.
+- The baseline changed in place before 0.16.0, without a new number: it adds
+  the known-malicious sync tables `blocklist_feed` and `blocklist_advisory`,
+  drops `blocklist_sync_state`, and drops the `modified` and `imported_at`
+  columns of `malicious_package`. No release created a baseline database
+  before that change, but a database created by an unreleased build since
+  2026-12-08 records the same version and name without these tables; start
+  such an instance from an empty state directory.
 - Schema changes after the baseline are numbered, one-way migrations applied
   exactly once on top of it and recorded in `schema_migrations`. A database
   written by a newer binary is rejected at startup instead of being mutated by

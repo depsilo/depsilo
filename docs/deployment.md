@@ -643,9 +643,10 @@ every step on the server itself.
    ```
 
    For a container, run the same command on the Docker host; `127.0.0.1`
-   there reaches the published port. Allow the request up to a minute: while
-   the first blocklist sync is writing to the database, the answer can take
-   up to about 45 seconds.
+   there reaches the published port. The known-malicious blocklist downloads
+   nothing while setup is pending unless a package was already requested, so
+   the answer normally arrives within seconds; the command still allows a
+   minute.
 
    When the Docker host has no suitable `curl`, or the port is not published
    there, send the request from inside the container. The image has BusyBox
@@ -1627,10 +1628,14 @@ configured by name under that name, even when it resolves into a listed
 range. Like an Upstream's own proxy, the proxy then resolves and connects to
 every host that Upstream uses, so its egress rules become part of the
 boundary, and a plain-HTTP Upstream sends its requests, credentials included,
-through the proxy unencrypted. The OSV vulnerability scanner and the
-blocklist sync go through `upstream_proxy` too, unless `[security] proxy` or
-`[supply_chain.blocklist] proxy` sets a proxy of their own or `no_proxy`
-lists their host; the cascade relay keeps its own settings.
+through the proxy unencrypted. The known-malicious blocklist sync and the
+OSV vulnerability scanner go through `upstream_proxy` too, chosen from their
+source URL in the same way, unless `supply_chain.blocklist.proxy` or
+`security.proxy` sets a proxy of their own; `no_proxy` or a loopback source
+keeps them direct. Only while `upstream_proxy` is unset do these two clients
+read `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` (see
+[Supply-chain controls](supply-chain.md#source-and-proxy)). The cascade relay
+keeps its own settings.
 
 Depsilo never resolves the host names of a package Upstream that a proxy
 carries; the proxy does. `upstream_proxy` therefore also carries an Upstream
@@ -1785,6 +1790,13 @@ editing a file inside the state volume:
 | `DEPSILO_EGRESS_NO_PROXY` | `no_proxy` | Comma-separated list |
 | `DEPSILO_EGRESS_PRIVATE_RANGES` | `private_ranges` | Comma-separated list |
 | `DEPSILO_EGRESS_ALLOW_FAKE_IP` | `allow_fake_ip` | `true` or `false`; `true` when neither sets it |
+
+The standard `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` variables apply only
+to the known-malicious blocklist sync and the OSV vulnerability scanner, and
+only when neither their own `proxy` key nor `upstream_proxy` is set. Package
+Upstreams, extra indexes and Docker registries ignore them. Admin's Malware
+blocklist view and the startup log name the proxy each sync uses and where it
+came from.
 
 ```bash
 docker run -d \
@@ -2108,7 +2120,11 @@ Upstream.
 
 While the known-malicious dataset covers PyPI, a legacy archive such as a
 `.zip` sdist proves its identity from the cached project index, so it stays
-available after a restart without network.
+available after a restart without network. An archive whose index cannot be
+read at all is still served unless a reading of its filename is a
+known-malicious version or snapshot-only mode excludes every reading; only a
+positive PyPI minimum release age refuses it as unproven. RubyGems gems follow
+the same rule with the compact index.
 
 Docker clients that resolve a tag with `HEAD`, such as containerd, receive the
 cached manifest's digest while the registry or its token service is

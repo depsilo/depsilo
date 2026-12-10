@@ -88,16 +88,28 @@ Assumptions, all operator-controlled:
 
 ### 5.1 Installing known malware or typosquats
 
-The known-malicious dataset (OSV `MAL-*`, synced every 6 h) is consulted
-before everything else in the gate, for npm, PyPI, Cargo, RubyGems, Composer,
-NuGet, Go, and Maven. A match returns `451 MALICIOUS_BLOCKED`, fires the
-webhook and writes an audited event; the only exemption is a time-boxed,
-reasoned admin override. PyPI legacy archive formats and RubyGems platform
-artifacts resolve identity from registry metadata and are refused when the
-identity cannot be proven.
+The known-malicious dataset (OSV `MAL-*`) is consulted before everything else
+in the gate, for npm, PyPI, Cargo, RubyGems, Composer, NuGet, Go, and Maven. A
+match returns `451 MALICIOUS_BLOCKED`, fires the webhook and writes an audited
+event; the only exemption is a time-boxed, reasoned admin override. Each
+served ecosystem downloads its data on first use or on Admin **Sync now**,
+then checks OSV's change feed hourly. Advisory versions only move forward, a
+failed or stale sync never removes rows, and a deletion needs a complete
+feed, a `404` for the record and stays within a per-run cap. PyPI legacy
+archive formats and RubyGems gems resolve identity from registry metadata;
+when it cannot be proven, the artifact is refused if a reading of its
+filename is known-malicious, if snapshot-only mode excludes every reading, or
+if a minimum release age covers the ecosystem.
 
-**Residual:** the dataset is third-party and lagging by up to one sync
-interval; ecosystems outside the eight are not covered.
+**Residual:** the dataset is third-party; with the default `1h` interval and
+edge caching, data lags OSV by up to about two hours. An ecosystem's first
+requests after activation are served unchecked until its import completes
+(seconds for most ecosystems, minutes for npm), and an ecosystem whose source
+is unreachable, as storage.googleapis.com is from mainland China without a
+proxy or mirror, blocks nothing until a sync succeeds; Admin and the startup
+summary show both states. Without a release-age gate, an artifact whose index
+cannot prove its identity is served unless one reading of its filename is
+known-malicious. Ecosystems outside the eight are not covered.
 
 ### 5.2 Fresh-release attack (compromised release, then removal)
 
@@ -572,7 +584,8 @@ Fetch and idle timeouts bound upstream reads, artifacts stream instead of
 buffering, imports are size-capped (snapshot manifest 256 MiB, simple index
 16 MiB, index scan limits), byte ranges are validated, the cache enforces a
 quota with LRU cleanup, and background loops are bounded (SIEM batches,
-6-hour blocklist sync, 1 req/s OSV).
+hourly conditional blocklist checks with bounded range requests and a
+2-minute idle timeout, 1 req/s OSV).
 
 **Residual:** there is no in-product HTTP rate limiting. Exposed
 deployments must rate-limit at the reverse proxy. The deployment guide's

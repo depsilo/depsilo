@@ -388,9 +388,11 @@ Last-Modified supplies the approximate timestamp, and an artifact the index
 does not declare is refused. Neither seam exposes Helm in the Package Rule form
 or API.
 The known-malicious dataset covers RubyGems under the same compact-index
-identity: a gem whose identity cannot be resolved is refused while the dataset
-is enabled, and platform artifacts inherit the dataset row of their base
-version. Automatic vulnerability scans stay disabled for RubyGems; this is
+identity, and platform artifacts inherit the dataset row of their base
+version. Without a positive RubyGems release age, a gem whose identity cannot
+be resolved is checked under every reading of its filename and refused only
+when one is a known-malicious version or snapshot-only mode excludes every
+reading. Automatic vulnerability scans stay disabled for RubyGems; this is
 malware blocking, not CVE scanning.
 Docker is also outside the Package Rule seam; its registry/image/tag-or-digest
 identity remains owned by the separate OCI control plane. Docker's

@@ -16,6 +16,8 @@ role is `admin` and a token whose permission is `readwrite`.
 | Authentication sources, per-source OIDC group mapping and session lifetime | `config.toml` / environment | Restart-managed; System management can patch file-owned fields with local credential authority; client secret is write-only |
 | External login bindings, session revocation, local enabled state | Database | Checked on authenticated requests; provider group decisions refresh at login |
 | Minimum-release-age thresholds, blocklist/tamper settings | `config.toml` | Loaded at startup; restart to change |
+| Known-malicious dataset and its sync state (per-ecosystem activation, cursor, resume point and advisory ledger) | Database, written by the background sync | Every request reads the stored rows; Sync now and Full check only signal the sync |
+| Malware overrides | Database | Apply to the next request; expire after 24 hours |
 
 ## Upstream observations
 
@@ -296,6 +298,42 @@ same filters as the access-log list and exports at most 10,000 matching rows.
 
 Project package responses use `ecosystem`, `package_name`, `version`, `first_seen_at`,
 `last_seen_at`, and `download_count`. Project proxy URLs fall back to `/p/{slug}`.
+
+## Known-malicious blocklist
+
+`GET /api/v1/admin/blocklist/status` answers `{ "enabled": false }` while
+`[supply_chain.blocklist]` is disabled. Otherwise it reports `mode`, `offline`,
+the `source` without credentials or query, `proxy` (`scheme://host:port`) and
+`proxy_source` (`own`, `egress`, `environment` or `direct`; both absent when
+no sync runs), `running`, `sync_interval_seconds`, `entry_count`, and one
+`ecosystems` entry per dataset ecosystem. Each entry has a `state`
+(`not_served`, `waiting`, `importing`, `current`, `failing` or `offline`), the
+source `layout` (`full`, `archive_only` or `records_only`), `entries` and
+`advisories`, the times `activated_at`, `imported_at`, `data_as_of`,
+`checked_at`, `last_full_check_at` and `next_check_at` (each `null` until
+known), `last_error` with `error_kind` and `http_status` when one applies,
+`held_deletions`, `bytes_last_run` and `bytes_total`, and `progress`
+(`phase` `archive`, `records` or `feed`, with `done` and `total`, `0` when
+unknown) while work is in flight. A `waiting` entry with `activated_at` set is
+queued; one without it waits for its first use. `error_kind` uses the
+Upstream failure codes (`egress_fake_ip`, `egress_shared_address`,
+`egress_reserved`, `egress_private`, `egress_proxy`, `dns`, `timeout`, `tls`,
+`connection_refused`, `http_status`, `network`) plus `missing_layout`,
+`invalid_data` and `store`.
+
+`POST /api/v1/admin/blocklist/sync` takes an optional body
+`{ "ecosystem": "npm", "full": true }`. It activates the named ecosystem, or
+every served one without `ecosystem`, and asks for a check now; `full` also
+reads the whole change feed and applies deletions beyond the per-run cap. It
+answers `202` with `{ "status": "sync started" }` and the sync runs in the
+background; repeated requests coalesce, so a request while a sync runs is
+accepted too. It refuses an isolated instance with `409 OFFLINE`, a disabled
+blocklist with `409 BLOCKLIST_DISABLED`, an ecosystem this instance does not
+serve (or an instance that serves none) with `409 NOT_SERVED`, a name outside
+the dataset with `400 UNKNOWN_ECOSYSTEM`, and a request during shutdown with
+`503 SERVER_SHUTTING_DOWN`. The Malware blocklist view of Quarantine & Blocking
+shows the status and offers Sync now, per-ecosystem Download now or Retry now,
+and Full check behind a confirmation.
 
 ## Package policy test
 
