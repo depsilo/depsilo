@@ -18,7 +18,7 @@ says otherwise.
 | Install a Node project whose lockfile was created against another registry | [Node lockfiles](package-rules.md#node-lockfiles) |
 | Choose supply-chain controls | [Policy overview](supply-chain.md) · [Package rules and ecosystem coverage](package-rules.md) |
 | Connect a login provider or directory | [OIDC](oidc.md) · [LDAP / LDAPS](ldap.md) |
-| Connect ccache or sccache | [Compiler cache](compile-cache.md) (in Chinese) |
+| Connect ccache or sccache | [Compiler cache](compile-cache.md) |
 | Connect coding agents or MCP clients | [AI coding agents](deployment.md#ai-coding-agents) |
 | Share cached downloads between instances | [Cascade](cascade.md) |
 | Deliver Python dependencies into an isolated network | [Dependency sets](distribution.md) · [Isolated mode](distribution.md#isolated-mode) |

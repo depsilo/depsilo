@@ -143,7 +143,7 @@ it, and put `depsilo` on your `PATH`.
   directories, with local accounts still available.
 - **Extend it later.** Chain instances so one fills its cache through another
   ([cascade](docs/cascade.md)), or share compiler output between build machines
-  ([ccache and sccache](docs/compile-cache.md), in Chinese).
+  ([ccache and sccache](docs/compile-cache.md)).
 
 Depsilo runs as a single binary or Docker container, backed by SQLite. It is
 MIT-licensed and free without limits: there are no paid features, license keys
@@ -188,7 +188,7 @@ transfer keys that sign and verify bundles.
 | Linux and Kubernetes | APT, Alpine apk, Helm |
 | Data and models | Conda, R / CRAN, Hugging Face |
 | Container images | Docker / OCI pulls, including containerd and Podman |
-| Compiler caches | ccache and sccache; [separate setup](docs/compile-cache.md) (in Chinese) |
+| Compiler caches | ccache and sccache; [separate setup](docs/compile-cache.md) |
 
 Docker and Hugging Face need [additional setup](docs/deployment.md#optional-ecosystems).
 A Node project whose lockfile was created against another registry needs a
@@ -231,7 +231,7 @@ directory. Run `depsilo backup` before an upgrade.
 | Configure package policies | [Supply-chain controls](docs/supply-chain.md) · [Package rules](docs/package-rules.md) |
 | Deliver dependencies into an isolated network | [Dependency sets](docs/distribution.md) · [Isolated mode](docs/distribution.md#isolated-mode) |
 | Connect an identity provider or directory | [OIDC](docs/oidc.md) · [LDAP / LDAPS](docs/ldap.md) |
-| Connect build machines or coding agents | [Compiler cache](docs/compile-cache.md) (in Chinese) · [AI agents / MCP](docs/deployment.md#ai-coding-agents) |
+| Connect build machines or coding agents | [Compiler cache](docs/compile-cache.md) · [AI agents / MCP](docs/deployment.md#ai-coding-agents) |
 | Share caches between independent instances | [Cascade](docs/cascade.md) |
 | Secure an instance or verify a release | [Security](SECURITY.md) · [Release verification](docs/release-verification.md) |
 
