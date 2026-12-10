@@ -490,6 +490,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   IPv4 address or an IPv6 /64) now tracks at most 32 usernames at a time,
   and a full table drops its oldest tuple that is not blocked; a blocked
   tuple is still never dropped.
+- The container image runs on Alpine 3.23.8 (was 3.23.5) and is built from
+  Node.js 22.23.5 and a rebuilt Go 1.27.4 image. `golang.org/x/net` 0.62.0 fixes
+  GO-2026-6866 and GO-2026-6860; Depsilo does not call the affected code, but
+  image and binary scanners reported the module version.
 
 ### Removed
 - The Admin License page and the `/api/v1/admin/license/*` routes, the
