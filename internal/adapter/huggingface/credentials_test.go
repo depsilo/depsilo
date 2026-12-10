@@ -80,6 +80,14 @@ func newCredentialFixture(t *testing.T, mirrorURL, officialURL string, scope ...
 	if err := db.AutoMigrate(database); err != nil {
 		t.Fatal(err)
 	}
+	// Close the database before its temporary directory is removed: an open
+	// connection can still create journal files there while the directory is
+	// being deleted, which fails the cleanup.
+	sqlDB, err := database.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	storage, err := cache.NewLocalStorage(filepath.Join(t.TempDir(), "cache"))
 	if err != nil {
 		t.Fatal(err)
