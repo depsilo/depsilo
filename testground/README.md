@@ -33,9 +33,9 @@ The full real-client run happens only in the scheduled or manual GitHub
 Actions workflow, not in ordinary push and pull-request checks; the same
 `make test-e2e` reproduces it locally.
 
-## 只运行一个生态
+## Run one ecosystem
 
-迭代某个适配器时，优先运行对应目标：
+While working on one adapter, run its own target first:
 
 ```bash
 make test-docker-pypi
@@ -43,7 +43,7 @@ make test-docker-npm
 make test-docker-apt
 ```
 
-所有普通夹具都使用同一规则：
+Every ordinary fixture follows the same pattern:
 
 ```bash
 docker build \
@@ -52,70 +52,82 @@ docker build \
   testground/docker-<ecosystem>
 ```
 
-可通过 `DEPSILO_URL` 和 `DOCKER_HOST_ALIAS` 覆盖默认地址。
+`DEPSILO_URL` and `DOCKER_HOST_ALIAS` override the default address.
 
-## npm 夹具：npm、pnpm、Yarn 与 Bun
+## The npm fixture: npm, pnpm, Yarn and Bun
 
-`make test-docker-npm` 在同一个镜像内依次运行五个真实客户端：Node 镜像自带的
-npm，以及经 Depsilo 的 npm 路由安装的 pnpm 12、Yarn 1、Yarn 4 和 Bun。精确版本
-固定在 `docker-npm/Dockerfile` 中。安装这些客户端本身也覆盖了 scope 包和按平台
-选择的可选依赖。
+`make test-docker-npm` runs five real clients in one image, one after
+another: the npm that ships with the Node image, and pnpm 12, Yarn 1, Yarn 4
+and Bun, installed through Depsilo's npm route. The exact versions are pinned
+in `docker-npm/Dockerfile`. Installing those clients itself covers scoped
+packages and platform-specific optional dependencies.
 
-| 客户端 | 读取的设置 | 全新安装 | 按锁文件安装 |
+| Client | Setting it reads | Fresh install | Install from the lockfile |
 | --- | --- | --- | --- |
-| npm | `.npmrc` 的 `registry=` | `npm install` | `npm ci` |
-| pnpm 12 | `.npmrc` 的 `registry=` | `pnpm add` | `pnpm install --frozen-lockfile`，并在 `pnpm-workspace.yaml` 设置 `trustLockfile: true` |
-| Yarn 1 | `.yarnrc` 的 `registry` | `yarn add` | `yarn install --frozen-lockfile` |
-| Yarn 4 | `.yarnrc.yml` 的 `npmRegistryServer`，以及只写主机名、不带端口的 `unsafeHttpWhitelist` | `yarn add` | `yarn install --immutable` |
-| Bun | `bunfig.toml` 的 `[install] registry` | `bun add` | `bun install --frozen-lockfile` |
+| npm | `registry=` in `.npmrc` | `npm install` | `npm ci` |
+| pnpm 12 | `registry=` in `.npmrc` | `pnpm add` | `pnpm install --frozen-lockfile`, with `trustLockfile: true` in `pnpm-workspace.yaml` |
+| Yarn 1 | `registry` in `.yarnrc` | `yarn add` | `yarn install --frozen-lockfile` |
+| Yarn 4 | `npmRegistryServer` in `.yarnrc.yml`, plus `unsafeHttpWhitelist` with the host name only, without the port | `yarn add` | `yarn install --immutable` |
+| Bun | `[install] registry` in `bunfig.toml` | `bun add` | `bun install --frozen-lockfile` |
 
-每一步都从空的客户端缓存开始，按锁文件安装使用的是同一客户端全新安装时写出的
-锁文件。全新安装后会检查锁文件记录的是 Depsilo 签发的制品地址：设置没有生效的
-客户端会直接从公共源安装而不报错，只有锁文件能看出来。pnpm 11 及以上需要
-`trustLockfile`，因为 Depsilo 每次返回的元数据都带新的签名地址，否则安装以
-`ERR_PNPM_TARBALL_URL_MISMATCH` 失败。
+Every step starts from an empty client cache, and the install from the
+lockfile uses the lockfile the same client wrote during its fresh install.
+After the fresh install, the test checks that the lockfile records artifact
+URLs that Depsilo signed: a client whose setting did not take effect installs
+from the public registry without any error, and only its lockfile shows it.
+pnpm 11 and later need `trustLockfile`, because every metadata response from
+Depsilo carries newly signed URLs; without it the install fails with
+`ERR_PNPM_TARBALL_URL_MISMATCH`.
 
-npm 还覆盖已有锁文件的项目：`docker-npm/existing-lockfile/` 的
-`package-lock.json` 记录的是 `https://registry.npmjs.org` 的地址。对它运行
-`npm ci` 必须失败，直接请求 npm 报错的那个制品路径必须得到 404 和错误码
-`NPM_UNSIGNED_TARBALL`；用
-`npm install --package-lock-only --omit-lockfile-registry-resolved` 重写锁文件
-之后，`npm ci` 必须成功。
+npm also covers a project with an existing lockfile:
+`docker-npm/existing-lockfile/package-lock.json` records
+`https://registry.npmjs.org` URLs. `npm ci` on it must fail, a direct request
+for the artifact path npm reports must get 404 with the code
+`NPM_UNSIGNED_TARBALL`, and after the lockfile is rewritten with
+`npm install --package-lock-only --omit-lockfile-registry-resolved`,
+`npm ci` must succeed.
 
-每一步成功时输出一行，写明客户端、版本和验证的内容；检查失败时输出以
-`FAILED:` 开头的一行。
+Each successful step prints one line naming the client, its version and what
+was checked; a failed check prints a line starting with `FAILED:`.
 
-## Docker Registry（单独启用）
+## The Docker registry (run separately)
 
-Docker Registry 验证需要在容器中执行真实 `docker pull`，因此使用
-Docker-in-Docker 和 `--privileged`，不会包含在默认的 14 生态测试中：
+The Docker registry check runs a real `docker pull` inside a container, so it
+uses Docker-in-Docker with `--privileged` and is not part of the 14-ecosystem
+run:
 
 ```bash
 make test-docker-docker
 ```
 
-此目标使用两个独立、空镜像缓存的 dind 客户端拉取无前缀的 Docker Hub
-镜像，并检查 Depsilo 的请求数及第二个客户端的缓存命中数；镜像客户端回退到
-Docker Hub 而未访问 Depsilo 时测试失败。需要本机有 `jq`、`curl` 和特权
-Docker 支持。如果 DNS 把 Docker Hub 解析到 fake-IP 以外的保留或私网地址，
-Depsilo 的出站安全检查会拒绝该请求，Docker 可能回退直连；应使用公网 DNS，
-不要关闭出站检查。本机代理软件开启 TUN/fake-IP（应答落在 `198.18.0.0/15`，
-开启 IPv6 fake-IP 时还有 `2001:2::/48`）时，测试服务按 `[egress] allow_fake_ip`
-的默认行为自己连接这些 fake-IP 地址，由代理软件的 TUN 接管。没有打开 TUN 模式时，
-可以在 `make` 的环境里把 `DEPSILO_EGRESS_UPSTREAM_PROXY` 设为代理软件的
-HTTP 端口，例如
-`DEPSILO_EGRESS_UPSTREAM_PROXY=http://127.0.0.1:7890 make test-docker-docker`：
-测试服务读取仓库里的 `config.example.toml`，并从这个环境取得该变量，未单独
-配置 proxy 的 registry 随即让公网和 fake-IP 应答的主机经这个代理出站
-（解析到私网地址的主机仍直连），fake-IP 域名交给代理解析。
-IPv6 fake-IP 地址段若是 `fdfe:dcba:9876::/48`、`fd00:6152::/32`、`fc00::/18`
-这类唯一本地地址段，开着 TUN 或经代理都会被拒绝：把代理软件的 IPv6 fake-IP
-地址段改为 `2001:2::/48`，或关闭 IPv6 fake-IP。
+The target pulls an unprefixed Docker Hub image with two independent dind
+clients whose image caches start empty, and checks Depsilo's request count and
+the second client's cache hits; the test fails when an image client falls back
+to Docker Hub without reaching Depsilo. It needs `jq`, `curl` and privileged
+Docker on the machine. When DNS resolves Docker Hub to a reserved or private
+address other than a fake-IP one, Depsilo's egress check refuses the request
+and Docker may fall back to a direct connection: use public DNS rather than
+turning the egress check off. When local proxy software runs in TUN/fake-IP
+mode (answers in `198.18.0.0/15`, and `2001:2::/48` with IPv6 fake-IP), the
+test service connects to those fake-IP addresses itself, as
+`[egress] allow_fake_ip` does by default, and the proxy software's TUN takes
+the connections over. Without TUN mode, set `DEPSILO_EGRESS_UPSTREAM_PROXY`
+in `make`'s environment to the proxy software's HTTP port, for example
+`DEPSILO_EGRESS_UPSTREAM_PROXY=http://127.0.0.1:7890 make test-docker-docker`:
+the test service reads the repository's `config.example.toml` and takes the
+variable from that environment, so a registry without its own proxy sends
+hosts with public and fake-IP answers through that proxy (hosts that resolve
+to private addresses are still dialed directly), and the proxy resolves
+fake-IP names. An IPv6 fake-IP range in unique-local space, such as
+`fdfe:dcba:9876::/48`, `fd00:6152::/32` or `fc00::/18`, is refused with TUN
+and through the proxy alike: change the proxy software's IPv6 fake-IP range to
+`2001:2::/48`, or turn IPv6 fake-IP off.
 
-## 编译缓存夹具
+## The compiler-cache fixture
 
-`compiler-cache/hello.c` 由独立的 ccache/sccache 兼容性测试使用。该测试需要
-已运行的服务、构建凭据以及本机安装的官方客户端：
+`compiler-cache/hello.c` is used by the separate ccache and sccache
+compatibility test. That test needs a running service, a build credential and
+the official clients installed on the machine:
 
 ```bash
 COMPILER_CACHE_ENDPOINT=http://localhost:23333/ccache/v1/example \
@@ -123,37 +135,44 @@ COMPILER_CACHE_TOKEN='<read-write token>' \
 make test-compiler-cache
 ```
 
-## 清理
+## Clean up
 
 ```bash
 make stop
 make test-clean
 ```
 
-`test-clean` 删除测试镜像和其他端到端测试产物，不会删除项目源文件。
+`test-clean` removes the test images and other end-to-end test artifacts; it
+never deletes project source files.
 
-## 第三方身份提供方联调
+## Third-party identity providers
 
-[oidc-casdoor](oidc-casdoor/README.md) 是独立、按需启动的 Casdoor 测试环境，
-使用本机 Docker、固定镜像和仓库外的私有状态。它不随包管理器测试启动，也
-不修改已有 Depsilo 服务。真实浏览器探针验证提供方的授权码/PKCE 和组信息，
-不表示 Depsilo 已支持第三方登录。启停及测试命令见该目录说明。
+[oidc-casdoor](oidc-casdoor/README.md) is a separate Casdoor test environment
+that starts on demand. It uses the local Docker, pinned images and private
+state outside the repository. It does not start with the package-manager
+tests and does not change an existing Depsilo service. Its real-browser probe
+verifies the provider's authorization code with PKCE and its group claims.
+That directory's README lists the commands to start, stop and test it.
 
-## 新增夹具
+## Add a fixture
 
-1. 新建 `testground/docker-<ecosystem>/Dockerfile`。
-2. 只声明 `ARG DEPSILO_URL`，并由它派生该生态的代理路由。
-3. 使用真实客户端执行一个小而稳定的安装或下载。
-4. 将生态名加入 Makefile 的 `TEST_DOCKER_ALL_ECOS`。
-5. 先运行单生态目标，再运行 `make test-e2e`。
+1. Create `testground/docker-<ecosystem>/Dockerfile`.
+2. Declare only `ARG DEPSILO_URL`, and derive the ecosystem's proxy route from
+   it.
+3. Run a small, stable install or download with the real client.
+4. Add the ecosystem's name to `TEST_DOCKER_ALL_ECOS` in the Makefile.
+5. Run the single-ecosystem target first, then `make test-e2e`.
 
-## npm / Python 安装基准
+## npm and Python install benchmark
 
-`scripts/benchmark-install.sh` 默认使用 `testground/benchmark/` 的固定输入：
-npm 的 lodash 4.17.21 锁文件，以及 Python requests 2.32.3 与四个固定依赖的
-纯 Python wheel SHA-256。样例只用于建立可复现的小规模对照，不代表真实项目。
+`scripts/benchmark-install.sh` uses the pinned inputs in
+`testground/benchmark/` by default: an npm lockfile for lodash 4.17.21, and
+the pure-Python wheel SHA-256 digests of Python requests 2.32.3 with its four
+pinned dependencies. The samples give a reproducible small-scale comparison;
+they do not stand for a real project.
 
-先在独立实例上运行一次功能检查，再在空闲环境至少运行五轮：
+Run one functional check on a separate instance first, then at least five
+rounds on an idle machine:
 
 ```bash
 bash scripts/benchmark-install.sh --ecosystem npm --runs 5 \
@@ -162,33 +181,45 @@ bash scripts/benchmark-install.sh --ecosystem pypi --runs 5 \
   --depsilo-url https://depsilo.example --out pypi-benchmark.json
 ```
 
-`--input-dir DIR` 可替换固定输入；npm 目录需要 `package.json` 和版本 3 的
-`package-lock.json`，Python 目录需要每行包含精确版本和 SHA-256 的
-`requirements.txt`。不支持 URL 依赖、额外索引、workspace 或本地链接。
-Python 使用 `--require-hashes --only-binary=:all:`，不接受源码构建。
+`--input-dir DIR` replaces the pinned inputs. An npm directory needs a
+`package.json` and a version 3 `package-lock.json`; a Python directory needs a
+`requirements.txt` whose every line carries an exact version and a SHA-256.
+URL dependencies, extra indexes, workspaces and local links are not
+supported. Python runs with `--require-hashes --only-binary=:all:` and accepts
+no source builds.
 
-npm 锁文件可用以下命令生成，保留精确版本和完整性哈希：
+This command generates an npm lockfile that keeps exact versions and
+integrity hashes:
 
 ```bash
 npm install --package-lock-only --ignore-scripts --no-audit --no-fund \
   --omit-lockfile-registry-resolved
 ```
 
-生成的锁文件省略 `resolved` 地址。npm 随后向所选 registry 查询下载地址，以取得 Depsilo
-签名制品 URL；带固定未签名地址的旧锁文件会被拒绝。
-这一行为见 [npm 配置说明](https://docs.npmjs.com/cli/v10/using-npm/config/#omit-lockfile-registry-resolved)。
+The lockfile it writes leaves out the `resolved` URLs. npm then asks the
+selected registry for the download URLs and so gets Depsilo's signed artifact
+URLs; an older lockfile with fixed unsigned URLs is refused. The
+[npm configuration reference](https://docs.npmjs.com/cli/v10/using-npm/config/#omit-lockfile-registry-resolved)
+describes this behaviour.
 
-`--client-image IMAGE` 可选择客户端镜像。脚本优先使用本地镜像，不存在时拉取，
-随后所有容器使用同一个不可变仓库摘要（本地构建镜像则使用镜像 ID）；报告保存镜像标识和客户端版本。每次安装
-都使用新容器及新安装目录，热客户端场景只复用包管理器下载缓存。镜像预检、
-就绪探测和预热不计入耗时，容器启动及安装计入耗时。报告旁保留输入副本、
-SHA-256、每个样本的命令输出和耗时中位数、最小值、最大值。
+`--client-image IMAGE` selects the client image. The script uses a local image
+first and pulls it when it is missing; every container then uses the same
+immutable repository digest (or, for a locally built image, its image ID), and
+the report records the image identity and the client version. Each install
+uses a new container and a new install directory; the warm-client scenario
+reuses only the package manager's download cache. Image checks, readiness
+probes and warm-up are not timed; container start and installation are. The
+report keeps a copy of the inputs, their SHA-256, each sample's command output,
+and the median, minimum and maximum time.
 
-本地 HTTP 必须显式使用 `--allow-local-http`；地址要能从 Docker 容器访问。
-服务端缓存由操作者管理，脚本不清空它，也不推断预热后一定命中。所有代理场景
-均标记 `server_cache_state: uncontrolled`，`measurement_ready: false` 表示
-执行完成尚不能满足四周计划 T04 的全部测量条件。正式结果还需记录服务端版本、
-隔离与缓存重置步骤、实际命中和上游读取字节；一次 smoke 不输出提速比例。
+Local HTTP needs `--allow-local-http`, and the address must be reachable from
+Docker containers. The operator manages the server cache: the script never
+clears it and never assumes that a warm-up makes later requests hit. Every
+proxied scenario is marked `server_cache_state: uncontrolled`, and
+`measurement_ready: false` says that a completed run does not yet meet every
+measurement condition. A formal result also needs the server version, the
+isolation and cache-reset steps, the actual hits and the bytes read from
+Upstreams; a single smoke run never reports a speedup.
 
 ### Controlled cache and cascade evidence
 
@@ -240,24 +271,29 @@ provenance and tamper checks remain enabled. Read the [metric scope](../docs/cas
 before interpreting results. The local integration suite separately verifies
 concurrent fills and explicit fallback behavior without public-network variance.
 
-### PyTorch 与 vLLM 固定场景
+### Pinned PyTorch and vLLM scenarios
 
-目前准备了三个历史发布版的固定安装输入，不代表推荐生产使用这些版本：
+Three pinned install inputs of historical releases are prepared; they are not
+recommendations of these versions for production:
 
-| 输入目录 | 固定根依赖 | 来源 | 平台 |
+| Input directory | Pinned root | Source | Platform |
 | --- | --- | --- | --- |
-| `benchmark/pytorch-cpu` | `torch==2.8.0+cpu`，共 9 个固定依赖 | PyTorch CPU 专用索引 | Linux amd64 / Python 3.11 |
-| `benchmark/pytorch-cu128` | `torch==2.8.0+cu128`，共 25 个固定依赖 | PyTorch CUDA 12.8 专用索引 | Linux amd64 / Python 3.11 |
-| `benchmark/vllm-pypi` | `vllm==0.10.2`，共 156 个固定依赖，含 torch 2.8.0 | PyPI | Linux amd64 / Python 3.11 |
+| `benchmark/pytorch-cpu` | `torch==2.8.0+cpu`, 9 pinned dependencies in all | PyTorch CPU index | Linux amd64 / Python 3.11 |
+| `benchmark/pytorch-cu128` | `torch==2.8.0+cu128`, 25 pinned dependencies in all | PyTorch CUDA 12.8 index | Linux amd64 / Python 3.11 |
+| `benchmark/vllm-pypi` | `vllm==0.10.2`, 156 pinned dependencies including torch 2.8.0 | PyPI | Linux amd64 / Python 3.11 |
 
-`requirements.in` 保存根依赖，`requirements.txt` 保存完整版本与哈希，
-`profile.json` 保存解析目标、索引和生成命令。解析使用 uv 0.12.18；uv 多行
-requirements 的续行合并为一行。vLLM 哈希进一步筛选为记录的 Python 3.11
-Linux x86_64 客户端兼容 wheel，并核对每个哈希存在于原始解析锁文件。
-只准备锁文件并不证明所有依赖能经 Depsilo 安装。
+`requirements.in` holds the root dependencies, `requirements.txt` the
+complete versions and hashes, and `profile.json` the resolution target, the
+index and the command that generated them. Resolution used uv 0.12.18; uv's
+multi-line requirement continuations are joined into one line. The vLLM
+hashes are narrowed to the wheels a recorded Python 3.11 Linux x86_64 client
+can use, and every hash is checked against the original resolved lockfile. A
+prepared lockfile alone does not prove that every dependency installs through
+Depsilo.
 
 ```bash
-# 首先运行一次功能检查；正式对照改成 --runs 5，使用空闲原生 amd64 主机。
+# Run one functional check first; for a formal comparison use --runs 5 on an
+# idle native amd64 host.
 bash scripts/benchmark-install.sh --ecosystem pypi --pytorch-channel cpu \
   --runs 1 --depsilo-url https://depsilo.example --out pytorch-cpu.json
 bash scripts/benchmark-install.sh --ecosystem pypi --pytorch-channel cu128 \
@@ -267,46 +303,68 @@ bash scripts/benchmark-install.sh --ecosystem pypi \
   --runs 1 --depsilo-url https://depsilo.example --out vllm.json
 ```
 
-PyTorch 直连使用 `https://download.pytorch.org/whl/<channel>/`，代理使用
-`/pypi-torch/<channel>/simple/` 的默认预设。服务器若关闭或改名此预设，需要
-恢复相应测试配置；脚本不自动编辑实例。vLLM 此场景使用 PyPI 发布包，
-不包含 nightly、自定义 CUDA wheel、源码构建或模型权重下载。
+The direct PyTorch baseline uses `https://download.pytorch.org/whl/<channel>/`,
+and the proxied runs the default preset `/pypi-torch/<channel>/simple/`. If
+the server turns that preset off or renames it, restore the matching test
+configuration; the script never edits the instance. The vLLM scenario uses the
+releases on PyPI, with no nightly builds, custom CUDA wheels, source builds or
+model weight downloads.
 
-`--platform` 明确选择 Docker 容器架构；镜像检查也按该平台执行，需要支持
-`docker image inspect --platform` 的 Docker 版本。脚本检查锁定 profile 与
-所选平台、渠道及实际 Python 版本是否一致。ARM 主机上的 amd64 模拟运行
-只能用于兼容性检查，不作为原生部署的性能证据。CUDA 包的安装检查也不证明
-GPU 可运行；推理验收另需匹配驱动、硬件及独立模型场景。
+`--platform` selects the Docker container architecture explicitly; the image
+check uses that platform too, which needs a Docker version that supports
+`docker image inspect --platform`. The script checks that the pinned profile
+matches the selected platform, channel and actual Python version. An amd64
+run emulated on an ARM host is a compatibility check only, not performance
+evidence for a native deployment. Installing the CUDA packages does not prove
+that a GPU can run them either; an inference acceptance needs a matching
+driver, hardware and a separate model scenario.
 
-PyTorch 的渠道和历史版本见 [官方安装说明](https://pytorch.org/get-started/previous-versions/)，
-vLLM 的环境要求见 [0.10.2 安装说明](https://docs.vllm.ai/en/v0.10.2/getting_started/installation/gpu.html)。
+See PyTorch's [installation notes for earlier versions](https://pytorch.org/get-started/previous-versions/)
+for its channels and historical releases, and the
+[vLLM 0.10.2 installation guide](https://docs.vllm.ai/en/v0.10.2/getting_started/installation/gpu.html)
+for vLLM's requirements.
 
-大制品功能检查默认给 pip 设置 `--timeout 600`（socket 等待时间，不是整个
-安装的截止时间），以覆盖慢速下载及同一制品正在被另一请求填充缓存时的等待。
-可用 `--pip-timeout SECONDS` 调整，范围 1–3600；报告记录实际设置。正式对照
-各场景须使用相同超时，串行执行并单独保存错误和重试，不能把增加超时视为提速。
+The functional check for large artifacts gives pip `--timeout 600` by default
+(the socket wait, not a deadline for the whole install), to cover slow
+downloads and waiting while another request is filling the cache with the same
+artifact. `--pip-timeout SECONDS` changes it, from 1 to 3600; the report
+records the value used. A formal comparison uses the same timeout for every
+scenario, runs them one after another and keeps errors and retries
+separately; a longer timeout is never a speedup.
 
-服务端的 PyPI 与 PyTorch 文件下载使用 3 分钟无读取进展超时，不受缓存层默认
-10 分钟总时限限制；持续传输的大 wheel 可以超过 10 分钟。索引请求仍使用原有
-总时限，连接与响应头等待仍由上游传输层限制。中断或长度不符的文件不会提交缓存。
+The server downloads PyPI and PyTorch files with a 3-minute timeout for no
+read progress, not the cache layer's default 10-minute total limit, so a large
+wheel that keeps transferring may take longer than 10 minutes. Index requests
+keep the total limit, and the Upstream transport still bounds connecting and
+waiting for response headers. An interrupted file, or one with the wrong
+length, is never committed to the cache.
 
-PyPI 与 PyTorch 文件流中途读取失败时，若初始响应提供已知长度、强 ETag 和
-identity 编码，服务端可向同一来源最多续传两次，退避分别为 100、200 ms。
-续传使用 `Range` 与 `If-Range`，仅接受最终 URL、ETag、Content-Range 及剩余
-长度全部一致的 206 响应。没有强校验器、对象变化、忽略 Range 或返回编码内容时
-中止传输，不把重试响应追加到已有字节之后；失败内容不能提交缓存。续传的实际
-读取仍计入回源流量。这只覆盖同一对象的中途断流，不代表已支持停滞恢复、持续
-慢速切源或跨来源续传。正常慢速传输仍遵循上面的无读取进展超时。
+When a PyPI or PyTorch file stream fails to read in the middle and the first
+response gave a known length, a strong ETag and identity encoding, the server
+resumes from the same source at most twice, backing off 100 and then 200 ms.
+A resume uses `Range` with `If-Range` and accepts only a 206 whose final URL,
+ETag, Content-Range and remaining length all match. Without a strong
+validator, when the object changed, when the range is ignored or when the
+answer is encoded, the transfer stops instead of appending the retried
+response to the bytes already received, and the failed content is never
+cached. Resumed reads still count as Upstream traffic. This covers a stream
+of the same object breaking off; it does not recover a stalled transfer,
+switch sources for a persistently slow one or resume across sources. A
+normal slow transfer still follows the no-progress timeout above.
 
-大依赖集的安装功能检查可分为缓存准备和安装两个阶段。先在服务实际运行的网络中，
-对同一 wheel 比较候选上游的持续传输速度，再为隔离实例选定一个上游；不要只凭
-索引延迟或很小的 Range 响应选源。用最多 4 个客户端分别下载不重叠的固定依赖批次，
-全部经过 Depsilo，并保留 `--require-hashes --only-binary=:all: --no-deps`。
-ARM 主机可用原生 pip 的 `download` 加目标 Python、ABI 和完整兼容平台标签准备
-x86_64 wheel；随后仍需用两个独立的 x86_64 客户端执行完整安装。每个阶段分别记录
-耗时、退出状态、制品命中及实际上游流量。此流程只能算显式预热缓存后的功能检查，
-不能替代上面的冷安装对照或 GPU 推理检查。
-
+A functional install check of a large dependency set can be split into
+preparing the cache and installing. First, on the network where the service
+really runs, compare the sustained transfer speed of the candidate Upstreams
+for the same wheel, then choose one Upstream for the isolated instance; do not
+choose by index latency or a very small Range response alone. Use at most four
+clients, each downloading a separate batch of the pinned dependencies, all
+through Depsilo, keeping `--require-hashes --only-binary=:all: --no-deps`. An
+ARM host can prepare x86_64 wheels with native pip's `download` and the target
+Python, ABI and complete compatible platform tags; two independent x86_64
+clients then still run the complete install. Record the time, exit status,
+artifact hits and actual Upstream traffic of each stage. This procedure is a
+functional check after an explicit cache warm-up only; it does not replace the
+cold-install comparison above or a GPU inference check.
 
 ### LDAP directory authentication
 

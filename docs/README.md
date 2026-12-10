@@ -22,7 +22,7 @@ says otherwise.
 | Connect coding agents or MCP clients | [AI coding agents](deployment.md#ai-coding-agents) |
 | Share cached downloads between instances | [Cascade](cascade.md) |
 | Deliver Python dependencies into an isolated network | [Dependency sets](distribution.md) · [Isolated mode](distribution.md#isolated-mode) |
-| Verify cache reuse and cascade traffic | [Controlled benchmark](../testground/README.md#controlled-cache-and-cascade-evidence) (the rest of that file is in Chinese) |
+| Verify cache reuse and cascade traffic | [Controlled benchmark](../testground/README.md#controlled-cache-and-cascade-evidence) |
 | Run a pilot and measure what the cache saves | [Pilot guide](pilot-guide.md) |
 
 ## Operate and secure
