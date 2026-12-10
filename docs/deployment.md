@@ -96,6 +96,70 @@ curl -fsSLO https://raw.githubusercontent.com/depsilo/depsilo/master/compose.bin
 Use `-f compose.bind.yaml` consistently for that deployment, including token
 retrieval: `docker compose -f compose.bind.yaml exec depsilo depsilo setup token`.
 
+## Editing config.toml in a container
+
+In the official container image, `config.toml` lives in the state volume, at
+`/root/.depsilo/config.toml`, and first-run setup writes it. Run these
+commands on the Docker host. They read and write the file as the container's
+own user, `10001`, so its owner and mode stay as they are. A setting that has
+an environment variable, such as `DEPSILO_EGRESS_UPSTREAM_PROXY`, can be set
+on the container instead; see [Overrides](#overrides).
+
+1. Copy the file out:
+
+   ```bash
+   (umask 077 && docker exec depsilo cat /root/.depsilo/config.toml > config.toml)
+   ```
+
+   The command prints nothing. A `config.toml` that only you can read appears
+   in the current directory. It can hold secrets, such as Upstream
+   credentials or a cascade token; step 5 deletes it.
+
+2. Change the keys you need with any text editor, and leave the rest as it
+   is. A table such as `[distribution]` may appear only once in the file:
+   when it is there already, add the keys to it.
+
+3. Write the file back and restart the container:
+
+   ```bash
+   docker exec -i depsilo sh -c 'cat > /root/.depsilo/config.toml' < config.toml
+   docker restart depsilo
+   ```
+
+   `docker restart` prints `depsilo`.
+
+4. Check the result:
+
+   ```bash
+   docker exec depsilo depsilo status
+   ```
+
+   The second line is `Status:  healthy`. If the container keeps restarting,
+   `docker logs depsilo` names the setting that failed validation. Correct it
+   in your copy. `docker exec` reaches only a running container, so write the
+   copy back through a one-off container on the same volume, replacing
+   `X.Y.Z` with the tag the container runs:
+
+   ```bash
+   docker stop depsilo
+   docker run --rm -i --volumes-from depsilo --entrypoint sh \
+     ghcr.io/depsilo/depsilo:X.Y.Z \
+     -c 'cat > /root/.depsilo/config.toml' < config.toml
+   docker start depsilo
+   ```
+
+5. Delete the copy: `rm config.toml`.
+
+With Compose, run `docker compose exec -T depsilo` where the steps run
+`docker exec depsilo` or `docker exec -i depsilo`, and
+`docker compose restart depsilo` in step 3. In step 4, write the copy back
+with `docker compose stop depsilo`, then
+`docker compose run --rm -T --entrypoint sh depsilo -c 'cat > /root/.depsilo/config.toml' < config.toml`,
+then `docker compose start depsilo`.
+
+With [bind-mounted state](#bind-mounted-state), edit `config.toml` in the host
+directory directly, then restart the container.
+
 ## Binary installation
 
 On Linux or macOS:

@@ -27,6 +27,10 @@ Add this table to the instance's `config.toml` and restart Depsilo:
 enabled = true
 ```
 
+In the official container image, `config.toml` is in the state volume; change
+it as described under
+[Editing config.toml in a container](deployment.md#editing-configtoml-in-a-container).
+
 The store is then the directory `data/distribution` beside `config.toml`:
 `~/.depsilo/data/distribution` for a binary installation, and
 `/root/.depsilo/data/distribution`, inside the state volume, in the official
@@ -261,8 +265,9 @@ refusal answers `451` as on other routes.
 enabled = true
 ```
 
-Set this on an instance without internet access and restart. It requires
-`[distribution] enabled = true` and cannot be combined with
+Set this on an instance without internet access and restart; in a container,
+see [Editing config.toml in a container](deployment.md#editing-configtoml-in-a-container). It
+requires `[distribution] enabled = true` and cannot be combined with
 `[cascade] enabled = true`. In isolated mode:
 
 - `/pypi/simple/` lists only the projects of the active sets; any other PyPI
@@ -296,7 +301,8 @@ depsilo distribution keygen --out /etc/depsilo/transfer-signing-key.pem
 
 The command refuses to replace an existing file, writes it with mode `0600`,
 and prints the public key (`ed25519:<base64>`) and its key ID (the SHA-256 of
-the raw public key). Configure each instance and restart:
+the raw public key). Configure each instance and restart; in a container, see
+[Editing config.toml in a container](deployment.md#editing-configtoml-in-a-container):
 
 ```toml
 # Exporting (connected) instance
