@@ -64,8 +64,10 @@ type NowResponse struct {
 }
 
 // StatsServiceStatus is whether Depsilo is serving. Degraded means some
-// Upstream is unhealthy or slow; Failed means none is healthy. Upstreams do
-// not count in isolated mode, where none is contacted.
+// served ecosystem has no healthy Upstream, or an Upstream in use averages a
+// second or more; Failed means no served ecosystem has a healthy Upstream.
+// Standby Upstreams (not in use) never change it. Upstreams do not count in
+// isolated mode, where none is contacted.
 type StatsServiceStatus string
 
 const (
@@ -144,6 +146,10 @@ type StatsUpstream struct {
 	// isolated mode, where none is contacted. The Upstream is then not
 	// checked, and AvgLatencyMs and SuccessRate carry no evidence.
 	HasObservations bool `json:"has_observations"`
+	// InUse is true for the Upstream its ecosystem tries first and for one
+	// that served a request within the last hour. Every other Upstream is a
+	// standby, whose health does not affect the service status.
+	InUse bool `json:"in_use"`
 }
 
 // StatsExtraIndex is one configured extra package index route.

@@ -46,6 +46,13 @@ type TransparentPlan struct {
 	// body, and the returned reader owns closing body. The stored size is
 	// then whatever the rewritten stream yields.
 	Rewrite func(body io.ReadCloser, served *upstream.Upstream) io.ReadCloser
+	// Selector, when set, replaces the proxy's selector for this request: a
+	// view that admits only the members that may serve it, such as those
+	// serving one APT repository. It is used for the fill and its alternates.
+	Selector upstream.Selector
+	// NotServedCode is the error code of the 404 a request gets when no
+	// member may serve it at all (upstream.ErrNoEligibleUpstream).
+	NotServedCode string
 }
 
 // TransparentProxy hides the common select/cache/fetch/stream/log pipeline
@@ -113,14 +120,18 @@ func NewTransparentProxy(adapterType string, manager *cache.Manager, selector up
 // as Serve does. A protocol that reads the content itself uses it so the
 // entry it fills is the one Serve would have stored.
 func (proxy *TransparentProxy) Open(ctx context.Context, plan TransparentPlan) (*cache.GetResult, error) {
+	selector := proxy.selector
+	if plan.Selector != nil {
+		selector = plan.Selector
+	}
 	return proxy.cache.Get(ctx, plan.CacheKey, proxy.adapterType, plan.TTL, func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
-		selected, err := proxy.selector.Select(ctx)
+		selected, err := selector.Select(ctx)
 		if err != nil {
 			return nil, "", 0, "", err
 		}
 		retryMissing := plan.Optional || (proxy.RetryMissingArtifacts && db.ClassifyCacheKind(proxy.adapterType, plan.CacheKey) == db.CacheKindArtifact)
 		otherAnswer := false
-		fetched, served, err := fetchFromPool(ctx, proxy.selector, selected, retryMissing, plan.Optional, func(member *upstream.Upstream) (*upstream.FetchResult, error) {
+		fetched, served, err := fetchFromPool(ctx, selector, selected, retryMissing, plan.Optional, func(member *upstream.Upstream) (*upstream.FetchResult, error) {
 			zap.L().Info("fetching from upstream",
 				zap.String("adapter_type", proxy.adapterType),
 				zap.String("path", plan.Path),
@@ -177,6 +188,11 @@ func (proxy *TransparentProxy) Serve(c *gin.Context, plan TransparentPlan) {
 		if status == http.StatusBadGateway && plan.Optional && plan.PresenceIsAnswer {
 			// No member said the content is offered and no copy is cached.
 			status, code = http.StatusNotFound, "NOT_FOUND"
+		}
+		if errors.Is(err, upstream.ErrNoEligibleUpstream) && plan.NotServedCode != "" {
+			// No member may serve this request at all; asking again will
+			// not help, unlike an outage.
+			status, code = http.StatusNotFound, plan.NotServedCode
 		}
 		LogAccess(c.Request.Context(), proxy.database, proxy.adapterType, c.Request.Method, plan.CacheKey, false, upstreamName, time.Since(start), status, c.ClientIP(), 0)
 		c.JSON(status, gin.H{"code": code, "message": err.Error()})

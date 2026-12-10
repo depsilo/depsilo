@@ -26,6 +26,9 @@ type RecordedRequest struct {
 	Path     string
 	RawQuery string
 	Time     time.Time
+	// Authorization is the request's Authorization header, so a test can
+	// prove which upstream received a client credential.
+	Authorization string
 }
 
 // MockUpstream is a configurable mock HTTP server for testing upstream interactions.
@@ -36,6 +39,12 @@ type MockUpstream struct {
 	requests   []RecordedRequest
 	tamperBody atomic.Value // string; the current bytes served at /tamperpkg/-/tamperpkg-1.0.0.tgz
 	goSumDBKey string
+	// delay holds every answer back, in nanoseconds, so selection tests
+	// can make one member measurably slower than another.
+	delay atomic.Int64
+	// status, when set, is the answer to every request, as from an origin
+	// that is down.
+	status atomic.Int32
 }
 
 // NewMockUpstream creates and starts a new mock upstream server.
@@ -47,9 +56,16 @@ func NewMockUpstream() *MockUpstream {
 		m.mu.Lock()
 		m.requests = append(m.requests, RecordedRequest{
 			Method: r.Method, Path: r.URL.Path, RawQuery: r.URL.RawQuery,
-			Time: time.Now(),
+			Time: time.Now(), Authorization: r.Header.Get("Authorization"),
 		})
 		m.mu.Unlock()
+		if delay := time.Duration(m.delay.Load()); delay > 0 {
+			time.Sleep(delay)
+		}
+		if status := int(m.status.Load()); status != 0 {
+			w.WriteHeader(status)
+			return
+		}
 		m.mux.ServeHTTP(w, r)
 	}))
 	return m
@@ -57,6 +73,12 @@ func NewMockUpstream() *MockUpstream {
 
 // URL returns the base URL of the mock server.
 func (m *MockUpstream) URL() string { return m.server.URL }
+
+// SetDelay holds every later answer back by delay.
+func (m *MockUpstream) SetDelay(delay time.Duration) { m.delay.Store(int64(delay)) }
+
+// SetStatus answers every later request with status; 0 serves normally.
+func (m *MockUpstream) SetStatus(status int) { m.status.Store(int32(status)) }
 
 // Close shuts down the mock server.
 func (m *MockUpstream) Close() { m.server.Close() }
@@ -275,12 +297,14 @@ func GoSumLines(path, version string) string {
 func (m *MockUpstream) RegisterCargo() {
 	m.mux.HandleFunc("/config.json", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"dl":"%s/api/v1/crates","api":"%s"}`, m.URL(), m.URL())
+		// Like crates.io, the mock serves crate files under another prefix
+		// than the index, so Depsilo must follow dl.
+		fmt.Fprintf(w, `{"dl":"%s/static/crates","api":"%s"}`, m.URL(), m.URL())
 	})
 	m.mux.HandleFunc("/se/rd/serde", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"name":"serde","vers":"1.0.0","cksum":"abc123","deps":[],"features":{},"yanked":false}`)
 	})
-	m.mux.HandleFunc("/api/v1/crates/serde/1.0.0/download", func(w http.ResponseWriter, r *http.Request) {
+	m.mux.HandleFunc("/static/crates/serde/1.0.0/download", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("FAKE_CRATE"))
 	})
 }

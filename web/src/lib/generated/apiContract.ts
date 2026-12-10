@@ -1844,8 +1844,10 @@ export interface NowResponse {
 }
 /**
  * StatsServiceStatus is whether Depsilo is serving. Degraded means some
- * Upstream is unhealthy or slow; Failed means none is healthy. Upstreams do
- * not count in isolated mode, where none is contacted.
+ * served ecosystem has no healthy Upstream, or an Upstream in use averages a
+ * second or more; Failed means no served ecosystem has a healthy Upstream.
+ * Standby Upstreams (not in use) never change it. Upstreams do not count in
+ * isolated mode, where none is contacted.
  */
 export const StatsServiceStatusHealthy = "healthy";
 export const StatsServiceStatusDegraded = "degraded";
@@ -1935,6 +1937,12 @@ export interface StatsUpstream {
    * checked, and AvgLatencyMs and SuccessRate carry no evidence.
    */
   has_observations: boolean;
+  /**
+   * InUse is true for the Upstream its ecosystem tries first and for one
+   * that served a request within the last hour. Every other Upstream is a
+   * standby, whose health does not affect the service status.
+   */
+  in_use: boolean;
 }
 /**
  * StatsExtraIndex is one configured extra package index route.

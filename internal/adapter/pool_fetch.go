@@ -20,7 +20,9 @@ type alternateSelector interface {
 // FetchFromPool fetches path-addressed content from first and, while a member
 // cannot provide it, from each remaining member of the pool once, in
 // selection order. A member cannot provide the content when the exchange
-// fails before a response or the member answers 5xx or 429; that is what
+// fails before a response (including upstream.ErrOutOfScope, which a member
+// returns before any exchange for a repository it does not serve) or the
+// member answers 5xx or 429; that is what
 // failover after an unhealthy probe already does, one request earlier. With
 // retryMissing a 404 also moves on: set it only for immutable content that
 // every member mirrors and that clients verify against hashes from metadata,

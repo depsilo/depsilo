@@ -15,6 +15,15 @@ import (
 type Handler struct {
 	proxy *adapter.TransparentProxy
 	cfg   config.CacheConfig
+	// views narrows selection to the members that serve one repository;
+	// nil when the selector cannot (every member is then eligible).
+	views repoViews
+}
+
+// repoViews is the part of upstream.PassiveRecoverySelector the handler
+// uses to keep a request on the members that serve its repository.
+type repoViews interface {
+	View(include, prefer func(*upstream.Upstream) bool) *upstream.PassiveRecoverySelector
 }
 
 func New(cacheMgr *cache.Manager, selector upstream.Selector, cfg config.CacheConfig, database *gorm.DB) *Handler {
@@ -22,7 +31,8 @@ func New(cacheMgr *cache.Manager, selector upstream.Selector, cfg config.CacheCo
 	// Archive mirrors carry identical pool files, which apt verifies against
 	// the Packages hashes of the signed Release.
 	proxy.RetryMissingArtifacts = true
-	return &Handler{proxy: proxy, cfg: cfg}
+	views, _ := selector.(repoViews)
+	return &Handler{proxy: proxy, cfg: cfg, views: views}
 }
 
 func (h *Handler) Type() string { return "apt" }
@@ -49,12 +59,20 @@ func (h *Handler) handleRequest(c *gin.Context) {
 		ttl = h.cfg.TTLIndex
 	}
 
-	h.proxy.Serve(c, adapter.TransparentPlan{
+	plan := adapter.TransparentPlan{
 		Path:               upstreamPath,
 		CacheKey:           cacheKey,
 		TTL:                ttl,
 		DefaultContentType: detectContentType(filepath),
-	})
+		NotServedCode:      "APT_REPOSITORY_NOT_SERVED",
+	}
+	if h.views != nil {
+		// Members may serve only some repositories, such as the official
+		// Debian and Ubuntu sources. The view survives the cache fill's
+		// detached context; cache keys stay as they are.
+		plan.Selector = h.views.View(func(member *upstream.Upstream) bool { return member.ServesRepo(repo) }, nil)
+	}
+	h.proxy.Serve(c, plan)
 }
 
 func detectContentType(path string) string {

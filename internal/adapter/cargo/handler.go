@@ -29,6 +29,8 @@ type Handler struct {
 	// composition root sets it only when a positive cargo threshold is active.
 	provenanceRequired bool
 	provenanceMemo     *cargoProvenanceMemo
+	// dl remembers each member's download location (dl.go).
+	dl dlMemo
 }
 
 func New(cacheMgr *cache.Manager, selector upstream.Selector, cfg config.CacheConfig, database *gorm.DB) *Handler {
@@ -244,15 +246,15 @@ func (h *Handler) handleDownload(c *gin.Context) {
 
 		// A .crate is immutable and Cargo verifies it against the index
 		// checksum, so a member that has not synchronized it yet is passed
-		// over like an unavailable one.
-		downloadPath := "/api/v1/crates/" + crateName + "/" + version + "/download"
+		// over like an unavailable one. Each member downloads from the
+		// location its own config.json declares (dl.go).
 		fetchResult, ups, err := adapter.FetchFromPool(ctx, h.selector, ups, true, func(member *upstream.Upstream) (*upstream.FetchResult, error) {
 			zap.L().Info("fetching crate from upstream",
 				zap.String("crate", crateName),
 				zap.String("version", version),
 				zap.String("upstream", member.Name),
 			)
-			return member.Fetch(ctx, downloadPath)
+			return h.fetchCrate(ctx, member, crateName, version)
 		})
 		if err != nil {
 			return nil, "", 0, "", err

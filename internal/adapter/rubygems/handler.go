@@ -29,10 +29,15 @@ type Handler struct {
 }
 
 func New(cacheMgr *cache.Manager, selector upstream.Selector, cfg config.CacheConfig, database *gorm.DB) *Handler {
+	proxy := adapter.NewTransparentProxy("rubygems", cacheMgr, selector, database)
+	// Members of one group mirror one repository, and gems and quick
+	// gemspecs are immutable, so one a member lacks may come from another;
+	// the compact index never moves on (db/cache_kind.go).
+	proxy.RetryMissingArtifacts = true
 	return &Handler{
 		cacheMgr:       cacheMgr,
 		selector:       selector,
-		proxy:          adapter.NewTransparentProxy("rubygems", cacheMgr, selector, database),
+		proxy:          proxy,
 		cfg:            cfg,
 		provenanceMemo: &rubygemsProvenanceMemo{},
 	}

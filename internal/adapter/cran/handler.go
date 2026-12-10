@@ -27,10 +27,15 @@ type Handler struct {
 }
 
 func New(cacheMgr *cache.Manager, selector upstream.Selector, cfg config.CacheConfig, database *gorm.DB) *Handler {
+	proxy := adapter.NewTransparentProxy("cran", cacheMgr, selector, database)
+	// Members of one group mirror one repository and source and binary
+	// packages are immutable, so one a member lacks may come from another;
+	// PACKAGES never moves on (db/cache_kind.go).
+	proxy.RetryMissingArtifacts = true
 	return &Handler{
 		cacheMgr:       cacheMgr,
 		selector:       selector,
-		proxy:          adapter.NewTransparentProxy("cran", cacheMgr, selector, database),
+		proxy:          proxy,
 		cfg:            cfg,
 		provenanceMemo: &cranProvenanceMemo{},
 	}

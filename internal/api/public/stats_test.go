@@ -143,10 +143,28 @@ func TestStatsServiceStatusReflectsUpstreamHealth(t *testing.T) {
 			want: "degraded",
 		},
 		{
-			name: "partial outage",
+			// An unreachable standby, such as an official source a mainland
+			// instance does not use, leaves the service healthy.
+			name: "unreachable standby",
 			records: []db.UpstreamRecord{
 				{ID: 1, AdapterType: "pypi", Name: "one", URL: "https://one.example", Healthy: true},
 				{ID: 2, AdapterType: "pypi", Name: "two", URL: "https://two.example", Healthy: false},
+			},
+			want: "healthy",
+		},
+		{
+			name: "slow standby",
+			records: []db.UpstreamRecord{
+				{ID: 1, AdapterType: "pypi", Name: "one", URL: "https://one.example", Healthy: true, AvgLatencyMs: 100},
+				{ID: 2, AdapterType: "pypi", Name: "two", URL: "https://two.example", Healthy: true, AvgLatencyMs: 3000},
+			},
+			want: "healthy",
+		},
+		{
+			name: "an ecosystem without a healthy member",
+			records: []db.UpstreamRecord{
+				{ID: 1, AdapterType: "pypi", Name: "one", URL: "https://one.example", Healthy: true},
+				{ID: 2, AdapterType: "npm", Name: "two", URL: "https://two.example", Healthy: false},
 			},
 			want: "degraded",
 		},
@@ -176,13 +194,19 @@ func TestStatsServiceStatusReflectsUpstreamHealth(t *testing.T) {
 			}
 			pools := map[string]*upstream.Pool{}
 			ecosystems := []string(nil)
-			if len(tt.records) > 0 {
-				pool, err := upstream.NewPoolFromRecords(tt.records)
+			byEcosystem := map[string][]db.UpstreamRecord{}
+			for _, record := range tt.records {
+				if _, seen := byEcosystem[record.AdapterType]; !seen {
+					ecosystems = append(ecosystems, record.AdapterType)
+				}
+				byEcosystem[record.AdapterType] = append(byEcosystem[record.AdapterType], record)
+			}
+			for name, records := range byEcosystem {
+				pool, err := upstream.NewPoolFromRecords(records)
 				if err != nil {
 					t.Fatal(err)
 				}
-				pools["pypi"] = pool
-				ecosystems = []string{"pypi"}
+				pools[name] = pool
 			}
 			snapshot := NewStatsHandler(database, nil, pools, ecosystems, nil, false).snapshot(time.Now())
 			if got := snapshot.Service.Status; string(got) != tt.want {
@@ -223,8 +247,16 @@ func TestStatsReportsUncheckedUpstreamsAndIsolatedMode(t *testing.T) {
 	if want := map[string]bool{"probed": true, "new": false, "failing": true}; fmt.Sprint(observations(connected)) != fmt.Sprint(want) {
 		t.Errorf("connected has_observations = %v, want %v", observations(connected), want)
 	}
-	if connected.Service.Offline || connected.Service.Status != contract.StatsServiceStatusDegraded {
-		t.Errorf("connected service = %+v, want online and degraded", connected.Service)
+	// The failing member is a standby: the probed member leads the group.
+	if connected.Service.Offline || connected.Service.Status != contract.StatsServiceStatusHealthy {
+		t.Errorf("connected service = %+v, want online and healthy", connected.Service)
+	}
+	inUse := map[string]bool{}
+	for _, item := range connected.Upstreams {
+		inUse[item.Name] = item.InUse
+	}
+	if want := map[string]bool{"probed": true, "new": false, "failing": false}; fmt.Sprint(inUse) != fmt.Sprint(want) {
+		t.Errorf("connected in_use = %v, want %v", inUse, want)
 	}
 
 	handler.SetIsolated(true)

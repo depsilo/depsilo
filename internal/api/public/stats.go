@@ -313,19 +313,28 @@ func (h *StatsHandler) snapshot(now time.Time) contract.StatsResponse {
 	// runtime holds is the routing default or a check from before it was
 	// isolated, so none counts as an observation or toward the status.
 	upstreams := make([]contract.StatsUpstream, 0)
-	healthyUpstreams := 0
+	// Only what serves requests counts: an ecosystem without a healthy
+	// member, or a member in use that is slow. An unreachable standby, such
+	// as an official source a mainland instance does not use, does not.
+	servedEcosystems, ecosystemsWithHealthy := 0, 0
 	hasDegradedServiceCondition := false
 	for _, name := range h.ecosystems {
 		pool := h.pools[name]
 		if pool == nil {
 			continue
 		}
-		for _, u := range pool.Snapshot() {
+		inUse := pool.InUse(now)
+		members := pool.Snapshot()
+		if len(members) > 0 {
+			servedEcosystems++
+		}
+		anyHealthy := false
+		for _, u := range members {
 			health := u.HealthSnapshot()
 			if health.Healthy {
-				healthyUpstreams++
+				anyHealthy = true
 			}
-			if !health.Healthy || health.AvgLatency >= publicUpstreamDegradedLatency {
+			if inUse[u.ID] && health.Healthy && health.AvgLatency >= publicUpstreamDegradedLatency {
 				hasDegradedServiceCondition = true
 			}
 			upstreams = append(upstreams, contract.StatsUpstream{
@@ -337,13 +346,19 @@ func (h *StatsHandler) snapshot(now time.Time) contract.StatsResponse {
 				AvgLatencyMs:    health.AvgLatency.Milliseconds(),
 				SuccessRate:     health.SuccessRate,
 				HasObservations: health.HasObservations && !h.isolated,
+				InUse:           inUse[u.ID] && !h.isolated,
 			})
+		}
+		if anyHealthy {
+			ecosystemsWithHealthy++
+		} else if len(members) > 0 {
+			hasDegradedServiceCondition = true
 		}
 	}
 	serviceStatus := contract.StatsServiceStatusHealthy
-	if !h.isolated && len(upstreams) > 0 && hasDegradedServiceCondition {
+	if !h.isolated && servedEcosystems > 0 && hasDegradedServiceCondition {
 		serviceStatus = contract.StatsServiceStatusDegraded
-		if healthyUpstreams == 0 {
+		if ecosystemsWithHealthy == 0 {
 			serviceStatus = contract.StatsServiceStatusFailed
 		}
 	}

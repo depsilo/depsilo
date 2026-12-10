@@ -23,9 +23,14 @@ type Handler struct {
 }
 
 func New(cacheMgr *cache.Manager, selector upstream.Selector, cfg config.CacheConfig, database *gorm.DB) *Handler {
+	proxy := adapter.NewTransparentProxy("maven", cacheMgr, selector, database)
+	// Members of one group mirror one repository and an artifact's
+	// coordinates are immutable, so an artifact one member lacks may come
+	// from another; metadata never moves on (db/cache_kind.go).
+	proxy.RetryMissingArtifacts = true
 	return &Handler{
 		selector:    selector,
-		proxy:       adapter.NewTransparentProxy("maven", cacheMgr, selector, database),
+		proxy:       proxy,
 		cfg:         cfg,
 		approximate: adapter.NewApproximateProvenance(),
 	}
