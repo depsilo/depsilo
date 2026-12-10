@@ -9,6 +9,8 @@ import type {
   AuditLogListResponse,
   CacheCleanupResponse,
   CacheDeleteResponse,
+  CachePurgeRequest,
+  CachePurgeResponse,
   CheckUpstreamResponse,
   CreateProjectRequest,
   CreateProjectResponse,
@@ -57,6 +59,8 @@ export type RecentDownloadsContract = Assert<Equal<ResponseData<typeof adminApi.
 export type AuditContract = Assert<Equal<ResponseData<typeof adminApi.listAuditLogs>, AuditLogListResponse>>
 export type CacheDeleteContract = Assert<Equal<ResponseData<typeof adminApi.deleteCache>, CacheDeleteResponse>>
 export type CacheCleanupContract = Assert<Equal<ResponseData<typeof adminApi.cleanupCache>, CacheCleanupResponse>>
+export type CachePurgeContract = Assert<Equal<ResponseData<typeof adminApi.purgeCachePackage>, CachePurgeResponse>>
+export type CachePurgeInputContract = Assert<Equal<FirstArg<typeof adminApi.purgeCachePackage>, CachePurgeRequest>>
 export type SecurityDashboardContract = Assert<Equal<ResponseData<typeof adminApi.getSecurityDashboard>, SecurityDashboard>>
 export type VulnerabilityContract = Assert<Equal<ResponseData<typeof adminApi.listVulnerabilities>, SecurityVulnerabilityPage>>
 export type VulnerablePackagesContract = Assert<Equal<ResponseData<typeof adminApi.listVulnerablePackages>, SecurityPackagePage>>

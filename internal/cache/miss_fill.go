@@ -114,6 +114,11 @@ func (m *Manager) fetchAndStore(ctx context.Context, key string, adapterType str
 	if etag, lastModified, ok := StoredValidators(ctx); ok {
 		fetchCtx = withStoredValidators(fetchCtx, etag, lastModified)
 	}
+	if m.revalidateParentsFor(key) {
+		// A purge removed this key: the cascade parent must not answer the
+		// refill with the copy that was purged.
+		fetchCtx = cascade.WithRevalidate(fetchCtx)
+	}
 	keyClass := class(adapterType, key)
 	expectations := append(keyClass.AddressExpectations(), expectedDigestsFrom(ctx)...)
 	body, contentType, size, upstreamName, err := fetchFn(fetchCtx)
@@ -477,6 +482,7 @@ func (m *Manager) storeAndCommit(ctx context.Context, state *missStreamState, ta
 		return
 	}
 	writeFinished = true
+	m.clearRevalidateParents(key)
 
 	m.publishEvent(key, target.adapterType, false, size)
 

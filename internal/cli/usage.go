@@ -96,8 +96,20 @@ Examples:
 ~/.config/depsilo/token.
 `
 
-const flushUsageDetails = `Flags:
-` + jsonFlagUsage + serverAddressUsage + `The request needs an administrator token: DEPSILO_TOKEN, or the file
+const flushUsageDetails = `Without arguments, evicts the least recently used cache entries down to the
+cleanup target (cache.lru_threshold minus ten points, at most 80%). Versioned
+artifacts never expire; this and LRU cleanup are what remove them.
+
+With an ecosystem and a package, purges every cached file of that package so
+the next request fetches it again; cascade parents revalidate their copies.
+
+Flags:
+` + jsonFlagUsage + `
+Examples:
+    depsilo flush
+    depsilo flush pypi requests
+    depsilo flush extra:torch torch
+` + serverAddressUsage + `The request needs an administrator token: DEPSILO_TOKEN, or the file
 ~/.config/depsilo/token.
 `
 

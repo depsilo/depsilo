@@ -10,13 +10,30 @@ export const CacheKindArtifact = "artifact";
 export const CacheKindMetadata = "metadata";
 export type CacheKind = typeof CacheKindArtifact | typeof CacheKindMetadata;
 /**
+ * CacheFreshness says whether a cached object ever expires.
+ */
+/**
+ * CacheFreshnessImmutable objects (versioned, content-addressed or
+ * commit-pinned) never expire; only LRU eviction or a purge removes them.
+ */
+export const CacheFreshnessImmutable = "immutable";
+/**
+ * CacheFreshnessRevalidate objects (mutable metadata) are revalidated
+ * with the upstream once their metadata TTL has passed.
+ */
+export const CacheFreshnessRevalidate = "revalidate";
+export type CacheFreshness = typeof CacheFreshnessImmutable | typeof CacheFreshnessRevalidate;
+/**
  * CacheEntry is one cached object as the package-cache list reports it.
+ * ExpiresAt is null for an object that never expires. ContentSHA256 is the
+ * hash recorded when the object was written, checked each time it is served.
  */
 export interface CacheEntry {
   id: number /* uint */;
   key: string;
   adapter_type: string;
   cache_kind: CacheKind;
+  freshness: CacheFreshness;
   package_name: string;
   storage_path: string;
   size: number /* int64 */;
@@ -24,7 +41,8 @@ export interface CacheEntry {
   content_type: string;
   etag: string;
   last_modified: string;
-  expires_at: string;
+  content_sha256: string;
+  expires_at: string | null;
   last_accessed: string;
   created_at: string;
   updated_at: string;
@@ -161,8 +179,31 @@ export interface CacheDistributionResponse {
   total_size: number /* int64 */;
   max_size: number /* int64 */;
   usage_percent: number /* float64 */;
+  /**
+   * LRUThresholdPercent is the usage at which LRU cleanup evicts down to
+   * its target; a healthy cache sits just below it.
+   */
+  lru_threshold_percent: number /* int */;
   by_type: CacheTypeBreakdown[];
   top_packages: CachePackageSize[];
+}
+/**
+ * CachePurgeRequest is the body of POST /admin/cache/packages/purge.
+ * Ecosystem is a served adapter type such as "pypi", or "extra:<name>".
+ */
+export interface CachePurgeRequest {
+  ecosystem: string;
+  package: string;
+}
+/**
+ * CachePurgeResponse answers a package purge. Entries counts the cached
+ * objects it found; SafeToRestore is false while one of them may still be
+ * served, and purging again finishes the job.
+ */
+export interface CachePurgeResponse {
+  message: string;
+  entries: number /* int */;
+  safe_to_restore: boolean;
 }
 /**
  * CacheTransferStatus is the stage of one live upstream download.

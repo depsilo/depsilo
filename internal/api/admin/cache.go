@@ -33,9 +33,13 @@ type CacheHandler struct {
 	db             *gorm.DB
 	retention      *cache.Retention
 	maxBytes       int64
-	indexRefresher upstreamupdates.Refresher
-	plansMu        sync.Mutex
-	plans          map[string]cleanupPlan
+	// lruThresholdPercent is the usage at which LRU cleanup runs.
+	lruThresholdPercent int
+	indexRefresher      upstreamupdates.Refresher
+	purger              packagePurger
+	purgeable           map[string]bool
+	plansMu             sync.Mutex
+	plans               map[string]cleanupPlan
 }
 
 type cleanupPlan struct {
@@ -93,7 +97,7 @@ func (h *CacheHandler) ListIndexes(c *gin.Context) {
 	// Ecosystem counts reuse every filter except the ecosystem one.
 	filtered := func(withEcosystems bool) *gorm.DB {
 		query := h.db.WithContext(c.Request.Context()).Model(&db.CacheEntry{}).
-			Where("cache_kind = ?", db.CacheKindMetadata).
+			Where("cache_kind = ? AND expires_at IS NOT NULL", db.CacheKindMetadata).
 			Where("NOT (adapter_type = ? AND key LIKE ?)", "huggingface", "huggingface/__query__/%").
 			Where("NOT (adapter_type = ? AND substr(key, 1, ?) = ?)", "go", len(db.GoSumDBKeyPrefix), db.GoSumDBKeyPrefix)
 		if search != "" {
@@ -145,7 +149,7 @@ func (h *CacheHandler) ListIndexes(c *gin.Context) {
 			SUM(CASE WHEN expires_at > ? THEN 1 ELSE 0 END) AS fresh,
 			SUM(CASE WHEN expires_at <= ? THEN 1 ELSE 0 END) AS stale,
 			MAX(updated_at) AS last_updated`, now, now).
-		Where("cache_kind = ?", db.CacheKindMetadata).
+		Where("cache_kind = ? AND expires_at IS NOT NULL", db.CacheKindMetadata).
 		Where("NOT (adapter_type = ? AND key LIKE ?)", "huggingface", "huggingface/__query__/%").
 		Where("NOT (adapter_type = ? AND substr(key, 1, ?) = ?)", "go", len(db.GoSumDBKeyPrefix), db.GoSumDBKeyPrefix).
 		Group("adapter_type").Order("adapter_type ASC").Scan(&summary).Error; err != nil {
@@ -179,8 +183,26 @@ func timeValue(value *time.Time) time.Time {
 	return *value
 }
 
-func NewCacheHandler(database *gorm.DB, retention *cache.Retention, maxBytes int64) *CacheHandler {
-	return &CacheHandler{db: database, retention: retention, maxBytes: maxBytes, plans: make(map[string]cleanupPlan)}
+// entryFreshness classifies a row the way the cache does when it reads it:
+// from its key, never from a stored expiry.
+func entryFreshness(entry db.CacheEntry) contract.CacheFreshness {
+	if packagekey.Classify(entry.AdapterType, entry.Key).Immutable() {
+		return contract.CacheFreshnessImmutable
+	}
+	return contract.CacheFreshnessRevalidate
+}
+
+// entryExpiry is null for an object that never expires, whatever expiry an
+// immutable row may still store.
+func entryExpiry(entry db.CacheEntry) *time.Time {
+	if entryFreshness(entry) == contract.CacheFreshnessImmutable {
+		return nil
+	}
+	return entry.ExpiresAt
+}
+
+func NewCacheHandler(database *gorm.DB, retention *cache.Retention, maxBytes int64, lruThresholdPercent int) *CacheHandler {
+	return &CacheHandler{db: database, retention: retention, maxBytes: maxBytes, lruThresholdPercent: lruThresholdPercent, plans: make(map[string]cleanupPlan)}
 }
 
 // SetIndexRefresher configures the callback used by RefreshIndex. It is
@@ -453,10 +475,11 @@ func (h *CacheHandler) List(c *gin.Context) {
 		Items: cacheContractSlice(entries, func(entry db.CacheEntry) contract.CacheEntry {
 			return contract.CacheEntry{
 				ID: entry.ID, Key: entry.Key, AdapterType: entry.AdapterType,
-				CacheKind: contract.CacheKind(entry.CacheKind), PackageName: entry.PackageName,
+				CacheKind: contract.CacheKind(entry.CacheKind), Freshness: entryFreshness(entry),
+				PackageName: entry.PackageName,
 				StoragePath: entry.StoragePath, Size: entry.Size, HitCount: entry.HitCount,
 				ContentType: entry.ContentType, ETag: entry.ETag, LastModified: entry.LastModified,
-				ExpiresAt: timeValue(entry.ExpiresAt), LastAccessed: entry.LastAccessed,
+				ContentSHA256: entry.ContentSHA256, ExpiresAt: entryExpiry(entry), LastAccessed: entry.LastAccessed,
 				CreatedAt: entry.CreatedAt, UpdatedAt: entry.UpdatedAt,
 			}
 		}),
@@ -789,6 +812,7 @@ func (h *CacheHandler) GetDistribution(c *gin.Context) {
 
 	c.JSON(http.StatusOK, contract.CacheDistributionResponse{
 		TotalSize: totalSize, MaxSize: maxSize, UsagePercent: usagePercent,
+		LRUThresholdPercent: h.lruThresholdPercent,
 		ByType: cacheContractSlice(byType, func(row TypeBreakdown) contract.CacheTypeBreakdown {
 			return contract.CacheTypeBreakdown{Type: row.Type, Size: row.Size, FileCount: row.FileCount}
 		}),

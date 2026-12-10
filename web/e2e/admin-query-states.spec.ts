@@ -498,6 +498,33 @@ test('Cache delete clears an old failure before the confirmation dialog is reope
   await expect(dialog.getByRole('alert')).toHaveCount(0)
 })
 
+test('Cache purge removes one package after confirmation and reports what it removed', async ({ page }) => {
+  const entry = {
+    id: 42, key: 'pypi/files/fixture-1.0-py3-none-any.whl', adapter_type: 'pypi', package_name: 'fixture',
+    cache_kind: 'artifact', freshness: 'immutable', size: 512, hit_count: 3,
+    last_accessed: '2026-07-10T00:00:00Z', expires_at: null,
+  }
+  const purges: unknown[] = []
+  await mockAdminApi(page, {
+    'GET /api/v1/admin/cache': { items: [entry], total: 1, page: 1, page_size: 20 },
+    'POST /api/v1/admin/cache/packages/purge': (request: Request) => {
+      purges.push(request.postDataJSON())
+      return { message: 'purged', entries: 3, safe_to_restore: true }
+    },
+  })
+  await page.goto('/admin/cache')
+
+  await page.getByRole('button', { name: /清除软件包 fixture|Purge package fixture/ }).click()
+  const dialog = page.getByRole('dialog', { name: /清除软件包|Purge package/ })
+  await expect(dialog).toContainText(/never expire|永不过期/)
+  await expect(dialog).toContainText('fixture')
+  expect(purges).toEqual([])
+  await dialog.getByRole('button', { name: /^清除软件包$|^Purge package$/ }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.locator('[data-sonner-toast][data-type="success"]')).toContainText(/fixture.*3|3.*fixture/)
+  expect(purges).toEqual([{ ecosystem: 'pypi', package: 'fixture' }])
+})
+
 test('Rule create recovers the list from an initial query failure with the returned entity', async ({ page }) => {
   const createdRule = {
     id: 10, ecosystem: 'npm', package_name: 'recovered-rule', version: '*',

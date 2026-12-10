@@ -206,7 +206,7 @@ Commands:
     version [--json]            Print version
     activate [--shell|--eco]    Print shell environment configuration
     warmup <eco> <pkg> [pkg...] Pre-fetch packages into cache
-    flush                       Clear expired cache entries
+    flush [<eco> <pkg>]         Free cache space now, or purge one package
     backup [--out file.tar.gz]  Online backup of config + SQLite state
     restore <backup.tar.gz>     Validated restore; target server must be stopped
     reset-password [<username>] Set a local account's password; server must be stopped

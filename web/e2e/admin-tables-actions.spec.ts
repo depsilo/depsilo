@@ -27,7 +27,7 @@ const populated = {
 const cases = [
   { path: '/admin/logs', endpoint: 'GET /api/v1/admin/logs', table: true, actionCount: 1 },
   { path: '/admin/audit', endpoint: 'GET /api/v1/admin/audit-logs', table: true, actionCount: 0 },
-  { path: '/admin/cache', endpoint: 'GET /api/v1/admin/cache', table: true, actionCount: 1 },
+  { path: '/admin/cache', endpoint: 'GET /api/v1/admin/cache', table: true, actionCount: 2 },
   { path: '/admin/rules', endpoint: 'GET /api/v1/admin/rules', table: true, actionCount: 0 },
   { path: '/admin/users', endpoint: 'GET /api/v1/admin/users', table: true, actionCount: 2 },
   // Upstreams intentionally uses cards. Its actions still follow the shared icon-button contract.

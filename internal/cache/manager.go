@@ -92,6 +92,9 @@ type Manager struct {
 	scanQueue   chan packageScan
 	scanMu      sync.Mutex
 	scanPending map[string]struct{}
+
+	revalidateMu      sync.Mutex
+	revalidateParents map[string]time.Time
 }
 
 const (
@@ -138,6 +141,7 @@ func NewManager(storage Storage, database *gorm.DB, eventBus *EventBus, options 
 		hitUpdates:          make(chan hitCountUpdate, hitUpdateQueueSize),
 		scanQueue:           make(chan packageScan, scanQueueSize),
 		scanPending:         make(map[string]struct{}),
+		revalidateParents:   make(map[string]time.Time),
 	}
 	m.goOwned(m.runHitCountWorker)
 	for range scanWorkerCount {

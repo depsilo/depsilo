@@ -36,7 +36,7 @@ import { usePrincipal } from '@/hooks/usePrincipal'
 import { getApiError } from '@/lib/apiError'
 import { readLocalStorage, writeLocalStorage } from '@/lib/storage'
 import { isAdminEcosystem } from '@/lib/adminApi.types'
-import type { CacheCleanupResponse, CacheQuery } from '@/lib/adminApi.types'
+import type { CacheCleanupResponse, CachePurgeRequest, CacheQuery } from '@/lib/adminApi.types'
 
 const WARMUP_ECOSYSTEMS = ['pypi', 'npm']
 const WARMUP_STATUS_KEYS: Record<string, string> = {
@@ -64,6 +64,7 @@ export default function CacheManage() {
   const [ecosystems, setEcosystems] = useState<string[]>([])
   const [page, setPage] = useState(1)
   const [deleteTarget, setDeleteTarget] = useState<number | null>(null)
+  const [purgeTarget, setPurgeTarget] = useState<CachePurgeRequest | null>(null)
   const [cleanupOpen, setCleanupOpen] = useState(false)
   const [cleanupResult, setCleanupResult] = useState<CacheCleanupResponse | null>(null)
   const [cleanupSession, setCleanupSession] = useState(0)
@@ -98,6 +99,20 @@ export default function CacheManage() {
   const deleteMutation = useMutation({
     mutationFn: (id: number) => adminApi.deleteCache(id),
     onSuccess: () => { setDeleteTarget(null) },
+    onSettled: () => { void queryClient.invalidateQueries({ queryKey: ['admin', 'cache'] }) },
+  })
+
+  // A purge drops every cached object of one package, including versioned
+  // files that never expire; the next request downloads them again.
+  const purgeMutation = useMutation({
+    mutationFn: async (target: CachePurgeRequest) => (await adminApi.purgeCachePackage(target)).data,
+    onSuccess: (result, target) => {
+      setPurgeTarget(null)
+      toast.show({
+        tone: result.safe_to_restore ? 'success' : 'warning',
+        message: t(result.safe_to_restore ? 'cache.purgeDone' : 'cache.purgePartial', { package: target.package, count: result.entries }),
+      })
+    },
     onSettled: () => { void queryClient.invalidateQueries({ queryKey: ['admin', 'cache'] }) },
   })
 
@@ -289,7 +304,23 @@ export default function CacheManage() {
                     <span style={{ color: 'var(--muted-foreground)' }}>{formatTime(row.last_accessed)}</span>
                   </TableCell>
                   <TableCell className="py-2 px-3">
-                    {canWrite && <Tooltip>
+                    {canWrite && <div className="flex items-center gap-1">
+                    {row.package_name && <Tooltip>
+                      <TooltipTrigger render={
+                        <Button
+                          onClick={(e) => { e.stopPropagation(); purgeMutation.reset(); setPurgeTarget({ ecosystem: row.adapter_type, package: row.package_name }) }}
+                          variant="ghost"
+                          size="icon"
+                          data-icon-button
+                          aria-label={t('cache.purgeNamed', { package: row.package_name })}
+                          className="text-muted-foreground hover:text-[var(--danger-text)] focus-visible:text-[var(--danger-text)]"
+                        />
+                      }>
+                        <Icon name={"cached"} size="sm" />
+                      </TooltipTrigger>
+                      <TooltipContent>{t('cache.purgeNamed', { package: row.package_name })}</TooltipContent>
+                    </Tooltip>}
+                    <Tooltip>
                       <TooltipTrigger render={
                         <Button
                           onClick={(e) => { e.stopPropagation(); deleteMutation.reset(); setDeleteTarget(row.id) }}
@@ -303,7 +334,8 @@ export default function CacheManage() {
                         <Icon name={"delete"} size="sm" />
                       </TooltipTrigger>
                       <TooltipContent>{t('cache.deleteNamed', { key: row.key })}</TooltipContent>
-                    </Tooltip>}
+                    </Tooltip>
+                    </div>}
                   </TableCell>
                 </TableRow>
               ))}
@@ -490,6 +522,22 @@ export default function CacheManage() {
           </DialogContent>
         </Dialog>
 
+      <ConfirmActionDialog
+        open={purgeTarget !== null}
+        title={t('cache.purgeTitle')}
+        description={t('cache.purgeConfirm')}
+        details={purgeTarget ? [
+          { label: t('type'), value: ecosystemLabel(purgeTarget.ecosystem) },
+          { label: t('cache.purgePackage'), value: purgeTarget.package, mono: true },
+        ] : []}
+        cancelLabel={t('cancel')}
+        confirmLabel={t('cache.purge')}
+        pendingLabel={t('cache.purging')}
+        pending={purgeMutation.isPending}
+        errorMessage={purgeMutation.isError ? getApiError(purgeMutation.error).message : undefined}
+        onClose={() => { purgeMutation.reset(); setPurgeTarget(null) }}
+        onConfirm={() => { if (canWrite && purgeTarget) purgeMutation.mutate(purgeTarget) }}
+      />
       <ConfirmActionDialog open={cancelWarmupOpen} title={t('cache.warmupCancel')} description={t('cache.warmupCancelConfirm')} cancelLabel={t('cancel')} confirmLabel={t('cache.warmupCancel')} pendingLabel={t('loading')} pending={cancelWarmupMutation.isPending} errorMessage={cancelWarmupMutation.isError ? getApiError(cancelWarmupMutation.error).message : undefined} onClose={() => setCancelWarmupOpen(false)} onConfirm={() => { if (canWrite) cancelWarmupMutation.mutate() }} />
       {distribution && distribution.top_packages.length > 0 && <details className="border-t pt-4"><summary className="cursor-pointer text-sm font-medium">{t('cache.largeObjects')}</summary><p className="my-3 text-sm text-muted-foreground">{t('cache.largeObjectsHint')}</p><ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{distribution.top_packages.map(item => <li key={`${item.type}:${item.name}`} className="flex min-w-0 items-center justify-between gap-3 text-sm"><span className="truncate">{item.name} <span className="text-xs text-muted-foreground">{item.type}</span></span><span className="shrink-0 font-mono">{formatBytes(item.size)}</span></li>)}</ul></details>}
       <SnapshotSection />

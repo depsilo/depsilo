@@ -38,7 +38,7 @@ func TestCacheIndexesListsMetadataAndSummarizesByEcosystem(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h := NewCacheHandler(database, nil, 1<<30)
+	h := NewCacheHandler(database, nil, 1<<30, 90)
 	router := gin.New()
 	router.GET("/cache/indexes", h.ListIndexes)
 
@@ -93,7 +93,7 @@ func TestCacheIndexesLeaveOutTheGoChecksumDatabase(t *testing.T) {
 	if err := database.Create(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
-	h := NewCacheHandler(database, nil, 1<<30)
+	h := NewCacheHandler(database, nil, 1<<30, 90)
 	router := gin.New()
 	router.GET("/cache/indexes", h.ListIndexes)
 
@@ -153,7 +153,7 @@ func TestCacheIndexesFiltersAndRejectsBadStatus(t *testing.T) {
 	if err := database.Create(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
-	h := NewCacheHandler(database, nil, 1<<30)
+	h := NewCacheHandler(database, nil, 1<<30, 90)
 	router := gin.New()
 	router.GET("/cache/indexes", h.ListIndexes)
 
@@ -270,7 +270,7 @@ func TestRefreshIndexValidationAndResult(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h := NewCacheHandler(database, nil, 1<<30)
+	h := NewCacheHandler(database, nil, 1<<30, 90)
 	router := gin.New()
 	router.POST("/cache/indexes/:id/refresh", h.RefreshIndex)
 	request := func(id string) *httptest.ResponseRecorder {

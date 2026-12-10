@@ -10,23 +10,39 @@ const (
 	CacheKindMetadata CacheKind = "metadata"
 )
 
+// CacheFreshness says whether a cached object ever expires.
+type CacheFreshness string
+
+const (
+	// CacheFreshnessImmutable objects (versioned, content-addressed or
+	// commit-pinned) never expire; only LRU eviction or a purge removes them.
+	CacheFreshnessImmutable CacheFreshness = "immutable"
+	// CacheFreshnessRevalidate objects (mutable metadata) are revalidated
+	// with the upstream once their metadata TTL has passed.
+	CacheFreshnessRevalidate CacheFreshness = "revalidate"
+)
+
 // CacheEntry is one cached object as the package-cache list reports it.
+// ExpiresAt is null for an object that never expires. ContentSHA256 is the
+// hash recorded when the object was written, checked each time it is served.
 type CacheEntry struct {
-	ID           uint      `json:"id"`
-	Key          string    `json:"key"`
-	AdapterType  string    `json:"adapter_type"`
-	CacheKind    CacheKind `json:"cache_kind"`
-	PackageName  string    `json:"package_name"`
-	StoragePath  string    `json:"storage_path"`
-	Size         int64     `json:"size"`
-	HitCount     int64     `json:"hit_count"`
-	ContentType  string    `json:"content_type"`
-	ETag         string    `json:"etag"`
-	LastModified string    `json:"last_modified"`
-	ExpiresAt    time.Time `json:"expires_at"`
-	LastAccessed time.Time `json:"last_accessed"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	ID            uint           `json:"id"`
+	Key           string         `json:"key"`
+	AdapterType   string         `json:"adapter_type"`
+	CacheKind     CacheKind      `json:"cache_kind"`
+	Freshness     CacheFreshness `json:"freshness"`
+	PackageName   string         `json:"package_name"`
+	StoragePath   string         `json:"storage_path"`
+	Size          int64          `json:"size"`
+	HitCount      int64          `json:"hit_count"`
+	ContentType   string         `json:"content_type"`
+	ETag          string         `json:"etag"`
+	LastModified  string         `json:"last_modified"`
+	ContentSHA256 string         `json:"content_sha256"`
+	ExpiresAt     *time.Time     `json:"expires_at" tstype:"string | null,required"`
+	LastAccessed  time.Time      `json:"last_accessed"`
+	CreatedAt     time.Time      `json:"created_at"`
+	UpdatedAt     time.Time      `json:"updated_at"`
 }
 
 // CacheListResponse answers GET /admin/cache.
@@ -151,11 +167,30 @@ type CachePackageSize struct {
 
 // CacheDistributionResponse answers GET /admin/cache/distribution.
 type CacheDistributionResponse struct {
-	TotalSize    int64                `json:"total_size"`
-	MaxSize      int64                `json:"max_size"`
-	UsagePercent float64              `json:"usage_percent"`
-	ByType       []CacheTypeBreakdown `json:"by_type"`
-	TopPackages  []CachePackageSize   `json:"top_packages"`
+	TotalSize    int64   `json:"total_size"`
+	MaxSize      int64   `json:"max_size"`
+	UsagePercent float64 `json:"usage_percent"`
+	// LRUThresholdPercent is the usage at which LRU cleanup evicts down to
+	// its target; a healthy cache sits just below it.
+	LRUThresholdPercent int                  `json:"lru_threshold_percent"`
+	ByType              []CacheTypeBreakdown `json:"by_type"`
+	TopPackages         []CachePackageSize   `json:"top_packages"`
+}
+
+// CachePurgeRequest is the body of POST /admin/cache/packages/purge.
+// Ecosystem is a served adapter type such as "pypi", or "extra:<name>".
+type CachePurgeRequest struct {
+	Ecosystem string `json:"ecosystem"`
+	Package   string `json:"package"`
+}
+
+// CachePurgeResponse answers a package purge. Entries counts the cached
+// objects it found; SafeToRestore is false while one of them may still be
+// served, and purging again finishes the job.
+type CachePurgeResponse struct {
+	Message       string `json:"message"`
+	Entries       int    `json:"entries"`
+	SafeToRestore bool   `json:"safe_to_restore"`
 }
 
 // CacheTransferStatus is the stage of one live upstream download.

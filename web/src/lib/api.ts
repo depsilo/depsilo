@@ -37,6 +37,8 @@ import type {
   CacheDeleteResponse,
   CacheCleanupResponse,
   CacheCleanupPreviewResponse,
+  CachePurgeRequest,
+  CachePurgeResponse,
   WarmupCancelResponse,
   WarmupJobResponse,
   WarmupStartResponse,
@@ -215,6 +217,7 @@ export const adminApi = {
   previewCacheCleanup: (params: { page?: number; page_size?: number } = {}, options: ApiGetOptions = {}) =>
     api.get<CacheCleanupPreviewResponse>('/admin/cache/cleanup/preview', { ...options, params }),
   getCacheDistribution: (options: ApiGetOptions = {}) => api.get<CacheDistributionResponse>('/admin/cache/distribution', options),
+  purgeCachePackage: (data: CachePurgeRequest) => api.post<CachePurgeResponse>('/admin/cache/packages/purge', data),
   listCacheIndexes: (params: CacheIndexQuery, options: ApiGetOptions = {}) => api.get<CacheIndexListResponse>('/admin/cache/indexes', { ...options, params }),
   refreshCacheIndex: (id: number) => api.post<CacheIndexRefreshResponse>(`/admin/cache/indexes/${id}/refresh`),
   warmupCache: (data: { ecosystem: string; packages: string[] }) => api.post<WarmupStartResponse>('/admin/cache/warmup', data),

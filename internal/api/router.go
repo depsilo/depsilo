@@ -309,10 +309,11 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	adminRead.GET("/bandwidth", bandwidthHandler.GetReport)
 
 	// Cache management
-	cacheHandler := admin.NewCacheHandler(deps.DB, deps.CacheRetention, deps.cacheMaxBytes())
+	cacheHandler := admin.NewCacheHandler(deps.DB, deps.CacheRetention, deps.cacheMaxBytes(), deps.Config.Cache.LRUThreshold)
 	cacheHandler.SetIndexRefresher(deps.IndexRefresher)
 	if deps.CacheMgr != nil {
 		cacheHandler.SetTransferReader(deps.CacheMgr.TransferSnapshots)
+		cacheHandler.SetPackagePurger(deps.CacheMgr, purgeableEcosystems(deps.Ecosystems, deps.Config.ExtraIndexes))
 	}
 	adminRead.GET("/cache", cacheHandler.List)
 	adminRead.GET("/cache/transfers", cacheHandler.ListTransfers)
@@ -322,6 +323,7 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	adminWrite.DELETE("/cache/:id", cacheHandler.Delete)
 	adminWrite.POST("/cache/cleanup", cacheHandler.Cleanup)
 	adminWrite.POST("/cache/indexes/:id/refresh", cacheHandler.RefreshIndex)
+	adminWrite.POST("/cache/packages/purge", cacheHandler.PurgePackage)
 
 	// Cache warmup
 	warmupHandler := admin.NewWarmupHandler(deps.Tasks, deps.CacheMgr, deps.Pools, deps.Config, deps.DB)
