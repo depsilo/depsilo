@@ -177,6 +177,20 @@ lockfile 是对着其他源生成的 Node 项目，需要先对 lockfile 做[一
 
 完整能力边界见[产品说明](../PRODUCT.md)。
 
+## 与其他工具的比较
+
+| 需求 | 可以考虑 | Depsilo 的不同之处 |
+| --- | --- | --- |
+| 私有包与代理包并存、多种格式、高可用 | Nexus Repository、Artifactory | Depsilo 只做代理，不支持发布和高可用；以单个容器或可执行文件运行，使用 SQLite，无需配置文件 |
+| 私有 npm 仓库 | Verdaccio | Depsilo 不支持发布，在一个服务中覆盖 14 个包生态以及 Docker 和 Hugging Face |
+| 可上传的私有 Python 索引 | devpi | Depsilo 不支持上传；它缓存 PyPI 和 PyTorch 索引，并能把准备好的 Python 依赖集交付到隔离网络 |
+| Go 模块代理 | Athens | Depsilo 在缓存其他生态的同时缓存 Go 模块，并转发校验和数据库 |
+| APT 缓存 | apt-cacher-ng | Depsilo 在缓存其他生态的同时缓存 APT |
+| 支持推送和扫描的容器镜像仓库 | Harbor | Depsilo 只对镜像做拉取缓存 |
+
+当同一网络中的多台机器（开发机、CI 执行机、Agent 沙箱）反复下载相同的公开依赖，
+并且希望每个依赖只从外网下载一次、配置尽可能少时，适合使用 Depsilo。
+
 ## 项目状态
 
 Depsilo 尚未发布 1.0。从 0.16.0 起，升级会保留数据：数据库在原地迁移，配置文件和

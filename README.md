@@ -213,6 +213,21 @@ installs go through Depsilo.
 
 See [product scope](PRODUCT.md) for the full capability boundaries.
 
+## How it compares
+
+| If you need | Consider | Where Depsilo differs |
+| --- | --- | --- |
+| Private packages next to proxied ones, many formats, HA | Nexus Repository, Artifactory | Depsilo proxies only, with no publishing and no HA, and runs as one container or binary with SQLite and no configuration file |
+| A private npm registry | Verdaccio | Depsilo has no publishing, and covers 14 package ecosystems plus Docker and Hugging Face in one service |
+| A private Python index with uploads | devpi | Depsilo has no uploads; it caches PyPI and the PyTorch indexes and delivers prepared Python sets to isolated networks |
+| A Go module proxy | Athens | Depsilo caches Go modules next to the other ecosystems and relays the checksum database |
+| An APT cache | apt-cacher-ng | Depsilo caches APT next to the other ecosystems |
+| A container registry with push and scanning | Harbor | Depsilo is a pull-through cache for images only |
+
+Depsilo fits when many machines on one network (developer machines, CI
+runners, agent sandboxes) download the same public dependencies, and the
+goal is to fetch each one once, with as little setup as possible.
+
 ## Project status
 
 Depsilo is pre-1.0. From 0.16.0, an upgrade keeps your data: the database
