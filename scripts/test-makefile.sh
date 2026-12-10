@@ -170,9 +170,13 @@ fi
 assert_contains "$all_dry_run" "bash scripts/e2e-state.sh prepare \"$e2e_state_dir\""
 assert_contains "$all_dry_run" "HOME=\"$e2e_state_dir/home\""
 assert_contains "$all_dry_run" "DEPSILO_DEV_JWT_FILE=\"$e2e_state_dir/.dev-jwt-secret\""
-assert_contains "$all_dry_run" "DEPSILO_DATABASE_DSN=\"$e2e_state_dir/data/depsilo.db\""
-assert_contains "$all_dry_run" "DEPSILO_STORAGE_PATH=\"$e2e_state_dir/data/cache\""
-assert_contains "$all_dry_run" "DEPSILO_COMPILE_CACHE_STORAGE_PATH=\"$e2e_state_dir/data/compile-cache\""
+# The relative paths of the copied config.example.toml resolve against its
+# directory, the state directory; a variable would only repeat them.
+for variable in DEPSILO_DATABASE_DSN DEPSILO_STORAGE_PATH DEPSILO_COMPILE_CACHE_STORAGE_PATH; do
+    if [[ "$all_dry_run" == *"$variable="* ]]; then
+        fail "real-client E2E sets $variable; the state paths of its config.toml already lie in $e2e_state_dir"
+    fi
+done
 assert_contains "$all_dry_run" "\"$e2e_state_dir/.server.pid\" \"$e2e_state_dir/.dev.log\""
 e2e_state_guard="bash scripts/e2e-state.sh guard \"$e2e_state_dir\""
 e2e_service_stop="bash scripts/dev-service.sh stop \"./bin/depsilo\" \"$e2e_state_dir/.server.pid\""
@@ -200,8 +204,7 @@ if grep -Eq '^rm -rf ([^[:space:]]+[[:space:]]+)*data([[:space:]]|$)' <<<"$e2e_c
 fi
 
 unsafe_e2e_clean_dry_run=$(make -n -C "$ROOT" test-clean \
-    E2E_STATE_DIR=/ E2E_HOME=/ E2E_DATA_DIR=/ E2E_DATABASE=/ \
-    E2E_STORAGE=/ E2E_COMPILE_STORAGE=/ E2E_JWT_SECRET=/ \
+    E2E_STATE_DIR=/ E2E_HOME=/ E2E_JWT_SECRET=/ \
     E2E_PID_FILE=/ E2E_LOG=/)
 assert_contains "$unsafe_e2e_clean_dry_run" \
     "bash scripts/e2e-state.sh clean \"$e2e_state_dir\""

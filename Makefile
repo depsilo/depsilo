@@ -208,14 +208,11 @@ TEST_DOCKER_ECOS        := $(TEST_DOCKER_ALL_ECOS) docker
 override E2E_STATE_DIR       := $(CURDIR)/.test-e2e-state
 # The server reads config.example.toml, whose built-in Upstreams serve from
 # the fastest member on each network, plus the chart repository the Helm
-# fixture names: Helm has no built-in repository.
+# fixture names: Helm has no built-in repository. Its relative paths keep the
+# database and the caches in data/ beside the copy, inside the state directory.
 override E2E_CONFIG          := $(E2E_STATE_DIR)/config.toml
 override E2E_HELM_UPSTREAM   := $(TEST_DIR)/docker-helm/upstream.toml
 override E2E_HOME            := $(E2E_STATE_DIR)/home
-override E2E_DATA_DIR        := $(E2E_STATE_DIR)/data
-override E2E_DATABASE        := $(E2E_DATA_DIR)/depsilo.db
-override E2E_STORAGE         := $(E2E_DATA_DIR)/cache
-override E2E_COMPILE_STORAGE := $(E2E_DATA_DIR)/compile-cache
 override E2E_JWT_SECRET      := $(E2E_STATE_DIR)/.dev-jwt-secret
 override E2E_PID_FILE        := $(E2E_STATE_DIR)/.server.pid
 override E2E_LOG             := $(E2E_STATE_DIR)/.dev.log
@@ -231,9 +228,6 @@ test-e2e-server: build-dev-server  # internal: start only the backend the real-c
 		trap 'bash scripts/dev-service.sh stop "./$(BIN)" "$(E2E_PID_FILE)" >/dev/null 2>&1 || true; bash scripts/e2e-state.sh clean "$(E2E_STATE_DIR)"' EXIT INT TERM; \
 		HOME="$(E2E_HOME)" DEPSILO_CONFIG="$(E2E_CONFIG)" \
 			DEPSILO_DEV_JWT_FILE="$(E2E_JWT_SECRET)" \
-			DEPSILO_DATABASE_DSN="$(E2E_DATABASE)" \
-			DEPSILO_STORAGE_PATH="$(E2E_STORAGE)" \
-			DEPSILO_COMPILE_CACHE_STORAGE_PATH="$(E2E_COMPILE_STORAGE)" \
 			bash scripts/dev-service.sh start "./$(BIN)" "$(E2E_CONFIG)" \
 			"$(E2E_PID_FILE)" "$(E2E_LOG)" "$(DEV_URL)" --port "$(PORT)"; \
 		bash scripts/wait-upstreams-observed.sh "$(DEV_URL)" 60; \

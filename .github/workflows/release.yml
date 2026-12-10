@@ -524,12 +524,12 @@ jobs:
           test "$(stat -c '%a' "$restore_dir/config.toml")" = "600"
           test "$(stat -c '%a' "$restore_dir/data/depsilo.db")" = "600"
 
+          # Setup wrote the database and the cache relative to config.toml,
+          # so the restored state needs no path but its configuration's.
           container_id="$(docker run --detach \
             --user "$(id -u):$(id -g)" \
             --env HOME=/tmp/depsilo-home \
             --env DEPSILO_CONFIG=/state/config.toml \
-            --env DEPSILO_DATABASE_DSN=/state/data/depsilo.db \
-            --env DEPSILO_STORAGE_PATH=/state/data/cache \
             --publish 127.0.0.1::23333 \
             --volume "$restore_dir:/state" \
             "ghcr.io/depsilo/depsilo@${IMAGE_DIGEST}")"

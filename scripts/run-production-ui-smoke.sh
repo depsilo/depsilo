@@ -39,6 +39,8 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+# The database and the cache resolve against the directory of config.toml,
+# the state directory, even when the caller names it by a relative path.
 printf '%s\n' \
     'config_version = 1' \
     '' \
@@ -49,11 +51,11 @@ printf '%s\n' \
     '' \
     '[database]' \
     'driver = "sqlite"' \
-    "dsn = \"$STATE_DIR/depsilo.db\"" \
+    'dsn = "depsilo.db"' \
     '' \
     '[storage]' \
     'type = "local"' \
-    "path = \"$STATE_DIR/cache\"" \
+    'path = "cache"' \
     '' \
     '[compile_cache]' \
     'enabled = false' \

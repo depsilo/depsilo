@@ -220,6 +220,12 @@ if ! grep -q '/api/v1/setup/complete' <<<"$smoke_step" ||
     echo "release smoke must complete setup and prove container backup/restore" >&2
     exit 1
 fi
+# The restored state starts from its configuration alone: setup keeps the
+# database and the cache relative to config.toml, wherever it is restored.
+if grep -q 'DEPSILO_DATABASE_DSN\|DEPSILO_STORAGE_PATH' <<<"$smoke_step"; then
+    echo "release smoke must start the restored state without database or storage path overrides" >&2
+    exit 1
+fi
 exec_token_check='test "$(docker exec "$container_id" depsilo setup token)" = "$bootstrap_token"'
 if ! grep -Fq "$exec_token_check" <<<"$smoke_step"; then
     echo "release smoke must prove that docker exec ... depsilo setup token prints the logged bootstrap token" >&2
