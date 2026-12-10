@@ -143,6 +143,26 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   target's access log. The release workflow refuses a tag without the `Offline
   delivery acceptance` job, which keeps its evidence and server logs as
   artifacts for 90 days.
+- A notice about clients from public networks. Package routes and the Portal
+  answer without sign-in, so an instance that the internet can reach is an open
+  mirror. The first time a client from a public network reaches the process,
+  Depsilo logs one warning with the network, the kind of route and what to do.
+  The Admin Overview and Attention page then list those networks under Needs
+  attention, each an IPv4 /24 or IPv6 /48 and never a client address, with their
+  first and last times. Nothing is refused. Private, loopback, link-local and
+  100.64.0.0/10 addresses never count, and neither do the networks of the
+  server's own interfaces or the health probes; `[server] trusted_proxies`
+  decides whether a forwarded address counts. An administrator who means the
+  instance to be public acknowledges the notice. The acknowledgement is audited,
+  survives restarts, turns the log line into an information line, and is shown
+  and withdrawn in System management → Settings → Public access. See [Instances
+  reachable from the
+  internet](docs/deployment.md#instances-reachable-from-the-internet).
+- `GET /api/v1/admin/dashboard` reports `public_clients`, the record of clients
+  from public networks and its acknowledgement; `GET
+  /api/v1/admin/public-clients` returns the same object, and `POST` and `DELETE
+  /api/v1/admin/public-clients/acknowledgement` record and withdraw the
+  acknowledgement.
 
 ### Changed
 - SQLite connections begin write transactions with `BEGIN IMMEDIATE`
