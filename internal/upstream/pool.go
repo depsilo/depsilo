@@ -2,12 +2,15 @@ package upstream
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -21,9 +24,10 @@ import (
 
 // DefaultProbeInterval is the fallback periodic health-check interval used when
 // an upstream does not specify its own probe_interval. Kept intentionally long
-// so the proxy does not hammer mirrors with frequent probes — latency data also
-// comes from real traffic and on-demand manual checks. Change this single
-// constant to adjust the global default frequency.
+// so the proxy does not hammer mirrors with frequent probes: a worker takes
+// warm-up samples when it starts, traffic fails over on health at once, and a
+// run of slow successes asks for an extra probe. Change this single constant
+// to adjust the global default frequency.
 const DefaultProbeInterval = 30 * time.Minute
 
 var errCriticalFailureLatched = errors.New("upstream disabled after critical protocol failure")
@@ -41,10 +45,23 @@ type Upstream struct {
 	// Via is the configured cascade peer this upstream egresses through, or
 	// empty for direct egress. It is reported to Admin even when the peer is
 	// no longer configured, so operators can see the dangling reference.
-	Via       string
+	Via string
+	// Repos lists the repositories (first path segments) this Upstream
+	// serves; empty serves every repository. Only APT uses it.
+	Repos []string
+	// ForwardCredentials trusts this Upstream with the credentials clients
+	// send. Only Hugging Face uses it.
+	ForwardCredentials bool
+	// Builtin marks a row that follows the running release's built-in
+	// Upstream until an operator changes where it points.
+	Builtin   bool
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	client    *http.Client
+	// probeClient sends health probes on a fresh connection each time, so
+	// every latency sample includes the connection setup clients also pay
+	// and samples of different members stay comparable.
+	probeClient *http.Client
 	// directNetworkGuard means hostname targets are resolved and authorized by
 	// the guarded dialer before the exact resolved IP is used for the socket.
 	// Configured HTTP proxies own their DNS and egress boundary instead.
@@ -62,6 +79,9 @@ type Upstream struct {
 	// recheck asks this upstream's health worker to probe on a short backoff
 	// after live traffic tripped its slow-failure breaker.
 	recheck chan struct{}
+	// probeNow asks the health worker for one out-of-band probe after a run
+	// of slow successful exchanges, so selection compares fresh latencies.
+	probeNow chan struct{}
 }
 
 const (
@@ -96,6 +116,42 @@ type healthState struct {
 	// slowFailures counts consecutive slow failed exchanges since the last
 	// success or passing probe.
 	slowFailures int
+	// lastServedAt is when the newest successful origin exchange finished.
+	lastServedAt time.Time
+	// slowSuccesses counts consecutive successful exchanges whose time to
+	// headers was far above the probe average (slowSuccessLatency).
+	slowSuccesses int
+}
+
+const (
+	// probeLatencyWeight is the share of a new healthy probe sample in the
+	// probe average, in tenths.
+	probeLatencyWeight = 3
+	// slowSuccessFloor and slowSuccessFactor define a slow success: time to
+	// headers of at least max(slowSuccessFloor, slowSuccessFactor x the
+	// probe average).
+	slowSuccessFloor  = 2 * time.Second
+	slowSuccessFactor = 4
+	// slowSuccessLimit consecutive slow successes ask for one out-of-band
+	// probe of that member.
+	slowSuccessLimit = 5
+)
+
+// observeProbeLatency folds one healthy probe sample into the probe average
+// that selection compares, or replaces the average with it.
+func (h *healthState) observeProbeLatency(sample time.Duration, replace bool) {
+	if sample <= 0 {
+		return
+	}
+	if replace || h.avgLatency == 0 {
+		h.avgLatency = sample
+		return
+	}
+	h.avgLatency = (h.avgLatency*(10-probeLatencyWeight) + sample*probeLatencyWeight) / 10
+}
+
+func slowSuccessLatency(average time.Duration) time.Duration {
+	return max(slowSuccessFloor, slowSuccessFactor*average)
 }
 
 // Proxy sources reported for an upstream's effective proxy.
@@ -118,6 +174,11 @@ type HealthSnapshot struct {
 	RuntimeSampleCount int64
 	// LastFailure explains the newest failed probe of this runtime object.
 	LastFailure *Failure
+	// Measured reports that a healthy probe has given AvgLatency, the probe
+	// average that selection compares.
+	Measured bool
+	// LastServedAt is when the newest successful origin exchange finished.
+	LastServedAt time.Time
 }
 
 // ProbeResult captures one active health-check outcome.
@@ -126,6 +187,9 @@ type ProbeResult struct {
 	Latency   time.Duration
 	CheckedAt time.Time
 	Err       error
+	// warmupMedian, when set, replaces the probe average: it is the median of
+	// the healthy samples a health worker takes when it starts.
+	warmupMedian time.Duration
 }
 
 func (h *healthState) applyProbe(result ProbeResult) {
@@ -151,12 +215,13 @@ func (h *healthState) applyProbe(result ProbeResult) {
 			h.lastFailure = &Failure{Code: FailureNetwork}
 		}
 	}
-	if result.Latency > 0 {
-		if h.avgLatency == 0 {
-			h.avgLatency = result.Latency
-		} else {
-			h.avgLatency = (h.avgLatency*7 + result.Latency*3) / 10
-		}
+	// Only a healthy probe measures latency: a failed one often ends at a
+	// timeout and says nothing about how fast the member answers.
+	switch {
+	case result.warmupMedian > 0:
+		h.observeProbeLatency(result.warmupMedian, true)
+	case result.Healthy:
+		h.observeProbeLatency(result.Latency, false)
 	}
 }
 
@@ -376,11 +441,16 @@ func newUpstreamFromRecord(record db.UpstreamRecord, options PoolOptions) (*Upst
 	if err != nil {
 		return nil, fmt.Errorf("build client for %s: %w", record.Name, err)
 	}
+	repos, err := DecodeRepos(record.Repos)
+	if err != nil {
+		return nil, fmt.Errorf("decode repos for %s: %w", record.Name, err)
+	}
 	return &Upstream{
 		ID: record.ID, AdapterType: record.AdapterType, Name: record.Name, URL: record.URL,
 		Proxy: record.Proxy, Priority: record.Priority, ProbeMode: mode, ProbeInterval: interval,
-		Via:       record.Via,
+		Via: record.Via, Repos: repos, ForwardCredentials: record.ForwardCredentials, Builtin: record.Builtin,
 		CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt, client: client,
+		probeClient:        newProbeClient(client),
 		directNetworkGuard: proxy == "",
 		egress:             options.Egress,
 		proxySource:        proxySource,
@@ -388,8 +458,47 @@ func newUpstreamFromRecord(record db.UpstreamRecord, options PoolOptions) (*Upst
 			healthy: record.Healthy, avgLatency: time.Duration(record.AvgLatencyMs) * time.Millisecond,
 			successRate: record.SuccessRate, lastCheckedAt: record.LastCheckedAt,
 		},
-		recheck: make(chan struct{}, 1),
+		recheck:  make(chan struct{}, 1),
+		probeNow: make(chan struct{}, 1),
 	}, nil
+}
+
+// newProbeClient returns a client that opens a fresh connection for every
+// probe. A cascade parent's transport relays each exchange and keeps its own
+// connections, so its client is used as it is.
+func newProbeClient(client *http.Client) *http.Client {
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok || transport == nil {
+		return client
+	}
+	probeTransport := transport.Clone()
+	probeTransport.DisableKeepAlives = true
+	return &http.Client{Transport: probeTransport, CheckRedirect: client.CheckRedirect}
+}
+
+// DecodeRepos reads the JSON array persisted in upstream_records.repos; an
+// empty value serves every repository.
+func DecodeRepos(raw string) ([]string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	var repos []string
+	if err := json.Unmarshal([]byte(raw), &repos); err != nil {
+		return nil, err
+	}
+	if len(repos) == 0 {
+		return nil, nil
+	}
+	return repos, nil
+}
+
+// EncodeRepos is the persisted form of repos: "" serves every repository.
+func EncodeRepos(repos []string) string {
+	if len(repos) == 0 {
+		return ""
+	}
+	encoded, _ := json.Marshal(repos)
+	return string(encoded)
 }
 
 func (u *Upstream) sameConfig(record db.UpstreamRecord) bool {
@@ -397,7 +506,39 @@ func (u *Upstream) sameConfig(record db.UpstreamRecord) bool {
 	return err == nil && u.ID == record.ID && u.AdapterType == record.AdapterType &&
 		u.Name == record.Name && u.URL == record.URL && u.Proxy == record.Proxy &&
 		u.Priority == record.Priority && u.ProbeMode == mode && u.ProbeInterval == interval &&
-		u.Via == record.Via
+		u.Via == record.Via && EncodeRepos(u.Repos) == normalizedReposColumn(record.Repos) &&
+		u.ForwardCredentials == record.ForwardCredentials && u.Builtin == record.Builtin
+}
+
+// normalizedReposColumn compares a persisted repos value with EncodeRepos.
+func normalizedReposColumn(raw string) string {
+	repos, err := DecodeRepos(raw)
+	if err != nil {
+		return raw
+	}
+	return EncodeRepos(repos)
+}
+
+// ServesRepo reports whether this Upstream serves the repository named by the
+// first path segment of /apt/<repo>/.
+func (u *Upstream) ServesRepo(repo string) bool {
+	return len(u.Repos) == 0 || slices.Contains(u.Repos, repo)
+}
+
+// ErrOutOfScope is returned, before any network exchange, for a path in a
+// repository this Upstream does not serve. Pool walks treat it like a member
+// that cannot provide the content.
+var ErrOutOfScope = errors.New("upstream does not serve this repository")
+
+func (u *Upstream) checkScope(path string) error {
+	if len(u.Repos) == 0 {
+		return nil
+	}
+	repo, _, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
+	if slices.Contains(u.Repos, repo) {
+		return nil
+	}
+	return fmt.Errorf("fetch from %s: %w", u.Name, ErrOutOfScope)
 }
 
 // buildPeerClient reaches the peer through its own transport, then rewrites
@@ -441,6 +582,9 @@ func buildPeerClient(record db.UpstreamRecord, peer PeerEgress, options PoolOpti
 
 // Fetch performs an HTTP GET to the upstream, joining the given path.
 func (u *Upstream) Fetch(ctx context.Context, path string) (*FetchResult, error) {
+	if err := u.checkScope(path); err != nil {
+		return nil, err
+	}
 	reqURL, err := originRequestURL(u.URL, path)
 	if err != nil {
 		return nil, err
@@ -557,6 +701,9 @@ func (u *Upstream) doWithHeaders(ctx context.Context, reqURL string, report bool
 
 // FetchWithHeaders performs an HTTP GET with additional request headers.
 func (u *Upstream) FetchWithHeaders(ctx context.Context, path string, headers map[string]string) (*FetchResult, error) {
+	if err := u.checkScope(path); err != nil {
+		return nil, err
+	}
 	reqURL, joinErr := originRequestURL(u.URL, path)
 	if joinErr != nil {
 		return nil, joinErr
@@ -661,14 +808,26 @@ func (u *Upstream) reportLocked(latency time.Duration, success bool) (tripped bo
 	if success {
 		u.health.successReqs++
 		u.health.succeededSinceProbe = true
+		u.health.lastServedAt = time.Now()
 	}
 	u.health.successRate = float64(u.health.successReqs) / float64(u.health.totalReqs)
 
-	// Exponential moving average for latency
-	if u.health.avgLatency == 0 {
-		u.health.avgLatency = latency
-	} else {
-		u.health.avgLatency = (u.health.avgLatency*7 + latency*3) / 10
+	// Request latency never changes the probe average that selection
+	// compares: it includes a mirror's cold on-demand fills and would flip
+	// the group's choice. A run of slow successes asks for a fresh probe.
+	if success {
+		if latency >= slowSuccessLatency(u.health.avgLatency) {
+			u.health.slowSuccesses++
+		} else {
+			u.health.slowSuccesses = 0
+		}
+		if u.health.slowSuccesses >= slowSuccessLimit {
+			u.health.slowSuccesses = 0
+			select {
+			case u.probeNow <- struct{}{}:
+			default:
+			}
+		}
 	}
 
 	switch {
@@ -764,6 +923,8 @@ func (u *Upstream) HealthSnapshot() HealthSnapshot {
 		HasObservations:    u.health.totalReqs > 0 || !u.health.lastCheckedAt.IsZero(),
 		RuntimeSampleCount: u.health.totalReqs,
 		LastFailure:        lastFailure,
+		Measured:           u.health.avgLatency > 0,
+		LastServedAt:       u.health.lastServedAt,
 	}
 }
 

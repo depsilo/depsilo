@@ -577,7 +577,8 @@ func TestPersistProbeWritesHealthAndLatencyLogTogether(t *testing.T) {
 	if err := database.First(&stored, record.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if stored.Healthy || stored.AvgLatencyMs != 25 || stored.SuccessRate != 0 || !stored.LastCheckedAt.Equal(checkedAt) {
+	// A failed probe changes health only; the latency log keeps its sample.
+	if stored.Healthy || stored.AvgLatencyMs != 0 || stored.SuccessRate != 0 || !stored.LastCheckedAt.Equal(checkedAt) {
 		t.Fatalf("stored=%#v", stored)
 	}
 	var logs []db.UpstreamLatencyLog

@@ -403,6 +403,7 @@ func TestProxiedHTTPSCheckPassesThroughAnAcceptedConnect(t *testing.T) {
 	roots.AddCert(origin.Certificate())
 	transport.TLSClientConfig = &tls.Config{RootCAs: roots}
 	defer transport.CloseIdleConnections()
+	u.probeClient.Transport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: roots}
 
 	if result := probe(context.Background(), u); !result.Healthy || result.Err != nil {
 		t.Fatalf("check through a proxy that accepted CONNECT = %+v, want healthy", result)

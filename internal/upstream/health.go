@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -89,30 +88,48 @@ const (
 )
 
 func runUpstreamHealthCheck(ctx context.Context, u *Upstream, database *gorm.DB, interval time.Duration) {
-	runUpstreamHealthCheckWithRecheck(ctx, u, database, interval, breakerRecheckInitial, breakerRecheckMax)
+	runUpstreamHealthCheckWithTiming(ctx, u, database, interval, defaultHealthWorkerTiming)
 }
 
-func runUpstreamHealthCheckWithRecheck(ctx context.Context, u *Upstream, database *gorm.DB, interval, recheckInitial, recheckMax time.Duration) {
+func runUpstreamHealthCheckWithTiming(ctx context.Context, u *Upstream, database *gorm.DB, interval time.Duration, timing healthWorkerTiming) {
 	zap.L().Info("starting health check goroutine",
 		zap.String("upstream", u.Name),
 		zap.Duration("interval", interval))
-	check := func() {
-		result := probe(ctx, u)
+	apply := func(result ProbeResult) {
+		if ctx.Err() != nil {
+			// A probe cut short by shutdown or a worker replacement says
+			// nothing about the upstream.
+			return
+		}
 		u.applyProbe(result)
 		if err := persistProbe(ctx, database, u, result); err != nil {
 			zap.L().Warn("persist upstream probe", zap.Uint("upstream_id", u.ID), zap.Error(err))
 		}
 	}
+	check := func() { apply(probe(ctx, u)) }
 
-	// Probe once as soon as the worker starts. Persisted unhealthy state must
-	// not leave a recovered active upstream unavailable for a full interval
-	// after every service restart or runtime worker replacement.
-	select {
-	case <-ctx.Done():
-		return
-	default:
+	// Probe as soon as the worker starts: persisted unhealthy state must not
+	// leave a recovered active upstream unavailable for a full interval after
+	// every service restart or runtime worker replacement. The warm-up
+	// samples then replace a persisted average that may describe another
+	// network with the median of fresh ones.
+	samples := make([]time.Duration, 0, warmupProbes)
+	for index := range warmupProbes {
+		if index > 0 && !sleepContext(ctx, timing.warmupSpacing) {
+			return
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		result := probe(ctx, u)
+		if result.Healthy {
+			samples = append(samples, result.Latency)
+		}
+		if index == warmupProbes-1 {
+			result.warmupMedian = medianDuration(samples)
+		}
+		apply(result)
 	}
-	check()
 
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -124,10 +141,27 @@ func runUpstreamHealthCheckWithRecheck(ctx context.Context, u *Upstream, databas
 		case <-ticker.C:
 			check()
 		case <-u.recheck:
-			if !recheckUntilHealthy(ctx, u, check, recheckInitial, recheckMax) {
+			if !recheckUntilHealthy(ctx, u, check, timing.recheckInitial, timing.recheckMax) {
 				return
 			}
+		case <-u.probeNow:
+			// Slow successes ask for a fresh sample, at most once per
+			// probeNowSpacing after the newest probe.
+			if time.Since(u.HealthSnapshot().LastCheckedAt) >= timing.probeNowSpacing {
+				check()
+			}
 		}
+	}
+}
+
+func sleepContext(ctx context.Context, delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
 	}
 }
 
@@ -149,26 +183,26 @@ func recheckUntilHealthy(ctx context.Context, u *Upstream, check func(), delay, 
 	return true
 }
 
+// probe sends one HEAD to the Upstream's protocol path (probeURL) on a fresh
+// connection, following redirects, and times it to the final response
+// headers. Any status below 500 is healthy: a 404 still says the member
+// answers and how fast.
 func probe(ctx context.Context, u *Upstream) ProbeResult {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	// Upstream URLs are directory bases for adapter-relative requests. Probe
-	// the canonical directory form directly: several mirrors redirect a
-	// slashless path to legacy or internal hosts even though child resources
-	// under that same base are healthy.
-	targetURL := u.URL
-	if !strings.HasSuffix(targetURL, "/") {
-		targetURL += "/"
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, targetURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, u.probeURL(), nil)
 	if err != nil {
 		return ProbeResult{CheckedAt: time.Now().UTC(), Err: err}
 	}
 	req.Header.Set("User-Agent", "depsilo/0.1")
 
+	client := u.probeClient
+	if client == nil {
+		client = u.client
+	}
 	start := time.Now()
-	resp, err := u.client.Do(req)
+	resp, err := client.Do(req)
 	result := ProbeResult{Latency: time.Since(start), CheckedAt: time.Now().UTC(), Err: err}
 	if err == nil {
 		resp.Body.Close()

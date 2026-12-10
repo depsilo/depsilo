@@ -136,7 +136,9 @@ func TestTrippedUpstreamRejoinsOnTheRecheckProbeNotTheInterval(t *testing.T) {
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		runUpstreamHealthCheckWithRecheck(ctx, u, nil, time.Hour, 10*time.Millisecond, 40*time.Millisecond)
+		runUpstreamHealthCheckWithTiming(ctx, u, nil, time.Hour, healthWorkerTiming{
+			warmupSpacing: time.Millisecond, recheckInitial: 10 * time.Millisecond, recheckMax: 40 * time.Millisecond, probeNowSpacing: time.Minute,
+		})
 	}()
 	waitFor(t, "initial probe", func() bool { return probes.Load() >= 1 })
 
