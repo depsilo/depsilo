@@ -241,7 +241,7 @@ Precedence (highest wins):
 Examples:
     depsilo serve                                Start with the default port (23333)
     depsilo serve --port 18080                   Override only the port
-    depsilo serve -p 8080 -c /etc/depsilo.toml   Custom port + config
+    depsilo serve -p 8080 -c /var/lib/depsilo/config.toml   Custom port + config
     DEPSILO_SERVER_PORT=9000 depsilo serve       Same effect, via env
     depsilo status                               Quick health check
     depsilo status --json                        Same, machine-readable

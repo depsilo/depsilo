@@ -86,7 +86,7 @@ Examples:
     depsilo serve                                Use default config + port 23333
     depsilo serve --port 18080                   Override port only
     depsilo serve --host 127.0.0.1 --port 8080   Bind localhost-only on 8080
-    depsilo serve --config /etc/depsilo.toml     Explicit config file
+    depsilo serve --config /var/lib/depsilo/config.toml   Explicit config file
     DEPSILO_SERVER_PORT=9000 depsilo serve       Same as --port 9000`)
 	}
 

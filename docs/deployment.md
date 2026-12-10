@@ -267,7 +267,8 @@ launching terminal. Windows uses a per-start shutdown event. Daemon mode does
 not configure automatic startup at boot or restart after a crash.
 
 `start --daemon` accepts the same listener and configuration flags as `serve`,
-for example `depsilo start --daemon --config /etc/depsilo.toml --port 18080`.
+for example `depsilo start --daemon --config /var/lib/depsilo/config.toml --port 18080`;
+state paths the file leaves out go into `data/` beside it.
 It waits for readiness and prints the log location. The daemon record and log
 normally live at `~/.local/share/depsilo/depsilo.pid` and
 `~/.local/share/depsilo/depsilo.log`, separate from the application state root.
