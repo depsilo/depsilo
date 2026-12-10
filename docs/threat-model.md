@@ -47,6 +47,9 @@ Assumptions, all operator-controlled:
 | SIEM collector tokens (incl. Splunk HEC) | SQLite | Collector authentication | Write-only in the API; responses expose configured state, not the token |
 | Cascade shared/peer tokens | config file | Authenticated parent relay | Write-only in the API; responses expose configured state, not the token |
 | SBOM signing key (Ed25519) | operator-provided PEM file | Provenance of CRA exports | Never read into the DB; public key travels with each signature |
+| Transfer signing key (Ed25519) | PEM file named by `distribution.transfer_signing_key_file`, generated beside `config.toml` by `depsilo distribution keygen` | Its signature makes an importing instance accept a dependency set | Dedicated key, separate from login, JWT, URL-signing and SBOM keys; mode 0600; never part of a bundle or a backup; the private key stays on the exporting instance (§5.13) |
+| Trusted transfer keys | `distribution.trusted_transfer_keys` in `config.toml` | Decide which signers' bundles an instance imports | Restart-managed; a malformed or duplicate key fails startup; a key ID inside a bundle only selects a configured key and never makes a signer trusted (§5.13) |
+| Retained dependency sets | distribution store (local directory or S3) | An active set answers every request for its projects on `/pypi/simple/` | Length and SHA-256 verified at upload, import and while serving; activation is an explicit, audited write (`dist_activate`, `dist_deactivate`) (§5.13) |
 | Audit log and quarantine events | SQLite | Accountability; SIEM source stream | Delivery cursor + lag/error status in Admin; at-least-once forwarding |
 | Compile-cache objects and credentials | compile storage + SQLite | Source code and build output | Per-namespace credentials; plaintext returned once at creation and omitted from lists (see `docs/compile-cache.md`) |
 
@@ -76,6 +79,7 @@ Assumptions, all operator-controlled:
 | Monitoring and status clients → `/metrics`, `/api/v1/stats` | **Open by design.** Both answer without sign-in. `/metrics` exposes Prometheus series: requests per adapter, upstream requests per Upstream name, upstream exchanges per route (direct or peer), cache and compiler-cache size, policy-snapshot state, and process runtime. `/api/v1/stats` exposes the version, uptime, request and cache totals, a 5-minute request series, each Upstream's name, origin without credentials, and health, and the name, kind, and path of each configured extra index. Neither returns package names, client addresses, or credentials. The network restriction that `SECURITY.md` requires for the proxy covers both. |
 | Depsilo → upstream | HTTPS; per-ecosystem provenance binding to the serving upstream; HTTPS→HTTP downgrade rejected; guarded dialer re-checks the resolved IP at connect time (loopback, link-local, multicast, unspecified rejected). |
 | Depsilo → collector (webhook / SIEM) | Operator-configured destinations; audit forwarding is at-least-once with a per-exporter cursor. |
+| Transfer bundle → importing instance | The signature over the transfer manifest must verify with a configured trusted key before any object is read. The archive must follow format v1 exactly (member order, regular files only, no links, devices or PAX records, exact sizes, zero padding after the end marker), and its declared sizes must fit the storage and object limits. Every object is verified by length and SHA-256. A failed import never activates, and activation is a separate, explicit operator action (§5.13). |
 | Process ↔ local disk/DB | The state directory is the trust root; file-level access equals full compromise. |
 
 ## 5. Threats and controls
@@ -582,6 +586,47 @@ review.
 **Residual:** build-platform trust and no bit-for-bit reproducibility claim
 for the `v0.x` line.
 
+### 5.13 Transfer bundles and activated dependency sets
+
+A dependency set crosses a network boundary as a signed transfer bundle and,
+once activated, answers pip on `/pypi/simple/` for every project it contains
+(`docs/distribution.md`).
+
+- **Forged or altered bundle.** The importer authenticates the Ed25519
+  signature over `transfer.json` with a configured trusted key before it
+  reads any object, checks that `set.json` matches the signed set identity,
+  and verifies every object's length and SHA-256 while storing it. Bundle
+  member names never become file paths: objects are stored under their
+  digest, and links, devices, directories, PAX records, reordered, duplicate
+  or undeclared members are rejected.
+- **Oversized bundle.** Declared sizes are checked against the storage and
+  object limits before objects are read, and a single object must stay under
+  the 8 GiB USTAR member limit.
+- **Compromised exporting key.** Whoever holds a trusted signing key can make
+  importing instances accept any set it signs. The key is dedicated to
+  transfer, kept with mode 0600 on the exporting instance, and excluded from
+  bundles and backups. To revoke a signer, remove its key from
+  `trusted_transfer_keys` and restart; sets already imported keep the record
+  of the signer that was trusted at import time, so an operator can find and
+  delete them.
+- **Replayed older bundle.** A validly signed older bundle imports as the set
+  it always was. It is not served until an operator activates it, and the
+  activation of a set name is an audited decision.
+- **Content of an activated set.** Activation exempts the set from the
+  minimum release age: the operator who activates it vouches for its
+  contents. The known-malicious blocklist, snapshot-only mode and package
+  rules still apply with the importing instance's own data. Provenance
+  records the signer as `preparer_attested`; that is not an upstream
+  signature or a release timestamp.
+- **Pinned projects.** A project in any active set is answered only from the
+  active sets, for every client of the instance; on a connected instance an
+  old set therefore holds back newer releases of its projects until it is
+  deactivated.
+
+**Residual:** signer revocation needs a configuration change and a restart;
+an activated set is trusted as its preparer declared it; and a set pins its
+projects for every client of the instance.
+
 ## 6. Accepted risks and non-goals
 
 These are deliberate, documented, and not vulnerabilities:
@@ -602,6 +647,11 @@ These are deliberate, documented, and not vulnerabilities:
   threshold is rejected at startup. Go and APT have no publish-time authority
   and no gate.
 - Tamper detection is alert-only and does not prove upstream authenticity.
+- Activated dependency sets are exempt from the minimum release age, and a
+  project in any active set is answered only from the active sets for every
+  client of the instance (§5.13).
+- Revoking a transfer signer takes a configuration change and a restart;
+  sets already imported keep the record of their signer (§5.13).
 - The audit chain has no external anchor; a full-database rewrite is
   detectable with the checkpoint file or a copy that left the box (SIEM,
   backup). Anchoring without shipping the file off-box adds little.
@@ -635,6 +685,7 @@ These are deliberate, documented, and not vulnerabilities:
 | Audit forwarding integrity of delivery | `internal/audit/forwarder_test.go`, `internal/api/admin/audit_exporters_test.go` |
 | Dependencies and known CVEs | `make security` (govulncheck + `scripts/npm-audit-gate.py` with `web/npm-audit-allowlist.json`), `scripts/test-npm-audit-gate.py` |
 | Release artifacts | `docs/release-verification.md`, release workflow tests in `make verify` |
+| Transfer bundle verification and activation | `internal/distribution/transfer_test.go`, `internal/distribution/serving_test.go`, `internal/cli/distribution_transfer_test.go`, `internal/api/admin/distribution_test.go`, `internal/server/offline_mode_test.go` |
 
 ## 8. Open items
 
