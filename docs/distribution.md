@@ -20,27 +20,37 @@ certify wheel compatibility.
 
 ## Enable retained storage
 
-Add to the instance configuration and restart:
+Add this table to the instance's `config.toml` and restart Depsilo:
 
 ```toml
 [distribution]
 enabled = true
-max_size_bytes = 21474836480
-max_object_bytes = 1073741824
-
-[distribution.storage]
-type = "local"
-path = "/srv/depsilo/data/distribution"
 ```
 
-Use a dedicated directory outside the package and compiler cache roots. Equal,
-nested, and overlapping roots are rejected, including existing symlink aliases.
-Local directories and files use private permissions. Relative paths, if used,
-are relative to the service working directory. S3 uses the same storage fields
-as the package cache but requires a bucket name different from both caches,
-even with different endpoints (aliases may identify the same service). A prefix
-alone does not isolate capacity or cache cleanup. See
-[config.example.toml](../config.example.toml).
+The store is then the directory `data/distribution` beside `config.toml`:
+`~/.depsilo/data/distribution` for a binary installation, and
+`/root/.depsilo/data/distribution`, inside the state volume, in the official
+container image. It holds up to 20 GiB, and one object up to 1 GiB. To change
+the limits, add them to the same table:
+
+```toml
+[distribution]
+enabled = true
+max_size_bytes = 53687091200     # 50 GiB
+max_object_bytes = 2147483648    # 2 GiB
+```
+
+To keep the store elsewhere, for example on a larger disk, set `path` under
+`[distribution.storage]` to an absolute path that the user Depsilo runs as can
+create; in a container, mount the disk there first. Use a dedicated directory
+outside the package and compiler cache roots. Equal, nested, and overlapping
+roots are rejected, including existing symlink aliases. Local directories and
+files use private permissions. A relative path resolves against the service
+working directory, which the official container image does not let Depsilo
+write. S3 uses the same storage fields as the package cache but requires a
+bucket name different from both caches, even with different endpoints (aliases
+may identify the same service). A prefix alone does not isolate capacity or
+cache cleanup. See [config.example.toml](../config.example.toml).
 
 Limits count retained storage, not estimated savings. A full store rejects new
 bytes; it does not evict referenced content. Deleting a draft and reclaiming its

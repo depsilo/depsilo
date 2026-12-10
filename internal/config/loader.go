@@ -123,21 +123,27 @@ func load(keyMode signingKeyLoadMode) (*Config, error) {
 		// fabricate or mask an on-disk schema version.
 		v.Set("config_version", CurrentConfigVersion)
 		zap.L().Info("config file not found, using defaults — visit the web UI to run setup")
-
-		// Keep first-run state together under ~/.depsilo without turning those
-		// paths into Viper overrides. Explicit environment variables must remain
-		// authoritative even before the setup wizard writes config.toml.
-		if hasDepsiloDir {
-			setDefaultStatePaths(v, depsiloDir)
-			if resolvedPath == "" {
-				resolvedPath = filepath.Join(depsiloDir, "config.toml")
-			}
-		}
 	} else {
 		resolvedPath = v.ConfigFileUsed()
 		if err := readValidatedConfig(v, resolvedPath); err != nil {
 			return nil, fmt.Errorf("read config: %w", err)
 		}
+	}
+
+	// The state directory holds config.toml, or will hold it once setup
+	// writes it: ~/.depsilo unless DEPSILO_CONFIG names another file. Every
+	// local state path the configuration leaves out lives in data/ inside it,
+	// before setup and after, wherever the process was started; the working
+	// directory of the official container image is not writable. These are
+	// defaults, not Viper overrides, so a value from the file or the
+	// environment still wins, and a relative value written there keeps
+	// resolving against the working directory.
+	if resolvedPath != "" {
+		stateDirectory, err := filepath.Abs(filepath.Dir(resolvedPath))
+		if err != nil {
+			return nil, fmt.Errorf("resolve the directory of %s: %w", resolvedPath, err)
+		}
+		setDefaultStatePaths(v, stateDirectory)
 	}
 
 	if err := prepareAuthenticationSources(v, true); err != nil {
@@ -217,8 +223,13 @@ func defaultDepsiloDir() (string, bool) {
 	return "", false
 }
 
-func setDefaultStatePaths(v *viper.Viper, depsiloDir string) {
-	dataDir := filepath.Join(depsiloDir, "data")
+// setDefaultStatePaths is the layout setup writes and the official container
+// image persists: the database and every local store in data/ beside
+// config.toml. The relative defaults in setDefaults apply only where no state
+// directory is known: a process with neither a home directory nor a config
+// file, and the validation of a config document on its own.
+func setDefaultStatePaths(v *viper.Viper, stateDirectory string) {
+	dataDir := filepath.Join(stateDirectory, "data")
 	v.SetDefault("database.dsn", filepath.Join(dataDir, "depsilo.db"))
 	v.SetDefault("storage.path", filepath.Join(dataDir, "cache"))
 	v.SetDefault("compile_cache.storage.path", filepath.Join(dataDir, "compile-cache"))

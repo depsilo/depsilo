@@ -161,6 +161,7 @@ func TestLoadMissingExplicitSetupPathUsesFirstRunDefaults(t *testing.T) {
 	t.Setenv("DEPSILO_DATABASE_DSN", "")
 	t.Setenv("DEPSILO_STORAGE_PATH", "")
 	t.Setenv("DEPSILO_COMPILE_CACHE_STORAGE_PATH", "")
+	t.Setenv("DEPSILO_DISTRIBUTION_STORAGE_PATH", "")
 	setTestJWTSecret(t)
 
 	cfg, err := Load()
@@ -169,6 +170,121 @@ func TestLoadMissingExplicitSetupPathUsesFirstRunDefaults(t *testing.T) {
 	}
 	if !cfg.IsDefault || cfg.ConfigPath != path {
 		t.Fatalf("first-run config state = %#v", cfg)
+	}
+	// The first run keeps its state where setup will write the file, beside
+	// the signing key that already goes there.
+	assertStatePathsIn(t, cfg, filepath.Dir(path))
+}
+
+func assertStatePathsIn(t *testing.T, cfg *Config, stateDirectory string) {
+	t.Helper()
+	data := filepath.Join(stateDirectory, "data")
+	for _, path := range []struct{ name, got, want string }{
+		{"database.dsn", cfg.Database.DSN, filepath.Join(data, "depsilo.db")},
+		{"storage.path", cfg.Storage.Path, filepath.Join(data, "cache")},
+		{"compile_cache.storage.path", cfg.CompileCache.Storage.Path, filepath.Join(data, "compile-cache")},
+		{"distribution.storage.path", cfg.Distribution.Storage.Path, filepath.Join(data, "distribution")},
+	} {
+		if path.got != path.want {
+			t.Errorf("%s = %q, want %q", path.name, path.got, path.want)
+		}
+	}
+}
+
+// A hand-written or setup-written config.toml that leaves a state path out
+// keeps that state in data/ beside the file, whatever the working directory.
+// The official container image starts in /app, which its service user cannot
+// write, and a binary started from another directory must find the same
+// instance. Before this, enabling dependency sets with a bare
+// "[distribution] enabled = true" put the store into ./data/distribution.
+func TestLoadKeepsStatePathsLeftOutOfTheConfigBesideIt(t *testing.T) {
+	setTestJWTSecret(t)
+	for _, name := range []string{"DATABASE_DSN", "STORAGE_PATH", "COMPILE_CACHE_STORAGE_PATH", "DISTRIBUTION_STORAGE_PATH", "DISTRIBUTION_ENABLED"} {
+		t.Setenv("DEPSILO_"+name, "")
+	}
+	stateDirectory := filepath.Join(t.TempDir(), "state")
+	configPath := filepath.Join(stateDirectory, "config.toml")
+	write := func(document string) {
+		t.Helper()
+		if err := os.MkdirAll(stateDirectory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(configPath, []byte(document), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	working := t.TempDir()
+	t.Chdir(working)
+	t.Setenv("HOME", t.TempDir())
+
+	for name, locate := range map[string]func(){
+		"named by DEPSILO_CONFIG": func() { t.Setenv("DEPSILO_CONFIG", configPath) },
+		// Relative to the working directory, as a shell resolves it.
+		"named relative to the working directory": func() {
+			relative, err := filepath.Rel(working, configPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("DEPSILO_CONFIG", relative)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			locate()
+			write("config_version = 1\n\n[distribution]\nenabled = true\n")
+			cfg, err := Load()
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if cfg.IsDefault || !cfg.Distribution.Enabled {
+				t.Fatalf("loaded config = %+v", cfg)
+			}
+			assertStatePathsIn(t, cfg, stateDirectory)
+		})
+	}
+
+	t.Run("found in the default state directory", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("DEPSILO_CONFIG", "")
+		defaultState := filepath.Join(home, ".depsilo")
+		if err := os.MkdirAll(defaultState, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(defaultState, "config.toml"), []byte("config_version = 1\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		assertStatePathsIn(t, cfg, defaultState)
+	})
+
+	t.Run("written values and the environment still win", func(t *testing.T) {
+		t.Setenv("DEPSILO_CONFIG", configPath)
+		elsewhere := t.TempDir()
+		write("config_version = 1\n\n[storage]\npath = '" + filepath.ToSlash(filepath.Join(elsewhere, "cache")) + "'\n\n" +
+			"[distribution]\nenabled = true\n\n[distribution.storage]\npath = 'retained'\n")
+		t.Setenv("DEPSILO_DATABASE_DSN", filepath.Join(elsewhere, "depsilo.db"))
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if cfg.Storage.Path != filepath.Join(elsewhere, "cache") || cfg.Database.DSN != filepath.Join(elsewhere, "depsilo.db") {
+			t.Errorf("storage.path = %q, database.dsn = %q; want the file's and the environment's values", cfg.Storage.Path, cfg.Database.DSN)
+		}
+		// A relative value keeps its documented meaning: the working directory.
+		if cfg.Distribution.Storage.Path != "retained" {
+			t.Errorf("distribution.storage.path = %q, want the relative value as written", cfg.Distribution.Storage.Path)
+		}
+		if got, want := cfg.CompileCache.Storage.Path, filepath.Join(stateDirectory, "data", "compile-cache"); got != want {
+			t.Errorf("compile_cache.storage.path = %q, want %q", got, want)
+		}
+	})
+
+	// Loading never creates state.
+	if _, err := os.Stat(filepath.Join(stateDirectory, "data")); !os.IsNotExist(err) {
+		t.Fatalf("loading the configuration created %s: %v", filepath.Join(stateDirectory, "data"), err)
 	}
 }
 

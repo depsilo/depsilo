@@ -464,16 +464,16 @@ start a hand-written `config.toml` without the setup page, see
   [Bind-mounted state](#bind-mounted-state). For the binary, make `~/.depsilo`
   writable by the user that runs Depsilo.
 
-  When a hand-written `config.toml` leaves the database or cache path
-  relative, the ownership is not the cause. The line then says so and names
-  the settings, for example in a container:
+  When a hand-written `config.toml` gives the database or a cache a relative
+  path, the ownership is not the cause. The line then says so and names the
+  settings, for example in a container:
 
   ```text
-  Permission denied: mkdir /app/data. Relative paths in config.toml resolve against the working directory, /app; set absolute paths in /root/.depsilo/config.toml for database.dsn, storage.path (a setting left out counts: its default is relative). See docs/deployment.md#default-paths
+  Permission denied: mkdir /app/data. Relative paths in config.toml resolve against the working directory, /app; in /root/.depsilo/config.toml, set absolute paths for database.dsn, storage.path, or remove them to keep the state in data/ beside config.toml. See docs/deployment.md#default-paths
   ```
 
-  Give those settings absolute paths as described under
-  [Scripted setup](#scripted-setup).
+  Give those settings absolute paths, or remove them; see
+  [Default paths](#default-paths).
 - **Every Upstream is failing.** Clients get `502` with
   `all upstreams are unhealthy`, and Admin → Upstreams shows every Upstream
   as failed. The usual cause is the DNS of the host: proxy software in fake-IP
@@ -672,29 +672,20 @@ setup stays pending and the startup summary says so:
 ```
 
 Write the configuration file first, for example as
-`/var/lib/depsilo/config.toml`. Give the database and the cache absolute
-paths:
+`/var/lib/depsilo/config.toml`:
 
 ```toml
-[database]
-dsn = "/var/lib/depsilo/data/depsilo.db"
-
-[storage]
-path = "/var/lib/depsilo/data/cache"
-
 [[pypi.upstreams]]
 name = "official"
 url = "https://pypi.org"
 priority = 1
 ```
 
-The [default paths](#default-paths) under `~/.depsilo` apply only while no
-configuration file exists. With a file that does not set these two paths, the
-database and the cache are `./data/depsilo.db` and `./data/cache`, relative to
-the directory the process is started from. A start from another directory, or
-by a service manager, then finds an empty instance. The signing key is created
-as `data/secrets/jwt.key` beside the configuration file. An ecosystem without
-an `upstreams` entry in the file is not served.
+The database, the caches and the signing key then live in `data/` beside the
+file, here `/var/lib/depsilo/data`, wherever the process is started; see
+[Default paths](#default-paths). To put the database or the cache elsewhere,
+set `dsn` under `[database]` or `path` under `[storage]` to an absolute path.
+An ecosystem without an `upstreams` entry in the file is not served.
 
 Start Depsilo with the file and both variables, reading the password from a
 file that only you can read:
@@ -711,13 +702,12 @@ them. Sign in to confirm, then remove both variables from the service's
 environment and delete the password file. The variables never change an
 administrator that already exists.
 
-For a container, write the file with the two paths under `/root/.depsilo`,
-that is `/root/.depsilo/data/depsilo.db` and `/root/.depsilo/data/cache`, and
-copy it into a new state volume before the first start. With relative paths
-the container exits with `Permission denied: mkdir /app/data`, because the
-service user cannot write the image's working directory `/app`. Put the two
-variables into a file that only you can read, here `admin.env`, one
-`NAME=value` per line:
+For a container, copy the file into a new state volume before the first
+start; the state then lives in `/root/.depsilo/data`. Leave the paths out, or
+make them absolute: with a relative path the container exits with
+`Permission denied: mkdir /app/data`, because the service user cannot write
+the image's working directory `/app`. Put the two variables into a file that
+only you can read, here `admin.env`, one `NAME=value` per line:
 
 ```bash
 docker volume create depsilo-data
@@ -1068,10 +1058,20 @@ same three values: the HTTP transport, the URL ending in `/mcp`, and the
 | SQLite database | `~/.depsilo/data/depsilo.db` | `/root/.depsilo/data/depsilo.db` |
 | Package cache | `~/.depsilo/data/cache` | `/root/.depsilo/data/cache` |
 | Compiler cache | `~/.depsilo/data/compile-cache` | `/root/.depsilo/data/compile-cache` |
+| [Dependency sets](distribution.md) | `~/.depsilo/data/distribution` | `/root/.depsilo/data/distribution` |
 
 The setup flow creates the state directory and writes its generated
 `config.toml` with absolute database and local-cache paths. The compiler cache
-path is reserved under the same root but remains disabled until configured.
+and dependency-set paths are reserved under the same root but remain disabled
+until configured.
+
+The state root is the directory that holds `config.toml`, or that will hold
+it once setup writes it. Every path in this table that `config.toml` leaves out
+keeps its place under the state root, wherever Depsilo is started: with
+`DEPSILO_CONFIG=/srv/depsilo/config.toml`, the database is
+`/srv/depsilo/data/depsilo.db`. A relative path written in `config.toml`
+resolves against the working directory instead; give a path you set an
+absolute value.
 
 After setup, the browser reconnects through its current scheme, hostname, and
 port. For example, an HTTPS reverse proxy can keep serving port 443 while

@@ -335,12 +335,12 @@ func startupFailureLine(err error, cfg *config.Config) (line string, ok bool) {
 }
 
 // relativePathFailureLine recognises a permission failure that volume
-// ownership does not explain: a config.toml whose paths are relative, or left
-// at their relative defaults, puts the state into the working directory, which
-// in the official container image is /app and not writable. It applies when
-// the failed path lies inside the working directory, that directory is not
-// the one holding config.toml, and a local path of the configuration is
-// relative.
+// ownership does not explain: a config.toml that gives a state path a relative
+// value puts that state into the working directory, which in the official
+// container image is /app and not writable. A path left out is not relative:
+// it defaults to data/ beside config.toml. It applies when the failed path
+// lies inside the working directory, that directory is not the one holding
+// config.toml, and a local path of the configuration is relative.
 func relativePathFailureLine(pathErr *fs.PathError, cfg *config.Config) (line string, ok bool) {
 	if cfg == nil || cfg.IsDefault || cfg.ConfigPath == "" {
 		return "", false
@@ -387,7 +387,7 @@ func relativePathFailureLine(pathErr *fs.PathError, cfg *config.Config) (line st
 		return "", false
 	}
 	return fmt.Sprintf("Permission denied: %s %s. Relative paths in config.toml resolve against the working directory, %s; "+
-		"set absolute paths in %s for %s (a setting left out counts: its default is relative). See docs/deployment.md#default-paths",
+		"in %s, set absolute paths for %s, or remove them to keep the state in data/ beside config.toml. See docs/deployment.md#default-paths",
 		pathErr.Op, pathErr.Path, workingDirectory, configPath, strings.Join(settings, ", ")), true
 }
 

@@ -687,15 +687,16 @@ func TestStartupReportsInvalidConfigurationInOnePlainLine(t *testing.T) {
 	})
 }
 
-// A hand-written config.toml that leaves the database and storage paths out
-// puts them into the working directory, which the official container image
-// does not let the service user write. Volume ownership is not the cause, so
-// the line must not send the operator there.
+// A hand-written config.toml that gives the database and storage relative
+// paths puts them into the working directory, which the official container
+// image does not let the service user write. Volume ownership is not the
+// cause, so the line must not send the operator there.
 func TestStartupExplainsRelativeConfigPathsInAnUnwritableWorkingDirectory(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("needs POSIX file permissions and a non-root user")
 	}
 	const relativeHint = "Relative paths in config.toml resolve against the working directory, "
+	const relativeFix = ", or remove them to keep the state in data/ beside config.toml. See docs/deployment.md#default-paths"
 	const ownershipHint = "The state directory must be writable by the user Depsilo runs as; " +
 		"the official container image runs as UID and GID 10001. See docs/deployment.md#bind-mounted-state"
 
@@ -706,17 +707,17 @@ func TestStartupExplainsRelativeConfigPathsInAnUnwritableWorkingDirectory(t *tes
 		prepare func(t *testing.T, root string) (workingDirectory string, env []string, want string)
 	}{
 		{
-			name: "relative defaults outside the state directory",
+			name: "relative paths outside the state directory",
 			prepare: func(t *testing.T, root string) (string, []string, string) {
 				configPath := filepath.Join(root, ".depsilo", "config.toml")
-				writeStartupTestFile(t, configPath, "config_version = 1\n")
+				writeStartupTestFile(t, configPath, "config_version = 1\n[database]\ndsn = './data/depsilo.db'\n[storage]\npath = './data/cache'\n")
 				workingDirectory := filepath.Join(root, "app")
 				if err := os.Mkdir(workingDirectory, 0o555); err != nil {
 					t.Fatal(err)
 				}
 				return workingDirectory, nil, "Permission denied: mkdir " + filepath.Join(workingDirectory, "data") + ". " +
-					relativeHint + workingDirectory + "; set absolute paths in " + configPath +
-					" for database.dsn, storage.path (a setting left out counts: its default is relative). See docs/deployment.md#default-paths"
+					relativeHint + workingDirectory + "; in " + configPath + ", set absolute paths for database.dsn, storage.path" +
+					relativeFix
 			},
 		},
 		{
@@ -730,14 +731,13 @@ func TestStartupExplainsRelativeConfigPathsInAnUnwritableWorkingDirectory(t *tes
 					t.Fatal(err)
 				}
 				return workingDirectory, nil, "Permission denied: mkdir " + filepath.Join(workingDirectory, "cache") + ". " +
-					relativeHint + workingDirectory + "; set absolute paths in " + configPath +
-					" for storage.path (a setting left out counts: its default is relative). See docs/deployment.md#default-paths"
+					relativeHint + workingDirectory + "; in " + configPath + ", set absolute paths for storage.path" + relativeFix
 			},
 		},
 		{
 			// The working directory holds config.toml: it is the state
 			// directory, and it must be writable.
-			name: "relative defaults in the state directory",
+			name: "defaults in an unwritable state directory",
 			prepare: func(t *testing.T, root string) (string, []string, string) {
 				workingDirectory := filepath.Join(root, "app")
 				writeStartupTestFile(t, filepath.Join(workingDirectory, "config.toml"), "config_version = 1\n")
@@ -803,6 +803,71 @@ func TestStartupExplainsRelativeConfigPathsInAnUnwritableWorkingDirectory(t *tes
 				t.Fatalf("serve did not print the line %q exactly once without a stack trace; output=%s", want, output)
 			}
 		})
+	}
+}
+
+// The official container image starts in /app, which its service user cannot
+// write, and keeps config.toml in the state volume. A config.toml that leaves
+// the state paths out, like the one setup writes once dependency sets are
+// enabled in it, keeps every store in data/ beside it. Enabling dependency
+// sets used to put their store into ./data/distribution and stop the start.
+func TestServeKeepsStatePathsLeftOutOfTheConfigBesideIt(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs POSIX file permissions and a non-root user")
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stateDirectory := filepath.Join(root, ".depsilo")
+	writeStartupTestFile(t, filepath.Join(stateDirectory, "config.toml"), "config_version = 1\n\n[distribution]\nenabled = true\n")
+	workingDirectory := filepath.Join(root, "app")
+	if err := os.Mkdir(workingDirectory, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	logFile, err := os.Create(filepath.Join(root, "serve.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer logFile.Close()
+
+	port := availablePort(t)
+	cmd := exec.Command(os.Args[0], "-test.run=^TestCLIHelperProcess$", "--", "serve")
+	cmd.Dir = workingDirectory
+	for _, value := range os.Environ() {
+		if !strings.HasPrefix(value, "DEPSILO_") {
+			cmd.Env = append(cmd.Env, value)
+		}
+	}
+	cmd.Env = append(cmd.Env, cliHelperEnv+"=1", "HOME="+root, "USERPROFILE="+root,
+		"DEPSILO_SERVER_PORT="+strconv.Itoa(port))
+	cmd.Stdout, cmd.Stderr = logFile, logFile
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start serve helper: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	defer func() {
+		if cmd.ProcessState == nil {
+			_ = cmd.Process.Kill()
+			<-done
+		}
+	}()
+	waitForCLIReady(t, fmt.Sprintf("http://127.0.0.1:%d/ready", port), done)
+
+	for _, path := range []string{"depsilo.db", "cache", "distribution", filepath.Join("secrets", "jwt.key")} {
+		if _, err := os.Stat(filepath.Join(stateDirectory, "data", path)); err != nil {
+			output, _ := os.ReadFile(logFile.Name())
+			t.Fatalf("the state is not beside config.toml: %v; output=%s", err, output)
+		}
+	}
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatalf("signal serve helper: %v", err)
+	}
+	select {
+	case <-done:
+	case <-time.After(15 * time.Second):
+		t.Fatal("serve did not stop after SIGTERM")
 	}
 }
 
