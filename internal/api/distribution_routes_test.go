@@ -38,8 +38,9 @@ func TestDistributionRoutesRequireAuthenticationAndWriteCapability(t *testing.T)
 				if response.Code != want {
 					t.Fatalf("status=%d want=%d body=%s", response.Code, want, response.Body)
 				}
-				if want == 503 && !strings.Contains(response.Body.String(), "DISTRIBUTION_DISABLED") {
-					t.Fatalf("missing disabled state: %s", response.Body)
+				if want == 503 && (!strings.Contains(response.Body.String(), "DISTRIBUTION_DISABLED") ||
+					!strings.Contains(response.Body.String(), "set [distribution] enabled = true in config.toml")) {
+					t.Fatalf("missing disabled state or the setting that enables it: %s", response.Body)
 				}
 			})
 		}

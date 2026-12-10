@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -92,14 +93,18 @@ cp) case "$2" in
 esac
 `
 
-func TestDistributionPrepareStagesTheContainerWheels(t *testing.T) {
+// prepareFixture puts the fake docker first on PATH, with a container output
+// of two wheels and a target report, and returns the requirements file and
+// the log of docker calls.
+func prepareFixture(t *testing.T) (dir, requirements, log string) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake docker is a POSIX shell script")
 	}
 	previousOS := prepareHostOS
 	prepareHostOS = "darwin"
 	t.Cleanup(func() { prepareHostOS = previousOS })
-	dir := t.TempDir()
+	dir = t.TempDir()
 	bin := filepath.Join(dir, "bin")
 	out := filepath.Join(dir, "container-out")
 	for _, path := range []string{bin, filepath.Join(out, "wheels")} {
@@ -123,21 +128,34 @@ func TestDistributionPrepareStagesTheContainerWheels(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(out, "target.json"), []byte(target+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	requirements := filepath.Join(dir, "requirements.txt")
+	requirements = filepath.Join(dir, "requirements.txt")
 	if err := os.WriteFile(requirements, []byte("idna==3.10\ntyping-extensions==4.12.2\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	log := filepath.Join(dir, "docker.log")
+	log = filepath.Join(dir, "docker.log")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("FAKE_DOCKER_LOG", log)
 	t.Setenv("FAKE_DOCKER_OUT", out)
 	t.Setenv("FAKE_DOCKER_IN", filepath.Join(dir, "container-in"))
 	t.Setenv("DEPSILO_TOKEN", "token")
+	return dir, requirements, log
+}
 
+// prepareMe answers GET /api/v1/auth/me for an account.
+func prepareMe(role string, canWrite bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"username": "operator", "role": role, "can_write": canWrite})
+	}
+}
+
+func TestDistributionPrepareStagesTheContainerWheels(t *testing.T) {
+	dir, requirements, log := prepareFixture(t)
 	store := transferCLIStore(t)
 	gin.SetMode(gin.TestMode)
 	h := admin.NewDistributionHandler(store, nil)
 	router := gin.New()
+	router.GET("/api/v1/auth/me", prepareMe("admin", true))
+	router.GET("/api/v1/admin/distribution/sets", h.List)
 	router.POST("/api/v1/admin/distribution/sets", h.Stage)
 	router.PUT("/api/v1/admin/distribution/sets/:id/objects/:digest", h.Put)
 	router.POST("/api/v1/admin/distribution/sets/:id/verify", h.Verify)
@@ -203,6 +221,100 @@ func TestDistributionPrepareStagesTheContainerWheels(t *testing.T) {
 	}
 	if strings.Contains(output, "server.host") {
 		t.Fatalf("a missing package was blamed on the listen address: %s", output)
+	}
+}
+
+// prepare ends by staging the wheels. A disabled feature, a missing token or
+// one that may not stage once surfaced only after the image pull and pip;
+// the instance is now asked first, and Docker does not start.
+func TestDistributionPrepareChecksTheInstanceBeforeDocker(t *testing.T) {
+	dir, requirements, log := prepareFixture(t)
+	gin.SetMode(gin.TestMode)
+	enabled := admin.NewDistributionHandler(transferCLIStore(t), nil)
+	unauthorized := func(c *gin.Context) {
+		c.JSON(http.StatusUnauthorized, gin.H{"code": "UNAUTHORIZED", "message": "authentication required"})
+	}
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+	for name, test := range map[string]struct {
+		routes func(*gin.Engine)
+		url    string
+		want   []string
+	}{
+		"dependency sets disabled": {
+			routes: func(r *gin.Engine) {
+				r.GET("/api/v1/admin/distribution/sets", admin.NewDistributionHandler(nil, nil).List)
+			},
+			want: []string{"HTTP 503", "set [distribution] enabled = true in config.toml"},
+		},
+		"no valid token": {
+			routes: func(r *gin.Engine) { r.GET("/api/v1/admin/distribution/sets", unauthorized) },
+			want:   []string{"HTTP 401: authentication required", "DEPSILO_TOKEN", "--no-stage --out DIR"},
+		},
+		"account without the admin role": {
+			routes: func(r *gin.Engine) {
+				r.GET("/api/v1/admin/distribution/sets", enabled.List)
+				r.GET("/api/v1/auth/me", prepareMe("readonly", false))
+			},
+			want: []string{`"readonly" role`, "needs the admin role", "DEPSILO_TOKEN"},
+		},
+		"read-only token": {
+			routes: func(r *gin.Engine) {
+				r.GET("/api/v1/admin/distribution/sets", enabled.List)
+				r.GET("/api/v1/auth/me", prepareMe("admin", false))
+			},
+			want: []string{"the token is read-only", "needs write access"},
+		},
+		"unreachable instance": {
+			url:  closed.URL,
+			want: []string{"cannot reach Depsilo at " + closed.URL, "--url or DEPSILO_URL"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			url := test.url
+			if test.routes != nil {
+				router := gin.New()
+				test.routes(router)
+				server := httptest.NewServer(router)
+				defer server.Close()
+				url = server.URL
+			}
+			output, code := captureCLIStdout(t, func() int {
+				return Run("distribution", []string{"prepare", "--requirements", requirements, "--python", "3.11", "--url", url, "--json"})
+			})
+			var report struct {
+				Error string `json:"error"`
+			}
+			if code != 1 || json.Unmarshal([]byte(output), &report) != nil {
+				t.Fatalf("prepare code=%d output=%s, want a refusal", code, output)
+			}
+			for _, want := range append(test.want, "Docker was not started") {
+				if !strings.Contains(report.Error, want) {
+					t.Errorf("error %q does not contain %q", report.Error, want)
+				}
+			}
+			if calls, err := os.ReadFile(log); err == nil {
+				t.Fatalf("docker ran before the instance accepted the staging:\n%s", calls)
+			}
+		})
+	}
+
+	// Without staging nothing needs the token or the feature: the wheels are
+	// only kept in --out.
+	router := gin.New()
+	router.GET("/api/v1/admin/distribution/sets", admin.NewDistributionHandler(nil, nil).List)
+	server := httptest.NewServer(router)
+	defer server.Close()
+	keep := filepath.Join(dir, "unstaged")
+	output, code := captureCLIStdout(t, func() int {
+		return Run("distribution", []string{"prepare", "--requirements", requirements, "--python", "3.11",
+			"--no-stage", "--out", keep, "--url", server.URL, "--json"})
+	})
+	if code != 0 || !strings.Contains(output, `"staged": false`) {
+		t.Fatalf("prepare --no-stage code=%d output=%s", code, output)
+	}
+	if _, err := os.Stat(filepath.Join(keep, "manifest.json")); err != nil {
+		t.Fatalf("--no-stage did not keep the manifest: %v", err)
 	}
 }
 

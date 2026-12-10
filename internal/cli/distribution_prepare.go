@@ -170,6 +170,14 @@ func prepareDistribution(ctx context.Context, opts prepareOptions) ([]byte, erro
 	if err != nil {
 		return nil, errors.New("prepare runs pip in a Docker container; install Docker or make `docker` available on PATH")
 	}
+	client := &http.Client{Timeout: 30 * time.Minute, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	if opts.stage {
+		if err := prepareStagingPreflight(ctx, client, base); err != nil {
+			return nil, err
+		}
+	}
 	hostNetwork := prepareUsesHostNetwork(ctx, docker, server)
 	indexURL, trustedHost, err := containerIndexURL(server, hostNetwork)
 	if err != nil {
@@ -213,9 +221,6 @@ func prepareDistribution(ctx context.Context, opts prepareOptions) ([]byte, erro
 	if !opts.stage {
 		return json.Marshal(summary)
 	}
-	client := &http.Client{Timeout: 30 * time.Minute, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
 	staged, err := stageDistribution(func(method, path string, body io.Reader) ([]byte, error) {
 		return distributionRequest(ctx, client, method, base+path, body)
 	}, filepath.Join(prepared, "manifest.json"), filepath.Join(prepared, "objects"))
@@ -232,6 +237,50 @@ func prepareDistribution(ctx context.Context, opts prepareOptions) ([]byte, erro
 	summary["staged"], summary["id"], summary["verification"] = true, stagedReport.ID, stagedReport.Verification
 	summary["next"] = "depsilo distribution export " + stagedReport.ID + " --out " + opts.name + "-" + opts.revision + ".depsilo-bundle.tar"
 	return json.Marshal(summary)
+}
+
+// prepareStagingPreflight asks the instance, before Docker pulls an image or
+// pip downloads anything, whether it will take the staging that ends the
+// run: dependency sets must be enabled, and the token must belong to an
+// account with the admin role and carry write access, as the staging routes
+// require. Both requests only read.
+func prepareStagingPreflight(ctx context.Context, client *http.Client, base string) error {
+	server := strings.TrimSuffix(base, "/api/v1/admin/distribution/sets")
+	refused := func(err error) error {
+		return fmt.Errorf("%w; prepare stages the set with an administrator token from DEPSILO_TOKEN or ~/.config/depsilo/token, "+
+			"or keeps the wheels unstaged with --no-stage --out DIR. Docker was not started", err)
+	}
+	resp, err := distributionSend(ctx, client, http.MethodGet, base+"?page=1&per_page=1", "application/json", nil, -1)
+	if err != nil {
+		return fmt.Errorf("cannot reach Depsilo at %s; check --url or DEPSILO_URL. Docker was not started", server)
+	}
+	_, err = distributionResponse(resp)
+	_ = resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		return refused(err)
+	case err != nil:
+		// 503 names the setting that enables dependency sets.
+		return fmt.Errorf("%w. Docker was not started", err)
+	}
+	data, err := distributionRequest(ctx, client, http.MethodGet, server+"/api/v1/auth/me", nil)
+	if err != nil {
+		return refused(err)
+	}
+	var principal struct {
+		Role     string `json:"role"`
+		CanWrite bool   `json:"can_write"`
+	}
+	if json.Unmarshal(data, &principal) != nil {
+		return errors.New("the instance returned an invalid account description. Docker was not started")
+	}
+	if principal.Role != "admin" {
+		return refused(fmt.Errorf("the token belongs to an account with the %q role, and staging a dependency set needs the admin role", principal.Role))
+	}
+	if !principal.CanWrite {
+		return refused(errors.New("the token is read-only, and staging a dependency set needs write access"))
+	}
+	return nil
 }
 
 // checkPrepareRequirements keeps the set to named packages from this

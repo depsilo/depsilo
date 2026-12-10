@@ -84,7 +84,10 @@ through the instance's cache and policy. pip resolves the transitive closure;
 hashes in the file are enforced as usual. The container reports its exact
 Python version, ABI tag and pip version, which become the manifest's target.
 The CLI then stages and verifies the wheels and prints the set ID and the
-`export` command to run next.
+`export` command to run next. Staging needs an administrator token with write
+access ([Upload and verify](#upload-and-verify)) and dependency sets enabled;
+`prepare` checks both with the instance before Docker runs, so a missing
+token or a disabled instance fails at once rather than after the downloads.
 
 - `--name` defaults to `python`, `--revision` to the current UTC time
   (`YYYYMMDD-HHMMSS`).

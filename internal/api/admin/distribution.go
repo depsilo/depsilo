@@ -50,10 +50,14 @@ func NewDistributionHandler(store *distribution.Store, database *gorm.DB) *Distr
 	return h
 }
 
+// distributionDisabledMessage names the setting, since the CLI prints the
+// message as it is and an operator has nothing else to go on.
+const distributionDisabledMessage = "dependency sets are not enabled on this instance; set [distribution] enabled = true in config.toml and restart Depsilo"
+
 func (h *DistributionHandler) enabled(c *gin.Context) bool {
 	c.Header("Cache-Control", "no-store")
 	if h.store == nil {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"code": "DISTRIBUTION_DISABLED", "message": "dependency-set preparation is not enabled"})
+		c.JSON(http.StatusServiceUnavailable, gin.H{"code": "DISTRIBUTION_DISABLED", "message": distributionDisabledMessage})
 		return false
 	}
 	return true
