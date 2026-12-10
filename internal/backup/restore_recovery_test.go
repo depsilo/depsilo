@@ -8,7 +8,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	_ "github.com/glebarez/sqlite"
+	"depsilo/internal/db"
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 func TestInterruptedRestoreConvergesOnNextDatabaseHold(t *testing.T) {
@@ -149,10 +152,21 @@ func mustWriteRecoveryFile(t *testing.T, path, value string) {
 	}
 }
 
+// mustWriteRecoveryDatabase writes a database at the current schema, which
+// restore accepts, with value in a probe table.
 func mustWriteRecoveryDatabase(t *testing.T, path, value string) {
 	t.Helper()
 	database, err := sql.Open("sqlite", path)
 	if err != nil {
+		t.Fatal(err)
+	}
+	schema, err := gorm.Open(sqlite.Dialector{Conn: database}, &gorm.Config{Logger: logger.Discard})
+	if err != nil {
+		_ = database.Close()
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(schema); err != nil {
+		_ = database.Close()
 		t.Fatal(err)
 	}
 	if _, err := database.Exec("CREATE TABLE restore_recovery (value TEXT NOT NULL)"); err != nil {

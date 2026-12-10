@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,10 @@ import (
 	"strings"
 
 	"depsilo/internal/config"
+	"depsilo/internal/db"
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 const (
@@ -143,6 +148,9 @@ func restoreWith(ctx context.Context, archivePath string, targets Paths, ownersh
 	if err := validateSQLite(ctx, files["depsilo.db"].path); err != nil {
 		return RestoreResult{}, fmt.Errorf("backup database is invalid: %w", err)
 	}
+	if err := validateRestorableSchema(ctx, files["depsilo.db"].path); err != nil {
+		return RestoreResult{}, err
+	}
 
 	lease, err := holdDatabase(targets.Database, ownership)
 	if err != nil {
@@ -161,6 +169,39 @@ func restoreWith(ctx context.Context, archivePath string, targets Paths, ownersh
 		installErr = errors.Join(installErr, fmt.Errorf("release database restore lease: %w", closeErr))
 	}
 	return result, installErr
+}
+
+// validateRestorableSchema refuses, before anything is replaced, a backup
+// database that this binary's next start would refuse: one created before the
+// schema baseline, one a newer binary migrated, and one without any Depsilo
+// schema. A database from the baseline on at an older version is restored;
+// that start migrates it. The staged copy is only read.
+func validateRestorableSchema(ctx context.Context, path string) (err error) {
+	connection, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+"?mode=ro")
+	if err != nil {
+		return fmt.Errorf("open the backup database: %w", err)
+	}
+	defer func() { err = errors.Join(err, connection.Close()) }()
+	database, err := gorm.Open(sqlite.Dialector{Conn: connection}, &gorm.Config{Logger: logger.Discard})
+	if err != nil {
+		return fmt.Errorf("open the backup database: %w", err)
+	}
+	version, err := db.CheckSchemaVersion(database.WithContext(ctx))
+	var newer *db.NewerSchemaError
+	switch {
+	case errors.Is(err, db.ErrPreBaselineDatabase):
+		return errors.New("the backup was made by a Depsilo release before the current schema baseline (0.15.0 or earlier), " +
+			"whose database this version cannot use; restore it with that release, or start this one from an empty state directory " +
+			"(docs/deployment.md#upgrade). Nothing was replaced")
+	case errors.As(err, &newer):
+		return fmt.Errorf("the backup's database has schema version %d, newer than this Depsilo binary supports (%d); "+
+			"restore it with the Depsilo version that made the backup, or a newer one. Nothing was replaced", newer.Recorded, db.CurrentSchemaVersion)
+	case err != nil:
+		return fmt.Errorf("read the backup database's schema version: %w", err)
+	case version == 0:
+		return errors.New("the backup's database holds no Depsilo schema, so no Depsilo server wrote it. Nothing was replaced")
+	}
+	return nil
 }
 
 func readArchiveManifest(ctx context.Context, archivePath string) (manifest, string, error) {

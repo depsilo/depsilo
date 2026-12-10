@@ -2088,9 +2088,11 @@ The format and the versions that `restore` accepts are promised under
 1. Stop Depsilo. While a server uses the database, the command stops with
    `restore requires the Depsilo server to be stopped`.
 2. Run `depsilo restore depsilo-backup.tar.gz`. The archive is checked before
-   anything is replaced. The files that were in place stay beside the
-   restored ones as `config.toml.pre-restore-<id>.bak` and
-   `depsilo.db.pre-restore-<id>.bak`.
+   anything is replaced: its checksums, the configuration, the integrity of
+   the database, and the database's schema version, which this version of
+   Depsilo must be able to start with (see [Upgrade](#upgrade)). The files
+   that were in place stay beside the restored ones as
+   `config.toml.pre-restore-<id>.bak` and `depsilo.db.pre-restore-<id>.bak`.
 3. Start Depsilo. Accounts, passwords, API tokens and settings are those of
    the backup. Remove the two `.bak` files once the instance works; they
    still hold the accounts and settings from before the restore.
@@ -2215,6 +2217,9 @@ It stops at startup, and the error contains:
 database schema version <n> is newer than this binary supports (<m>); upgrade Depsilo instead of downgrading the database
 ```
 
+The `depsilo restore` of an older binary refuses a backup of such a database
+in the same way, before it replaces anything.
+
 To go back to the older version, stop Depsilo, install the older binary or
 image, and [restore](#back-up-and-restore) the backup from step 1. Changes
 made after that backup are lost.
@@ -2230,9 +2235,15 @@ the database at <path> was created by a Depsilo release before the current schem
 
 Start the new version on an empty state directory or volume and complete
 first-run setup again. A backup that an earlier release took holds such a
-database, so restoring it is refused the same way. The baseline is schema
-version 20, above every version an earlier release knows, so 0.15.0 and
-earlier refuse the new state as written by a newer binary.
+database; `depsilo restore` refuses it before it replaces anything:
+
+```text
+the backup was made by a Depsilo release before the current schema baseline (0.15.0 or earlier), whose database this version cannot use; restore it with that release, or start this one from an empty state directory (docs/deployment.md#upgrade). Nothing was replaced
+```
+
+The baseline is schema version 20, above every version an earlier release
+knows, so 0.15.0 and earlier refuse the new state as written by a newer
+binary.
 
 ## Uninstall
 

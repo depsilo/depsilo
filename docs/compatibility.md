@@ -408,7 +408,11 @@ consequence.
 - `depsilo restore` accepts the current archive version (`v2` today) and
   rejects other versions with an explicit error rather than guessing. When a
   new archive version is introduced, the previous reader stays available for
-  the deprecation window above.
+  the deprecation window above. Before it replaces anything, restore also
+  refuses a database the restoring binary cannot start with: one created
+  before the schema baseline, one a newer binary migrated, and one without a
+  Depsilo schema. A database at an older schema version from the baseline on
+  is restored, and the next start migrates it.
 - Local and S3-compatible cache storage keep their on-disk layout across
   patch releases; cache eviction may remove entries at any time, so the cache
   is never part of the compatibility contract.

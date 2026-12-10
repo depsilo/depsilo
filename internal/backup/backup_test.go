@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 
 	"depsilo/internal/backup"
 	"depsilo/internal/db"
+	"gorm.io/gorm"
 )
 
 const testAuthConfig = "[auth]\njwt_secret = \"legacy-test-signing-key\"\n"
@@ -260,6 +262,104 @@ func TestRestoreRejectsChecksumMismatchBeforeChangingTargets(t *testing.T) {
 	assertFileContent(t, targetDatabase, wantDatabase)
 }
 
+// Restore once checked only the archived config and the SQLite integrity, so
+// a database the binary cannot start with replaced the live one and only the
+// next start failed. Each such database is now refused before anything is
+// replaced, and the message says what to do.
+func TestRestoreRefusesADatabaseThisBinaryCannotStartWith(t *testing.T) {
+	for name, test := range map[string]struct {
+		seed func(*gorm.DB) error
+		want []string
+	}{
+		"created before the schema baseline": {
+			seed: func(database *gorm.DB) error {
+				return database.Exec("CREATE TABLE cache_entries (id INTEGER PRIMARY KEY)").Error
+			},
+			want: []string{"made by a Depsilo release before the current schema baseline (0.15.0 or earlier)",
+				"restore it with that release", "docs/deployment.md#upgrade", "Nothing was replaced"},
+		},
+		"with a ledger from before the baseline": {
+			seed: func(database *gorm.DB) error {
+				return database.Exec("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at DATETIME NOT NULL); " +
+					"INSERT INTO schema_migrations VALUES (19, 'free self-hosted product', CURRENT_TIMESTAMP)").Error
+			},
+			want: []string{"before the current schema baseline (0.15.0 or earlier)", "Nothing was replaced"},
+		},
+		"migrated by a newer binary": {
+			seed: func(database *gorm.DB) error {
+				if err := db.AutoMigrate(database); err != nil {
+					return err
+				}
+				return database.Exec("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, 'future', CURRENT_TIMESTAMP)",
+					db.CurrentSchemaVersion+1).Error
+			},
+			want: []string{fmt.Sprintf("schema version %d, newer than this Depsilo binary supports (%d)", db.CurrentSchemaVersion+1, db.CurrentSchemaVersion),
+				"restore it with the Depsilo version that made the backup", "Nothing was replaced"},
+		},
+		"without any Depsilo schema": {
+			seed: func(*gorm.DB) error { return nil },
+			want: []string{"holds no Depsilo schema", "Nothing was replaced"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			sourceConfig := filepath.Join(root, "source.toml")
+			sourceDatabase := filepath.Join(root, "source.db")
+			archivePath := filepath.Join(root, "backup.tar.gz")
+			if err := os.WriteFile(sourceConfig, []byte(testAuthConfig+"[database]\ndriver = \"sqlite\"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			database, err := db.Open("sqlite", sourceDatabase)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := test.seed(database); err != nil {
+				t.Fatal(err)
+			}
+			if sqlDatabase, err := database.DB(); err != nil || sqlDatabase.Close() != nil {
+				t.Fatalf("close the source database: %v", err)
+			}
+			if _, err := backup.Create(context.Background(), backup.Paths{Config: sourceConfig, Database: sourceDatabase}, archivePath); err != nil {
+				t.Fatal(err)
+			}
+
+			targetConfig := filepath.Join(root, "state", "config.toml")
+			targetDatabase := filepath.Join(root, "state", "data", "depsilo.db")
+			writeTestState(t, mustMkdirParent(t, targetConfig), mustMkdirParent(t, targetDatabase))
+			wantConfig, wantDatabase := mustReadFile(t, targetConfig), mustReadFile(t, targetDatabase)
+
+			_, err = backup.Restore(context.Background(), archivePath, backup.Paths{Config: targetConfig, Database: targetDatabase})
+			if err == nil {
+				t.Fatal("Restore() accepted the database")
+			}
+			for _, want := range test.want {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("Restore() error %q does not contain %q", err, want)
+				}
+			}
+			assertFileContent(t, targetConfig, wantConfig)
+			assertFileContent(t, targetDatabase, wantDatabase)
+			if entries, err := os.ReadDir(filepath.Dir(targetDatabase)); err != nil {
+				t.Fatal(err)
+			} else {
+				for _, entry := range entries {
+					if strings.Contains(entry.Name(), "pre-restore") {
+						t.Fatalf("a refused restore left %s", entry.Name())
+					}
+				}
+			}
+		})
+	}
+}
+
+func mustMkdirParent(t *testing.T, path string) string {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func TestRestorePublishesValidatedStateWithPrivatePermissions(t *testing.T) {
 	root := t.TempDir()
 	sourceConfig := filepath.Join(root, "source.toml")
@@ -494,6 +594,10 @@ func writeTestState(t *testing.T, configPath, databasePath string) {
 	}
 	database, err := db.Open("sqlite", databasePath)
 	if err != nil {
+		t.Fatal(err)
+	}
+	// Restore accepts only a database this binary can start with.
+	if err := db.AutoMigrate(database); err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Exec("CREATE TABLE restore_probe (value TEXT NOT NULL)").Error; err != nil {

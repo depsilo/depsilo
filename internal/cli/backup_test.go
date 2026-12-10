@@ -45,6 +45,10 @@ func TestBackupRestoreIntoFreshDefaultInstancePreservesSigningKey(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Like a server start, so restore finds a database it can use.
+	if err := db.AutoMigrate(database); err != nil {
+		t.Fatal(err)
+	}
 	if err := database.Exec("CREATE TABLE restore_marker (value TEXT)").Error; err != nil {
 		t.Fatal(err)
 	}
