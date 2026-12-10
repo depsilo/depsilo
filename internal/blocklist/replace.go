@@ -153,7 +153,7 @@ func (s *Store) ecosystemChanges(ctx context.Context, ecosystem string, wanted m
 	// One pass in storage order: paging by id under the ecosystem filter would
 	// make SQLite sort the whole ecosystem again for every page.
 	stored, err := s.db.WithContext(ctx).Model(&db.MaliciousPackage{}).
-		Select("id", "source_id", "package", "versions", "aliases", "summary", "modified").
+		Select("id", "source_id", "package", "versions", "aliases", "summary").
 		Where("ecosystem = ?", ecosystem).Rows()
 	if err != nil {
 		return nil, fmt.Errorf("read stored %s blocklist rows: %w", ecosystem, err)
@@ -161,7 +161,7 @@ func (s *Store) ecosystemChanges(ctx context.Context, ecosystem string, wanted m
 	defer stored.Close()
 	for stored.Next() {
 		var row db.MaliciousPackage
-		if err := stored.Scan(&row.ID, &row.SourceID, &row.Package, &row.Versions, &row.Aliases, &row.Summary, &row.Modified); err != nil {
+		if err := stored.Scan(&row.ID, &row.SourceID, &row.Package, &row.Versions, &row.Aliases, &row.Summary); err != nil {
 			return nil, fmt.Errorf("read stored %s blocklist row: %w", ecosystem, err)
 		}
 		key := rowKey{sourceID: row.SourceID, pkg: row.Package}
@@ -193,11 +193,12 @@ func (s *Store) ecosystemChanges(ctx context.Context, ecosystem string, wanted m
 	return changes, nil
 }
 
-// sameContent reports whether a stored row already says what want says.
-// ImportedAt is when the content was imported, not part of it.
+// sameContent reports whether a stored row already says what want says. The
+// advisory's modified time lives in the ledger, so a re-stamp that changes
+// nothing else rewrites no row.
 func sameContent(stored, want db.MaliciousPackage) bool {
 	return stored.Versions == want.Versions && stored.Aliases == want.Aliases &&
-		stored.Summary == want.Summary && stored.Modified.Equal(want.Modified)
+		stored.Summary == want.Summary
 }
 
 // nextBatchEnd returns where the batch starting at start ends: packages are
@@ -230,11 +231,9 @@ func (s *Store) applyChanges(ctx context.Context, batch []packageChanges) error 
 			}
 			for _, update := range changes.updates {
 				if err := tx.Model(&db.MaliciousPackage{}).Where("id = ?", update.id).Updates(map[string]any{
-					"versions":    update.row.Versions,
-					"aliases":     update.row.Aliases,
-					"summary":     update.row.Summary,
-					"modified":    update.row.Modified,
-					"imported_at": update.row.ImportedAt,
+					"versions": update.row.Versions,
+					"aliases":  update.row.Aliases,
+					"summary":  update.row.Summary,
 				}).Error; err != nil {
 					return err
 				}

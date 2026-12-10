@@ -23,13 +23,90 @@ type MaliciousPackage struct {
 	// case (introduced: "0" with no fixed event).
 	Versions string `gorm:"type:text" json:"versions"`
 
-	Aliases    string    `gorm:"size:512" json:"aliases"` // comma-joined advisory aliases (GHSA-…)
-	Summary    string    `gorm:"size:512" json:"summary"`
-	Modified   time.Time `json:"modified"` // advisory's own modified stamp
-	ImportedAt time.Time `gorm:"index" json:"imported_at"`
+	Aliases string `gorm:"size:512" json:"aliases"` // comma-joined advisory aliases (GHSA-…)
+	Summary string `gorm:"size:512" json:"summary"`
 }
 
 func (MaliciousPackage) TableName() string { return "malicious_package" }
+
+// BlocklistFeed is one dataset ecosystem's sync state: activation, the
+// change-feed validators and cursor, a resumable import of the archive's
+// MAL- members, the last outcome and byte counters. A missing row is an
+// ecosystem that was never activated.
+type BlocklistFeed struct {
+	Ecosystem string `gorm:"primaryKey;size:32"`
+	// SourceKey is the hex SHA-256 of the normalized source URL, never the
+	// URL itself, which may carry credentials. A different key means the
+	// source changed: validators and the import restart, rows stay.
+	SourceKey     string `gorm:"size:64"`
+	ParserVersion int
+
+	// ActivatedAt is the ecosystem's first use or an Admin sync; ImportedAt
+	// is when its first import completed, from which on its data blocks.
+	ActivatedAt *time.Time
+	ImportedAt  *time.Time
+	// DataAsOf is the cursor: every advisory change before it is applied.
+	DataAsOf      *time.Time
+	CheckedAt     *time.Time
+	LastAttemptAt *time.Time
+	NextCheckAt   *time.Time
+	LastFullAt    *time.Time
+
+	Failures   int
+	LastError  string `gorm:"size:512"`
+	ErrorKind  string `gorm:"size:32"`
+	HTTPStatus int
+	// Layout is full, archive_only (no change feed) or records_only (no
+	// archive).
+	Layout string `gorm:"size:16"`
+
+	// FeedETag and FeedLastModified validate the change feed, or the archive
+	// for an archive_only source. FeedNewestSeen is the newest Last-Modified
+	// seen from this source: an older answer is a stale edge copy.
+	// FeedReadBytes is how much of the feed the last head check needed.
+	FeedETag         string `gorm:"column:feed_etag;size:128"`
+	FeedLastModified *time.Time
+	FeedNewestSeen   *time.Time
+	FeedReadBytes    int64
+
+	// Bulk* describe an import in progress: the archive version it streams,
+	// the Last-Modified of the first version it used, the MAL- block
+	// [BulkStart, BulkEnd), the next member's offset and the last member
+	// applied. BulkForce re-applies equal versions (a parser change).
+	// BlockBytes is the size of the last located block.
+	BulkState     string `gorm:"size:16"`
+	BulkETag      string `gorm:"column:bulk_etag;size:128"`
+	BulkVersionAt *time.Time
+	BulkStart     int64
+	BulkEnd       int64
+	BulkOffset    int64
+	BulkLastName  string `gorm:"size:96"`
+	BulkForce     bool
+	BlockBytes    int64
+
+	// RecordBytes is the moving average size of one advisory record.
+	RecordBytes   int64
+	HeldDeletions int64
+	BytesLastRun  int64
+	BytesTotal    int64
+}
+
+func (BlocklistFeed) TableName() string { return "blocklist_feed" }
+
+// BlocklistAdvisory is the ledger: the version of each MAL advisory of an
+// ecosystem that the rows reflect, including advisories that yield no row.
+// It never records a version that was not applied.
+type BlocklistAdvisory struct {
+	Ecosystem string `gorm:"primaryKey;size:32"`
+	SourceID  string `gorm:"primaryKey;size:64"`
+	// Modified is the advisory's modified time in Unix nanoseconds.
+	Modified int64
+	// Outcome is imported, withdrawn, unmatched or invalid.
+	Outcome  string `gorm:"size:16"`
+	RowCount int
+}
+
+func (BlocklistAdvisory) TableName() string { return "blocklist_advisory" }
 
 // MalwareOverride is an operator's explicit, audited exemption for a
 // false positive. Unlike quarantine's permanent ApprovedVersion, an

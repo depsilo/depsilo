@@ -453,14 +453,12 @@ func parseAdvisory(r io.Reader, eco, osvName string, importedAt time.Time) ([]db
 			return nil, fmt.Errorf("advisory %s has invalid %s package identity %q: %w", adv.ID, eco, aff.Package.Name, err)
 		}
 		rows = append(rows, db.MaliciousPackage{
-			SourceID:   adv.ID,
-			Ecosystem:  eco,
-			Package:    packageName,
-			Versions:   versions,
-			Aliases:    aliases,
-			Summary:    summary,
-			Modified:   adv.Modified,
-			ImportedAt: importedAt,
+			SourceID:  adv.ID,
+			Ecosystem: eco,
+			Package:   packageName,
+			Versions:  versions,
+			Aliases:   aliases,
+			Summary:   summary,
 		})
 	}
 	return rows, nil

@@ -33,10 +33,10 @@ func fileStore(t *testing.T) *Store {
 	return NewStore(database)
 }
 
-func advisory(sourceID, pkg, versions string, importedAt time.Time) db.MaliciousPackage {
+func advisory(sourceID, pkg, versions string, _ time.Time) db.MaliciousPackage {
 	return db.MaliciousPackage{
 		SourceID: sourceID, Ecosystem: "npm", Package: pkg, Versions: versions,
-		Summary: "malicious " + pkg, Modified: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), ImportedAt: importedAt,
+		Summary: "malicious " + pkg,
 	}
 }
 
@@ -103,10 +103,10 @@ func TestReplaceEcosystemWritesOnlyTheDifference(t *testing.T) {
 		t.Fatalf("replace = %d, %v; want 3 rows", stored, err)
 	}
 	after := storedRows(t, s)
-	if alpha := after["alpha"]; alpha.ID != before["alpha"].ID || !alpha.ImportedAt.Equal(first) {
+	if alpha := after["alpha"]; alpha.ID != before["alpha"].ID {
 		t.Errorf("unchanged row was rewritten: %+v", alpha)
 	}
-	if beta := after["beta"]; beta.ID != before["beta"].ID || beta.Versions != `["1.0.0","2.0.0"]` || !beta.ImportedAt.Equal(second) {
+	if beta := after["beta"]; beta.ID != before["beta"].ID || beta.Versions != `["1.0.0","2.0.0"]` {
 		t.Errorf("changed row = %+v, want it updated in place", beta)
 	}
 	if _, kept := after["gamma"]; kept {
