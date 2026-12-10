@@ -39,9 +39,14 @@ path = "./data/cache"
 # space cannot be read 20 GiB. A positive value is a fixed size in GiB. The
 # "cache size" line of the startup log shows the size in effect.
 max_size_gb   = 0
-ttl_index     = "1h"        # index metadata freshness; a stale index refreshes synchronously, waiting at most 10 seconds, and the old index is served when the upstream fails or times out
-ttl_blob      = "72h"       # wheel / .deb files
-lru_threshold = 90          # cleanup starts when usage passes this percentage
+# How long package metadata (indexes, tags, maven-metadata.xml) is used before
+# Depsilo revalidates it with a conditional request. Past it, a request waits
+# at most 10 seconds and otherwise gets the cached copy, as when the upstream
+# fails. Versioned, content-addressed and commit-pinned artifacts never
+# expire: only LRU cleanup or a purge (depsilo flush <ecosystem> <package>)
+# removes them.
+metadata_ttl  = "5m"
+lru_threshold = 90          # usage (%) at which LRU cleanup evicts down to 10 points lower, at most 80%
 
 # Shares of the cache size, in percent of it (1-100; 100 is no share). An
 # ecosystem over its share loses its least recently used files at the next
@@ -64,7 +69,7 @@ huggingface = 60
 # enabled = true
 # token = "replace-with-a-random-shared-secret"
 # max_hops = 4              # cascade nodes a request may pass through
-# max_ttl = "168h"          # cap on the freshness of the parent's cache
+# max_ttl = "168h"          # longest a parent keeps metadata (index) entries; artifacts stay until LRU eviction
 # allow_insecure_http = false  # must be on for an http:// peer at a non-loopback address
 # direct_fallback = true    # fetch directly while the parent is unavailable; false fails the request
 #
@@ -224,9 +229,9 @@ path = "./data/distribution"
 [offline]
 enabled = false
 
-# Run conditional checks on cached PyPI-compatible metadata that carries HTTP
-# validators. Ecosystems without a reliable change signal keep the normal TTL
-# refresh; this job never prefetches artifacts.
+# Proactively checks cached PyPI-compatible metadata that has HTTP validators.
+# Other metadata revalidates on use with conditional requests; this task never
+# prefetches artifacts.
 [upstream_updates]
 enabled = true
 check_interval = "1h"
@@ -686,12 +691,13 @@ checkpoint_interval = "15m"
 # checkpoint_url   = "https://worm.example/audit-anchors"
 # checkpoint_token = ""
 
-# ── Tamper detection (content integrity of immutable artifacts) ──
-# Records the SHA-256 of each immutable artifact (wheel/.crate/.gem/…)
-# on first fetch. When the artifact is naturally re-fetched (background
-# refresh) and the upstream bytes differ, depsilo keeps the trusted
-# first-seen copy, refuses to cache the new content, and fires a
-# critical alert — a registry silently swapping bytes under the same
-# version is a supply-chain compromise signal. Alert-only; never blocks.
+# ── Tamper detection (first-seen hashes of artifacts) ──
+# Records the SHA-256 of each artifact (wheel/.crate/.gem/…) when it is first
+# downloaded. Cached artifacts never expire, so a changed upstream file is
+# compared only when it is fetched again after eviction or a purge: different
+# bytes raise one critical alert per new hash, and the new bytes are served and
+# cached. Alert-only; block the version with a package rule to refuse it.
+# Integrity verification against the digests a protocol declares always runs
+# and never caches mismatching bytes; it has no switch.
 [supply_chain.tamper_detection]
 enabled = true

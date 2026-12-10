@@ -129,7 +129,9 @@ it, and put `depsilo` on your `PATH`.
 ## Features
 
 - **One cache for every machine.** Developers, CI and agent sandboxes reuse
-  what any machine has already fetched. The cache lives on local disk or S3.
+  what any machine has already fetched, so each package version crosses your
+  link once. Downloads are checked against the digests their registry
+  declares. The cache lives on local disk or S3.
 - **See whether it is working.** The dashboard shows service health, cache
   hits, upstream traffic and recent requests.
 - **Control what gets installed.** Block known-malicious packages, and apply
