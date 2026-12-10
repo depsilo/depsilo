@@ -240,9 +240,12 @@ func TestHandlerDirectArtifactIdleTimeoutCancelsBodyAndMarksUpstreamFailure(t *t
 	release := func() {
 		releaseOnce.Do(func() { close(releaseOrigin) })
 	}
+	// A private file: the anonymous pass is refused, and the token pass
+	// streams it directly, without the cache.
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.Header.Get("Authorization"); got != "Bearer hf_private" {
-			t.Errorf("origin Authorization = %q", got)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
 		}
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("X-Repo-Commit", commit)
@@ -295,11 +298,9 @@ func TestHandlerDirectArtifactIdleTimeoutCancelsBodyAndMarksUpstreamFailure(t *t
 	case <-time.After(500 * time.Millisecond):
 		t.Fatal("direct artifact idle timeout did not cancel the upstream request")
 	}
-	if got := selected.SuccessRate(); got != 0 {
-		t.Fatalf("upstream success rate after direct artifact idle timeout = %v, want 0", got)
-	}
-	if selected.IsHealthy() {
-		t.Fatal("direct artifact idle timeout was not recorded as an upstream failure")
+	// The anonymous 401 was a complete exchange; the timed-out body was not.
+	if got := selected.SuccessRate(); got != 0.5 {
+		t.Fatalf("upstream success rate after direct artifact idle timeout = %v, want 0.5 (the timeout recorded as a failure)", got)
 	}
 }
 
@@ -785,6 +786,8 @@ func TestHandlerReselectsStalePinRangeAfterBadMetadataHEAD(t *testing.T) {
 	}
 }
 
+// A Hugging Face token is answered public first: a public file comes from
+// the shared cache, and a Depsilo project token never leaves the process.
 func TestHandlerSeparatesHFAuthorizationFromProjectToken(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -826,7 +829,7 @@ func TestHandlerSeparatesHFAuthorizationFromProjectToken(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		req.Header.Set("Authorization", "Bearer hf_private")
 		router.ServeHTTP(recorder, req)
-		if recorder.Code != http.StatusOK || recorder.Body.String() != "private:Bearer hf_private" {
+		if recorder.Code != http.StatusOK || recorder.Body.String() != "public" {
 			t.Fatalf("HF-auth response %d = (%d, %q)", i+1, recorder.Code, recorder.Body.String())
 		}
 	}
@@ -836,8 +839,8 @@ func TestHandlerSeparatesHFAuthorizationFromProjectToken(t *testing.T) {
 	if anonymous.Code != http.StatusOK || anonymous.Body.String() != "public" {
 		t.Fatalf("anonymous response = (%d, %q), want cached public response", anonymous.Code, anonymous.Body.String())
 	}
-	if got := requests.Load(); got != 3 {
-		t.Fatalf("origin requests = %d, want 3 (one public plus two authenticated bypasses)", got)
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("origin requests = %d, want 1 (the token requests are cache hits)", got)
 	}
 }
 
@@ -1272,8 +1275,9 @@ func TestHandlerPreservesEncodedRevisionAndFilenameOnPublicAndProjectRoutes(t *t
 	projectPath := "/p/encoded/huggingface/acme/model/resolve/refs%2Fpr%2F2/a%23b"
 	projectResponse := httptest.NewRecorder()
 	projectRequest := httptest.NewRequest(http.MethodGet, projectPath, nil)
-	// A real HF token deliberately bypasses the public representation cache,
-	// while /p/:slug supplies project attribution without occupying this header.
+	// A real HF token is served public first: the anonymous pass pins the
+	// mutable ref and fills the shared cache, while /p/:slug supplies project
+	// attribution without occupying this header.
 	projectRequest.Header.Set("Authorization", "Bearer hf_private")
 	router.ServeHTTP(projectResponse, projectRequest)
 	if projectResponse.Code != http.StatusOK || projectResponse.Body.String() != "ok" {
@@ -1284,6 +1288,7 @@ func TestHandlerPreservesEncodedRevisionAndFilenameOnPublicAndProjectRoutes(t *t
 		"/acme/model/resolve/refs%2Fpr%2F1/a%3Fb",
 		"/acme/model/resolve/" + commit + "/a%3Fb",
 		"/acme/model/resolve/refs%2Fpr%2F2/a%23b",
+		"/acme/model/resolve/" + commit + "/a%23b",
 	}
 	if len(escapedPaths) != len(want) {
 		t.Fatalf("origin paths = %q, want %q", escapedPaths, want)
@@ -1706,8 +1711,16 @@ func TestHandlerAuthenticatedMutableHEADRedirectsLocallyToCanonicalCommit(t *tes
 
 	const commit = "0123456789abcdef0123456789abcdef01234567"
 	var originPaths []string
+	// A private repository: an anonymous request is refused, so the request
+	// that carries a token is answered by the token pass.
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if got := r.Header.Get("Authorization"); got != "Bearer hf_private" {
+		switch got := r.Header.Get("Authorization"); got {
+		case "":
+			w.Header().Set("X-Error-Code", "RepoNotFound")
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		case "Bearer hf_private":
+		default:
 			t.Errorf("origin Authorization = %q", got)
 		}
 		originPaths = append(originPaths, r.URL.EscapedPath())
@@ -2178,11 +2191,15 @@ func newCachingTestHandler(t *testing.T, originURL string) (*Handler, *cache.Man
 		_ = manager.Close(ctx)
 	})
 
+	// The test origin stands for huggingface.co, which is trusted with the
+	// credentials clients send.
+	trusted := true
 	pool, err := upstream.NewPool([]config.UpstreamConfig{{
-		Name:      "mock-huggingface",
-		URL:       originURL,
-		Priority:  1,
-		ProbeMode: "passive",
+		Name:               "mock-huggingface",
+		URL:                originURL,
+		Priority:           1,
+		ProbeMode:          "passive",
+		ForwardCredentials: &trusted,
 	}})
 	if err != nil {
 		t.Fatal(err)

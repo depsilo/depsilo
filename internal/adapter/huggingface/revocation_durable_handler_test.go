@@ -271,7 +271,8 @@ func newDurableHandlerFixture(t *testing.T) (*gorm.DB, *cache.Manager, *failingD
 
 func newDurableHTTPHandler(t *testing.T, manager *cache.Manager, database *gorm.DB, origin string) *Handler {
 	t.Helper()
-	pool, err := upstream.NewPool([]config.UpstreamConfig{{Name: "origin", URL: origin, Priority: 1, ProbeMode: "passive"}})
+	trusted := true
+	pool, err := upstream.NewPool([]config.UpstreamConfig{{Name: "origin", URL: origin, Priority: 1, ProbeMode: "passive", ForwardCredentials: &trusted}})
 	if err != nil {
 		t.Fatal(err)
 	}

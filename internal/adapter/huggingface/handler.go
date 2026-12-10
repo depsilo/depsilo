@@ -57,6 +57,12 @@ type Handler struct {
 	resolver        *resolver
 	revocations     *repositoryRevocationGate
 	revocationStore repositoryRevocationStorage
+	// visibility remembers which repositories answer without a token, so
+	// a request carrying one picks its pass at once (credentials.go).
+	visibility *visibilityMemo
+	// cacheObjectGuard reports whether a file of the given size may be
+	// stored; nil stores every size.
+	cacheObjectGuard func(size int64) bool
 
 	artifactIdleTimeout time.Duration
 }
@@ -74,6 +80,7 @@ func New(
 		db:          database,
 		resolver:    newResolver(),
 		revocations: newRepositoryRevocationGate(),
+		visibility:  newVisibilityMemo(),
 
 		artifactIdleTimeout: defaultHuggingFaceArtifactIdleTimeout,
 	}
@@ -86,16 +93,34 @@ func New(
 
 func (h *Handler) Type() string { return "huggingface" }
 
+// SetCacheObjectGuard sets the check that keeps a file out of the cache, such
+// as one larger than the Hugging Face share; that file streams to the client
+// without being stored.
+func (h *Handler) SetCacheObjectGuard(guard func(size int64) bool) {
+	h.cacheObjectGuard = guard
+}
+
+func (h *Handler) fitsInCache(size int64) bool {
+	return h.cacheObjectGuard == nil || size <= 0 || h.cacheObjectGuard(size)
+}
+
 func (h *Handler) Register(rg *gin.RouterGroup) {
 	rg.GET("/*path", h.handleRequest)
 	rg.HEAD("/*path", h.handleRequest)
 }
 
+// serveOutcome is what one client request records in the access log.
+type serveOutcome struct {
+	logKey       string
+	cacheHit     bool
+	upstreamName string
+}
+
+// handleRequest writes one access-log row per client request, however many
+// passes credential routing (route) makes.
 func (h *Handler) handleRequest(c *gin.Context) {
 	start := time.Now()
-	logKey := "huggingface/unknown"
-	cacheHit := false
-	upstreamName := ""
+	outcome := serveOutcome{logKey: "huggingface/unknown"}
 	delivery := &deliveryObservation{}
 	c.Set(deliveryObservationKey, delivery)
 	defer func() {
@@ -109,9 +134,9 @@ func (h *Handler) handleRequest(c *gin.Context) {
 				h.db,
 				"huggingface",
 				c.Request.Method,
-				logKey,
-				cacheHit,
-				upstreamName,
+				outcome.logKey,
+				outcome.cacheHit,
+				outcome.upstreamName,
 				time.Since(start),
 				c.Writer.Status(),
 				c.ClientIP(),
@@ -125,16 +150,22 @@ func (h *Handler) handleRequest(c *gin.Context) {
 			h.db,
 			"huggingface",
 			c.Request.Method,
-			logKey,
-			cacheHit,
-			upstreamName,
+			outcome.logKey,
+			outcome.cacheHit,
+			outcome.upstreamName,
 			time.Since(start),
 			c.Writer.Status(),
 			c.ClientIP(),
 			bytesSent,
 		)
 	}()
+	h.route(c, &outcome)
+}
 
+// route validates the request once and serves it: a request without client
+// credentials directly, one with credentials through the passes of
+// credentials.go.
+func (h *Handler) route(c *gin.Context, outcome *serveOutcome) {
 	path, ok := escapedHuggingFacePath(c.Request)
 	if !ok {
 		c.String(http.StatusNotFound, "unrecognized Hugging Face path")
@@ -145,10 +176,7 @@ func (h *Handler) handleRequest(c *gin.Context) {
 		c.String(http.StatusNotFound, "unrecognized Hugging Face path")
 		return
 	}
-
-	var queryErr error
-	logKey, queryErr = CacheKeyForRawQuery(parsed, c.Request.URL.RawQuery)
-	var cacheKey string
+	outcome.logKey, _ = CacheKeyForRawQuery(parsed, c.Request.URL.RawQuery)
 
 	// Keep the resolver's bounded Range parser and the outbound request in the
 	// same trust domain. If an unsupported request reached an upstream first,
@@ -177,11 +205,31 @@ func (h *Handler) handleRequest(c *gin.Context) {
 	// Only artifact requests participate in minimum-age quarantine. API model
 	// and tree metadata must remain discoverable, and the gate stays before the
 	// cache lookup so a newly blocked revision cannot be served from old bytes.
+	// It runs once: a blocked request is never retried with credentials.
 	if parsed.Kind == PathResolve || parsed.Kind == PathRaw {
 		if adapter.QuarantineGate(c, "huggingface", parsed.Repo, parsed.Ref) {
 			return
 		}
 	}
+
+	if requestCarriesCredentials(c.Request) {
+		h.routeCredentialed(c, parsed, path, outcome)
+		return
+	}
+	h.serve(c, parsed, path, outcome)
+}
+
+// serve answers a validated request through this handler's selector and
+// cache: the whole pipeline of an anonymous request, or one pass of a
+// credentialed one.
+func (h *Handler) serve(c *gin.Context, parsed Parsed, path string, outcome *serveOutcome) {
+	logKey, queryErr := CacheKeyForRawQuery(parsed, c.Request.URL.RawQuery)
+	cacheHit := false
+	upstreamName := ""
+	defer func() {
+		outcome.logKey, outcome.cacheHit, outcome.upstreamName = logKey, cacheHit, upstreamName
+	}()
+	var cacheKey string
 
 	target := path
 	if c.Request.URL.RawQuery != "" {
@@ -389,7 +437,9 @@ func (h *Handler) handleRequest(c *gin.Context) {
 				)
 				return nil, "", 0, selected.Name, statusErr
 			}
-			if !cacheResponseReusable(resolved.Header, cacheTTL) {
+			if !cacheResponseReusable(resolved.Header, cacheTTL) || !h.fitsInCache(resolved.Size) {
+				// A file too large for the Hugging Face share, or for the
+				// free space, streams to the client without being stored.
 				_ = resolved.Body.Close()
 				return nil, "", 0, selected.Name, &responseCacheBypass{
 					selected: selected,
@@ -419,7 +469,7 @@ func (h *Handler) handleRequest(c *gin.Context) {
 	}
 	if result == nil || result.Reader == nil {
 		leaveCache()
-		c.String(http.StatusBadGateway, "Hugging Face cache returned no response")
+		failLocal(c, http.StatusBadGateway, "Hugging Face cache returned no response")
 		return
 	}
 
@@ -434,7 +484,7 @@ func (h *Handler) handleRequest(c *gin.Context) {
 func (h *Handler) servePrivateMutableHEAD(c *gin.Context, parsed Parsed, target string) string {
 	selected, err := h.selector.Select(c.Request.Context())
 	if err != nil || selected == nil {
-		c.String(http.StatusServiceUnavailable, "no healthy Hugging Face upstream")
+		failLocal(c, http.StatusServiceUnavailable, "no healthy Hugging Face upstream")
 		return ""
 	}
 	resolved, err := h.resolver.resolve(
@@ -449,7 +499,7 @@ func (h *Handler) servePrivateMutableHEAD(c *gin.Context, parsed Parsed, target 
 			zap.String("upstream", selected.Name),
 			zap.Error(err),
 		)
-		c.String(http.StatusBadGateway, "Hugging Face upstream request failed")
+		failLocal(c, http.StatusBadGateway, "Hugging Face upstream request failed")
 		return selected.Name
 	}
 	commit := resolved.Header.Get("X-Repo-Commit")
@@ -481,7 +531,7 @@ func writeLocalCanonicalRedirect(c *gin.Context, canonicalTarget string) {
 func (h *Handler) serveDirect(c *gin.Context, target string) string {
 	selected, err := h.selector.Select(c.Request.Context())
 	if err != nil || selected == nil {
-		c.String(http.StatusServiceUnavailable, "no healthy Hugging Face upstream")
+		failLocal(c, http.StatusServiceUnavailable, "no healthy Hugging Face upstream")
 		return ""
 	}
 	return h.serveDirectSelected(c, selected, target)
@@ -495,7 +545,7 @@ func (h *Handler) serveDirectSelected(c *gin.Context, selected *upstream.Upstrea
 		var err error
 		selected, err = h.selector.Select(c.Request.Context())
 		if err != nil || selected == nil {
-			c.String(http.StatusServiceUnavailable, "no healthy Hugging Face upstream")
+			failLocal(c, http.StatusServiceUnavailable, "no healthy Hugging Face upstream")
 			return ""
 		}
 	}
@@ -518,7 +568,7 @@ func (h *Handler) serveDirectSelected(c *gin.Context, selected *upstream.Upstrea
 			zap.String("upstream", selected.Name),
 			zap.Error(err),
 		)
-		c.String(http.StatusBadGateway, "Hugging Face upstream request failed")
+		failLocal(c, http.StatusBadGateway, "Hugging Face upstream request failed")
 		return selected.Name
 	}
 	h.observeDirectRepositoryResponse(
@@ -664,7 +714,7 @@ func escapedHuggingFacePath(request *http.Request) (string, bool) {
 
 func (h *Handler) writeResolved(c *gin.Context, resolved *resolvedResponse) {
 	if resolved == nil {
-		c.String(http.StatusBadGateway, "Hugging Face upstream returned no response")
+		failLocal(c, http.StatusBadGateway, "Hugging Face upstream returned no response")
 		return
 	}
 	defer resolved.Body.Close()
@@ -714,12 +764,12 @@ func (h *Handler) writeCacheError(c *gin.Context, err error) string {
 		if failure.status == http.StatusServiceUnavailable {
 			message = "no healthy Hugging Face upstream"
 		}
-		c.String(failure.status, message)
+		failLocal(c, failure.status, message)
 		return failure.upstream
 	}
 
 	zap.L().Warn("Hugging Face cache request failed", zap.Error(err))
-	c.String(http.StatusBadGateway, "Hugging Face upstream request failed")
+	failLocal(c, http.StatusBadGateway, "Hugging Face upstream request failed")
 	return ""
 }
 

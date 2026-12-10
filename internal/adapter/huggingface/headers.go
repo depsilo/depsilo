@@ -46,6 +46,10 @@ var hfErrorPassthroughHeaders = []string{
 	"Retry-After",
 	"WWW-Authenticate",
 	"X-HF-Warning",
+	// huggingface_hub reads the IETF RateLimit fields of a 429 to wait for
+	// the right time; the Hub sends them with its rate limits.
+	"RateLimit",
+	"RateLimit-Policy",
 }
 
 // hfXetConnectionHeaders carry a short-lived CAS credential. They are safe to
@@ -105,7 +109,9 @@ func cacheEligible(request *http.Request) bool {
 // originRequestHeaders returns the small allow-list forwarded to the selected
 // Hub origin. Cacheable representations force identity encoding: otherwise a
 // gzip body could be stored and later replayed without matching negotiation.
-func originRequestHeaders(request *http.Request, cacheable bool) http.Header {
+// A client's Authorization is forwarded only to an Upstream trusted with
+// client credentials (forward_credentials): a mirror never sees a token.
+func originRequestHeaders(request *http.Request, cacheable, forwardCredentials bool) http.Header {
 	out := make(http.Header)
 	if request == nil {
 		return out
@@ -131,7 +137,7 @@ func originRequestHeaders(request *http.Request, cacheable bool) http.Header {
 			out.Set("Accept-Encoding", "identity")
 		}
 	}
-	if auth := upstreamAuthorization(request); auth != "" {
+	if auth := upstreamAuthorization(request); auth != "" && forwardCredentials {
 		out.Set("Authorization", auth)
 	}
 	if cacheable {

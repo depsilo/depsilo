@@ -48,10 +48,16 @@ func newResolver() *resolver { return &resolver{} }
 
 const maxOriginRedirects = 10
 
+// errUntrustedCredentialQuery refuses a target whose query carries a
+// credential toward an Upstream that is not trusted with client credentials.
+var errUntrustedCredentialQuery = errors.New("Hugging Face request carries a credential in its query, and this upstream is not trusted with client credentials")
+
 // resolve performs one Hub origin request and, for a GET redirect, follows the
 // signed artifact URL server-side. target is a relative request URI containing
-// the original path and optional query. Authorization is sent only to the Hub;
-// a signed artifact request receives representation negotiation headers only.
+// the original path and optional query. A client credential, in Authorization
+// or in the query, reaches only an Upstream with ForwardCredentials, and only
+// its origin hops: a signed artifact request receives representation
+// negotiation headers only.
 func (r *resolver) resolve(
 	ctx context.Context,
 	selected *upstream.Upstream,
@@ -65,6 +71,13 @@ func (r *resolver) resolve(
 	if inbound == nil {
 		return nil, errors.New("nil Hugging Face request")
 	}
+	if !selected.ForwardCredentials {
+		if _, rawQuery, _ := strings.Cut(target, "?"); rawQuery != "" {
+			if query, err := url.ParseQuery(rawQuery); err != nil || hasCredentialQuery(query) {
+				return nil, errUntrustedCredentialQuery
+			}
+		}
+	}
 
 	health := newExchangeHealthReporter(ctx, selected)
 
@@ -74,7 +87,7 @@ func (r *resolver) resolve(
 	followedSameOriginRedirect := false
 	redirectMetadata := make(http.Header)
 	for hop := 0; ; hop++ {
-		requestHeaders := originRequestHeaders(inbound, cacheable)
+		requestHeaders := originRequestHeaders(inbound, cacheable, selected.ForwardCredentials)
 		if relocatedOrigin {
 			// Authorization belongs only to the configured Hub origin. Once a
 			// canonical relocation crosses origins, every later hop stays

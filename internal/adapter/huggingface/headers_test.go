@@ -40,7 +40,7 @@ func TestOriginRequestHeadersForceIdentityForCacheableRequest(t *testing.T) {
 	request.Header.Set("Accept-Encoding", "gzip")
 	request.Header.Set("Authorization", "Bearer depsilo_proj_secret")
 
-	headers := originRequestHeaders(request, true)
+	headers := originRequestHeaders(request, true, true)
 	if got := headers.Get("Accept-Encoding"); got != "identity" {
 		t.Fatalf("Accept-Encoding = %q, want identity", got)
 	}
@@ -319,7 +319,7 @@ func TestRangeUpstreamHeadersForceIdentityEncoding(t *testing.T) {
 	request.Header.Set("Accept-Encoding", "gzip, br")
 
 	for name, headers := range map[string]http.Header{
-		"origin": originRequestHeaders(request, false),
+		"origin": originRequestHeaders(request, false, true),
 		"CDN":    cdnRequestHeaders(request, false),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -339,7 +339,7 @@ func TestNonGETUpstreamHeadersIgnoreRange(t *testing.T) {
 	request.Header.Set("If-Range", `"blob-etag"`)
 
 	for name, headers := range map[string]http.Header{
-		"origin": originRequestHeaders(request, false),
+		"origin": originRequestHeaders(request, false, true),
 		"CDN":    cdnRequestHeaders(request, false),
 	} {
 		t.Run(name, func(t *testing.T) {

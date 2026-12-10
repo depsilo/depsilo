@@ -19,11 +19,15 @@ import (
 
 func newIntegrityTestUpstream(t *testing.T, originURL string) *upstream.Upstream {
 	t.Helper()
+	// The test origin stands for huggingface.co, which is trusted with the
+	// credentials clients send.
+	trusted := true
 	pool, err := upstream.NewPool([]config.UpstreamConfig{{
-		Name:      "integrity-test",
-		URL:       originURL,
-		Priority:  1,
-		ProbeMode: "passive",
+		Name:               "integrity-test",
+		URL:                originURL,
+		Priority:           1,
+		ProbeMode:          "passive",
+		ForwardCredentials: &trusted,
 	}})
 	if err != nil {
 		t.Fatal(err)

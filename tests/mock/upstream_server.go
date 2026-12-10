@@ -80,6 +80,11 @@ func (m *MockUpstream) SetDelay(delay time.Duration) { m.delay.Store(int64(delay
 // SetStatus answers every later request with status; 0 serves normally.
 func (m *MockUpstream) SetStatus(status int) { m.status.Store(int32(status)) }
 
+// HandleFunc adds a test-specific endpoint.
+func (m *MockUpstream) HandleFunc(pattern string, handler http.HandlerFunc) {
+	m.mux.HandleFunc(pattern, handler)
+}
+
 // Close shuts down the mock server.
 func (m *MockUpstream) Close() { m.server.Close() }
 

@@ -270,6 +270,7 @@ func NewPoolWithOptions(cfgs []config.UpstreamConfig, options PoolOptions) (*Poo
 		records = append(records, db.UpstreamRecord{
 			Name: cfg.Name, URL: cfg.URL, Proxy: cfg.Proxy, Priority: cfg.Priority,
 			ProbeMode: cfg.ProbeMode, ProbeInterval: cfg.ProbeInterval,
+			Repos: EncodeRepos(cfg.Repos), ForwardCredentials: cfg.ForwardCredentials != nil && *cfg.ForwardCredentials,
 			Healthy: true, SuccessRate: 1,
 		})
 	}
