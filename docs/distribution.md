@@ -420,6 +420,23 @@ and the reason; the imported set stays in the catalog, inactive.
 depsilo distribution import --bundle python-v1.depsilo-bundle.tar --activate --json
 ```
 
+In the official container image, run the command inside the container, as
+for `keygen`; an isolated container often publishes no port. Copy the bundle
+in through standard input, which writes it as the service user: a copy made
+with `docker cp` keeps the `0600` mode of the export but belongs to another
+user, and the import cannot open it. `docker exec -e DEPSILO_TOKEN` passes an
+administrator API token from your shell's environment without putting it on a
+command line:
+
+```bash
+docker exec -i depsilo sh -c 'umask 077 && cat > /tmp/python-v1.depsilo-bundle.tar' \
+  < python-v1.depsilo-bundle.tar
+read -rs DEPSILO_TOKEN && export DEPSILO_TOKEN    # paste the token
+docker exec -e DEPSILO_TOKEN depsilo \
+  depsilo distribution import --bundle /tmp/python-v1.depsilo-bundle.tar --activate --json
+docker exec depsilo rm /tmp/python-v1.depsilo-bundle.tar
+```
+
 ### Format v1
 
 A bundle is an uncompressed tar archive. Its members appear in this exact
