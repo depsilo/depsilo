@@ -1150,7 +1150,7 @@ const zh = {
       purge: '清除软件包',
       purgeNamed: '清除软件包 {{package}}',
       purgeTitle: '清除软件包',
-      purgeConfirm: '将删除该软件包的全部缓存文件与索引，包括永不过期的版本文件。下次请求时会重新从上游下载；级联上级也会收到重新校验其副本的请求。适用于上游替换了已发布文件的情况。',
+      purgeConfirm: '将删除记录在该软件包名下的全部缓存文件与索引，包括永不过期的版本文件。下次请求时会重新从上游下载；级联上级也会收到重新校验其副本的请求。Maven 的 maven-metadata.xml、Cargo 索引文件等共享索引不在其列，会在元数据有效期内重新校验。适用于上游替换了已发布文件的情况。',
       purgePackage: '软件包',
       purging: '正在清除…',
       purgeDone: '已清除 {{package}}：删除 {{count}} 个缓存对象。',

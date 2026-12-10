@@ -1143,7 +1143,7 @@ const en = {
       purge: 'Purge package',
       purgeNamed: 'Purge package {{package}}',
       purgeTitle: 'Purge package',
-      purgeConfirm: 'Removes every cached file and index of this package, including versioned files that never expire. The next request downloads them from the upstream again, and a cascade parent is asked to recheck its copy. Use this when an upstream replaced a published file.',
+      purgeConfirm: 'Removes every cached file and index recorded under this package, including versioned files that never expire. The next request downloads them from the upstream again, and a cascade parent is asked to recheck its copy. Shared indexes such as Maven maven-metadata.xml and Cargo index files stay and are rechecked within the metadata TTL. Use this when an upstream replaced a published file.',
       purgePackage: 'Package',
       purging: 'Purging…',
       purgeDone: 'Purged {{package}}: {{count}} cached objects removed.',

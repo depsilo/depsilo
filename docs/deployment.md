@@ -2143,10 +2143,12 @@ percentage of it.
 
 `depsilo flush` runs the same cleanup now and reports what it freed.
 `depsilo flush <ecosystem> <package>`, or **Purge package** on the Admin cache
-page, removes every cached file and index of one package, so the next request
-downloads it again; use it after an Upstream replaced a published file. A
-cascade child that purges a package asks its parent to revalidate the same
-files on its next fetch of each.
+page, removes every cached file and index recorded under one package, so the
+next request downloads it again; use it after an Upstream replaced a published
+file. Indexes cached without a package name, such as Maven
+`maven-metadata.xml` and Cargo index files, stay and revalidate within
+`cache.metadata_ttl`. A cascade child that purges a package asks its parent to
+revalidate the same files on its next fetch of each.
 
 ## Health checks
 
