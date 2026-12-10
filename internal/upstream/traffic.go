@@ -26,6 +26,13 @@ type routedTrafficMeter interface {
 	ObserveUpstreamBytes(traffic.Route, int64, bool)
 }
 
+// backgroundTrafficMeter counts the subset of routed traffic no client
+// request carried.
+type backgroundTrafficMeter interface {
+	ObserveBackgroundExchange(traffic.Route, bool)
+	ObserveBackgroundBytes(traffic.Route, int64, bool)
+}
+
 var trafficMeter atomic.Pointer[TrafficMeter]
 
 // SetTrafficMeter installs the process-wide origin meter. Passing nil disables
@@ -50,11 +57,12 @@ func currentTrafficMeter() TrafficMeter {
 // or abandoned transfer is not reported as a full download.
 type originBody struct {
 	io.ReadCloser
-	meter    TrafficMeter
-	routed   routedTrafficMeter
-	route    traffic.Route
-	redirect bool
-	attr     *traffic.Attribution
+	meter      TrafficMeter
+	routed     routedTrafficMeter
+	background backgroundTrafficMeter
+	route      traffic.Route
+	redirect   bool
+	attr       *traffic.Attribution
 }
 
 func (b *originBody) Read(p []byte) (int, error) {
@@ -65,6 +73,9 @@ func (b *originBody) Read(p []byte) (int, error) {
 		}
 		if b.routed != nil {
 			b.routed.ObserveUpstreamBytes(b.route, int64(n), b.redirect)
+		}
+		if b.background != nil && b.attr.Background() {
+			b.background.ObserveBackgroundBytes(b.route, int64(n), b.redirect)
 		}
 		b.attr.AddOriginBytes(int64(n))
 	}
@@ -91,8 +102,12 @@ func wrapOriginBody(ctx context.Context, body io.ReadCloser, route traffic.Route
 	if routed != nil {
 		routed.ObserveUpstreamExchange(route, redirect)
 	}
+	background, _ := meter.(backgroundTrafficMeter)
+	if background != nil && attr.Background() {
+		background.ObserveBackgroundExchange(route, redirect)
+	}
 	attr.AddOriginExchange()
-	return &originBody{ReadCloser: body, meter: meter, routed: routed, route: route, redirect: redirect, attr: attr}
+	return &originBody{ReadCloser: body, meter: meter, routed: routed, background: background, route: route, redirect: redirect, attr: attr}
 }
 
 // MeterResponse instruments an eligible GET response at the upstream read

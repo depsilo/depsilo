@@ -40,6 +40,26 @@ type Event struct {
 	DeliveryResult   string
 	DeliveryReason   string
 	At               time.Time
+	// Background marks upstream traffic no client request carried. It adds
+	// only to the upstream and background columns of the five-minute and
+	// hourly rollups: no raw row, request, served byte or package rollup.
+	Background bool
+}
+
+// BackgroundEvent builds the rollup-only event for upstream traffic no client
+// request carried (a fill that outlived its client, an index refresh, a
+// warmup).
+func BackgroundEvent(adapterType, upstream string, requests, bytes int64, at time.Time) Event {
+	return Event{
+		AdapterType:      adapterType,
+		Upstream:         upstream,
+		UpstreamRequests: requests,
+		UpstreamBytes:    bytes,
+		CacheResult:      "background",
+		DeliveryResult:   "none",
+		At:               at,
+		Background:       true,
+	}
 }
 
 type fiveMinuteKey struct {
@@ -108,12 +128,23 @@ func (e Event) PackageDailyKey() (pkgDailyKey, bool) {
 // counters is the per-bucket accumulator the recorder maintains in memory
 // between flushes. Cheaper than touching the DB on every event.
 type counters struct {
-	RequestCount     int64
-	TotalBytes       int64
-	UpstreamRequests int64
-	UpstreamBytes    int64
-	SumLatencyMs     int64
-	ErrorCount       int64
+	RequestCount               int64
+	TotalBytes                 int64
+	UpstreamRequests           int64
+	UpstreamBytes              int64
+	BackgroundUpstreamRequests int64
+	BackgroundUpstreamBytes    int64
+	SumLatencyMs               int64
+	ErrorCount                 int64
+}
+
+// addBackground adds background upstream traffic to the upstream totals and
+// their background subset, and nothing else.
+func (c *counters) addBackground(e Event) {
+	c.UpstreamRequests += e.UpstreamRequests
+	c.UpstreamBytes += e.UpstreamBytes
+	c.BackgroundUpstreamRequests += e.UpstreamRequests
+	c.BackgroundUpstreamBytes += e.UpstreamBytes
 }
 
 func (c *counters) add(e Event) {

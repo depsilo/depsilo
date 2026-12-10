@@ -44,10 +44,20 @@ type DashboardPeriod struct {
 	// comparable hit/miss pair in the period, not a measured zero.
 	TimeSavedMs int64 `json:"time_saved_ms"`
 	// UpstreamRequests and UpstreamBytes are the measured Depsilo-to-upstream
-	// exchanges and bytes read in the period.
+	// exchanges and bytes read in the period, including background traffic.
 	UpstreamRequests int64 `json:"upstream_requests"`
 	UpstreamBytes    int64 `json:"upstream_bytes"`
-	Errors           int64 `json:"errors"`
+	// BackgroundUpstreamRequests and BackgroundUpstreamBytes are the part of
+	// the upstream totals no client request carried: bytes read after a
+	// client left, index refreshes and warmup. They are recorded in the
+	// rollups only, so they stay zero when rollups are disabled.
+	BackgroundUpstreamRequests int64 `json:"background_upstream_requests"`
+	BackgroundUpstreamBytes    int64 `json:"background_upstream_bytes"`
+	// SavedBytes is the upstream traffic the cache avoided: bytes served
+	// minus upstream bytes, never below zero. Null when origin coverage does
+	// not span the period.
+	SavedBytes *int64 `json:"saved_bytes" tstype:"number | null,required"`
+	Errors     int64  `json:"errors"`
 }
 
 // DashboardWindow is a rolling 24-hour headline block. HitCount is reported
@@ -129,6 +139,9 @@ type DashboardResponse struct {
 	// TopPackages is keyed by ecosystem.
 	TopPackages       map[string][]DashboardTopPackage `json:"top_packages"`
 	CacheUsagePercent *float64                         `json:"cache_usage_percent,omitempty"`
+	// CacheLRUThresholdPercent is the usage at which LRU cleanup evicts down
+	// to its target. A healthy cache sits just below it.
+	CacheLRUThresholdPercent int `json:"cache_lru_threshold_percent"`
 }
 
 // DashboardTrendPoint is one bucket of the Overview trend. Bucket is unix
@@ -389,16 +402,22 @@ type BandwidthRange struct {
 // BandwidthSummary totals the report range. AvgHitLatency and AvgMissLatency
 // are milliseconds.
 type BandwidthSummary struct {
-	TotalBytes     int64   `json:"total_bytes"`
-	HitBytes       int64   `json:"hit_bytes"`
-	MissBytes      int64   `json:"miss_bytes"`
-	SavingsRate    float64 `json:"savings_rate"`
-	TotalRequests  int64   `json:"total_requests"`
-	HitRequests    int64   `json:"hit_requests"`
-	MissRequests   int64   `json:"miss_requests"`
-	TimeSavedMs    int64   `json:"time_saved_ms"`
-	AvgHitLatency  float64 `json:"avg_hit_latency"`
-	AvgMissLatency float64 `json:"avg_miss_latency"`
+	TotalBytes int64 `json:"total_bytes"`
+	HitBytes   int64 `json:"hit_bytes"`
+	MissBytes  int64 `json:"miss_bytes"`
+	// UpstreamBytes is what Depsilo read from upstreams, including
+	// BackgroundUpstreamBytes; SavedBytes is TotalBytes minus UpstreamBytes,
+	// never below zero, and SavingsRate is SavedBytes over TotalBytes.
+	UpstreamBytes           int64   `json:"upstream_bytes"`
+	BackgroundUpstreamBytes int64   `json:"background_upstream_bytes"`
+	SavedBytes              int64   `json:"saved_bytes"`
+	SavingsRate             float64 `json:"savings_rate"`
+	TotalRequests           int64   `json:"total_requests"`
+	HitRequests             int64   `json:"hit_requests"`
+	MissRequests            int64   `json:"miss_requests"`
+	TimeSavedMs             int64   `json:"time_saved_ms"`
+	AvgHitLatency           float64 `json:"avg_hit_latency"`
+	AvgMissLatency          float64 `json:"avg_miss_latency"`
 }
 
 // BandwidthDaily is one UTC day of the report.

@@ -131,7 +131,20 @@ func (h *DashboardHandler) breakdownRowsRaw(ctx context.Context, from, to time.T
 		Where("created_at >= ? AND created_at < ? AND cache_result IN (?, ?)", from, to, "hit", "miss").
 		Group("adapter_type, hit, upstream").
 		Scan(&rows).Error
-	return rows, err
+	if err != nil || !h.useRollup {
+		return rows, err
+	}
+	// Background upstream traffic lives in the rollups only; add each
+	// Upstream's share from the five-minute grain.
+	var background []breakdownRow
+	err = h.db.WithContext(ctx).Table("access_log_five_minutely").
+		Select(`adapter_type, upstream,
+			COALESCE(SUM(background_upstream_requests), 0) AS upstream_requests,
+			COALESCE(SUM(background_upstream_bytes), 0) AS upstream_bytes`).
+		Where("bucket_start >= ? AND bucket_start < ? AND (background_upstream_requests > 0 OR background_upstream_bytes > 0)", from.Unix(), to.Unix()).
+		Group("adapter_type, upstream").
+		Scan(&background).Error
+	return append(rows, background...), err
 }
 
 // breakdownRowsHourly is the coarse-range equivalent. Its hour predicate is

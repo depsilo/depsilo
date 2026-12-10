@@ -57,7 +57,7 @@ func TestFetchMetersConfiguredTransportAndActualReads(t *testing.T) {
 			if got != (traffic.UpstreamTotals{Exchanges: 1, Bytes: 3}) || other != (traffic.UpstreamTotals{}) {
 				t.Fatalf("transport totals = %+v", totals)
 			}
-			if requests, bytes := attr.OriginTotals(); requests != 1 || bytes != 3 {
+			if requests, bytes := attr.Seal(); requests != 1 || bytes != 3 {
 				t.Fatalf("legacy origin attribution = (%d,%d), want (1,3)", requests, bytes)
 			}
 			if rate := meter.Snapshot(60, time.Now()); rate.OriginRequests != 1 || rate.OriginBytes != 3 {

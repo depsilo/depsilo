@@ -124,7 +124,7 @@ func TestCacheIndexRefresherRefusesTheGoChecksumDatabase(t *testing.T) {
 		requests.Add(1)
 		c.Status(http.StatusOK)
 	})
-	refresher := NewCacheIndexRefresher(router, nil, config.DockerConfig{})
+	refresher := NewCacheIndexRefresher(router, nil, config.DockerConfig{}, nil)
 
 	for _, key := range []string{
 		"go/sumdb/sum.golang.org/supported",
@@ -215,13 +215,22 @@ func TestCacheIndexRefresherForcesFreshPyPIEntryThroughProxy(t *testing.T) {
 	router := gin.New()
 	handler.Register(router.Group("/pypi"))
 
-	refresher := NewCacheIndexRefresher(router, nil, config.DockerConfig{})
+	var background []cache.BackgroundTraffic
+	refresher := NewCacheIndexRefresher(router, nil, config.DockerConfig{}, func(traffic cache.BackgroundTraffic) {
+		background = append(background, traffic)
+	})
 	outcome, err := refresher(context.Background(), entry)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if outcome.Upstream != "mock" || !outcome.Changed {
 		t.Fatalf("refresh outcome = %+v", outcome)
+	}
+	// The refresh is no client's request: its upstream exchange is reported
+	// as background traffic.
+	if len(background) != 1 || background[0].AdapterType != "pypi" || background[0].Upstream != "mock" ||
+		background[0].Requests != 1 || background[0].Bytes <= 0 {
+		t.Fatalf("background traffic = %+v, want one pypi exchange through mock", background)
 	}
 	if upstreamCalls.Load() != 1 {
 		t.Fatalf("upstream calls = %d, want 1", upstreamCalls.Load())
@@ -334,7 +343,7 @@ func TestCacheIndexRefresherHonorsPackageDenyRules(t *testing.T) {
 	router.Use(rules.Middleware(rules.NewEngine(ruleStore)))
 	handler.Register(router.Group("/pypi"))
 
-	refresher := NewCacheIndexRefresher(router, nil, config.DockerConfig{})
+	refresher := NewCacheIndexRefresher(router, nil, config.DockerConfig{}, nil)
 	if _, err := refresher(context.Background(), entry); err == nil || !strings.Contains(err.Error(), "HTTP 403") {
 		t.Fatalf("refresh of a denied package error = %v, want HTTP 403", err)
 	}
@@ -395,7 +404,7 @@ func TestCacheIndexRefresherReturnsProxyFailureWithoutTouchingExpiry(t *testing.
 	router := gin.New()
 	handler.Register(router.Group("/pypi"))
 
-	refresher := NewCacheIndexRefresher(router, nil, config.DockerConfig{})
+	refresher := NewCacheIndexRefresher(router, nil, config.DockerConfig{}, nil)
 	outcome, err := refresher(context.Background(), entry)
 	if err == nil || !strings.Contains(err.Error(), "HTTP 502") {
 		t.Fatalf("refresh error = %v", err)

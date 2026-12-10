@@ -97,9 +97,16 @@ func (h *BandwidthHandler) GetReport(c *gin.Context) {
 		}
 	}
 
+	// The saving is net: bytes served minus what Depsilo read from upstreams
+	// for them, background traffic included.
+	upstreamBytes, backgroundBytes := h.upstreamBytes(start, end, startDateStr, endDateStr)
+	savedBytes := totalBytes - upstreamBytes
+	if savedBytes < 0 {
+		savedBytes = 0
+	}
 	var savingsRate float64
 	if totalBytes > 0 {
-		savingsRate = float64(hitBytes) / float64(totalBytes)
+		savingsRate = float64(savedBytes) / float64(totalBytes)
 	}
 
 	// Time saved: hit_count * (avg_miss_latency - avg_hit_latency) per ecosystem
@@ -269,20 +276,51 @@ func (h *BandwidthHandler) GetReport(c *gin.Context) {
 	c.JSON(http.StatusOK, contract.BandwidthReportResponse{
 		Range: contract.BandwidthRange{Start: start.Format("2006-01-02"), End: end.Format("2006-01-02")},
 		Summary: contract.BandwidthSummary{
-			TotalBytes:     totalBytes,
-			HitBytes:       hitBytes,
-			MissBytes:      missBytes,
-			SavingsRate:    savingsRate,
-			TotalRequests:  totalRequests,
-			HitRequests:    hitRequests,
-			MissRequests:   missRequests,
-			TimeSavedMs:    timeSavedMs,
-			AvgHitLatency:  avgHitLatency,
-			AvgMissLatency: avgMissLatency,
+			TotalBytes:              totalBytes,
+			HitBytes:                hitBytes,
+			MissBytes:               missBytes,
+			UpstreamBytes:           upstreamBytes,
+			BackgroundUpstreamBytes: backgroundBytes,
+			SavedBytes:              savedBytes,
+			SavingsRate:             savingsRate,
+			TotalRequests:           totalRequests,
+			HitRequests:             hitRequests,
+			MissRequests:            missRequests,
+			TimeSavedMs:             timeSavedMs,
+			AvgHitLatency:           avgHitLatency,
+			AvgMissLatency:          avgMissLatency,
 		},
 		Daily:       daily,
 		ByEcosystem: byEcosystem,
 		TopPackages: topPackages,
 		ByUpstream:  byUpstream,
 	})
+}
+
+// upstreamBytes returns what Depsilo read from upstreams in the report range
+// and the background part of it. The daily rollup holds both; without
+// rollups, raw rows give the client-attributed part and the five-minute
+// grain whatever background traffic it holds.
+func (h *BandwidthHandler) upstreamBytes(start, end time.Time, startDate, endDate string) (int64, int64) {
+	var sums struct {
+		Upstream   int64
+		Background int64
+	}
+	if h.useRollup {
+		h.db.Table("access_log_daily").
+			Select("COALESCE(SUM(upstream_bytes), 0) AS upstream, COALESCE(SUM(background_upstream_bytes), 0) AS background").
+			Where("date >= ? AND date <= ?", startDate, endDate).
+			Scan(&sums)
+		return sums.Upstream, sums.Background
+	}
+	h.db.Model(&db.AccessLog{}).
+		Select("COALESCE(SUM(upstream_bytes), 0) AS upstream").
+		Where("datetime(created_at) >= datetime(?) AND datetime(created_at) <= datetime(?)", start, end).
+		Scan(&sums)
+	var background int64
+	h.db.Table("access_log_five_minutely").
+		Select("COALESCE(SUM(background_upstream_bytes), 0)").
+		Where("bucket_start >= ? AND bucket_start <= ?", start.Unix(), end.Unix()).
+		Scan(&background)
+	return sums.Upstream + background, background
 }

@@ -16,7 +16,6 @@ package traffic
 import (
 	"context"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -191,33 +190,89 @@ func (m *Meter) Snapshot(windowSeconds int, now time.Time) Rate {
 }
 
 // Attribution is the per-request accumulator. The upstream read path adds
-// exchanges and bytes; the access-log hook snapshots it once.
+// exchanges and bytes; the access-log hook seals it once. What a cache fill
+// reads after that (a client that disconnected while the fill continued, or
+// a metadata refresh that outlived its requester's wait) accrues as late
+// traffic, which the cache reports as background traffic so no upstream byte
+// goes uncounted.
 type Attribution struct {
-	originRequests atomic.Int64
-	originBytes    atomic.Int64
+	mu             sync.Mutex
+	originRequests int64
+	originBytes    int64
+	sealed         bool
+	lateRequests   int64
+	lateBytes      int64
+	background     bool
 }
 
 // NewAttribution returns an empty request accumulator.
 func NewAttribution() *Attribution { return &Attribution{} }
 
+// NewBackgroundAttribution returns an accumulator for work no client request
+// carries, such as an index refresh or a warmup.
+func NewBackgroundAttribution() *Attribution { return &Attribution{background: true} }
+
 func (a *Attribution) AddOriginExchange() {
-	if a != nil {
-		a.originRequests.Add(1)
+	if a == nil {
+		return
 	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.sealed {
+		a.lateRequests++
+		return
+	}
+	a.originRequests++
 }
 
 func (a *Attribution) AddOriginBytes(n int64) {
-	if a != nil && n > 0 {
-		a.originBytes.Add(n)
+	if a == nil || n <= 0 {
+		return
 	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.sealed {
+		a.lateBytes += n
+		return
+	}
+	a.originBytes += n
 }
 
-// OriginTotals returns the accumulated origin exchanges and bytes.
-func (a *Attribution) OriginTotals() (requests int64, bytes int64) {
+// Seal returns the origin exchanges and bytes accumulated so far and sends
+// every later observation to the late counters. Sealing twice returns the
+// same totals.
+func (a *Attribution) Seal() (requests int64, bytes int64) {
 	if a == nil {
 		return 0, 0
 	}
-	return a.originRequests.Load(), a.originBytes.Load()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.sealed = true
+	return a.originRequests, a.originBytes
+}
+
+// TakeLate returns the exchanges and bytes observed after Seal and resets
+// them, so each late observation is reported once.
+func (a *Attribution) TakeLate() (requests int64, bytes int64) {
+	if a == nil {
+		return 0, 0
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	requests, bytes = a.lateRequests, a.lateBytes
+	a.lateRequests, a.lateBytes = 0, 0
+	return requests, bytes
+}
+
+// Background reports whether observations now count as background traffic:
+// the accumulator belongs to background work, or its request was sealed.
+func (a *Attribution) Background() bool {
+	if a == nil {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.background || a.sealed
 }
 
 type attributionKey struct{}

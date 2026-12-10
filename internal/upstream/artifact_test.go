@@ -129,7 +129,7 @@ func TestArtifactResumeMetersBothOriginReads(t *testing.T) {
 	if err != nil || string(data) != "abcdefghi" {
 		t.Fatalf("body=%q err=%v", data, err)
 	}
-	requests, bytes := attr.OriginTotals()
+	requests, bytes := attr.Seal()
 	if requests != 2 || bytes != 9 {
 		t.Fatalf("origin totals=(%d,%d), want (2,9)", requests, bytes)
 	}

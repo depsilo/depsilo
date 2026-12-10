@@ -82,7 +82,10 @@ func logAccess(ctx context.Context, database *gorm.DB, adapterType, method, cach
 	now := time.Now().UTC()
 	requestID := requestid.FromContext(ctx)
 	cacheResult, cacheReason := accessCacheOutcome(hit, statusCode)
-	originRequests, originBytes := traffic.AttributionFromContext(ctx).OriginTotals()
+	// Sealing ends this request's share: what a cache fill reads after it
+	// (the client left while the fill continued) is reported as background
+	// traffic instead of being lost.
+	originRequests, originBytes := traffic.AttributionFromContext(ctx).Seal()
 	hooks, observer := accessHooksFor(ctx)
 	if observer != nil {
 		observer.ObserveAccess(AccessObservation{

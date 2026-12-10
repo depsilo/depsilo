@@ -54,7 +54,7 @@ func TestManagerCarriesTheCallersOriginAttributionIntoTheFetch(t *testing.T) {
 		t.Fatalf("drain cache reader: %v", err)
 	}
 
-	requests, bytes := attr.OriginTotals()
+	requests, bytes := attr.Seal()
 	if requests != 1 || bytes != int64(len(payload)) {
 		t.Fatalf("origin totals = (%d exchanges, %d bytes), want (1, %d)",
 			requests, bytes, len(payload))

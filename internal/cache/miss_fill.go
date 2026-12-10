@@ -194,6 +194,7 @@ func (m *Manager) fetchAndStore(ctx context.Context, key string, adapterType str
 	// only part of the pipeline and strand a pipe or queue.
 	started := m.goOwned(
 		func(context.Context) {
+			defer m.recordLateTraffic(fetchCtx, adapterType, upstreamName)
 			m.pumpUpstream(fetchCtx, body, fetchCancel, streamState, storageFanout, clientW, check)
 		},
 		func(context.Context) {

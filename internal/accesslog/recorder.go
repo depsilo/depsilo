@@ -107,6 +107,10 @@ func (n *nullRecorder) Record(e Event) {
 		n.dropped.Add(1)
 		return
 	}
+	if e.Background {
+		// Background traffic exists only in the rollups, which are disabled.
+		return
+	}
 	n.usage.observe(e)
 	select {
 	case n.in <- e:
@@ -281,7 +285,9 @@ func (r *batchedRecorder) Record(e Event) {
 		r.dropped.Add(1)
 		return
 	}
-	r.usage.observe(e)
+	if !e.Background {
+		r.usage.observe(e)
+	}
 	select {
 	case r.in <- e:
 	default:
@@ -335,6 +341,21 @@ func (r *batchedRecorder) drainAndFlush(ctx context.Context) {
 func (r *batchedRecorder) ingest(e Event) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if e.Background {
+		// Public statistics count raw rows, so background traffic never
+		// becomes one; it adds to the upstream columns of the rollups only.
+		key := e.FiveMinuteKey()
+		if r.aggFiveMinutely[key] == nil {
+			r.aggFiveMinutely[key] = &counters{}
+		}
+		r.aggFiveMinutely[key].addBackground(e)
+		h := e.HourlyKey()
+		if r.aggHourly[h] == nil {
+			r.aggHourly[h] = &counters{}
+		}
+		r.aggHourly[h].addBackground(e)
+		return
+	}
 	r.rawBuf = append(r.rawBuf, toAccessLog(e))
 	// Rollups mirror the raw hit-rate denominator: hit and miss rows.
 	// Blocked/incomplete outcomes are

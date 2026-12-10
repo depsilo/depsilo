@@ -22,11 +22,14 @@ type DashboardHandler struct {
 	ecosystems []string
 	useRollup  bool
 	maxBytes   int64
-	now        func() time.Time
-	usage      accesslog.UsageReader
+	// lruThresholdPercent is the cache usage at which LRU cleanup runs; a
+	// healthy cache sits just below it.
+	lruThresholdPercent int
+	now                 func() time.Time
+	usage               accesslog.UsageReader
 }
 
-func NewDashboardHandler(database *gorm.DB, pools map[string]*upstream.Pool, ecosystems []string, useRollup bool, maxBytes int64, usageReaders ...accesslog.UsageReader) *DashboardHandler {
+func NewDashboardHandler(database *gorm.DB, pools map[string]*upstream.Pool, ecosystems []string, useRollup bool, maxBytes int64, lruThresholdPercent int, usageReaders ...accesslog.UsageReader) *DashboardHandler {
 	handler := &DashboardHandler{
 		db:         database,
 		pools:      pools,
@@ -34,6 +37,8 @@ func NewDashboardHandler(database *gorm.DB, pools map[string]*upstream.Pool, eco
 		useRollup:  useRollup,
 		maxBytes:   maxBytes,
 		now:        time.Now,
+
+		lruThresholdPercent: lruThresholdPercent,
 	}
 	if len(usageReaders) > 0 {
 		handler.usage = usageReaders[0]
@@ -240,7 +245,9 @@ func (h *DashboardHandler) GetDashboard(c *gin.Context) {
 		since := coverageStart.Format(time.RFC3339)
 		coverageSince = &since
 	}
+	windowComplete := coverageMeasured && !coverageCompare.Before(coverageStart)
 	response := contract.DashboardResponse{
+		CacheLRUThresholdPercent: h.lruThresholdPercent,
 		Usage: contract.DashboardUsage{
 			State:                    contract.DashboardUsageState(usage.State),
 			FirstSuccessfulRequestAt: usage.FirstSuccessfulRequestAt,
@@ -250,7 +257,7 @@ func (h *DashboardHandler) GetDashboard(c *gin.Context) {
 		OriginCoverage: contract.OriginCoverage{
 			Measured:       coverageMeasured,
 			Since:          coverageSince,
-			WindowComplete: coverageMeasured && !coverageCompare.Before(coverageStart),
+			WindowComplete: windowComplete,
 		},
 		Last24h: contract.DashboardWindow{
 			TotalRequests: totalRequests,
@@ -269,8 +276,15 @@ func (h *DashboardHandler) GetDashboard(c *gin.Context) {
 		Upstreams:   upstreams,
 		TopPackages: topPackages,
 	}
+	// A saving needs measured upstream traffic for the whole period.
+	if !windowComplete {
+		response.Window.SavedBytes = nil
+	}
 	if windowSpec.key != allTimeKey {
 		prev := windowPayload(prevWindowAgg)
+		if !coverageMeasured || windowFrom.Add(-windowSpec.duration).Before(coverageStart) {
+			prev.SavedBytes = nil
+		}
 		response.Prev = &prev
 	}
 	if h.maxBytes > 0 {
@@ -312,6 +326,10 @@ type aggSnapshot struct {
 	HitBytes         int64
 	MissBytes        int64
 	Errors           int64
+	// BackgroundUpstream* are the part of Upstream* no client request
+	// carried; the rollups hold them, raw access rows never do.
+	BackgroundUpstreamRequests int64
+	BackgroundUpstreamBytes    int64
 }
 
 func (s aggSnapshot) hitRate() float64 {
@@ -360,7 +378,34 @@ func (h *DashboardHandler) aggWindow(ctx context.Context, from, to time.Time) (a
 		// those must not inflate the hit-rate denominator or served bytes.
 		Where("created_at >= ? AND created_at < ? AND cache_result IN (?, ?)", from, to, "hit", "miss").
 		Scan(&out).Error
+	if err != nil {
+		return out, err
+	}
+	requests, bytes, err := h.backgroundWindow(ctx, from, to)
+	out.UpstreamRequests += requests
+	out.UpstreamBytes += bytes
+	out.BackgroundUpstreamRequests, out.BackgroundUpstreamBytes = requests, bytes
 	return out, err
+}
+
+// backgroundWindow sums the background upstream traffic of [from, to) from
+// the five-minute rollup, the only grain raw windows can merge with. Raw
+// access rows never carry background traffic, and without rollups it is not
+// recorded.
+func (h *DashboardHandler) backgroundWindow(ctx context.Context, from, to time.Time) (int64, int64, error) {
+	if !h.useRollup {
+		return 0, 0, nil
+	}
+	var sums struct {
+		Requests int64
+		Bytes    int64
+	}
+	err := h.db.WithContext(ctx).Table("access_log_five_minutely").
+		Select(`COALESCE(SUM(background_upstream_requests), 0) AS requests,
+			COALESCE(SUM(background_upstream_bytes), 0) AS bytes`).
+		Where("bucket_start >= ? AND bucket_start < ?", from.Unix(), to.Unix()).
+		Scan(&sums).Error
+	return sums.Requests, sums.Bytes, err
 }
 
 // aggWindowHourly is the coarse-range equivalent of aggWindow. It reads the
@@ -381,7 +426,9 @@ func (h *DashboardHandler) aggWindowHourly(ctx context.Context, from, to time.Ti
 			COALESCE(SUM(CASE WHEN hit = 0 THEN sum_latency_ms ELSE 0 END), 0) AS sum_miss_latency,
 			COALESCE(SUM(CASE WHEN hit = 1 THEN total_bytes ELSE 0 END), 0) AS hit_bytes,
 			COALESCE(SUM(CASE WHEN hit = 0 THEN total_bytes ELSE 0 END), 0) AS miss_bytes,
-			COALESCE(SUM(error_count), 0) AS errors`).
+			COALESCE(SUM(error_count), 0) AS errors,
+			COALESCE(SUM(background_upstream_requests), 0) AS background_upstream_requests,
+			COALESCE(SUM(background_upstream_bytes), 0) AS background_upstream_bytes`).
 		Where(`(date > ? OR (date = ? AND hour >= ?))
 			AND (date < ? OR (date = ? AND hour <= ?))`,
 			from.Format("2006-01-02"), from.Format("2006-01-02"), from.Hour(),
@@ -434,23 +481,32 @@ func windowPayload(s aggSnapshot) contract.DashboardPeriod {
 			timeSavedMs = int64(diff * float64(s.Hits))
 		}
 	}
+	// The net saving: what clients received minus what Depsilo read from
+	// upstreams for it, background traffic included.
+	saved := s.Bytes - s.UpstreamBytes
+	if saved < 0 {
+		saved = 0
+	}
 	return contract.DashboardPeriod{
-		TotalRequests:    s.Total,
-		HitCount:         s.Hits,
-		MissCount:        misses,
-		HitRequests:      s.Hits,
-		MissRequests:     misses,
-		HitRate:          s.hitRate(),
-		BytesServed:      s.Bytes,
-		HitBytes:         s.HitBytes,
-		MissBytes:        s.MissBytes,
-		AvgLatencyMs:     avgLatency,
-		AvgHitLatencyMs:  s.avgHitLatency(),
-		AvgMissLatencyMs: s.avgMissLatency(),
-		TimeSavedMs:      timeSavedMs,
-		UpstreamRequests: s.UpstreamRequests,
-		UpstreamBytes:    s.UpstreamBytes,
-		Errors:           s.Errors,
+		TotalRequests:              s.Total,
+		HitCount:                   s.Hits,
+		MissCount:                  misses,
+		HitRequests:                s.Hits,
+		MissRequests:               misses,
+		HitRate:                    s.hitRate(),
+		BytesServed:                s.Bytes,
+		HitBytes:                   s.HitBytes,
+		MissBytes:                  s.MissBytes,
+		AvgLatencyMs:               avgLatency,
+		AvgHitLatencyMs:            s.avgHitLatency(),
+		AvgMissLatencyMs:           s.avgMissLatency(),
+		TimeSavedMs:                timeSavedMs,
+		UpstreamRequests:           s.UpstreamRequests,
+		UpstreamBytes:              s.UpstreamBytes,
+		BackgroundUpstreamRequests: s.BackgroundUpstreamRequests,
+		BackgroundUpstreamBytes:    s.BackgroundUpstreamBytes,
+		SavedBytes:                 &saved,
+		Errors:                     s.Errors,
 	}
 }
 
@@ -625,6 +681,16 @@ func (h *DashboardHandler) trendsRaw(ctx context.Context, spec trendSpec, now ti
 }
 
 func (h *DashboardHandler) trendsRawWindow(ctx context.Context, window trendWindow) ([]contract.DashboardTrendPoint, error) {
+	rows, err := h.trendRowsRaw(ctx, window)
+	if err != nil {
+		return nil, err
+	}
+	return buildTrendPoints(window, rows), nil
+}
+
+// trendRowsRaw buckets raw access rows and adds the background upstream
+// traffic of the five-minute rollup to each bucket's upstream totals.
+func (h *DashboardHandler) trendRowsRaw(ctx context.Context, window trendWindow) ([]trendHourBucket, error) {
 	intervalSec := int64(window.spec.interval / time.Second)
 	var rows []trendHourBucket
 	result := h.db.WithContext(ctx).Model(&db.AccessLog{}).
@@ -641,10 +707,31 @@ func (h *DashboardHandler) trendsRawWindow(ctx context.Context, window trendWind
 			intervalSec, intervalSec).
 		Where("created_at >= ? AND created_at <= ? AND cache_result IN (?, ?)", window.start, window.now, "hit", "miss").
 		Group("bucket").Order("bucket ASC").Scan(&rows)
-	if result.Error != nil {
-		return nil, result.Error
+	if result.Error != nil || !h.useRollup {
+		return rows, result.Error
 	}
-	return buildTrendPoints(window, rows), nil
+	var background []trendHourBucket
+	if err := h.db.WithContext(ctx).Table("access_log_five_minutely").
+		Select(`(bucket_start / ?) * ? AS bucket,
+			COALESCE(SUM(background_upstream_requests), 0) AS upstream_requests,
+			COALESCE(SUM(background_upstream_bytes), 0) AS upstream_bytes`,
+			intervalSec, intervalSec).
+		Where("bucket_start >= ? AND bucket_start <= ?", window.start.Unix(), window.now.Unix()).
+		Group("bucket").Scan(&background).Error; err != nil {
+		return nil, err
+	}
+	index := make(map[int64]int, len(rows))
+	for i, row := range rows {
+		index[row.Bucket] = i
+	}
+	for _, extra := range background {
+		if i, ok := index[extra.Bucket]; ok {
+			rows[i].add(extra)
+			continue
+		}
+		rows = append(rows, extra)
+	}
+	return rows, nil
 }
 
 func (h *DashboardHandler) trendsFiveMinutely(ctx context.Context, spec trendSpec, now time.Time) ([]contract.DashboardTrendPoint, error) {

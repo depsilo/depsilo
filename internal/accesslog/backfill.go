@@ -137,7 +137,9 @@ ON CONFLICT(date, hour, adapter_type, hit, upstream) DO UPDATE SET
     upstream_bytes    = excluded.upstream_bytes,
     sum_latency_ms    = excluded.sum_latency_ms,
     error_count       = excluded.error_count,
-    updated_at        = excluded.updated_at
+    updated_at        = excluded.updated_at,
+    background_upstream_requests = 0,
+    background_upstream_bytes    = 0
 `
 	return gdb.WithContext(ctx).Exec(sql, fromDate).Error
 }
@@ -171,7 +173,9 @@ ON CONFLICT(date, adapter_type, hit, upstream) DO UPDATE SET
     upstream_bytes    = excluded.upstream_bytes,
     sum_latency_ms    = excluded.sum_latency_ms,
     error_count       = excluded.error_count,
-    updated_at        = excluded.updated_at
+    updated_at        = excluded.updated_at,
+    background_upstream_requests = 0,
+    background_upstream_bytes    = 0
 `
 	return gdb.WithContext(ctx).Exec(sql, fromDate).Error
 }

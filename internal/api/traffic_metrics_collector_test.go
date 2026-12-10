@@ -18,19 +18,26 @@ func TestTrafficMetricsExposeProcessTotalsAndZeroRoutes(t *testing.T) {
 	meter.ObserveUpstreamBytes(traffic.RouteDirect, 42, false)
 	meter.ObserveUpstreamExchange(traffic.RouteDirect, true)
 	meter.ObserveUpstreamBytes(traffic.RouteDirect, 6, true)
+	// The first exchange's bytes were read after its client left.
+	meter.ObserveBackgroundExchange(traffic.RouteDirect, false)
+	meter.ObserveBackgroundBytes(traffic.RouteDirect, 42, false)
 	meter.ObserveServiceRequest(84)
 	// Scraping and expiry of the rate window must not reset counters.
 	_ = meter.Snapshot(60, time.Now().Add(time.Hour))
 	expected := map[string]float64{
-		"depsilo_upstream_response_bytes_total/direct":          48,
-		"depsilo_upstream_response_bytes_total/peer":            0,
-		"depsilo_upstream_exchanges_total/direct":               2,
-		"depsilo_upstream_exchanges_total/peer":                 0,
-		"depsilo_service_response_bytes_total/":                 84,
-		"depsilo_upstream_redirect_response_bytes_total/direct": 6,
-		"depsilo_upstream_redirect_response_bytes_total/peer":   0,
-		"depsilo_upstream_redirect_exchanges_total/direct":      1,
-		"depsilo_upstream_redirect_exchanges_total/peer":        0,
+		"depsilo_upstream_response_bytes_total/direct":            48,
+		"depsilo_upstream_response_bytes_total/peer":              0,
+		"depsilo_upstream_exchanges_total/direct":                 2,
+		"depsilo_upstream_exchanges_total/peer":                   0,
+		"depsilo_service_response_bytes_total/":                   84,
+		"depsilo_upstream_redirect_response_bytes_total/direct":   6,
+		"depsilo_upstream_redirect_response_bytes_total/peer":     0,
+		"depsilo_upstream_redirect_exchanges_total/direct":        1,
+		"depsilo_upstream_redirect_exchanges_total/peer":          0,
+		"depsilo_upstream_background_response_bytes_total/direct": 42,
+		"depsilo_upstream_background_response_bytes_total/peer":   0,
+		"depsilo_upstream_background_exchanges_total/direct":      1,
+		"depsilo_upstream_background_exchanges_total/peer":        0,
 	}
 	for range 2 {
 		families, err := registry.Gather()

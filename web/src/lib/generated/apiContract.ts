@@ -1305,10 +1305,24 @@ export interface DashboardPeriod {
   time_saved_ms: number /* int64 */;
   /**
    * UpstreamRequests and UpstreamBytes are the measured Depsilo-to-upstream
-   * exchanges and bytes read in the period.
+   * exchanges and bytes read in the period, including background traffic.
    */
   upstream_requests: number /* int64 */;
   upstream_bytes: number /* int64 */;
+  /**
+   * BackgroundUpstreamRequests and BackgroundUpstreamBytes are the part of
+   * the upstream totals no client request carried: bytes read after a
+   * client left, index refreshes and warmup. They are recorded in the
+   * rollups only, so they stay zero when rollups are disabled.
+   */
+  background_upstream_requests: number /* int64 */;
+  background_upstream_bytes: number /* int64 */;
+  /**
+   * SavedBytes is the upstream traffic the cache avoided: bytes served
+   * minus upstream bytes, never below zero. Null when origin coverage does
+   * not span the period.
+   */
+  saved_bytes: number | null;
   errors: number /* int64 */;
 }
 /**
@@ -1400,6 +1414,11 @@ export interface DashboardResponse {
    */
   top_packages: { [key: string]: DashboardTopPackage[]};
   cache_usage_percent?: number /* float64 */;
+  /**
+   * CacheLRUThresholdPercent is the usage at which LRU cleanup evicts down
+   * to its target. A healthy cache sits just below it.
+   */
+  cache_lru_threshold_percent: number /* int */;
 }
 /**
  * DashboardTrendPoint is one bucket of the Overview trend. Bucket is unix
@@ -1676,6 +1695,14 @@ export interface BandwidthSummary {
   total_bytes: number /* int64 */;
   hit_bytes: number /* int64 */;
   miss_bytes: number /* int64 */;
+  /**
+   * UpstreamBytes is what Depsilo read from upstreams, including
+   * BackgroundUpstreamBytes; SavedBytes is TotalBytes minus UpstreamBytes,
+   * never below zero, and SavingsRate is SavedBytes over TotalBytes.
+   */
+  upstream_bytes: number /* int64 */;
+  background_upstream_bytes: number /* int64 */;
+  saved_bytes: number /* int64 */;
   savings_rate: number /* float64 */;
   total_requests: number /* int64 */;
   hit_requests: number /* int64 */;

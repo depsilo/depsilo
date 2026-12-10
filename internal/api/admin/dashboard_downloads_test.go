@@ -172,7 +172,7 @@ func newRecentDownloadsTestDB(t *testing.T) *gorm.DB {
 
 func newRecentDownloadsTestRouter(database *gorm.DB) *gin.Engine {
 	gin.SetMode(gin.TestMode)
-	handler := NewDashboardHandler(database, nil, nil, false, 0)
+	handler := NewDashboardHandler(database, nil, nil, false, 0, 90)
 	router := gin.New()
 	router.GET("/dashboard/recent-downloads", handler.GetRecentDownloads)
 	return router

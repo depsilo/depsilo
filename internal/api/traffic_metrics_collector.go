@@ -14,6 +14,8 @@ type trafficMetricsCollector struct {
 	upstreamRequests *prometheus.Desc
 	redirectBytes    *prometheus.Desc
 	redirectRequests *prometheus.Desc
+	backgroundBytes  *prometheus.Desc
+	backgroundCalls  *prometheus.Desc
 	serviceBytes     *prometheus.Desc
 }
 
@@ -40,6 +42,16 @@ func newTrafficMetricsCollector(metrics *Metrics) *trafficMetricsCollector {
 			"Subset of observed upstream GET responses with 3xx status other than 304; included in upstream_exchanges_total. Automatically followed intermediate redirects are excluded.",
 			[]string{"route"}, nil,
 		),
+		backgroundBytes: prometheus.NewDesc(
+			"depsilo_upstream_background_response_bytes_total",
+			"Subset of upstream response body bytes no client request carried: reads after a client disconnected, index refreshes, warmup and refreshes that outlived their requester; included in upstream_response_bytes_total.",
+			[]string{"route"}, nil,
+		),
+		backgroundCalls: prometheus.NewDesc(
+			"depsilo_upstream_background_exchanges_total",
+			"Subset of upstream exchanges no client request carried; included in upstream_exchanges_total.",
+			[]string{"route"}, nil,
+		),
 		serviceBytes: prometheus.NewDesc(
 			"depsilo_service_response_bytes_total",
 			"Response body bytes delivered by native dependency-client handlers; excludes cascade relay responses and protocol overhead.",
@@ -53,6 +65,8 @@ func (c *trafficMetricsCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- c.upstreamRequests
 	ch <- c.redirectBytes
 	ch <- c.redirectRequests
+	ch <- c.backgroundBytes
+	ch <- c.backgroundCalls
 	ch <- c.serviceBytes
 }
 
@@ -66,12 +80,15 @@ func (c *trafficMetricsCollector) Collect(ch chan<- prometheus.Metric) {
 	}
 	totals := meter.Totals()
 	for _, item := range []struct {
-		route  traffic.Route
-		totals traffic.UpstreamTotals
+		route      traffic.Route
+		totals     traffic.UpstreamTotals
+		background traffic.UpstreamTotals
 	}{
-		{traffic.RouteDirect, totals.Direct},
-		{traffic.RoutePeer, totals.Peer},
+		{traffic.RouteDirect, totals.Direct, totals.BackgroundDirect},
+		{traffic.RoutePeer, totals.Peer, totals.BackgroundPeer},
 	} {
+		ch <- prometheus.MustNewConstMetric(c.backgroundBytes, prometheus.CounterValue, float64(item.background.Bytes), string(item.route))
+		ch <- prometheus.MustNewConstMetric(c.backgroundCalls, prometheus.CounterValue, float64(item.background.Exchanges), string(item.route))
 		ch <- prometheus.MustNewConstMetric(c.upstreamBytes, prometheus.CounterValue, float64(item.totals.Bytes), string(item.route))
 		ch <- prometheus.MustNewConstMetric(c.upstreamRequests, prometheus.CounterValue, float64(item.totals.Exchanges), string(item.route))
 		ch <- prometheus.MustNewConstMetric(c.redirectBytes, prometheus.CounterValue, float64(item.totals.RedirectBytes), string(item.route))

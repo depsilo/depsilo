@@ -99,10 +99,12 @@ func ArchiveRollupsBefore(ctx context.Context, gdb *gorm.DB, cutoffDate string) 
 			if err := tx.Exec(`
 INSERT INTO access_log_archive
     (adapter_type, hit, upstream, request_count, total_bytes, upstream_requests,
-     upstream_bytes, sum_latency_ms, error_count, updated_at)
+     upstream_bytes, sum_latency_ms, error_count, updated_at,
+     background_upstream_requests, background_upstream_bytes)
 SELECT adapter_type, hit, COALESCE(upstream, ''),
        SUM(request_count), SUM(total_bytes), SUM(upstream_requests),
-       SUM(upstream_bytes), SUM(sum_latency_ms), SUM(error_count), ?
+       SUM(upstream_bytes), SUM(sum_latency_ms), SUM(error_count), ?,
+       SUM(background_upstream_requests), SUM(background_upstream_bytes)
 FROM access_log_hourly
 WHERE date < ?
 GROUP BY adapter_type, hit, COALESCE(upstream, '')
@@ -113,7 +115,9 @@ ON CONFLICT(adapter_type, hit, upstream) DO UPDATE SET
     upstream_bytes    = access_log_archive.upstream_bytes + excluded.upstream_bytes,
     sum_latency_ms    = access_log_archive.sum_latency_ms + excluded.sum_latency_ms,
     error_count       = access_log_archive.error_count + excluded.error_count,
-    updated_at        = excluded.updated_at`, now, cutoffDate).Error; err != nil {
+    updated_at        = excluded.updated_at,
+    background_upstream_requests = access_log_archive.background_upstream_requests + excluded.background_upstream_requests,
+    background_upstream_bytes    = access_log_archive.background_upstream_bytes + excluded.background_upstream_bytes`, now, cutoffDate).Error; err != nil {
 				return err
 			}
 			day, err := time.Parse("2006-01-02", *first.Date)

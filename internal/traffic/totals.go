@@ -29,6 +29,11 @@ type Totals struct {
 	ServiceBytes    int64
 	Direct          UpstreamTotals
 	Peer            UpstreamTotals
+	// BackgroundDirect and BackgroundPeer are the part of Direct and Peer no
+	// client request carried: reads after a client left, index refreshes,
+	// warmup and refreshes that outlived their requester.
+	BackgroundDirect UpstreamTotals
+	BackgroundPeer   UpstreamTotals
 }
 
 // Totals returns a consistent copy of the process counters.
@@ -73,6 +78,49 @@ func (m *Meter) ObserveUpstreamBytes(route Route, n int64, redirect bool) {
 		if redirect {
 			totals.RedirectBytes += n
 		}
+	}
+}
+
+// ObserveBackgroundExchange records that an exchange already counted by
+// ObserveUpstreamExchange belongs to background work.
+func (m *Meter) ObserveBackgroundExchange(route Route, redirect bool) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if totals := m.backgroundTotalsLocked(route); totals != nil {
+		totals.Exchanges++
+		if redirect {
+			totals.RedirectExchanges++
+		}
+	}
+}
+
+// ObserveBackgroundBytes records that bytes already counted by
+// ObserveUpstreamBytes belong to background work.
+func (m *Meter) ObserveBackgroundBytes(route Route, n int64, redirect bool) {
+	if m == nil || n <= 0 {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if totals := m.backgroundTotalsLocked(route); totals != nil {
+		totals.Bytes += n
+		if redirect {
+			totals.RedirectBytes += n
+		}
+	}
+}
+
+func (m *Meter) backgroundTotalsLocked(route Route) *UpstreamTotals {
+	switch route {
+	case RouteDirect:
+		return &m.totals.BackgroundDirect
+	case RoutePeer:
+		return &m.totals.BackgroundPeer
+	default:
+		return nil
 	}
 }
 

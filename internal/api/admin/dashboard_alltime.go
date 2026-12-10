@@ -106,7 +106,9 @@ func (h *DashboardHandler) aggAllTime(ctx context.Context, now time.Time) (aggSn
 			COALESCE(SUM(CASE WHEN hit = 0 THEN sum_latency_ms ELSE 0 END), 0) AS sum_miss_latency,
 			COALESCE(SUM(CASE WHEN hit = 1 THEN total_bytes ELSE 0 END), 0) AS hit_bytes,
 			COALESCE(SUM(CASE WHEN hit = 0 THEN total_bytes ELSE 0 END), 0) AS miss_bytes,
-			COALESCE(SUM(error_count), 0) AS errors`
+			COALESCE(SUM(error_count), 0) AS errors,
+			COALESCE(SUM(background_upstream_requests), 0) AS background_upstream_requests,
+			COALESCE(SUM(background_upstream_bytes), 0) AS background_upstream_bytes`
 	var retained, archived aggSnapshot
 	if err := h.db.WithContext(ctx).Table("access_log_hourly").Select(selectSums).Scan(&retained).Error; err != nil {
 		return aggSnapshot{}, err
@@ -130,6 +132,9 @@ func (s aggSnapshot) plus(o aggSnapshot) aggSnapshot {
 		HitBytes:         s.HitBytes + o.HitBytes,
 		MissBytes:        s.MissBytes + o.MissBytes,
 		Errors:           s.Errors + o.Errors,
+
+		BackgroundUpstreamRequests: s.BackgroundUpstreamRequests + o.BackgroundUpstreamRequests,
+		BackgroundUpstreamBytes:    s.BackgroundUpstreamBytes + o.BackgroundUpstreamBytes,
 	}
 }
 

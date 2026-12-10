@@ -33,7 +33,7 @@ func TestDashboardUsageIsIndependentOfRetainedRequestWindows(t *testing.T) {
 	if !ok {
 		t.Fatal("production recorder does not expose lifetime usage")
 	}
-	handler := NewDashboardHandler(database, nil, nil, false, 0, usageReader)
+	handler := NewDashboardHandler(database, nil, nil, false, 0, 90, usageReader)
 	read := func(handler *DashboardHandler) db.DependencyUsage {
 		t.Helper()
 		router := gin.New()
@@ -82,7 +82,7 @@ func TestDashboardUsageIsIndependentOfRetainedRequestWindows(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A handler without the live recorder must recover the same durable fact.
-	if usage := read(NewDashboardHandler(database, nil, nil, false, 0)); usage.State != db.DependencyUsed || usage.FirstSuccessfulRequestAt == nil {
+	if usage := read(NewDashboardHandler(database, nil, nil, false, 0, 90)); usage.State != db.DependencyUsed || usage.FirstSuccessfulRequestAt == nil {
 		t.Fatalf("durable usage=%+v", usage)
 	}
 }

@@ -309,6 +309,13 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	// Initialize event bus and cache manager
 	eventBus := cache.NewEventBus()
 	cacheMgr = cache.NewManager(storage, database, eventBus, cache.Options{MetadataTTL: cfg.Cache.MetadataTTL})
+	// Upstream traffic no client request carried reaches the rollups as
+	// background traffic.
+	cacheMgr.SetBackgroundTrafficRecorder(func(background cache.BackgroundTraffic) {
+		accessRecorder.Record(accesslog.BackgroundEvent(
+			background.AdapterType, background.Upstream, background.Requests, background.Bytes, background.At,
+		))
+	})
 	resources.cacheManager = cacheMgr
 	cacheSize := resolveCacheSizing(database, cfg)
 	retentionPolicy := cache.DefaultRetentionPolicy(cacheSize.maxBytes, cfg.Cache.LRUThreshold)
@@ -727,7 +734,7 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	}
 
 	// Register all API routes
-	indexRefresher := api.NewCacheIndexRefresher(r, cfg.ExtraIndexes, cfg.Docker)
+	indexRefresher := api.NewCacheIndexRefresher(r, cfg.ExtraIndexes, cfg.Docker, cacheMgr.RecordBackgroundTraffic)
 	api.RegisterRoutes(r, api.Deps{
 		LifecycleContext:           serverCtx,
 		DB:                         database,

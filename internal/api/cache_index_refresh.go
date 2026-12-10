@@ -16,6 +16,7 @@ import (
 	"depsilo/internal/cache"
 	"depsilo/internal/config"
 	"depsilo/internal/db"
+	"depsilo/internal/traffic"
 	"depsilo/internal/upstreamupdates"
 )
 
@@ -64,11 +65,13 @@ func (w *indexRefreshResponseWriter) Status() int {
 // request. It deliberately bypasses the server's RequestScope: a background
 // metadata refresh is not client traffic, so it writes no access log, audit
 // entry, or request metrics, and it never fetches the versioned artifacts that
-// quarantine and the npm tarball rule gate evaluate.
+// quarantine and the npm tarball rule gate evaluate. The upstream traffic it
+// causes still reaches background, as rollup-only background traffic.
 func NewCacheIndexRefresher(
 	router *gin.Engine,
 	extraIndexes []config.ExtraIndexConfig,
 	dockerConfig config.DockerConfig,
+	background func(cache.BackgroundTraffic),
 ) upstreamupdates.Refresher {
 	internalRouter := adapter.SuppressAccessLogging(router)
 	return func(ctx context.Context, entry db.CacheEntry) (upstreamupdates.RefreshOutcome, error) {
@@ -79,7 +82,8 @@ func NewCacheIndexRefresher(
 
 		refreshCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 		defer cancel()
-		forceCtx, tracker := cache.WithTrackedForceRefresh(refreshCtx)
+		attribution := traffic.NewBackgroundAttribution()
+		forceCtx, tracker := cache.WithTrackedForceRefresh(traffic.WithAttribution(refreshCtx, attribution))
 		req, err := http.NewRequestWithContext(
 			forceCtx,
 			http.MethodGet,
@@ -99,6 +103,12 @@ func NewCacheIndexRefresher(
 		var trackerErr error
 		if tracker.Used() {
 			cacheOutcome, trackerErr = tracker.Outcome(refreshCtx)
+		}
+		if requests, bytes := attribution.Seal(); background != nil && (requests > 0 || bytes > 0) {
+			background(cache.BackgroundTraffic{
+				AdapterType: entry.AdapterType, Upstream: cacheOutcome.Upstream,
+				Requests: requests, Bytes: bytes, At: time.Now().UTC(),
+			})
 		}
 		outcome := upstreamupdates.RefreshOutcome{Upstream: cacheOutcome.Upstream}
 		if status := writer.Status(); status < http.StatusOK || status >= http.StatusMultipleChoices {

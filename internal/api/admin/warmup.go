@@ -27,6 +27,7 @@ import (
 	depsdb "depsilo/internal/db"
 	"depsilo/internal/middleware"
 	"depsilo/internal/packagepolicy"
+	"depsilo/internal/traffic"
 	"depsilo/internal/upstream"
 )
 
@@ -494,11 +495,17 @@ func (h *WarmupHandler) runWarmupJob(parent context.Context, job *warmupJob, eco
 		}
 
 		ctx, cancel := context.WithTimeout(warmupContext, 2*time.Minute)
+		// Warmup traffic is no client's request: it is reported as background
+		// upstream traffic once the fill is done.
+		attribution := traffic.NewBackgroundAttribution()
+		ctx = traffic.WithAttribution(ctx, attribution)
+		var servedBy string
 		err = h.cacheMgr.Prefetch(ctx, cacheKey, ecosystem, func(fetchCtx context.Context) (io.ReadCloser, string, int64, string, error) {
 			ups, err := selector.Select(fetchCtx)
 			if err != nil {
 				return nil, "", 0, "", err
 			}
+			servedBy = ups.Name
 			result, err := ups.Fetch(fetchCtx, upstreamPath)
 			if err != nil {
 				return nil, "", 0, ups.Name, err
@@ -539,6 +546,11 @@ func (h *WarmupHandler) runWarmupJob(parent context.Context, job *warmupJob, eco
 			return io.NopCloser(strings.NewReader(string(rewritten))), contentType, int64(len(rewritten)), ups.Name, nil
 		})
 		cancel()
+		if requests, bytes := attribution.Seal(); requests > 0 || bytes > 0 {
+			h.cacheMgr.RecordBackgroundTraffic(cache.BackgroundTraffic{
+				AdapterType: ecosystem, Upstream: servedBy, Requests: requests, Bytes: bytes,
+			})
+		}
 
 		if err != nil {
 			if !h.updateWarmupItem(job, pkg, "failed", "request failed") {

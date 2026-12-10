@@ -165,6 +165,7 @@ func newDashboardResponseTestServer(t *testing.T, useRollup bool, maxSizeGB int)
 	if err := database.AutoMigrate(
 		&db.CacheEntry{},
 		&db.AccessLog{},
+		&db.AccessLogFiveMinutely{},
 		&db.AccessLogHourly{},
 		&db.AccessLogPackageDaily{},
 		&db.ControlPlaneState{},
@@ -172,7 +173,7 @@ func newDashboardResponseTestServer(t *testing.T, useRollup bool, maxSizeGB int)
 		t.Fatalf("migrate dashboard database: %v", err)
 	}
 
-	handler := NewDashboardHandler(database, nil, nil, useRollup, int64(maxSizeGB)<<30)
+	handler := NewDashboardHandler(database, nil, nil, useRollup, int64(maxSizeGB)<<30, 90)
 	router := gin.New()
 	router.GET("/dashboard", handler.GetDashboard)
 	return database, router

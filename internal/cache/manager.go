@@ -67,8 +67,9 @@ type Manager struct {
 	securityScanner SecurityScanner
 	metadataTTL     time.Duration
 
-	tamper    TamperRecorder
-	integrity IntegrityRecorder
+	tamper     TamperRecorder
+	integrity  IntegrityRecorder
+	background func(BackgroundTraffic)
 
 	inflightMu          sync.Mutex
 	inflight            map[string]*inflightFetch

@@ -58,7 +58,7 @@ func TestAttributionAccumulatesPerRequest(t *testing.T) {
 	attr.AddOriginExchange()
 	attr.AddOriginBytes(2048)
 
-	requests, bytes := AttributionFromContext(ctx).OriginTotals()
+	requests, bytes := AttributionFromContext(ctx).Seal()
 	if requests != 1 || bytes != 2048 {
 		t.Fatalf("origin totals = (%d, %d), want (1, 2048)", requests, bytes)
 	}

@@ -44,7 +44,7 @@ func newTrendsTestHandler(t *testing.T) (*DashboardHandler, *gin.Engine) {
 		t.Fatalf("migrate trends db: %v", err)
 	}
 
-	handler := NewDashboardHandler(database, nil, nil, true, 0)
+	handler := NewDashboardHandler(database, nil, nil, true, 0, 90)
 	handler.now = func() time.Time { return fixedTrendsNow }
 
 	// Normal fixtures model a completed transactional backfill. Fallback
@@ -546,7 +546,8 @@ func TestDashboardTrends_PropagatesRequestContextToEverySourceQuery(t *testing.T
 		wantQueries int
 		setup       func(*testing.T, *DashboardHandler)
 	}{
-		{name: "raw", rangeParam: "1h", wantQueries: 1},
+		// Raw rows plus the background traffic only the five-minute grain holds.
+		{name: "raw", rangeParam: "1h", wantQueries: 2},
 		{
 			name:        "marker readiness and fine aggregate",
 			rangeParam:  "24h",
@@ -696,7 +697,7 @@ func TestDashboardUsesSnapshotUpstreamIDs(t *testing.T) {
 	handler := NewDashboardHandler(database, map[string]*upstream.Pool{
 		"pypi": pypiPool,
 		"npm":  npmPool,
-	}, []string{"pypi", "npm"}, false, 0)
+	}, []string{"pypi", "npm"}, false, 0, 90)
 	router := gin.New()
 	router.GET("/dashboard", handler.GetDashboard)
 	recorder := httptest.NewRecorder()

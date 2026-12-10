@@ -407,6 +407,7 @@ func (m *Manager) fetchPassthrough(
 		Reader: &cancelOnDoneReadCloser{
 			ReadCloser: body,
 			onDone: func() {
+				m.recordLateTraffic(fetchCtx, adapterType, upstreamName)
 				// If the context callback has already started, it owns cleanup
 				// and releases the lifecycle reservation only after body.Close
 				// returns. Releasing here would let Manager.Close return while

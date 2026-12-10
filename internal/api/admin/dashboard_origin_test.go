@@ -52,7 +52,7 @@ func newOverviewTestHandler(t *testing.T, useRollup bool) (*DashboardHandler, *g
 	); err != nil {
 		t.Fatalf("migrate overview db: %v", err)
 	}
-	return NewDashboardHandler(database, nil, nil, useRollup, 0), database
+	return NewDashboardHandler(database, nil, nil, useRollup, 0, 90), database
 }
 
 func getOverview(t *testing.T, handler *DashboardHandler, query string) dashboardOverviewBody {
