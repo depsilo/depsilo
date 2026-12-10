@@ -24,8 +24,9 @@ both networks.
 make test-e2e
 ```
 
-This starts a local Depsilo and checks the 14 fixtures in turn: PyPI, APT
-(Ubuntu, and Debian with `debian-security`), npm, Go, Cargo, Maven, RubyGems,
+This starts a local Depsilo and checks the 14 fixtures in turn: PyPI (pip, uv
+and Poetry), APT (Ubuntu, and Debian with `debian-security`), npm, Go, Cargo,
+Maven, RubyGems,
 Composer, NuGet, Conda, CRAN, Alpine, Helm and Hugging Face (anonymously, and
 again with a token Hugging Face would refuse).
 
@@ -89,6 +90,20 @@ for the artifact path npm reports must get 404 with the code
 
 Each successful step prints one line naming the client, its version and what
 was checked; a failed check prints a line starting with `FAILED:`.
+
+## The PyPI fixture: pip, uv and Poetry
+
+`make test-docker-pypi` runs three real clients, configured the way the Portal
+shows them: pip with the index URL and trusted host, then uv 0.13.10 and
+Poetry 2.5.2, which are installed through Depsilo themselves. uv installs once
+with `UV_DEFAULT_INDEX` and once as a project with the Portal's
+`[[tool.uv.index]]` block, followed by `uv sync --frozen` into a new
+environment; Poetry adds the Portal's source with
+`poetry source add --priority=primary`, then installs from its lockfile into a
+new environment. Every install starts from an empty client cache, and the
+fixture fails when `uv.lock` names a public PyPI URL or a locked Poetry
+package comes from another source: a client whose setting did not take effect
+installs from PyPI without any error.
 
 ## The Docker registry (run separately)
 
