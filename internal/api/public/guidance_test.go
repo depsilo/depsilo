@@ -3,6 +3,7 @@ package public
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -226,6 +227,10 @@ func TestMCPToolsDescribeWhatTheInstanceServes(t *testing.T) {
 	}
 	if hf := configure(connected, "huggingface"); hf["served"] != false || !strings.Contains(hf["warning"].(string), "does not serve huggingface") {
 		t.Errorf("connected configure of an unserved ecosystem: %v", hf)
+	}
+	withHF := NewMCPHandler(database, []string{"huggingface"}, false, nil)
+	if hf := configure(withHF, "huggingface"); hf["served"] != true || !strings.Contains(fmt.Sprint(hf), "Depsilo uses the token only toward huggingface.co") {
+		t.Errorf("configure of a served Hugging Face does not explain the token: %v", hf)
 	}
 	if pypi := configure(connected, "pypi"); pypi["served"] != true || pypi["warning"] != nil {
 		t.Errorf("connected pypi configure: %v", pypi)

@@ -62,10 +62,25 @@ type AdminUpstream struct {
 	ProbeMode     UpstreamProbeMode `json:"probe_mode"`
 	ProbeInterval string            `json:"probe_interval"`
 	// Via is the cascade peer name; empty means direct egress.
-	Via          string  `json:"via"`
-	Healthy      bool    `json:"healthy"`
+	Via     string `json:"via"`
+	Healthy bool   `json:"healthy"`
+	// AvgLatencyMS is the average of healthy probes, the figure the Upstreams
+	// of one priority group are compared by.
 	AvgLatencyMS int64   `json:"avg_latency_ms"`
 	SuccessRate  float64 `json:"success_rate"`
+	// Repos lists the APT repositories the Upstream serves; empty serves all.
+	Repos []string `json:"repos"`
+	// ForwardCredentials is true when the Upstream receives the credentials
+	// clients send (Hugging Face only).
+	ForwardCredentials bool `json:"forward_credentials"`
+	// Builtin is true while Depsilo keeps the row equal to the running
+	// release's built-in Upstream.
+	Builtin bool `json:"builtin"`
+	// Official marks the official source of a built-in, by URL.
+	Official bool `json:"official"`
+	// InUse is true for the Upstream its ecosystem tries first and for one
+	// that served a request within the last hour; every other is a standby.
+	InUse bool `json:"in_use"`
 	// LastCheckedAt is null before the first check.
 	LastCheckedAt *time.Time `json:"last_checked_at" tstype:"string | null,required"`
 	// HasObservations is observation evidence, independent of eligibility for
@@ -86,6 +101,14 @@ type AdminUpstream struct {
 type AdminUpstreamListResponse struct {
 	Items []AdminUpstream `json:"items"`
 	Total int             `json:"total"`
+}
+
+// RestoreBuiltinUpstreamsRequest is the body of POST
+// /admin/upstreams/restore-builtin: the ecosystem whose missing built-in
+// Upstreams Depsilo adds again. It answers AdminUpstreamListResponse with that
+// ecosystem's Upstreams.
+type RestoreBuiltinUpstreamsRequest struct {
+	AdapterType string `json:"adapter_type"`
 }
 
 // DeleteUpstreamResponse answers DELETE /admin/upstreams/:id.

@@ -1374,6 +1374,12 @@ export interface DashboardUpstream {
   healthy: boolean;
   avg_latency_ms: number /* int64 */;
   success_rate: number /* float64 */;
+  /**
+   * InUse is true for the Upstream its ecosystem tries first and for one
+   * that served a request within the last hour; a standby's problem is
+   * informational.
+   */
+  in_use: boolean;
 }
 /**
  * DashboardTopPackage is one of the most requested packages in an ecosystem.
@@ -2285,10 +2291,10 @@ export interface DiscoverResponse {
 // source: public_setup.go
 
 /**
- * SetupStatusResponse answers GET /setup/status. ListenPort, TokenCommand, and
- * ConfigExists are present exactly while setup is pending. RestartPending is
- * present, and true, only between setup completion and the restart that
- * applies it.
+ * SetupStatusResponse answers GET /setup/status. ListenPort, TokenCommand,
+ * ConfigExists and CacheAutomaticSizeGB are present exactly while setup is
+ * pending. RestartPending is present, and true, only between setup completion
+ * and the restart that applies it.
  */
 export interface SetupStatusResponse {
   needs_setup: boolean;
@@ -2297,6 +2303,12 @@ export interface SetupStatusResponse {
   token_command?: string;
   config_exists?: boolean;
   restart_pending?: boolean;
+  /**
+   * CacheAutomaticSizeGB is the size, in whole GiB, that an automatic cache
+   * (max_size_gb = 0) would have now on the default cache disk. It is a
+   * rounded proposal; free space itself is not disclosed.
+   */
+  cache_automatic_size_gb?: number /* int */;
 }
 /**
  * SetupRestartStrategy is how the new configuration takes effect: the process
@@ -3001,6 +3013,30 @@ export interface AdminSettingsResponse {
   sources: { [K in SettingPath]: SettingSource };
   editable: EditableSettingPath[];
   config_writable: boolean;
+  /**
+   * CacheRuntime is the package cache size this run uses and the usage of
+   * each ecosystem share; absent where the server does not report it.
+   */
+  cache_runtime?: AdminCacheRuntime;
+}
+/**
+ * AdminCacheRuntime is the cache size of this run: automatic (max_size_gb =
+ * 0, computed at start from the free space of the cache disk) or fixed.
+ */
+export interface AdminCacheRuntime {
+  effective_max_bytes: number /* int64 */;
+  automatic: boolean;
+  shares: AdminCacheShare[];
+}
+/**
+ * AdminCacheShare is one [cache.ecosystem_share_percent] entry and how much
+ * of it the ecosystem uses.
+ */
+export interface AdminCacheShare {
+  adapter_type: string;
+  percent: number /* int */;
+  max_bytes: number /* int64 */;
+  used_bytes: number /* int64 */;
 }
 /**
  * UpdateAdminSettingsResponse answers PUT /admin/settings: the new state plus
@@ -3079,8 +3115,35 @@ export interface AdminUpstream {
    */
   via: string;
   healthy: boolean;
+  /**
+   * AvgLatencyMS is the average of healthy probes, the figure the Upstreams
+   * of one priority group are compared by.
+   */
   avg_latency_ms: number /* int64 */;
   success_rate: number /* float64 */;
+  /**
+   * Repos lists the APT repositories the Upstream serves; empty serves all.
+   */
+  repos: string[];
+  /**
+   * ForwardCredentials is true when the Upstream receives the credentials
+   * clients send (Hugging Face only).
+   */
+  forward_credentials: boolean;
+  /**
+   * Builtin is true while Depsilo keeps the row equal to the running
+   * release's built-in Upstream.
+   */
+  builtin: boolean;
+  /**
+   * Official marks the official source of a built-in, by URL.
+   */
+  official: boolean;
+  /**
+   * InUse is true for the Upstream its ecosystem tries first and for one
+   * that served a request within the last hour; every other is a standby.
+   */
+  in_use: boolean;
   /**
    * LastCheckedAt is null before the first check.
    */
@@ -3110,6 +3173,15 @@ export interface AdminUpstream {
 export interface AdminUpstreamListResponse {
   items: AdminUpstream[];
   total: number /* int */;
+}
+/**
+ * RestoreBuiltinUpstreamsRequest is the body of POST
+ * /admin/upstreams/restore-builtin: the ecosystem whose missing built-in
+ * Upstreams Depsilo adds again. It answers AdminUpstreamListResponse with that
+ * ecosystem's Upstreams.
+ */
+export interface RestoreBuiltinUpstreamsRequest {
+  adapter_type: string;
 }
 /**
  * DeleteUpstreamResponse answers DELETE /admin/upstreams/:id.

@@ -102,6 +102,26 @@ type AdminSettingsResponse struct {
 	Sources        map[SettingPath]SettingSource `json:"sources" tstype:"{ [K in SettingPath]: SettingSource }"`
 	Editable       []EditableSettingPath         `json:"editable"`
 	ConfigWritable bool                          `json:"config_writable"`
+	// CacheRuntime is the package cache size this run uses and the usage of
+	// each ecosystem share; absent where the server does not report it.
+	CacheRuntime *AdminCacheRuntime `json:"cache_runtime,omitempty"`
+}
+
+// AdminCacheRuntime is the cache size of this run: automatic (max_size_gb =
+// 0, computed at start from the free space of the cache disk) or fixed.
+type AdminCacheRuntime struct {
+	EffectiveMaxBytes int64             `json:"effective_max_bytes"`
+	Automatic         bool              `json:"automatic"`
+	Shares            []AdminCacheShare `json:"shares"`
+}
+
+// AdminCacheShare is one [cache.ecosystem_share_percent] entry and how much
+// of it the ecosystem uses.
+type AdminCacheShare struct {
+	AdapterType string `json:"adapter_type"`
+	Percent     int    `json:"percent"`
+	MaxBytes    int64  `json:"max_bytes"`
+	UsedBytes   int64  `json:"used_bytes"`
 }
 
 // UpdateAdminSettingsResponse answers PUT /admin/settings: the new state plus

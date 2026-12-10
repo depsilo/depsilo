@@ -37,6 +37,8 @@ type settingsStore interface {
 
 type SettingsHandler struct {
 	store settingsStore
+	// cacheRuntime reports the cache size of this run; nil leaves it out.
+	cacheRuntime *CacheRuntime
 }
 
 // maxSettingsRequestBodyBytes bounds the small, fixed-shape Settings patch DTO.
@@ -46,13 +48,21 @@ func NewSettingsHandler(store settingsStore) *SettingsHandler {
 	return &SettingsHandler{store: store}
 }
 
+// SetCacheRuntime adds the effective cache size and share usage to the
+// settings responses.
+func (h *SettingsHandler) SetCacheRuntime(runtime *CacheRuntime) {
+	h.cacheRuntime = runtime
+}
+
 func (h *SettingsHandler) Get(c *gin.Context) {
 	state, err := h.store.Snapshot(c.Request.Context())
 	if err != nil {
 		writeSettingsError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, adminSettingsResponse(state))
+	response := adminSettingsResponse(state)
+	response.CacheRuntime = h.cacheRuntime.snapshot(c.Request.Context())
+	c.JSON(http.StatusOK, response)
 }
 
 func (h *SettingsHandler) Update(c *gin.Context) {
@@ -95,7 +105,9 @@ func (h *SettingsHandler) Update(c *gin.Context) {
 		writeSettingsError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, updateAdminSettingsResponse(result))
+	response := updateAdminSettingsResponse(result)
+	response.CacheRuntime = h.cacheRuntime.snapshot(c.Request.Context())
+	c.JSON(http.StatusOK, response)
 }
 
 func validateSettingsJSON(body []byte) error {

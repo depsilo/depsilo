@@ -101,6 +101,10 @@ type DashboardUpstream struct {
 	Healthy      bool    `json:"healthy"`
 	AvgLatencyMs int64   `json:"avg_latency_ms"`
 	SuccessRate  float64 `json:"success_rate"`
+	// InUse is true for the Upstream its ecosystem tries first and for one
+	// that served a request within the last hour; a standby's problem is
+	// informational.
+	InUse bool `json:"in_use"`
 }
 
 // DashboardTopPackage is one of the most requested packages in an ecosystem.

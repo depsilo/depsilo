@@ -703,6 +703,7 @@ func (h *MCPHandler) toolConfigure(c *gin.Context, ecosystem string) (any, error
 		"huggingface": {
 			"env":    fmt.Sprintf("HF_ENDPOINT=%s/huggingface", base),
 			"verify": fmt.Sprintf("HF_ENDPOINT=%s/huggingface hf download bert-base-uncased --cache-dir /tmp/hf-test", base),
+			"note":   "Keep HF_TOKEN: public files are cached and shared, and Depsilo uses the token only toward huggingface.co, for gated or private repositories.",
 		},
 		"cran": {
 			"config": fmt.Sprintf(`# ~/.Rprofile\noptions(repos = c(CRAN = "%s/cran/"))`, base),

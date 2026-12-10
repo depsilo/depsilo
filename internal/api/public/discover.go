@@ -67,7 +67,7 @@ var ecosystemPurposes = map[string]string{
 	"cran":        "R — CRAN packages",
 	"alpine":      "Alpine Linux apk packages",
 	"helm":        "Kubernetes Helm charts",
-	"huggingface": "Hugging Face — models + datasets (hf CLI, transformers, datasets)",
+	"huggingface": "Hugging Face — models + datasets (hf CLI, transformers, datasets); public files are cached and shared; HF_TOKEN is used only toward huggingface.co, for gated or private repositories",
 	"docker":      "OCI / Docker registry mirror (configure the service root)",
 }
 

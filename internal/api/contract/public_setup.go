@@ -2,10 +2,10 @@ package contract
 
 import "time"
 
-// SetupStatusResponse answers GET /setup/status. ListenPort, TokenCommand, and
-// ConfigExists are present exactly while setup is pending. RestartPending is
-// present, and true, only between setup completion and the restart that
-// applies it.
+// SetupStatusResponse answers GET /setup/status. ListenPort, TokenCommand,
+// ConfigExists and CacheAutomaticSizeGB are present exactly while setup is
+// pending. RestartPending is present, and true, only between setup completion
+// and the restart that applies it.
 type SetupStatusResponse struct {
 	NeedsSetup     bool    `json:"needs_setup"`
 	TokenRequired  bool    `json:"token_required"`
@@ -13,6 +13,10 @@ type SetupStatusResponse struct {
 	TokenCommand   *string `json:"token_command,omitempty"`
 	ConfigExists   *bool   `json:"config_exists,omitempty"`
 	RestartPending bool    `json:"restart_pending,omitempty"`
+	// CacheAutomaticSizeGB is the size, in whole GiB, that an automatic cache
+	// (max_size_gb = 0) would have now on the default cache disk. It is a
+	// rounded proposal; free space itself is not disclosed.
+	CacheAutomaticSizeGB *int `json:"cache_automatic_size_gb,omitempty"`
 }
 
 // SetupRestartStrategy is how the new configuration takes effect: the process

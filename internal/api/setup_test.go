@@ -18,6 +18,7 @@ import (
 	"depsilo/internal/api/contract"
 	"depsilo/internal/config"
 	"depsilo/internal/db"
+	"depsilo/internal/ecosystem"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
@@ -1295,6 +1296,67 @@ func TestSetupCompleteRejectsInvalidConfigurationInputs(t *testing.T) {
 			},
 			code: "INVALID_ECOSYSTEM",
 		},
+		{
+			name: "repos outside APT",
+			mutate: func(req *config.SetupRequest) {
+				setup := req.Ecosystems["npm"]
+				setup.Upstreams[0].Repos = []string{"debian"}
+				req.Ecosystems["npm"] = setup
+			},
+			code: "INVALID_UPSTREAM",
+		},
+		{
+			name: "credential trust outside Hugging Face",
+			mutate: func(req *config.SetupRequest) {
+				trusted := true
+				setup := req.Ecosystems["npm"]
+				setup.Upstreams[0].ForwardCredentials = &trusted
+				req.Ecosystems["npm"] = setup
+			},
+			code: "INVALID_UPSTREAM",
+		},
+		{
+			name: "credential trust over plain http",
+			mutate: func(req *config.SetupRequest) {
+				trusted := true
+				req.Ecosystems["huggingface"] = config.EcosystemSetup{Enabled: true, Upstreams: []config.UpstreamSetup{{
+					Name: "hub", URL: "http://hf.internal.example", Priority: 10, ForwardCredentials: &trusted,
+				}}}
+			},
+			code: "INVALID_UPSTREAM",
+		},
+		{
+			name: "built-ins for an ecosystem without any",
+			mutate: func(req *config.SetupRequest) {
+				req.Ecosystems["helm"] = config.EcosystemSetup{Enabled: true, BuiltinUpstreams: true}
+			},
+			code: "INVALID_UPSTREAM",
+		},
+		{
+			name: "a row named like a built-in",
+			mutate: func(req *config.SetupRequest) {
+				req.Ecosystems["pypi"] = config.EcosystemSetup{Enabled: true, BuiltinUpstreams: true, Upstreams: []config.UpstreamSetup{{
+					Name: "tuna", URL: "https://pypi.example", Priority: 10,
+				}}}
+			},
+			code: "INVALID_UPSTREAM",
+		},
+		{
+			name: "negative cache size",
+			mutate: func(req *config.SetupRequest) {
+				size := -1
+				req.Cache.MaxSizeGB = &size
+			},
+			code: "INVALID_CACHE_SIZE",
+		},
+		{
+			name: "outbound proxy that is not an http URL",
+			mutate: func(req *config.SetupRequest) {
+				req.Egress.UpstreamProxy = "socks5://proxy-secret@127.0.0.1:1080"
+			},
+			code:        "INVALID_EGRESS_PROXY",
+			secretValue: "proxy-secret",
+		},
 	}
 
 	for _, test := range tests {
@@ -1351,6 +1413,36 @@ func TestValidateAndNormalizeSetupRequest(t *testing.T) {
 	}
 	if req.Ecosystems["apt"].Upstreams != nil {
 		t.Fatalf("disabled upstream defaults were retained: %#v", req.Ecosystems["apt"].Upstreams)
+	}
+}
+
+// A scripted setup that names no ecosystem serves every one that has
+// built-in Upstreams, Hugging Face included, and leaves the cache size
+// automatic; Helm, which has none, stays off.
+func TestSetupWithoutEcosystemsServesTheBuiltins(t *testing.T) {
+	handler, cfg, root, restarts := newSetupTestHandler(t)
+	request := decodeValidSetupRequest(t, root)
+	request.Ecosystems = nil
+	body, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := setupRequest(handler, "203.0.113.10:4321", cfg.BootstrapToken, body)
+	if recorder.Code != http.StatusOK || *restarts != 1 {
+		t.Fatalf("status = %d, restarts = %d, body = %s", recorder.Code, *restarts, recorder.Body.String())
+	}
+	document, err := os.ReadFile(cfg.ConfigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, definition := range ecosystem.SetupDefinitions() {
+		table := "[" + definition.Name + "]\nbuiltin_upstreams = true\n"
+		if want := len(ecosystem.DefaultUpstreams(definition.Name)) > 0; strings.Contains(string(document), table) != want {
+			t.Errorf("%s: builtin_upstreams written = %v, want %v", definition.Name, !want, want)
+		}
+	}
+	if !strings.Contains(string(document), "[huggingface]\nbuiltin_upstreams = true\n") || !strings.Contains(string(document), "\nmax_size_gb = 0\n") {
+		t.Fatalf("generated config:\n%s", document)
 	}
 }
 
@@ -1430,7 +1522,15 @@ func TestSetupStatusReportsListenPortAndExistingConfigWhilePending(t *testing.T)
 		"token_command":  "depsilo setup token --port 24646 --host ::1",
 		"config_exists":  false,
 	}
-	if got := setupStatusFields(t, handler); !reflect.DeepEqual(got, want) {
+	// The automatic cache size depends on this machine's free space; it is
+	// present while setup is pending and a whole number of GiB.
+	got := setupStatusFields(t, handler)
+	size, ok := got["cache_automatic_size_gb"].(float64)
+	if !ok || size < 0 || size != float64(int(size)) {
+		t.Fatalf("cache_automatic_size_gb = %#v", got["cache_automatic_size_gb"])
+	}
+	want["cache_automatic_size_gb"] = size
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("first-run setup status = %#v, want exactly %#v", got, want)
 	}
 

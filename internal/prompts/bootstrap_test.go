@@ -83,6 +83,15 @@ func TestBootstrap_ListsOnlyTheServedEcosystems(t *testing.T) {
 	}
 }
 
+// A logged-in Hugging Face client keeps its token: Depsilo uses it only
+// toward huggingface.co, so an agent must not tell the user to drop it.
+func TestBootstrap_TellsAgentsToKeepTheHuggingFaceToken(t *testing.T) {
+	out := prompts.Bootstrap(bootstrapBase, []string{"huggingface"}, nil)
+	if !strings.Contains(out, "keep HF_TOKEN; Depsilo sends it only to huggingface.co") {
+		t.Errorf("prompt does not explain the token:\n%s", out)
+	}
+}
+
 // pip ignores an http:// index on a non-loopback host unless the host is
 // trusted, so on a plain-HTTP instance the pip entry has to carry that too.
 func TestBootstrap_PipTrustsThePlainHTTPHost(t *testing.T) {

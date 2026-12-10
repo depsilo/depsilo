@@ -352,6 +352,7 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	adminWrite.PUT("/upstreams/:id", upstreamHandler.Update)
 	adminWrite.DELETE("/upstreams/:id", upstreamHandler.Delete)
 	adminWrite.POST("/upstreams/:id/check", upstreamHandler.Check)
+	adminWrite.POST("/upstreams/restore-builtin", upstreamHandler.RestoreBuiltin)
 
 	// Cascade deployment topology (peer URLs and names; never tokens).
 	cascadeHandler := admin.NewCascadeHandler(deps.Cascade, deps.UpstreamRegistry)
@@ -403,6 +404,9 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 
 	// Settings
 	settingsHandler := admin.NewSettingsHandler(deps.ConfigStore)
+	if deps.Config != nil {
+		settingsHandler.SetCacheRuntime(admin.NewCacheRuntime(deps.DB, deps.cacheMaxBytes(), deps.CacheSizeAutomatic, deps.Config.Cache.EcosystemSharePercent))
+	}
 	adminRead.GET("/settings", settingsHandler.Get)
 	adminWrite.PUT("/settings", settingsHandler.Update)
 

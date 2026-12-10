@@ -14,6 +14,9 @@ import (
 
 const maxSetupUpstreamNameBytes = 128
 
+// maxSetupCacheSizeGB bounds a fixed cache size typed in setup.
+const maxSetupCacheSizeGB = 100000
+
 type setupValidationIssue struct {
 	code    string
 	message string
@@ -38,6 +41,26 @@ func validateAndNormalizeSetupRequest(req *config.SetupRequest) *setupValidation
 	}
 	req.Storage.Path = filepath.Clean(storagePath)
 
+	if req.Cache.MaxSizeGB != nil && (*req.Cache.MaxSizeGB < 0 || *req.Cache.MaxSizeGB > maxSetupCacheSizeGB) {
+		return setupIssue("INVALID_CACHE_SIZE", fmt.Sprintf("Cache size must be between 0 (automatic) and %d GB", maxSetupCacheSizeGB))
+	}
+	req.Egress.UpstreamProxy = strings.TrimSpace(req.Egress.UpstreamProxy)
+	if req.Egress.UpstreamProxy != "" {
+		if _, err := (config.EgressConfig{UpstreamProxy: req.Egress.UpstreamProxy}).Policy(); err != nil {
+			return setupIssue("INVALID_EGRESS_PROXY", "Outbound proxy must be an http or https proxy URL with a host, such as http://127.0.0.1:7890")
+		}
+	}
+
+	if req.Ecosystems == nil {
+		// A scripted setup that names no ecosystem serves every one that
+		// has built-in Upstreams, as an instance does before setup.
+		req.Ecosystems = make(map[string]config.EcosystemSetup)
+		for _, definition := range ecosystem.SetupDefinitions() {
+			if len(ecosystem.DefaultUpstreams(definition.Name)) > 0 {
+				req.Ecosystems[definition.Name] = config.EcosystemSetup{Enabled: true, BuiltinUpstreams: true}
+			}
+		}
+	}
 	keys := make([]string, 0, len(req.Ecosystems))
 	for ecosystem := range req.Ecosystems {
 		keys = append(keys, ecosystem)
@@ -62,13 +85,24 @@ func validateAndNormalizeSetupRequest(req *config.SetupRequest) *setupValidation
 			// Disabled entries are not written. Clear their values so ignored
 			// client-side defaults cannot accidentally become active later.
 			setup.Upstreams = nil
+			setup.BuiltinUpstreams = false
 			req.Ecosystems[ecosystemName] = setup
 			continue
 		}
 
 		hasEnabled = true
-		if len(setup.Upstreams) == 0 {
-			return setupIssue("INVALID_UPSTREAM", fmt.Sprintf("Enabled ecosystem %q requires at least one upstream", ecosystemName))
+		builtIns := ecosystem.DefaultUpstreams(ecosystemName)
+		if setup.BuiltinUpstreams && len(builtIns) == 0 {
+			return setupIssue("INVALID_UPSTREAM", fmt.Sprintf("Ecosystem %q has no built-in upstreams; add the repository to serve", ecosystemName))
+		}
+		if !setup.BuiltinUpstreams && len(setup.Upstreams) == 0 {
+			return setupIssue("INVALID_UPSTREAM", fmt.Sprintf("Enabled ecosystem %q requires built-in upstreams or at least one upstream", ecosystemName))
+		}
+		reserved := make(map[string]bool, len(builtIns))
+		if setup.BuiltinUpstreams {
+			for _, builtIn := range builtIns {
+				reserved[builtIn.Name] = true
+			}
 		}
 
 		names := make(map[string]struct{}, len(setup.Upstreams))
@@ -85,6 +119,17 @@ func validateAndNormalizeSetupRequest(req *config.SetupRequest) *setupValidation
 				return setupIssue("INVALID_UPSTREAM", fmt.Sprintf("Ecosystem %q contains duplicate upstream names", ecosystemName))
 			}
 			names[upstream.Name] = struct{}{}
+			if reserved[upstream.Name] {
+				return setupIssue("INVALID_UPSTREAM", fmt.Sprintf("Upstream %d for %q has the name of a built-in upstream", index+1, ecosystemName))
+			}
+			repos, err := config.NormalizeUpstreamRepos(ecosystemName, upstream.Repos)
+			if err != nil {
+				return setupIssue("INVALID_UPSTREAM", fmt.Sprintf("Upstream %d for %q: %v", index+1, ecosystemName, err))
+			}
+			upstream.Repos = repos
+			if _, err := config.ResolveForwardCredentials(ecosystemName, upstream.URL, upstream.ForwardCredentials); err != nil {
+				return setupIssue("INVALID_UPSTREAM", fmt.Sprintf("Upstream %d for %q: %v", index+1, ecosystemName, err))
+			}
 
 			if upstream.Priority <= 0 {
 				return setupIssue("INVALID_UPSTREAM", fmt.Sprintf("Upstream %d for %q must have a positive priority", index+1, ecosystemName))

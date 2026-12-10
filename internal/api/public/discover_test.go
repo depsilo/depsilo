@@ -54,6 +54,15 @@ func TestDiscoverUsesCanonicalEcosystemRoutes(t *testing.T) {
 	}
 }
 
+func TestDiscoverExplainsHowHuggingFaceTokensAreUsed(t *testing.T) {
+	purpose := ecosystemPurposes["huggingface"]
+	for _, want := range []string{"public files are cached and shared", "HF_TOKEN is used only toward huggingface.co"} {
+		if !strings.Contains(purpose, want) {
+			t.Errorf("huggingface purpose %q lacks %q", purpose, want)
+		}
+	}
+}
+
 type discoverCatalog struct {
 	SetupRequired *bool             `json:"setup_required"`
 	Endpoints     map[string]string `json:"endpoints"`

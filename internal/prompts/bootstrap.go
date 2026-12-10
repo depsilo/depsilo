@@ -43,7 +43,8 @@ var bootstrapSettings = []bootstrapSetting{
 	{"conda", `   conda    command:      conda install --override-channels -c {{MIRROR_URL}}/conda/pkgs/main <pkg>
             user-level:   conda config --set repodata_use_zst false (if repodata.json.zst is 404)`},
 	{"helm", `   helm     user-level:   helm repo add depsilo {{MIRROR_URL}}/helm/`},
-	{"huggingface", `   hf       command:      HF_ENDPOINT={{MIRROR_URL}}/huggingface hf download <model>`},
+	{"huggingface", `   hf       command:      HF_ENDPOINT={{MIRROR_URL}}/huggingface hf download <model>
+            keep HF_TOKEN; Depsilo sends it only to huggingface.co`},
 	{"cran", `   R/CRAN   project:      .Rprofile: options(repos = c(CRAN = "{{MIRROR_URL}}/cran/"))`},
 	{"apt", `   apt      system-level: /etc/apt/sources.list: replace the host with {{MIRROR_URL}}/apt
             (for example {{MIRROR_URL}}/apt/debian); keep signature checking on`},

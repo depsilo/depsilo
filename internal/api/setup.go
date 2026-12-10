@@ -26,6 +26,7 @@ import (
 	"depsilo/internal/config"
 	"depsilo/internal/db"
 	"depsilo/internal/requestorigin"
+	"depsilo/internal/sysmetrics"
 )
 
 const BootstrapTokenHeader = "X-Depsilo-Bootstrap-Token"
@@ -236,6 +237,8 @@ func (h *SetupHandler) Status(c *gin.Context) {
 			configExists = h.previousConfigKept
 		}
 		status.ListenPort, status.TokenCommand, status.ConfigExists = &listenPort, &tokenCommand, &configExists
+		automaticGB := h.automaticCacheSizeGB()
+		status.CacheAutomaticSizeGB = &automaticGB
 	}
 	if h.restartPending {
 		// needs_setup is already false, but this process serves no package
@@ -244,6 +247,18 @@ func (h *SetupHandler) Status(c *gin.Context) {
 		status.RestartPending = true
 	}
 	c.JSON(http.StatusOK, status)
+}
+
+// automaticCacheSizeGB is the size, in whole GiB, of an automatic cache on the
+// cache disk this instance uses before setup, which is where setup keeps it.
+func (h *SetupHandler) automaticCacheSizeGB() int {
+	var cached int64
+	if h.db != nil {
+		_ = h.db.Raw("SELECT COALESCE(SUM(size), 0) FROM cache_entries").Scan(&cached).Error
+	}
+	_, free, err := sysmetrics.DiskSpace(h.cfg.Storage.Path)
+	bytes, _ := config.EffectiveCacheBytes(h.cfg.Storage.Type, 0, free, cached, err == nil)
+	return int(bytes >> 30)
 }
 
 // Complete receives wizard data, writes config.toml, and restarts.

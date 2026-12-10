@@ -709,6 +709,7 @@ func TestDashboardUsesSnapshotUpstreamIDs(t *testing.T) {
 		Upstreams []struct {
 			ID      uint   `json:"id"`
 			Adapter string `json:"adapter"`
+			InUse   bool   `json:"in_use"`
 		} `json:"upstreams"`
 	}
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
@@ -717,6 +718,10 @@ func TestDashboardUsesSnapshotUpstreamIDs(t *testing.T) {
 	got := make(map[string]uint, len(response.Upstreams))
 	for _, item := range response.Upstreams {
 		got[item.Adapter] = item.ID
+		// Each pool's only member leads it.
+		if !item.InUse {
+			t.Errorf("%s upstream %d is not in use", item.Adapter, item.ID)
+		}
 	}
 	if got["pypi"] != 11 || got["npm"] != 22 {
 		t.Fatalf("upstream IDs = %#v, want map[pypi:11 npm:22]", got)

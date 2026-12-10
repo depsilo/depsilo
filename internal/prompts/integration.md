@@ -133,7 +133,7 @@ do not invent new ones or carry one client's setting over to another.
 | Debian / Ubuntu (apt)         | `/apt/<distro>` (e.g. `/apt/debian`) | rewrite `/etc/apt/sources.list` to point at the URL; do not disable signature checking    |
 | Alpine (apk)                  | `/alpine/<version>/<repo>`           | rewrite `/etc/apk/repositories`                                                           |
 | Docker registry mirror        | service root; Docker requests `/v2/` | `/etc/docker/daemon.json` `registry-mirrors` (host-level; only suggest, do not edit the user's daemon config) |
-| HuggingFace                   | `/huggingface/`                     | env `HF_ENDPOINT=<URL>/huggingface`                                                       |
+| HuggingFace                   | `/huggingface/`                     | env `HF_ENDPOINT=<URL>/huggingface`; keep `HF_TOKEN`: public files come from the shared cache, and Depsilo uses the token only toward huggingface.co, for gated or private repositories |
 
 ## Public-registry fallback / recovery path — always preserved
 

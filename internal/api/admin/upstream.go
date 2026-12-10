@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -80,6 +81,28 @@ func (h *UpstreamHandler) Delete(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, contract.DeleteUpstreamResponse{DeletedID: item.ID, AdapterType: item.AdapterType})
+}
+
+// RestoreBuiltin adds back the built-in Upstreams an ecosystem lacks and lets
+// later releases keep them current again.
+func (h *UpstreamHandler) RestoreBuiltin(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxUpstreamRequestBodyBytes)
+	var request contract.RestoreBuiltinUpstreamsRequest
+	if err := c.ShouldBindJSON(&request); err != nil || request.AdapterType == "" {
+		writeBadUpstreamRequest(c, errors.New("request body must name adapter_type"))
+		return
+	}
+	items, err := h.registry.RestoreBuiltin(c.Request.Context(), request.AdapterType)
+	if err != nil {
+		writeUpstreamError(c, err)
+		return
+	}
+	canViewCredentials := principalCanViewCredentials(c)
+	response := make([]contract.AdminUpstream, 0, len(items))
+	for _, item := range items {
+		response = append(response, mapAdminUpstream(item, canViewCredentials))
+	}
+	c.JSON(http.StatusOK, contract.AdminUpstreamListResponse{Items: response, Total: len(response)})
 }
 
 func (h *UpstreamHandler) Check(c *gin.Context) {

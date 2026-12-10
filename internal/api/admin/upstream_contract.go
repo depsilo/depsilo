@@ -19,14 +19,16 @@ import (
 const maxUpstreamRequestBodyBytes int64 = 1 << 20
 
 var upstreamMutationFields = map[string]bool{
-	"adapter_type":   true,
-	"name":           true,
-	"url":            true,
-	"proxy":          false,
-	"priority":       true,
-	"probe_mode":     true,
-	"probe_interval": true,
-	"via":            false,
+	"adapter_type":        true,
+	"name":                true,
+	"url":                 true,
+	"proxy":               false,
+	"priority":            true,
+	"probe_mode":          true,
+	"probe_interval":      true,
+	"via":                 false,
+	"repos":               false,
+	"forward_credentials": false,
 }
 
 type upstreamMutationRequest struct {
@@ -38,6 +40,12 @@ type upstreamMutationRequest struct {
 	ProbeMode     string `json:"probe_mode" binding:"required"`
 	ProbeInterval string `json:"probe_interval" binding:"required"`
 	Via           string `json:"via"`
+	// Repos lists the APT repositories the Upstream serves; absent or empty
+	// serves all.
+	Repos []string `json:"repos"`
+	// ForwardCredentials trusts a Hugging Face Upstream with client tokens;
+	// absent derives it from the URL.
+	ForwardCredentials *bool `json:"forward_credentials"`
 }
 
 func (request upstreamMutationRequest) toMutation() upstream.MutationInput {
@@ -50,6 +58,9 @@ func (request upstreamMutationRequest) toMutation() upstream.MutationInput {
 		ProbeMode:     request.ProbeMode,
 		ProbeInterval: request.ProbeInterval,
 		Via:           request.Via,
+		Repos:         request.Repos,
+		// An absent value is derived from the URL by the registry.
+		ForwardCredentials: request.ForwardCredentials,
 	}
 }
 
@@ -148,6 +159,18 @@ func parseUpstreamMutationRequest(body []byte) (upstreamMutationRequest, error) 
 			return upstreamMutationRequest{}, fmt.Errorf("upstream field %q is required", field.name)
 		}
 	}
+	if value, exists := values["repos"]; exists {
+		if err := json.Unmarshal(value, &request.Repos); err != nil {
+			return upstreamMutationRequest{}, errors.New("upstream field \"repos\" must be an array of strings")
+		}
+	}
+	if value, exists := values["forward_credentials"]; exists {
+		var forward bool
+		if err := json.Unmarshal(value, &forward); err != nil {
+			return upstreamMutationRequest{}, errors.New("upstream field \"forward_credentials\" must be a boolean")
+		}
+		request.ForwardCredentials = &forward
+	}
 	if err := json.Unmarshal(values["priority"], &request.Priority); err != nil {
 		return upstreamMutationRequest{}, errors.New("upstream field \"priority\" must be an integer")
 	}
@@ -202,6 +225,11 @@ func mapAdminUpstream(item upstream.RuntimeUpstream, canViewCredentials bool) co
 		WorkerRunning:      item.WorkerRunning,
 		ProxySource:        contract.UpstreamProxySource(item.ProxySource),
 		LastFailure:        mapUpstreamFailure(item.LastFailure),
+		Repos:              append([]string{}, item.Repos...),
+		ForwardCredentials: item.ForwardCredentials,
+		Builtin:            item.Builtin,
+		Official:           item.Official,
+		InUse:              item.InUse,
 		CreatedAt:          item.CreatedAt,
 		UpdatedAt:          item.UpdatedAt,
 	}

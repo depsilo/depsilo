@@ -170,6 +170,7 @@ func (h *DashboardHandler) GetDashboard(c *gin.Context) {
 		if pool == nil {
 			continue
 		}
+		inUse := pool.InUse(now)
 		for _, u := range pool.Snapshot() {
 			health := u.HealthSnapshot()
 			upstreams = append(upstreams, contract.DashboardUpstream{
@@ -179,6 +180,7 @@ func (h *DashboardHandler) GetDashboard(c *gin.Context) {
 				Healthy:      health.Healthy,
 				AvgLatencyMs: health.AvgLatency.Milliseconds(),
 				SuccessRate:  health.SuccessRate,
+				InUse:        inUse[u.ID],
 			})
 		}
 	}
