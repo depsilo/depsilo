@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"depsilo/internal/api/contract"
 	"depsilo/internal/config"
 	"depsilo/internal/db"
 	"depsilo/internal/distribution"
@@ -230,6 +231,30 @@ token_ttl = "1h"
 	}
 	if missing := get("/pypi/simple/requests/"); missing.Code != http.StatusNotFound {
 		t.Fatalf("uncovered project: %d %s", missing.Code, missing.Body.String())
+	}
+	// Agents are told what is served, PyPI from the active sets, whatever
+	// Upstreams are configured: discovery, its agent prompt (which "depsilo
+	// init-agent" writes) and the integration prompt all say isolated mode.
+	var catalog contract.DiscoverResponse
+	if err := json.Unmarshal(get("/api/v1/discover").Body.Bytes(), &catalog); err != nil {
+		t.Fatal(err)
+	}
+	if !catalog.Offline || len(catalog.Ecosystems) != 1 || catalog.Ecosystems[0].Name != "pypi" {
+		t.Fatalf("isolated discovery: offline = %t, ecosystems = %+v", catalog.Offline, catalog.Ecosystems)
+	}
+	prompt := get("/api/v1/agent-prompt").Body.String()
+	for _, expected := range []string{"isolated mode", "http://depsilo.internal/pypi/simple/", "OFFLINE_NO_UPSTREAM"} {
+		if !strings.Contains(prompt, expected) {
+			t.Fatalf("isolated agent prompt omits %q:\n%s", expected, prompt)
+		}
+	}
+	for _, absent := range []string{"/npm/", "reports no package ecosystems"} {
+		if strings.Contains(prompt, absent) {
+			t.Fatalf("isolated agent prompt names %q:\n%s", absent, prompt)
+		}
+	}
+	if guide := get("/api/v1/integration-prompt").Body.String(); !strings.Contains(guide, "## This instance runs in isolated mode") {
+		t.Fatalf("isolated integration prompt has no isolated-mode section:\n%.600s", guide)
 	}
 	if page := get("/p/app/pypi/simple/localpkg/"); page.Code != http.StatusOK || !strings.Contains(page.Body.String(), wheel.Filename) {
 		t.Fatalf("project-scoped active project page: %d %s", page.Code, page.Body.String())

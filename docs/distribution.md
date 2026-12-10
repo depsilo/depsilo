@@ -292,6 +292,11 @@ requires `[distribution] enabled = true` and cannot be combined with
   metadata updates do not start. Policy checks use the data last synced before
   the instance was isolated.
 - `/health` reports `"offline": true`, and `depsilo status` shows the mode.
+- `/api/v1/discover` reports `"offline": true` and lists PyPI alone, whatever
+  Upstreams are configured. The agent prompt, and so the file that
+  `depsilo init-agent` writes, the integration prompt and the MCP tools say
+  that the instance serves only the projects of the active sets and tell an
+  agent to configure no other package manager.
 
 Nothing in this mode contacts an Upstream; an automated test asserts that no
 request leaves the instance.

@@ -167,6 +167,71 @@ func TestMCPRequestExplainsAPolicyBlockFromTheAuditLog(t *testing.T) {
 	}
 }
 
+// The MCP tools describe the instance the discover handler describes: the
+// ecosystems it serves and, in isolated mode, that it serves PyPI alone. A
+// snippet for an ecosystem the instance does not serve says not to apply it.
+func TestMCPToolsDescribeWhatTheInstanceServes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	database := newStatsTestDB(t)
+	if err := database.AutoMigrate(&db.AccessLog{}, &db.CacheEntry{}); err != nil {
+		t.Fatal(err)
+	}
+	context, _ := gin.CreateTestContext(httptest.NewRecorder())
+	context.Request = httptest.NewRequest("POST", "https://depsilo.example/mcp", nil)
+	configure := func(handler *MCPHandler, ecosystem string) map[string]any {
+		t.Helper()
+		result, err := handler.toolConfigure(context, ecosystem)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded map[string]any
+		if err := json.Unmarshal([]byte(toolResultText(t, result)), &decoded); err != nil {
+			t.Fatal(err)
+		}
+		return decoded
+	}
+
+	discover := NewDiscoverHandler([]string{"pypi"})
+	discover.SetIsolated(true)
+	isolated := NewMCPHandler(database, []string{"pypi"}, false, nil)
+	isolated.SetDiscover(discover)
+	status := isolated.statusSnapshot("https://depsilo.example", time.Now())
+	if status["offline"] != true || len(status["ecosystems"].([]string)) != 1 || status["ecosystems"].([]string)[0] != "pypi" {
+		t.Errorf("isolated status: offline = %v, ecosystems = %v", status["offline"], status["ecosystems"])
+	}
+	doctor, err := isolated.toolDoctor(context)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := toolResultText(t, doctor); !strings.Contains(text, `"name": "Mode"`) || !strings.Contains(text, "isolated: serves only the projects of the activated dependency sets") {
+		t.Errorf("isolated doctor has no mode check: %s", text)
+	}
+	if npm := configure(isolated, "npm"); npm["served"] != false || !strings.Contains(npm["warning"].(string), "isolated mode") || !strings.Contains(npm["warning"].(string), "do not apply") {
+		t.Errorf("isolated npm configure: %v", npm)
+	}
+	if pypi := configure(isolated, "pypi"); pypi["served"] != true || pypi["warning"] != nil || !strings.Contains(pypi["note"].(string), "activated dependency sets") {
+		t.Errorf("isolated pypi configure: %v", pypi)
+	}
+
+	connected := NewMCPHandler(database, []string{"pypi"}, false, nil)
+	if status := connected.statusSnapshot("https://depsilo.example", time.Now()); status["offline"] != false {
+		t.Errorf("connected status: offline = %v", status["offline"])
+	}
+	doctor, err = connected.toolDoctor(context)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := toolResultText(t, doctor); strings.Contains(text, `"name": "Mode"`) {
+		t.Errorf("connected doctor reports a mode: %s", text)
+	}
+	if hf := configure(connected, "huggingface"); hf["served"] != false || !strings.Contains(hf["warning"].(string), "does not serve huggingface") {
+		t.Errorf("connected configure of an unserved ecosystem: %v", hf)
+	}
+	if pypi := configure(connected, "pypi"); pypi["served"] != true || pypi["warning"] != nil {
+		t.Errorf("connected pypi configure: %v", pypi)
+	}
+}
+
 func TestAgentPromptDoesNotPromiseAutomaticOutageFallback(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	recorder := httptest.NewRecorder()

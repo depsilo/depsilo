@@ -105,6 +105,19 @@ const bootstrapNpmLockfileNote = `   npm lockfiles: a project that commits packa
 
 `
 
+// bootstrapSource is what a bootstrap prompt knows about its instance.
+type bootstrapSource int
+
+const (
+	// sourceInstance: the instance reported the ecosystems it serves.
+	sourceInstance bootstrapSource = iota
+	// sourceUnreached: the text was written without reaching the instance.
+	sourceUnreached
+	// sourceIsolated: the instance runs in isolated mode and serves PyPI
+	// alone, from its activated dependency sets.
+	sourceIsolated
+)
+
 // Bootstrap renders the bootstrap prompt: what a coding agent should do on a
 // developer's machine so this workspace's installs go through the Depsilo
 // instance at baseURL. GET /api/v1/agent-prompt serves it and "depsilo
@@ -116,21 +129,29 @@ const bootstrapNpmLockfileNote = `   npm lockfiles: a project that commits packa
 //
 // Distinct from Integration, which rewrites a project's build and CI files.
 func Bootstrap(baseURL string, ecosystems, mcpTools []string) string {
-	return renderBootstrap(baseURL, ecosystems, mcpTools, false)
+	return renderBootstrap(baseURL, ecosystems, mcpTools, sourceInstance)
 }
 
-// BootstrapOffline renders the bootstrap prompt without knowing the instance:
-// it lists every ecosystem and says so. "depsilo init-agent" uses it when the
-// instance cannot be reached.
-func BootstrapOffline(baseURL string) string {
+// BootstrapIsolated renders the bootstrap prompt of an instance in isolated
+// mode. Such an instance serves the Python packages of its activated
+// dependency sets and nothing else, whatever Upstreams it has, so the prompt
+// lists PyPI alone and tells the agent to configure no other package manager.
+func BootstrapIsolated(baseURL string, mcpTools []string) string {
+	return renderBootstrap(baseURL, []string{"pypi"}, mcpTools, sourceIsolated)
+}
+
+// BootstrapUnreached renders the bootstrap prompt without knowing the
+// instance: it lists every ecosystem and says so. "depsilo init-agent" uses
+// it when the instance cannot be reached.
+func BootstrapUnreached(baseURL string) string {
 	all := make([]string, 0, len(bootstrapSettings))
 	for _, setting := range bootstrapSettings {
 		all = append(all, setting.ecosystem)
 	}
-	return renderBootstrap(baseURL, all, nil, true)
+	return renderBootstrap(baseURL, all, nil, sourceUnreached)
 }
 
-func renderBootstrap(baseURL string, ecosystems, mcpTools []string, offline bool) string {
+func renderBootstrap(baseURL string, ecosystems, mcpTools []string, source bootstrapSource) string {
 	served := make(map[string]bool, len(ecosystems))
 	for _, name := range ecosystems {
 		served[name] = true
@@ -166,10 +187,18 @@ changes and wait for approval.
 
 2. Configure only the package managers this project uses. `)
 	switch {
-	case offline:
+	case source == sourceUnreached:
 		out.WriteString(`This text was written
    without reaching the instance, so it lists every ecosystem Depsilo can
    serve; {{MIRROR_URL}}/api/v1/discover names the ones this instance serves.`)
+	case source == sourceIsolated:
+		out.WriteString(`This instance runs
+   in isolated mode: it serves Python packages only, from the dependency sets
+   its operator activated, and contacts no public registry. A project outside
+   those sets answers 404, and every other package manager's route answers
+   503 OFFLINE_NO_UPSTREAM: configure no other package manager, and tell the
+   user which dependencies it cannot provide instead of adding another index
+   or registry. It serves:`)
 	case len(entries) == 0:
 		out.WriteString(`This instance
    reports no package ecosystems: configure nothing and tell the user.`)

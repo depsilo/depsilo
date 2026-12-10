@@ -2226,7 +2226,8 @@ export interface DiscoverAgentSetup {
 /**
  * DiscoverResponse answers GET /api/v1/discover and the MCP discover
  * resource: a self-description for agents and automation. Keys are in
- * alphabetical order, as they were when this body was a map.
+ * alphabetical order, as they were when this body was a map. Ecosystems are
+ * the ones whose package routes answer from this instance.
  */
 export interface DiscoverResponse {
   agent_setup: DiscoverAgentSetup;
@@ -2237,6 +2238,12 @@ export interface DiscoverResponse {
   endpoints: DiscoverEndpoints;
   homepage: string;
   mcp: DiscoverMCP;
+  /**
+   * Offline is true in isolated mode: the instance serves only the projects
+   * of its activated dependency sets on the PyPI route, every other package
+   * route answers 503 OFFLINE_NO_UPSTREAM, and it contacts no Upstream.
+   */
+  offline: boolean;
   repository: string;
   service: string;
   setup_required: boolean;

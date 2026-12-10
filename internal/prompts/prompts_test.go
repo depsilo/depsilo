@@ -352,6 +352,46 @@ func TestIntegrationFor_ScopesToOneEcosystem(t *testing.T) {
 	}
 }
 
+// An isolated instance serves the Python packages of its active dependency
+// sets alone. The integration prompt says so before any other section, the
+// user's scope included, and keeps every safety section.
+func TestIsolatedIntegrationFor_LimitsTheAgentToThePyPIClients(t *testing.T) {
+	for _, ecosystem := range []string{"", "python", "node"} {
+		out, ok := prompts.IsolatedIntegrationFor("http://example.local/", ecosystem)
+		if !ok {
+			t.Fatalf("%q: not rendered", ecosystem)
+		}
+		isolated := strings.Index(out, "## This instance runs in isolated mode")
+		identification := strings.Index(out, "## Identification")
+		if isolated == -1 || identification == -1 || isolated > identification {
+			t.Fatalf("%q: the isolated-mode section must come before the instructions; isolated=%d identification=%d", ecosystem, isolated, identification)
+		}
+		if scope := strings.Index(out, "## Scope — "); ecosystem != "" && (scope == -1 || scope < isolated) {
+			t.Errorf("%q: the scope must follow the isolated-mode section; isolated=%d scope=%d", ecosystem, isolated, scope)
+		}
+		for _, expected := range []string{
+			"It serves Python packages only, from the dependency sets its operator activated, at `http://example.local/pypi/simple/`, and contacts no public registry.",
+			"Wire only the clients that read that index: pip, uv, Poetry, PDM and Pipenv.",
+			"every other ecosystem's route, Conda's included, answers 503 `OFFLINE_NO_UPSTREAM`",
+			"A project outside the active sets answers 404",
+			"instead of adding another index or registry",
+			"Public-registry fallback",
+			"Hard constraints",
+		} {
+			if !strings.Contains(out, expected) {
+				t.Errorf("%q: isolated prompt omits %q", ecosystem, expected)
+			}
+		}
+		connected, _ := prompts.IntegrationFor("http://example.local/", ecosystem)
+		if strings.Contains(connected, "isolated mode") {
+			t.Errorf("%q: the connected prompt talks about isolated mode", ecosystem)
+		}
+	}
+	if _, ok := prompts.IsolatedIntegrationFor("http://example.local", "cobol"); ok {
+		t.Fatal("unknown ecosystem should be rejected")
+	}
+}
+
 func TestIntegrationFor_RejectsUnknownEcosystem(t *testing.T) {
 	if _, ok := prompts.IntegrationFor("http://example.local", "cobol"); ok {
 		t.Fatal("unknown ecosystem should be rejected")

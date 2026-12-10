@@ -73,10 +73,33 @@ Leave every other ecosystem's configuration exactly as it is, even where the sec
 
 `, scope.Name, strings.Join(scope.Clients, ", "), strings.Join(addresses, " and "))
 
-	// The scope goes before the first section so the agent reads it before
-	// any per-ecosystem instruction.
-	if i := strings.Index(body, "\n## "); i != -1 {
-		return body[:i+1] + section + body[i+1:], true
+	return insertBeforeFirstSection(body, section), true
+}
+
+// IsolatedIntegrationFor renders IntegrationFor's prompt for an instance in
+// isolated mode. Such an instance serves the Python packages of its active
+// dependency sets and nothing else, so a section ahead of every other one,
+// a scope included, limits the agent to the clients of /pypi/simple/.
+func IsolatedIntegrationFor(baseURL, ecosystem string) (string, bool) {
+	body, ok := IntegrationFor(baseURL, ecosystem)
+	if !ok {
+		return "", false
 	}
-	return section + body, true
+	section := fmt.Sprintf("## This instance runs in isolated mode\n\n"+
+		"It serves Python packages only, from the dependency sets its operator activated, at `%s/pypi/simple/`, and contacts no public registry. "+
+		"Wire only the clients that read that index: pip, uv, Poetry, PDM and Pipenv. "+
+		"A project outside the active sets answers 404, and every other ecosystem's route, Conda's included, answers 503 `OFFLINE_NO_UPSTREAM`. "+
+		"List every other ecosystem in your report instead of wiring it, and tell the user which dependencies the instance cannot provide instead of adding another index or registry.\n\n",
+		strings.TrimRight(baseURL, "/"))
+	return insertBeforeFirstSection(body, section), true
+}
+
+// insertBeforeFirstSection puts section after the prompt's opening paragraphs,
+// ahead of its first "## " heading, so the agent reads it before any
+// per-ecosystem instruction.
+func insertBeforeFirstSection(body, section string) string {
+	if i := strings.Index(body, "\n## "); i != -1 {
+		return body[:i+1] + section + body[i+1:]
+	}
+	return section + body
 }

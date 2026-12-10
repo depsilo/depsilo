@@ -302,10 +302,53 @@ func TestBootstrap_NamesTheMCPToolsItIsGiven(t *testing.T) {
 	}
 }
 
+// An isolated instance serves the Python packages of its activated dependency
+// sets and nothing else, whatever Upstreams it has. Its prompt lists PyPI
+// alone, says what the other routes answer, and keeps the agent from working
+// around a missing project with another index.
+func TestBootstrapIsolated_ListsPyPIAloneAndSaysWhy(t *testing.T) {
+	out := prompts.BootstrapIsolated("http://depsilo.example:23333", []string{"depsilo_status"})
+	flat := strings.Join(strings.Fields(out), " ")
+	for _, expected := range []string{
+		"This instance runs in isolated mode: it serves Python packages only, from the dependency sets its operator activated, and contacts no public registry.",
+		"A project outside those sets answers 404, and every other package manager's route answers 503 OFFLINE_NO_UPSTREAM",
+		"configure no other package manager",
+		"tell the user which dependencies it cannot provide instead of adding another index or registry",
+		"Available tools: depsilo_status.",
+	} {
+		if !strings.Contains(flat, expected) {
+			t.Errorf("isolated prompt omits %q:\n%s", expected, out)
+		}
+	}
+	// The PyPI entry is the one a connected instance sends, plain-HTTP note
+	// and pointer to the other Python clients included.
+	_, isolatedEntry, _ := strings.Cut(out, "It serves:\n\n")
+	isolatedEntry, _, _ = strings.Cut(isolatedEntry, "\n\n")
+	connected := prompts.Bootstrap("http://depsilo.example:23333", []string{"pypi"}, nil)
+	_, connectedEntry, found := strings.Cut(connected, "This instance serves:\n\n")
+	connectedEntry, _, _ = strings.Cut(connectedEntry, "\n\n")
+	if !found || isolatedEntry == "" || isolatedEntry != connectedEntry {
+		t.Errorf("isolated PyPI entry differs from the connected one:\nisolated:\n%s\nconnected:\n%s", isolatedEntry, connectedEntry)
+	}
+	for _, expected := range []string{"PIP_TRUSTED_HOST=depsilo.example:23333", "integration-prompt?ecosystem=python"} {
+		if !strings.Contains(isolatedEntry, expected) {
+			t.Errorf("isolated PyPI entry omits %q:\n%s", expected, isolatedEntry)
+		}
+	}
+	for _, absent := range []string{
+		"GOPROXY", "/npm/", "/crates/", "/maven/", "/conda/", "HF_ENDPOINT", "registry-mirrors",
+		"reports no package ecosystems", "This instance serves:", "lockfile",
+	} {
+		if strings.Contains(out, absent) {
+			t.Errorf("isolated prompt names %q:\n%s", absent, out)
+		}
+	}
+}
+
 // init-agent falls back to this text when it cannot reach the instance. It is
 // the same prompt for every ecosystem, and it says that it is not specific.
-func TestBootstrapOffline_ListsEveryEcosystemAndSaysSo(t *testing.T) {
-	out := prompts.BootstrapOffline(bootstrapBase + "/")
+func TestBootstrapUnreached_ListsEveryEcosystemAndSaysSo(t *testing.T) {
+	out := prompts.BootstrapUnreached(bootstrapBase + "/")
 	for _, expected := range []string{
 		"written\n   without reaching the instance",
 		"http://depsilo.example/api/v1/discover names the ones this instance serves",
@@ -314,19 +357,19 @@ func TestBootstrapOffline_ListsEveryEcosystemAndSaysSo(t *testing.T) {
 		"read-only API token",
 	} {
 		if !strings.Contains(out, expected) {
-			t.Errorf("offline prompt omits %q:\n%s", expected, out)
+			t.Errorf("unreached prompt omits %q:\n%s", expected, out)
 		}
 	}
 	if strings.Contains(out, "http://depsilo.example//") || strings.Contains(out, "{{MIRROR_URL}}") {
-		t.Errorf("offline prompt renders the base badly:\n%s", out)
+		t.Errorf("unreached prompt renders the base badly:\n%s", out)
 	}
 
 	// Apart from the sentence about its origin and the MCP tool names, it is
 	// the text an instance serving everything would send.
 	online := prompts.Bootstrap(bootstrapBase, allBootstrapEcosystems, nil)
-	_, offlineSettings, _ := strings.Cut(out, "\n\n   pip ")
+	_, unreachedSettings, _ := strings.Cut(out, "\n\n   pip ")
 	_, onlineSettings, found := strings.Cut(online, "\n\n   pip ")
-	if !found || offlineSettings != onlineSettings {
-		t.Errorf("offline settings differ from the served ones:\noffline:\n%s\nonline:\n%s", offlineSettings, onlineSettings)
+	if !found || unreachedSettings != onlineSettings {
+		t.Errorf("unreached settings differ from the served ones:\nunreached:\n%s\nonline:\n%s", unreachedSettings, onlineSettings)
 	}
 }

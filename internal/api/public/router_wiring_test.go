@@ -27,7 +27,8 @@ const wiringJWTSecret = "0123456789abcdef0123456789abcdef"
 
 // newWiredRouter builds the real route table, so these tests cover how
 // internal/api/router.go mounts this package and not only the handlers.
-func newWiredRouter(t *testing.T, cfg *config.Config) (*gin.Engine, string) {
+// served are the ecosystems the composition root reports as served.
+func newWiredRouter(t *testing.T, cfg *config.Config, served ...string) (*gin.Engine, string) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	database, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "wiring.db")), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
@@ -54,6 +55,7 @@ func newWiredRouter(t *testing.T, cfg *config.Config) (*gin.Engine, string) {
 		Config:           cfg,
 		ConfigStore:      config.NewStore(filepath.Join(t.TempDir(), "config.toml"), cfg, zap.NewAtomicLevel()),
 		EventBus:         cache.NewEventBus(),
+		ServedEcosystems: served,
 	})
 	return router, token
 }
@@ -156,6 +158,40 @@ func TestDiscoveryFollowsFirstRunSetupState(t *testing.T) {
 		resource := serveWired(router, http.MethodPost, "/mcp", token, `{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"depsilo://discover"}}`)
 		if want := `\"setup_required\":` + map[bool]string{true: "true", false: "false"}[pending]; !strings.Contains(resource.Body.String(), want) {
 			t.Fatalf("pending = %t, MCP discover resource = %q", pending, resource.Body.String())
+		}
+	}
+}
+
+// router.go hands isolated mode to every agent-facing surface: discovery,
+// its agent prompt, the integration prompt and the MCP discover resource.
+func TestAgentSurfacesFollowIsolatedMode(t *testing.T) {
+	for _, isolated := range []bool{true, false} {
+		cfg := &config.Config{}
+		cfg.Offline.Enabled = isolated
+		router, token := newWiredRouter(t, cfg, "pypi")
+
+		var catalog struct {
+			Offline    bool `json:"offline"`
+			Ecosystems []struct {
+				Name string `json:"name"`
+			} `json:"ecosystems"`
+		}
+		discover := serveWired(router, http.MethodGet, "/api/v1/discover", "", "")
+		if err := json.Unmarshal(discover.Body.Bytes(), &catalog); err != nil || discover.Code != http.StatusOK {
+			t.Fatalf("isolated = %t: discover status = %d, err = %v", isolated, discover.Code, err)
+		}
+		if catalog.Offline != isolated || len(catalog.Ecosystems) != 1 || catalog.Ecosystems[0].Name != "pypi" {
+			t.Errorf("isolated = %t: discover offline = %t, ecosystems = %+v", isolated, catalog.Offline, catalog.Ecosystems)
+		}
+		for _, path := range []string{"/api/v1/agent-prompt", "/api/v1/integration-prompt"} {
+			body := serveWired(router, http.MethodGet, path, "", "").Body.String()
+			if strings.Contains(body, "isolated mode") != isolated {
+				t.Errorf("isolated = %t: GET %s mentions isolated mode = %t", isolated, path, !isolated)
+			}
+		}
+		resource := serveWired(router, http.MethodPost, "/mcp", token, `{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"depsilo://discover"}}`)
+		if want := `\"offline\":` + map[bool]string{true: "true", false: "false"}[isolated]; !strings.Contains(resource.Body.String(), want) {
+			t.Errorf("isolated = %t: MCP discover resource = %q", isolated, resource.Body.String())
 		}
 	}
 }

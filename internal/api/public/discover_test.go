@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"depsilo/internal/api/contract"
+	"depsilo/internal/prompts"
 )
 
 func TestDiscoverUsesCanonicalEcosystemRoutes(t *testing.T) {
@@ -119,6 +120,48 @@ func TestAgentPromptListsOnlyTheEcosystemsThisInstanceServes(t *testing.T) {
 		if strings.Contains(prompt, absent) {
 			t.Errorf("prompt names %q, which this instance does not serve", absent)
 		}
+	}
+}
+
+// An isolated instance serves the projects of its activated dependency sets on
+// the PyPI route and nothing else. The catalog says so in a field and in the
+// PyPI entry, and the agent prompt is the isolated one.
+func TestIsolatedDiscoveryDescribesWhatTheInstanceServes(t *testing.T) {
+	handler := NewDiscoverHandler([]string{"pypi"})
+	handler.SetIsolated(true)
+
+	var catalog contract.DiscoverResponse
+	if err := json.Unmarshal(serveDiscover(t, handler, "/api/v1/discover").Body.Bytes(), &catalog); err != nil {
+		t.Fatal(err)
+	}
+	if !catalog.Offline {
+		t.Error("offline = false for an isolated instance")
+	}
+	want := []contract.DiscoverEcosystem{{Name: "pypi", Path: "/pypi/", Purpose: isolatedPyPIPurpose}}
+	if len(catalog.Ecosystems) != 1 || catalog.Ecosystems[0] != want[0] {
+		t.Fatalf("ecosystems = %#v, want %#v", catalog.Ecosystems, want)
+	}
+	for _, expected := range []string{"activated dependency sets", "404"} {
+		if !strings.Contains(catalog.Ecosystems[0].Purpose, expected) {
+			t.Errorf("PyPI purpose omits %q: %q", expected, catalog.Ecosystems[0].Purpose)
+		}
+	}
+	if !strings.Contains(catalog.AgentSetup.Summary, "isolated mode") || !strings.Contains(catalog.AgentSetup.Summary, "OFFLINE_NO_UPSTREAM") {
+		t.Errorf("agent_setup.summary does not describe isolated mode: %q", catalog.AgentSetup.Summary)
+	}
+
+	prompt := serveDiscover(t, handler, "/api/v1/agent-prompt").Body.String()
+	if want := prompts.BootstrapIsolated("http://depsilo.example", mcpToolNames()); prompt != want {
+		t.Fatalf("agent prompt is not the isolated one:\n%s", prompt)
+	}
+
+	// A connected instance says it is not isolated.
+	var connected contract.DiscoverResponse
+	if err := json.Unmarshal(serveDiscover(t, NewDiscoverHandler([]string{"pypi"}), "/api/v1/discover").Body.Bytes(), &connected); err != nil {
+		t.Fatal(err)
+	}
+	if connected.Offline || connected.Ecosystems[0].Purpose != ecosystemPurposes["pypi"] || strings.Contains(connected.AgentSetup.Summary, "isolated") {
+		t.Errorf("connected catalog describes isolated mode: %+v", connected)
 	}
 }
 

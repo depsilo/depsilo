@@ -18,10 +18,19 @@ import (
 // rewrites a project's BUILD-time files (Dockerfile / CI / build scripts). It
 // deliberately names Depsilo and the URL in generated edits so reviewers can
 // trace why package-install traffic changed.
-type IntegrationPromptHandler struct{}
+type IntegrationPromptHandler struct {
+	isolated bool
+}
 
 func NewIntegrationPromptHandler() *IntegrationPromptHandler {
 	return &IntegrationPromptHandler{}
+}
+
+// SetIsolated records that the instance runs in isolated mode. The prompt then
+// limits the agent to the Python clients of the activated dependency sets,
+// the only packages such an instance serves.
+func (h *IntegrationPromptHandler) SetIsolated(isolated bool) {
+	h.isolated = isolated
 }
 
 // Get returns the rendered prompt as plain text. The {{MIRROR_URL}}
@@ -52,7 +61,11 @@ func (h *IntegrationPromptHandler) Get(c *gin.Context) {
 	}
 
 	ecosystem := c.Query("ecosystem")
-	prompt, ok := prompts.IntegrationFor(base, ecosystem)
+	render := prompts.IntegrationFor
+	if h.isolated {
+		render = prompts.IsolatedIntegrationFor
+	}
+	prompt, ok := render(base, ecosystem)
 	c.Header("Content-Type", "text/plain; charset=utf-8")
 	if !ok {
 		c.String(http.StatusBadRequest, "unknown ecosystem %q; use one of: %s\n", ecosystem, strings.Join(prompts.Ecosystems(), ", "))

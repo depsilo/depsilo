@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+
+	"depsilo/internal/prompts"
 )
 
 func servePrompt(t *testing.T, target string) *httptest.ResponseRecorder {
@@ -35,6 +37,32 @@ func TestIntegrationPromptWithoutEcosystemIsUnscoped(t *testing.T) {
 	recorder := servePrompt(t, "http://depsilo.example/api/v1/integration-prompt")
 	if recorder.Code != http.StatusOK || strings.Contains(recorder.Body.String(), "## Scope") {
 		t.Fatalf("unscoped prompt: status = %d, scoped = %v", recorder.Code, strings.Contains(recorder.Body.String(), "## Scope"))
+	}
+}
+
+// An isolated instance hands agents the prompt that limits them to the PyPI
+// clients, scoped or not; a connected one never mentions isolated mode.
+func TestIntegrationPromptOfAnIsolatedInstance(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	isolated := NewIntegrationPromptHandler()
+	isolated.SetIsolated(true)
+	router := gin.New()
+	router.GET("/isolated", isolated.Get)
+	router.GET("/connected", NewIntegrationPromptHandler().Get)
+
+	for _, query := range []string{"", "?ecosystem=python", "?ecosystem=node"} {
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "http://depsilo.example/isolated"+query, nil))
+		want, _ := prompts.IsolatedIntegrationFor("http://depsilo.example", strings.TrimPrefix(query, "?ecosystem="))
+		if recorder.Code != http.StatusOK || recorder.Body.String() != want {
+			t.Errorf("isolated %q: status = %d, body is not the isolated prompt: %.300s", query, recorder.Code, recorder.Body.String())
+		}
+
+		recorder = httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "http://depsilo.example/connected"+query, nil))
+		if recorder.Code != http.StatusOK || strings.Contains(recorder.Body.String(), "isolated mode") {
+			t.Errorf("connected %q: status = %d, mentions isolated mode = %v", query, recorder.Code, strings.Contains(recorder.Body.String(), "isolated mode"))
+		}
 	}
 }
 

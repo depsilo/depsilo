@@ -103,7 +103,8 @@ type DiscoverAgentSetup struct {
 
 // DiscoverResponse answers GET /api/v1/discover and the MCP discover
 // resource: a self-description for agents and automation. Keys are in
-// alphabetical order, as they were when this body was a map.
+// alphabetical order, as they were when this body was a map. Ecosystems are
+// the ones whose package routes answer from this instance.
 type DiscoverResponse struct {
 	AgentSetup             DiscoverAgentSetup             `json:"agent_setup"`
 	Commit                 string                         `json:"commit"`
@@ -113,8 +114,12 @@ type DiscoverResponse struct {
 	Endpoints              DiscoverEndpoints              `json:"endpoints"`
 	Homepage               string                         `json:"homepage"`
 	MCP                    DiscoverMCP                    `json:"mcp"`
-	Repository             string                         `json:"repository"`
-	Service                string                         `json:"service"`
-	SetupRequired          bool                           `json:"setup_required"`
-	Version                string                         `json:"version"`
+	// Offline is true in isolated mode: the instance serves only the projects
+	// of its activated dependency sets on the PyPI route, every other package
+	// route answers 503 OFFLINE_NO_UPSTREAM, and it contacts no Upstream.
+	Offline       bool   `json:"offline"`
+	Repository    string `json:"repository"`
+	Service       string `json:"service"`
+	SetupRequired bool   `json:"setup_required"`
+	Version       string `json:"version"`
 }

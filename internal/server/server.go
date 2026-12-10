@@ -703,6 +703,13 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	if len(cfg.Docker.Registries) > 0 {
 		ecosystemNames = append(ecosystemNames, "docker")
 	}
+	// The package routes that answer from this instance. An isolated instance
+	// serves PyPI alone, from its active dependency sets, whatever Upstreams
+	// it has (registerActiveAdapters mounts its routes).
+	servedEcosystems := ecosystemNames
+	if cfg.Offline.Enabled {
+		servedEcosystems = []string{"pypi"}
+	}
 
 	// Register all API routes
 	indexRefresher := api.NewCacheIndexRefresher(r, cfg.ExtraIndexes, cfg.Docker)
@@ -717,6 +724,7 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		Pools:                      pools,
 		UpstreamRegistry:           registry,
 		Ecosystems:                 ecosystemNames,
+		ServedEcosystems:           servedEcosystems,
 		CacheMgr:                   cacheMgr,
 		CacheRetention:             cacheRetention,
 		CompileCache:               compilerCache.handlerDependencies(),

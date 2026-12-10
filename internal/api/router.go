@@ -53,6 +53,10 @@ type Deps struct {
 	Pools            map[string]*upstream.Pool
 	UpstreamRegistry *upstream.Registry
 	Ecosystems       []string
+	// ServedEcosystems are the ecosystems whose package routes answer from
+	// this instance, as discovery and the Portal report them: Ecosystems,
+	// except in isolated mode, which serves PyPI alone.
+	ServedEcosystems []string
 	CacheMgr         *cache.Manager
 	CacheRetention   *cache.Retention
 	CompileCache     CompileCacheRouteDependencies
@@ -135,7 +139,8 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	apiV1 := r.Group("/api/v1")
 
 	// Self-describing endpoints for AI agents + automation (no auth)
-	discoverHandler := public.NewDiscoverHandler(deps.Ecosystems)
+	discoverHandler := public.NewDiscoverHandler(deps.ServedEcosystems)
+	discoverHandler.SetIsolated(offline)
 	apiV1.GET("/discover", discoverHandler.Discover)
 	apiV1.GET("/agent-prompt", discoverHandler.AgentPrompt)
 
@@ -144,6 +149,7 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	// and its URL. Different audience from agent-prompt, which configures a
 	// developer's local machine.
 	integrationPromptHandler := public.NewIntegrationPromptHandler()
+	integrationPromptHandler.SetIsolated(offline)
 	apiV1.GET("/integration-prompt", integrationPromptHandler.Get)
 
 	// Public stats. The same handler builds the MCP stats resource in-process,
@@ -157,7 +163,7 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	// tools/call / resources/read / prompts/get here. GET and DELETE are part
 	// of the transport but unsupported, so they answer 405 instead of falling
 	// through as an unknown route; they sit behind the same authentication.
-	mcpHandler := public.NewMCPHandler(deps.DB, deps.Ecosystems, deps.Config.AccessLog.RollupEnabled, statsHandler)
+	mcpHandler := public.NewMCPHandler(deps.DB, deps.ServedEcosystems, deps.Config.AccessLog.RollupEnabled, statsHandler)
 	mcpHandler.SetDiscover(discoverHandler)
 	mcpGroup := r.Group(
 		"/mcp",

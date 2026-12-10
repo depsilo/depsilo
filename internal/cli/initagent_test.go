@@ -10,6 +10,9 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/gin-gonic/gin"
+
+	"depsilo/internal/api/public"
 	"depsilo/internal/prompts"
 )
 
@@ -32,8 +35,8 @@ func TestInitAgentFallsBackToTheSharedPromptWhenTheServerIsUnreachable(t *testin
 	if !strings.Contains(stderr, "could not fetch the prompt from "+endpoint) || !strings.Contains(stderr, "built into this binary") {
 		t.Errorf("stderr does not say the embedded text was used: %q", stderr)
 	}
-	if want := strings.TrimSpace(prompts.BootstrapOffline(endpoint)); !strings.Contains(string(written), want) {
-		t.Fatalf("AGENTS.md does not carry the shared offline prompt:\n%s", written)
+	if want := strings.TrimSpace(prompts.BootstrapUnreached(endpoint)); !strings.Contains(string(written), want) {
+		t.Fatalf("AGENTS.md does not carry the built-in prompt for an unreached instance:\n%s", written)
 	}
 	for _, expected := range []string{
 		"wait for approval",
@@ -105,6 +108,44 @@ func TestInitAgentWritesTheServerPromptBeforeAndAfterSetup(t *testing.T) {
 				t.Fatalf("exit = %d, stderr = %q, read err = %v, AGENTS.md = %q", code, stderr, err, written)
 			}
 		})
+	}
+}
+
+// An isolated instance serves PyPI alone, from its activated dependency sets.
+// init-agent writes the prompt that instance's discovery handler serves, so
+// the project files say isolated mode and name no other package manager.
+func TestInitAgentWritesTheIsolatedPromptOfAnIsolatedInstance(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	discover := public.NewDiscoverHandler([]string{"pypi"})
+	discover.SetIsolated(true)
+	router := gin.New()
+	router.GET("/api/v1/discover", discover.Discover)
+	router.GET("/api/v1/agent-prompt", discover.AgentPrompt)
+	server := httptest.NewServer(router)
+	t.Cleanup(server.Close)
+
+	dir := t.TempDir()
+	_, stderr, code := captureStdoutStderr(t, func() int {
+		return runInitAgent([]string{"--out", dir, "--format", "agentsmd", "--endpoint", server.URL})
+	})
+	written, err := os.ReadFile(filepath.Join(dir, "AGENTS.md"))
+	if code != 0 || err != nil || stderr != "" {
+		t.Fatalf("exit = %d, stderr = %q, read err = %v", code, stderr, err)
+	}
+	flat := strings.Join(strings.Fields(string(written)), " ")
+	for _, expected := range []string{
+		"This instance runs in isolated mode: it serves Python packages only",
+		"PIP_INDEX_URL=" + server.URL + "/pypi/simple/",
+		"configure no other package manager",
+	} {
+		if !strings.Contains(flat, expected) {
+			t.Errorf("AGENTS.md omits %q:\n%s", expected, written)
+		}
+	}
+	for _, absent := range []string{"/npm/", "GOPROXY", "reports no package ecosystems", "without reaching the instance"} {
+		if strings.Contains(string(written), absent) {
+			t.Errorf("AGENTS.md names %q:\n%s", absent, written)
+		}
 	}
 }
 

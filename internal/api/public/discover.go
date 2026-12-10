@@ -22,13 +22,22 @@ import (
 //	GET /api/v1/agent-prompt   — copy-paste prompt text (this file)
 type DiscoverHandler struct {
 	ecosystems    []string
+	isolated      bool
 	setupRequired func() bool
 }
 
 // NewDiscoverHandler builds the handler. The ecosystems slice is the
-// canonical "what proxies are wired" list from server.go.
+// canonical "what this instance serves" list from server.go.
 func NewDiscoverHandler(ecosystems []string) *DiscoverHandler {
 	return &DiscoverHandler{ecosystems: ecosystems}
+}
+
+// SetIsolated records that the instance runs in isolated mode: it serves the
+// projects of its activated dependency sets on the PyPI route, contacts no
+// Upstream, and its ecosystem list is PyPI alone. The catalog and the agent
+// prompt then say so.
+func (h *DiscoverHandler) SetIsolated(isolated bool) {
+	h.isolated = isolated
 }
 
 // SetSetupRequired wires the first-run setup state: pending reports whether
@@ -62,6 +71,10 @@ var ecosystemPurposes = map[string]string{
 	"docker":      "OCI / Docker registry mirror (configure the service root)",
 }
 
+// isolatedPyPIPurpose replaces PyPI's purpose in isolated mode, where the
+// route answers only from the activated dependency sets.
+const isolatedPyPIPurpose = "Python — pip, uv, Poetry, PDM, Pipenv; isolated mode: only the projects of the activated dependency sets, every other project answers 404"
+
 // Discover returns the catalog. Stable JSON shape consumed by AI agents.
 func (h *DiscoverHandler) Discover(c *gin.Context) {
 	c.JSON(http.StatusOK, h.catalog(requestBase(c)))
@@ -81,6 +94,9 @@ func (h *DiscoverHandler) catalog(base string) contract.DiscoverResponse {
 		if !ok {
 			purpose = name
 		}
+		if h.isolated && name == "pypi" {
+			purpose = isolatedPyPIPurpose
+		}
 		ecos = append(ecos, contract.DiscoverEcosystem{
 			Name:    name,
 			Path:    path,
@@ -93,6 +109,9 @@ func (h *DiscoverHandler) catalog(base string) contract.DiscoverResponse {
 	// setup_required only says that no administrator exists yet.
 	setupRequired := h.setupPending()
 	agentSummary := "Use the bootstrap prompt for local developer-machine settings or the Portal integration prompt for project build/CI edits."
+	if h.isolated {
+		agentSummary += " This instance runs in isolated mode: it serves only the projects of its activated dependency sets on /pypi/simple/, every other package route answers 503 OFFLINE_NO_UPSTREAM, and it contacts no Upstream."
+	}
 
 	return contract.DiscoverResponse{
 		Service:       "depsilo",
@@ -102,6 +121,7 @@ func (h *DiscoverHandler) catalog(base string) contract.DiscoverResponse {
 		Homepage:      "https://depsilo.com",
 		Repository:    "https://github.com/depsilo/depsilo",
 		SetupRequired: setupRequired,
+		Offline:       h.isolated,
 		Ecosystems:    ecos,
 		Endpoints: contract.DiscoverEndpoints{
 			Health:            "/health",
@@ -160,6 +180,9 @@ func (h *DiscoverHandler) AgentPrompt(c *gin.Context) {
 // service. The base remains visible to the client in every generated command,
 // and only the ecosystems this instance serves are listed.
 func (h *DiscoverHandler) agentPrompt(base string) string {
+	if h.isolated {
+		return prompts.BootstrapIsolated(base, mcpToolNames())
+	}
 	return prompts.Bootstrap(base, h.ecosystems, mcpToolNames())
 }
 

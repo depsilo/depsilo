@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -294,7 +295,7 @@ func (h *MCPHandler) toolDefinitions() []map[string]any {
 	return []map[string]any{
 		{
 			"name":        "depsilo_status",
-			"description": "Overall service status: health, uptime, today's request totals, cache hit rate, configured ecosystems.",
+			"description": "Overall service status: health, uptime, today's request totals, cache hit rate, the ecosystems this instance serves, and whether it runs in isolated mode.",
 			"inputSchema": obj(nil),
 		},
 		{
@@ -304,7 +305,7 @@ func (h *MCPHandler) toolDefinitions() []map[string]any {
 		},
 		{
 			"name":        "depsilo_configure",
-			"description": "Return shell / config snippets for a package manager. Apply project-scoped changes only after review; host-level Docker daemon settings must be shown to the operator, not edited automatically.",
+			"description": "Return shell / config snippets for a package manager, and whether this instance serves its ecosystem. Apply project-scoped changes only after review and only for a served ecosystem; host-level Docker daemon settings must be shown to the operator, not edited automatically.",
 			"inputSchema": obj(map[string]any{
 				"ecosystem": str("Ecosystem name (pypi, npm, go, cargo, maven, rubygems, composer, nuget, conda, cran, helm, huggingface, apt, alpine, docker)"),
 			}, "ecosystem"),
@@ -565,6 +566,7 @@ func (h *MCPHandler) statusSnapshot(base string, now time.Time) map[string]any {
 			"size_bytes": totalSize,
 		},
 		"ecosystems": h.Ecosystems,
+		"offline":    h.discoverHandler().isolated,
 	}
 }
 
@@ -578,6 +580,12 @@ type doctorCheck struct {
 func (h *MCPHandler) toolDoctor(c *gin.Context) (any, error) {
 	checks := []doctorCheck{
 		{Name: "Service", Level: "ok", Message: "reachable at " + requestBase(c)},
+	}
+	if h.discoverHandler().isolated {
+		checks = append(checks, doctorCheck{
+			Name: "Mode", Level: "info",
+			Message: "isolated: serves only the projects of the activated dependency sets on /pypi/simple/; every other package route answers 503 OFFLINE_NO_UPSTREAM and no Upstream is contacted",
+		})
 	}
 
 	// Check ecosystems configured
@@ -722,12 +730,27 @@ func (h *MCPHandler) toolConfigure(c *gin.Context, ecosystem string) (any, error
 			"available": h.Ecosystems,
 		}), nil
 	}
-	return jsonResult(map[string]any{
+	// The snippets of an ecosystem this instance does not serve stay
+	// available for planning, but applying them would point the client at a
+	// route that cannot answer.
+	served := slices.Contains(h.Ecosystems, ecosystem)
+	isolated := h.discoverHandler().isolated
+	result := map[string]any{
 		"ecosystem": ecosystem,
 		"endpoint":  base,
 		"setup":     s,
 		"reference": base + "/",
-	}), nil
+		"served":    served,
+	}
+	switch {
+	case isolated && served:
+		result["note"] = "this instance runs in isolated mode: it serves only the projects of its activated dependency sets, and any other project answers 404"
+	case isolated:
+		result["warning"] = "this instance runs in isolated mode and serves only the projects of its activated dependency sets on /pypi/simple/; do not apply these settings"
+	case !served:
+		result["warning"] = "this instance does not serve " + ecosystem + "; do not apply these settings, and tell the user that an administrator has to enable it first"
+	}
+	return jsonResult(result), nil
 }
 
 func (h *MCPHandler) toolSearch(query, ecosystem string, limit int) (any, error) {

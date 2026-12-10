@@ -1020,10 +1020,13 @@ detected, it creates `AGENTS.md`. Use `--dry-run` to preview changes and
 it the command uses `DEPSILO_URL`, or `http://localhost:23333`.
 
 The section holds the agent prompt of that instance. The prompt lists only
-the ecosystems the instance serves. It tells the agent to prefer settings
-that live in the project or apply to a single command, and to show the exact
-changes and wait for approval before it writes user-level or system-level
-configuration. To remove the section again, see [Uninstall](#uninstall).
+the ecosystems the instance serves; an instance in
+[isolated mode](distribution.md#isolated-mode) lists PyPI alone, served from
+its activated dependency sets, and says so. It tells the agent to prefer
+settings that live in the project or apply to a single command, and to show
+the exact changes and wait for approval before it writes user-level or
+system-level configuration. To remove the section again, see
+[Uninstall](#uninstall).
 
 The command exits with 1 in two cases:
 

@@ -391,5 +391,5 @@ func fetchAgentPrompt(endpoint string) (prompt, source string) {
 			}
 		}
 	}
-	return strings.TrimSpace(prompts.BootstrapOffline(endpoint)), promptSourceEmbedded
+	return strings.TrimSpace(prompts.BootstrapUnreached(endpoint)), promptSourceEmbedded
 }
