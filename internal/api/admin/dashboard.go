@@ -183,7 +183,7 @@ func (h *DashboardHandler) GetDashboard(c *gin.Context) {
 				Name:         u.Name,
 				Adapter:      name,
 				Healthy:      health.Healthy,
-				AvgLatencyMs: health.AvgLatency.Milliseconds(),
+				AvgLatencyMs: upstream.LatencyMilliseconds(health.AvgLatency),
 				SuccessRate:  health.SuccessRate,
 				InUse:        inUse[u.ID],
 			})

@@ -128,7 +128,7 @@ func (h *UpstreamHandler) Check(c *gin.Context) {
 		Upstream: mapAdminUpstream(item, canViewCredentials),
 		Check: contract.UpstreamCheckResult{
 			Healthy:   result.Healthy,
-			LatencyMS: result.Latency.Milliseconds(),
+			LatencyMS: upstream.LatencyMilliseconds(result.Latency),
 			CheckedAt: result.CheckedAt,
 			Error:     errorText,
 			Failure:   mapUpstreamFailure(failureOf(result)),

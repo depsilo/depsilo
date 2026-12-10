@@ -343,7 +343,7 @@ func (h *StatsHandler) snapshot(now time.Time) contract.StatsResponse {
 				Adapter:         name,
 				URL:             credentialurl.PublicOrigin(u.URL),
 				Healthy:         health.Healthy,
-				AvgLatencyMs:    health.AvgLatency.Milliseconds(),
+				AvgLatencyMs:    upstream.LatencyMilliseconds(health.AvgLatency),
 				SuccessRate:     health.SuccessRate,
 				HasObservations: health.HasObservations && !h.isolated,
 				InUse:           inUse[u.ID] && !h.isolated,

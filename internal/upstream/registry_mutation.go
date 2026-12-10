@@ -434,7 +434,7 @@ func persistCheckedProbe(database *gorm.DB, u *Upstream, result ProbeResult) err
 		return tx.Create(&db.UpstreamLatencyLog{
 			UpstreamID: u.ID,
 			Name:       u.Name,
-			LatencyMs:  result.Latency.Milliseconds(),
+			LatencyMs:  LatencyMilliseconds(result.Latency),
 			Healthy:    result.Healthy,
 			CreatedAt:  result.CheckedAt,
 		}).Error

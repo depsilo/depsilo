@@ -18,6 +18,7 @@ import (
 	"gorm.io/gorm"
 
 	"depsilo/internal/db"
+	"depsilo/internal/upstream"
 )
 
 const (
@@ -158,7 +159,7 @@ func (h *History) Record(ctx context.Context, observation Observation) (Receipt,
 				if updateErr := tx.Model(&db.UpstreamUpdateEvent{}).
 					Where("id = ?", latest.ID).
 					Updates(map[string]any{
-						"latency_ms":       normalized.Latency.Milliseconds(),
+						"latency_ms":       upstream.LatencyMilliseconds(normalized.Latency),
 						"last_seen_at":     lastSeen,
 						"occurrence_count": count,
 					}).Error; updateErr != nil {
@@ -175,7 +176,7 @@ func (h *History) Record(ctx context.Context, observation Observation) (Receipt,
 				Package:         normalized.Package,
 				Result:          normalized.Result,
 				Detail:          normalized.Detail,
-				LatencyMs:       normalized.Latency.Milliseconds(),
+				LatencyMs:       upstream.LatencyMilliseconds(normalized.Latency),
 				OccurrenceCount: 1,
 				LastSeenAt:      normalized.ObservedAt,
 				CreatedAt:       normalized.ObservedAt,

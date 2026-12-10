@@ -232,7 +232,7 @@ func persistProbeHealth(ctx context.Context, database *gorm.DB, u *Upstream, hea
 		return tx.Create(&db.UpstreamLatencyLog{
 			UpstreamID: u.ID,
 			Name:       u.Name,
-			LatencyMs:  result.Latency.Milliseconds(),
+			LatencyMs:  LatencyMilliseconds(result.Latency),
 			Healthy:    result.Healthy,
 			CreatedAt:  result.CheckedAt,
 		}).Error
@@ -251,7 +251,7 @@ func persistHealthSnapshot(tx *gorm.DB, u *Upstream, health HealthSnapshot) erro
 		Where("id = ? AND last_checked_at < ?", u.ID, health.LastCheckedAt).
 		Updates(map[string]any{
 			"healthy":         health.Healthy,
-			"avg_latency_ms":  health.AvgLatency.Milliseconds(),
+			"avg_latency_ms":  LatencyMilliseconds(health.AvgLatency),
 			"success_rate":    health.SuccessRate,
 			"last_checked_at": health.LastCheckedAt,
 		})

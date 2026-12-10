@@ -280,7 +280,7 @@ func (r *Registry) runtimeUpstream(u *Upstream, inUse map[uint]bool) RuntimeUpst
 	return RuntimeUpstream{
 		ID: u.ID, AdapterType: u.AdapterType, Name: u.Name, URL: u.URL, Proxy: u.Proxy,
 		Via: u.Via, Priority: u.Priority, ProbeMode: u.ProbeMode, ProbeInterval: u.ProbeInterval.String(),
-		Healthy: health.Healthy, AvgLatencyMS: health.AvgLatency.Milliseconds(),
+		Healthy: health.Healthy, AvgLatencyMS: LatencyMilliseconds(health.AvgLatency),
 		SuccessRate: health.SuccessRate, LastCheckedAt: health.LastCheckedAt,
 		HasObservations: health.HasObservations, RuntimeSampleCount: health.RuntimeSampleCount,
 		WorkerRunning: r.WorkerRunning(u.ID), ProxySource: u.proxySource, LastFailure: health.LastFailure,
