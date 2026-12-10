@@ -134,6 +134,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   it is rechecked). The API reports `freshness` and `content_sha256`, the cache
   distribution reports `lru_threshold_percent`, and the dashboard reports
   `cache_lru_threshold_percent`.
+- Release qualification runs offline delivery end to end. `make
+  test-offline-acceptance` builds the official image from the `Dockerfile`,
+  prepares and exports the `testground/offline-pypi` set on a connected
+  instance, imports it with `--activate` into the image attached only to a
+  `docker network create --internal` network with `[offline] enabled = true`,
+  installs it there with the fixture's native pip client, and checks the
+  target's access log. The release workflow refuses a tag without the `Offline
+  delivery acceptance` job, which keeps its evidence and server logs as
+  artifacts for 90 days.
 
 ### Changed
 - SQLite connections begin write transactions with `BEGIN IMMEDIATE`
@@ -429,6 +438,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   LAN or host, reports a latency of 1 ms in Admin, the Portal, the API and the
   health log instead of 0 ms, which read as not measured: Admin hid its latency,
   and a restart restored it as unmeasured.
+- The distribution guide says how to import a bundle into the official container
+  image: copy it in through `docker exec -i`, which writes it as the service
+  user, and pass the token with `docker exec -e DEPSILO_TOKEN`. A copy made with
+  `docker cp` keeps the export's `0600` mode under another owner, and the import
+  cannot open it.
+- `depsilo distribution prepare --help` and `depsilo distribution --help` show
+  `--python` and `--image` as alternatives; one of them is required.
 
 ### Security
 - The embedded web interface uses react-router 8.5.3 and i18next 26.7.2,
