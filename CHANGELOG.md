@@ -117,6 +117,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   dependency cache and distribution service, and list the policies an install
   can meet as they ship, instead of calling it a supply-chain enforcement
   layer.
+- The process log no longer writes a line for every request, which made
+  logs grow with traffic: an ordinary request is logged at debug level (set
+  `server.log_level = "debug"` to see each one; Admin's access log records
+  every request) and a server error as a warning. `compose.yaml` uses Docker's
+  `local` log driver, which rotates the container log.
 
 ### Fixed
 - Writes no longer fail or get lost while another write to the database is in
