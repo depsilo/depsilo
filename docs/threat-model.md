@@ -36,11 +36,11 @@ Assumptions, all operator-controlled:
 | --- | --- | --- | --- |
 | Cached artifact bytes | storage dir or S3 bucket | Builds install these bytes | Tamper detection (first-seen SHA-256, mismatch alert, first-seen copy kept), upstream provenance bindings, ecosystem checksums/signatures preserved end to end |
 | Policy data (package rules, blocklist, snapshots, approvals, allow-lists) | SQLite | Decides what may be served | Authenticated admin writes, audited mutations, fail-closed gates |
-| Admin credentials and API tokens | SQLite (bcrypt password hashes, hashed tokens) | Full control plane | Read/write capability groups, bootstrap-token flow; local `depsilo reset-password` recovery needs state-directory access and is audited (§5.7) |
+| Admin credentials and API tokens | SQLite (bcrypt password hashes, hashed tokens) | Full control plane | Read/write capability groups, bootstrap-token flow with its loopback waiver; local `depsilo reset-password` recovery needs state-directory access and is audited (§5.7) |
 | External Operator identities and sessions | SQLite | Account binding, admission, revocation | Stable source ownership plus exact issuer/subject identity; explicit password-proven binding; absolute session lifetime and local account checks |
 | Per-source OIDC client secrets | Operator configuration/environment | Confidential provider client authentication | Write-only Admin input restricted to local credential authority; never returned; issuer-origin constrained requests; private configuration |
 | Instance signing key | managed `data/secrets/jwt.key` relative to the config directory, or explicit environment/config secret | Mints admin sessions and signs npm / extra PyPI artifact URLs | Automatic 256-bit generation for new instances; mode-0700 directory and mode-0600 file; restart reuse; explicit-secret startup guard |
-| Setup bootstrap token | current process and private `data/secrets/bootstrap.token` during initialization | Authorizes initial administrator creation | Mode-0600 file, refreshed before serving, removed after setup; local `depsilo setup token` requires the service to be awaiting setup; no public token-read endpoint; strength rule for generated and preset tokens (§5.7) |
+| Setup bootstrap token | current process and private `data/secrets/bootstrap.token` during initialization | Authorizes initial administrator creation | Mode-0600 file, refreshed before serving, removed after setup; local `depsilo setup token` prints it only while the service is awaiting setup; no public token-read endpoint; strength rule for generated and preset tokens; a generated token is waived only for a direct, same-origin loopback request (§5.7) |
 | Ordinary Upstream and proxy URL credentials | SQLite | Upstream/proxy accounts | Full URLs are available to write-capable Principals; masked for other Principals |
 | Docker registry credentials and extra-index keys | config file | Config-owned package sources | Private configuration; not exposed through Admin responses |
 | Webhook and SIEM collector URLs | SQLite | Outbound data path | Full URLs are available to write-capable Principals; masked for other Principals |
@@ -68,6 +68,7 @@ Assumptions, all operator-controlled:
 | --- | --- |
 | Package client → proxy routes | **Open by design.** Package managers cannot present Depsilo credentials on every fetch, so proxy routes are not access-controlled. A `Bearer depsilo_proj_*` token is optional and only attributes usage; a missing or unknown token still serves, untracked. `SECURITY.md` therefore requires restricting *network reachability* of the proxy. |
 | Any peer → addresses Depsilo writes | **Not authenticated.** The scheme and host of the addresses Depsilo writes into a response (rewritten npm, PyPI, Cargo, Composer, and NuGet metadata, a project's `proxy_url`, `/api/v1/discover`, the agent and integration prompts, and `reconnect_url` after setup) come from that request's `X-Forwarded-Proto` and `Host` headers. Depsilo accepts both from any peer by design; `[server] trusted_proxies` governs only the client address taken from `X-Forwarded-For` and `X-Real-IP`. The scheme is `https` on a direct TLS connection and otherwise only `http` or `https`, never another value. Cached metadata holds placeholders, so forged headers change only the response to the request that carried them. The operator keeps the listener reachable only through the reverse proxy and has the proxy set `Host` and `X-Forwarded-Proto` itself instead of passing a client's values on. |
+| Setup client → first administrator | `POST /api/v1/setup/complete` needs the bootstrap token while setup is pending and answers `409` afterwards. A generated token is waived only for a request from the server itself, under the conditions of §5.7. |
 | Admin browser/API → control plane | JWT bearer sessions; read/write and local credential-management capability groups. OIDC sessions retain their independent expiry/revocation checks. |
 | Depsilo → configured identity provider | Authorization Code + PKCE, state/nonce, signed ID-token verification and matching UserInfo subject; HTTPS and same-issuer-origin endpoints. Explicit isolated loopback HTTP is development-only. |
 | MCP client → `/mcp` | Session JWT or API token with read capability, read-only tools, and resource reads never fetch caller-supplied hosts (SSRF contract test). |
@@ -239,8 +240,10 @@ sentence.
 ### 5.7 Privilege escalation
 
 Every admin route is registered in an explicit read or write capability
-group; setup requires the bootstrap token; a router AST contract test fails if
-a route is registered outside those groups.
+group, and a router AST contract test fails if a route is registered outside
+those groups. `POST /api/v1/setup/complete`, which creates the first
+administrator, needs the bootstrap token while setup is pending, with the one
+exception below, and answers `409` once setup is complete.
 
 The bootstrap token authorizes creating the first administrator. A generated
 token is 256 random bits and is replaced on every restart. A token preset
@@ -249,6 +252,45 @@ pending refuses one that is shorter than 24 characters, has surrounding
 whitespace, or has fewer than 8 distinct characters. The variable is not read
 once setup is complete. `POST /api/v1/setup/complete` has no attempt limit;
 the token's entropy is the control.
+
+While the token is generated, a request from the server itself completes
+setup without it. A preset token is never waived. The waiver applies only
+when all of these hold:
+
+1. The peer address is a loopback address, and the request carries none of
+   `Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`,
+   `X-Real-IP` and `Via`, not even empty.
+2. `Host` is a loopback IP address or `localhost` in any letter case, with or
+   without a port. This refuses DNS rebinding, where a page on an attacker's
+   name that resolves to a loopback address reaches the listener with that
+   name in `Host`.
+3. `Sec-Fetch-Site` is absent, `same-origin` or `none`, and `Origin` is absent
+   or names the request's own origin: `http://` (`https://` on a direct TLS
+   connection) and the request's `Host`, compared without regard to letter
+   case. Each may be sent once at most. Current browsers send these headers
+   and a page cannot set them.
+4. The request declares its body once, as `application/json`; a parameter
+   such as `charset` may follow. A cross-site HTML form, and any request a
+   page may send without a CORS preflight, declares another type or none, and
+   no setup route answers a preflight with permission.
+
+Conditions 3 and 4 together keep a page of another origin, including one on
+another port of the same machine, from completing setup through a browser on
+the server. `GET /api/v1/setup/status` answers `token_required` `false` only
+while the token is generated and the request meets conditions 1 to 3. Every
+other request needs the token and is refused with the same
+`403 BOOTSTRAP_TOKEN_REQUIRED` as a wrong token.
+
+**Residual:** while a generated token is in effect, the waiver trusts every
+account and process on the server: one that cannot read the token file can
+still complete setup with a JSON request to a loopback address. A reverse
+proxy on the same host that forwards without any forwarding header and sends
+a loopback `Host` (nginx's default for `proxy_pass http://127.0.0.1:23333`)
+lets requests from other machines meet conditions 1 and 2, and a container
+runtime that hands outside connections to Depsilo from a loopback address
+lets them meet condition 1. A client that is not a browser can meet the rest,
+since it chooses `Host` and sends no browser headers. Setting
+`DEPSILO_BOOTSTRAP_TOKEN` turns the waiver off.
 
 An instance that has a `config.toml` and no administrator, and starts with
 `DEPSILO_ADMIN_USERNAME` set and `DEPSILO_ADMIN_PASSWORD` unset, generates
@@ -551,6 +593,8 @@ These are deliberate, documented, and not vulnerabilities:
 - SQLite and cached bytes are not encrypted at rest; protect the directory
   and disks (`SECURITY.md`).
 - The bootstrap token is printed to the log during first-run setup.
+- While a generated bootstrap token is in effect, any account on the server
+  can complete setup through a loopback address without it (§5.7).
 - The proxy surface is unauthenticated; restrict network reachability.
 - Approximate provenance ecosystems trust upstream headers.
 - Docker's age gate is opt-in and measures first-observation age, not publish
@@ -582,6 +626,7 @@ These are deliberate, documented, and not vulnerabilities:
 | Docker `502` text and its log redaction | `internal/adapter/docker/bad_gateway_test.go`, `internal/adapter/docker/failure_test.go` |
 | Capability groups | `internal/api/router_permissions_test.go`, `web/e2e` permission cases |
 | Preset bootstrap token rule | `internal/config/loader_test.go` |
+| Bootstrap token waiver conditions and retrieval | `internal/api/setup_test.go` (`TestSetupWaivesAGeneratedTokenForARequestFromTheServerItself`, `TestSetupRequiresTheTokenFromAnyOtherRequest`), `internal/cli/setup_test.go`, release container smoke (`docker exec <container> depsilo setup token`) |
 | Local password reset (`depsilo reset-password`) | `internal/cli/resetpassword_test.go` |
 | Owner of entries root-run offline commands create | `internal/backup/lease_security_test.go`, `internal/backup/restore_ownership_test.go`, `internal/backup/backup_ownership_test.go` (the `*AsRoot` tests run only as root and are not part of an automated gate) |
 | Scheme taken from `X-Forwarded-Proto` | `internal/requestorigin` tests |

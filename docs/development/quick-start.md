@@ -115,7 +115,8 @@ Use `make stop` if the terminal is terminated without allowing cleanup to run.
 ## First-run and local state
 
 - Package routes and the Portal work before first-run setup; Admin needs it.
-  Setup opened directly on the machine (loopback, no proxy headers) needs no
+  Setup opened directly on the machine at `127.0.0.1` or `localhost`
+  (loopback, no proxy headers, not sent for another site's page) needs no
   token; otherwise it requires the bootstrap token. Read the current token
   from the deployment directory with `depsilo setup token`, or, for Docker
   Compose, `docker compose exec depsilo depsilo setup token`. A custom native

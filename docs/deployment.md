@@ -339,16 +339,31 @@ is unchanged, and the form proposes the port already in use.
 3. Continue to the client connection guide, choose a package manager, and run
    the configuration and test commands on the client machine.
 
-**No token on the server itself.** A setup request that reaches Depsilo
-directly from a loopback address (`127.0.0.1` or `::1`) and carries no
-forwarding header (`Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`,
-`X-Forwarded-Proto`, `X-Real-IP`, `Via`) needs no bootstrap token: it comes
-from someone on the server, so the page does not show the token field. This
-applies only to a generated token. Through a container's published port the
-request comes from the runtime's gateway, so the token stays required there.
-Set `DEPSILO_BOOTSTRAP_TOKEN` to require the token from everyone, for example
-on a host shared with other accounts, or behind a reverse proxy on the same
-host that forwards without any of those headers.
+**No token on the server itself.** While the token is generated, a setup
+request from the server itself needs no bootstrap token, so the page opened
+there does not show the token field. Depsilo counts a request as one from the
+server only when all of these hold:
+
+- It reaches Depsilo directly from a loopback address (`127.0.0.1` or `::1`)
+  and carries no forwarding header (`Forwarded`, `X-Forwarded-For`,
+  `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Real-IP`, `Via`).
+- Its `Host` is a loopback address or `localhost`, with any port: the page
+  opened at `http://127.0.0.1:23333` or `http://localhost:23333`, or at the
+  local end of an SSH tunnel to it, or `curl` sent there. A request for any
+  other name needs the token, even when the name resolves to `127.0.0.1`.
+- A browser did not send it for a page of another origin: `Sec-Fetch-Site` is
+  absent, `same-origin` or `none`, and `Origin` is absent or the request's own
+  `http://` and `Host`.
+- The request that completes setup declares `Content-Type: application/json`,
+  as the [scripted setup](#scripted-setup) commands do.
+
+Any other request needs the token and gets `403` with the code
+`BOOTSTRAP_TOKEN_REQUIRED` without it. Through a container's published port
+the request comes from the runtime's gateway, so the token stays required
+there. Set `DEPSILO_BOOTSTRAP_TOKEN` to require the token from everyone, for
+example on a host shared with other accounts, or behind a reverse proxy on the
+same host that forwards without any of those headers and with a loopback
+`Host`, as nginx does by default for `proxy_pass http://127.0.0.1:23333`.
 
 Opened over plain HTTP from another machine, the setup page warns that the
 bootstrap token and the new password are sent unencrypted. Finish setup on the

@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -257,7 +258,7 @@ func (h *SetupHandler) Complete(c *gin.Context) {
 		})
 		return
 	}
-	if !h.tokenWaived(c.Request) && !h.validBootstrapToken(c.GetHeader(BootstrapTokenHeader)) {
+	if !h.completionTokenWaived(c.Request) && !h.validBootstrapToken(c.GetHeader(BootstrapTokenHeader)) {
 		c.JSON(http.StatusForbidden, gin.H{
 			"code":    "BOOTSTRAP_TOKEN_REQUIRED",
 			"message": bootstrapTokenRequiredMessage(h.cfg.Server.Host, h.cfg.Server.Port),
@@ -578,19 +579,48 @@ func setupStageForConfigWrite(stage config.WriteStage) (setupStage, error) {
 // address then says nothing about where the request came from.
 var forwardingHeaders = []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-Ip", "Via"}
 
-// tokenWaived reports whether request may complete setup without the bootstrap
-// token: it reached this process directly from a loopback address, so it came
-// from someone on the server itself, and the token was generated rather than
-// chosen. An operator who sets DEPSILO_BOOTSTRAP_TOKEN, for example on a host
-// shared with other accounts, keeps the token required for everyone. Through
-// a container's published port the peer is the runtime's gateway, not
-// loopback, so the token stays required there. A reverse proxy on the same
-// host that forwards without any forwarding header would be taken for a local
-// user; see docs/deployment.md.
+// tokenWaived reports whether request may go without the bootstrap token
+// because someone on the server itself sent it. The token must have been
+// generated rather than chosen: an operator who sets DEPSILO_BOOTSTRAP_TOKEN,
+// for example on a host shared with other accounts, keeps it required for
+// everyone. The request must also
+//
+//   - reach this process directly from a loopback address and carry no
+//     forwarding header. Through a container's published port the peer is
+//     the runtime's gateway, so the token stays required there;
+//   - name this machine: its Host is a loopback address or localhost, with
+//     any port. A page on another name that resolves to a loopback address
+//     (DNS rebinding) reaches the listener with that name in Host;
+//   - not be sent by a browser for a page of another origin: Sec-Fetch-Site
+//     is absent, same-origin or none, and Origin is absent or this request's
+//     own origin. A page can set neither header, and a client that is not a
+//     browser, such as curl, sends neither.
+//
+// The status route answers by this decision. Completing setup also needs a
+// JSON body; see completionTokenWaived. A reverse proxy on the same host that
+// forwards without any forwarding header and with a loopback Host is taken
+// for a local user; see docs/deployment.md.
 func (h *SetupHandler) tokenWaived(request *http.Request) bool {
-	if !h.cfg.BootstrapTokenGenerated {
-		return false
-	}
+	return h.cfg.BootstrapTokenGenerated &&
+		directLoopbackRequest(request) &&
+		loopbackHost(request.Host) &&
+		!crossOriginBrowserRequest(request)
+}
+
+// completionTokenWaived reports whether request may complete setup without
+// the bootstrap token: tokenWaived holds and the request declares a JSON body.
+// A page of another site can send a form, or with fetch a body declared
+// text/plain, form-encoded or multipart or not declared at all, without asking
+// first; a JSON body needs a CORS preflight, which no setup route grants. gin
+// decodes the body as JSON whatever it declares, so the declaration is
+// checked here.
+func (h *SetupHandler) completionTokenWaived(request *http.Request) bool {
+	return h.tokenWaived(request) && jsonContentType(request)
+}
+
+// directLoopbackRequest reports whether request reached this process directly
+// from a loopback address, without a proxy in between that said so.
+func directLoopbackRequest(request *http.Request) bool {
 	host, _, err := net.SplitHostPort(request.RemoteAddr)
 	if err != nil {
 		return false
@@ -600,11 +630,67 @@ func (h *SetupHandler) tokenWaived(request *http.Request) bool {
 		return false
 	}
 	for _, header := range forwardingHeaders {
-		if request.Header.Get(header) != "" {
+		if len(request.Header.Values(header)) > 0 {
 			return false
 		}
 	}
 	return true
+}
+
+// loopbackHost reports whether a Host header names this machine: a loopback
+// address or localhost, with or without a port.
+func loopbackHost(hostport string) bool {
+	parsed, err := url.Parse("//" + hostport)
+	if err != nil || parsed.Host != hostport || parsed.User != nil || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return false
+	}
+	name := parsed.Hostname()
+	if strings.EqualFold(name, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(name)
+	return ip != nil && ip.IsLoopback()
+}
+
+// crossOriginBrowserRequest reports whether a browser may have sent request
+// for a page of another origin. It is false only when Sec-Fetch-Site is
+// absent, same-origin or none (a navigation the user started), and Origin is
+// absent or this request's own scheme and Host; a header sent twice counts
+// against the request. Unlike directoryBrowserRequest it lets a request
+// without Origin pass: a browser sends none with a same-origin GET or HEAD,
+// and curl sends none at all.
+func crossOriginBrowserRequest(request *http.Request) bool {
+	sites := request.Header.Values("Sec-Fetch-Site")
+	if len(sites) > 1 || len(sites) == 1 && sites[0] != "same-origin" && sites[0] != "none" {
+		return true
+	}
+	origins := request.Header.Values("Origin")
+	if len(origins) == 0 {
+		return false
+	}
+	raw := origins[0]
+	if len(origins) > 1 {
+		return true
+	}
+	origin, err := url.Parse(raw)
+	if err != nil || origin.Opaque != "" || origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.ForceQuery || origin.Fragment != "" || strings.Contains(raw, "#") {
+		return true
+	}
+	scheme := "http"
+	if request.TLS != nil {
+		scheme = "https"
+	}
+	return origin.Scheme != scheme || origin.Host == "" || !strings.EqualFold(origin.Host, request.Host)
+}
+
+// jsonContentType reports whether request declares a JSON body, once.
+func jsonContentType(request *http.Request) bool {
+	declared := request.Header.Values("Content-Type")
+	if len(declared) != 1 {
+		return false
+	}
+	mediaType, _, err := mime.ParseMediaType(declared[0])
+	return err == nil && mediaType == "application/json"
 }
 
 func (h *SetupHandler) validBootstrapToken(candidate string) bool {

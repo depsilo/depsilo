@@ -121,8 +121,12 @@ consequence.
   built-in Upstreams; once a `200` answer has `needs_setup` false and no
   `restart_pending`, they serve from the Upstreams chosen in setup.
   `token_required` is `false` for a request that setup would accept without
-  the bootstrap token (a direct loopback request while the token is
-  generated).
+  the bootstrap token: while the token is generated, a direct loopback
+  request without forwarding headers whose `Host` is a loopback address or
+  `localhost` and that no browser sent for a page of another origin. The
+  request that completes setup must also declare
+  `Content-Type: application/json`; the rules are listed under
+  [first-run setup](deployment.md#first-run-setup).
 - `reconnect_url` in the `POST /api/v1/setup/complete` response is the
   request's own scheme and `Host` with path `/` when the request carried
   `X-Forwarded-Proto` or its `Host` did not name the port Depsilo listens on,

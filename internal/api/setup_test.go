@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1531,7 +1532,54 @@ func TestSetupStatusReportsRestartPendingOnlyBetweenCompletionAndRestart(t *test
 	}
 }
 
-func setupRequestWithHeaders(handler *SetupHandler, remoteAddr string, headers map[string]string, body []byte) *httptest.ResponseRecorder {
+// setupWaiverRequest is a request to the setup routes as the listener
+// receives it: the peer address, the Host header and the other headers.
+type setupWaiverRequest struct {
+	peer    string
+	host    string
+	headers map[string]string
+	// lines are header lines added after headers as they are, so a header
+	// can be sent empty or twice.
+	lines [][2]string
+}
+
+// fromServer is a request from a process on the server to a listener on
+// 127.0.0.1:23333 with a JSON body, as curl sends it, plus the given header
+// names and values. An empty value removes the header.
+func fromServer(headers ...string) setupWaiverRequest {
+	request := setupWaiverRequest{
+		peer:    "127.0.0.1:4321",
+		host:    "127.0.0.1:23333",
+		headers: map[string]string{"Content-Type": "application/json"},
+	}
+	for index := 0; index+1 < len(headers); index += 2 {
+		request.headers[headers[index]] = headers[index+1]
+	}
+	return request
+}
+
+func (request setupWaiverRequest) withPeer(peer string) setupWaiverRequest {
+	request.peer = peer
+	return request
+}
+
+func (request setupWaiverRequest) withHost(host string) setupWaiverRequest {
+	request.host = host
+	return request
+}
+
+// withLines adds header lines given as name and value pairs.
+func (request setupWaiverRequest) withLines(lines ...string) setupWaiverRequest {
+	request.lines = nil
+	for index := 0; index+1 < len(lines); index += 2 {
+		request.lines = append(request.lines, [2]string{lines[index], lines[index+1]})
+	}
+	return request
+}
+
+// send asks the status route when body is nil, without a Content-Type as a
+// GET has none, and completes setup otherwise.
+func (request setupWaiverRequest) send(handler *SetupHandler, body []byte, token string) *httptest.ResponseRecorder {
 	router := gin.New()
 	router.POST("/setup/complete", handler.Complete)
 	router.GET("/setup/status", handler.Status)
@@ -1540,69 +1588,170 @@ func setupRequestWithHeaders(handler *SetupHandler, remoteAddr string, headers m
 		method, target = http.MethodGet, "/setup/status"
 	}
 	req := httptest.NewRequest(method, target, bytes.NewReader(body))
-	req.RemoteAddr = remoteAddr
-	req.Header.Set("Content-Type", "application/json")
-	for key, value := range headers {
-		req.Header.Set(key, value)
+	req.RemoteAddr = request.peer
+	req.Host = request.host
+	for name, value := range request.headers {
+		if value != "" && (body != nil || name != "Content-Type") {
+			req.Header.Set(name, value)
+		}
+	}
+	for _, line := range request.lines {
+		if body != nil || line[0] != "Content-Type" {
+			req.Header.Add(line[0], line[1])
+		}
+	}
+	if token != "" {
+		req.Header.Set(BootstrapTokenHeader, token)
 	}
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, req)
 	return recorder
 }
 
-func TestSetupWaivesAGeneratedTokenForADirectLoopbackRequest(t *testing.T) {
-	for _, peer := range []string{"127.0.0.1:4321", "[::1]:4321"} {
-		t.Run(peer, func(t *testing.T) {
+// Setup needs no generated token for a request from the server itself:
+// scripted setup with curl or BusyBox wget there, and the setup page opened
+// at a loopback address or localhost, directly or through an SSH tunnel.
+func TestSetupWaivesAGeneratedTokenForARequestFromTheServerItself(t *testing.T) {
+	samePage := func(origin string) []string {
+		return []string{"Origin", origin, "Sec-Fetch-Site", "same-origin", "Sec-Fetch-Mode", "cors"}
+	}
+	for _, test := range []struct {
+		name    string
+		request setupWaiverRequest
+	}{
+		{"curl on 127.0.0.1", fromServer("User-Agent", "curl/8.7.1")},
+		{"curl on ::1", fromServer().withPeer("[::1]:4321").withHost("[::1]:23333")},
+		{"curl naming localhost", fromServer().withHost("localhost:23333")},
+		{"localhost in capitals", fromServer().withHost("LocalHost:23333")},
+		{"another loopback address", fromServer().withPeer("127.0.0.2:4321").withHost("127.0.0.2:23333")},
+		{"Host without a port", fromServer().withHost("127.0.0.1")},
+		{"BusyBox wget inside the container", fromServer("User-Agent", "Wget")},
+		{"JSON with a charset", fromServer("Content-Type", "application/json; charset=utf-8")},
+		{"setup page at 127.0.0.1", fromServer(samePage("http://127.0.0.1:23333")...)},
+		{"setup page at localhost", fromServer(samePage("http://localhost:23333")...).withHost("localhost:23333")},
+		{"setup page at ::1", fromServer(samePage("http://[::1]:23333")...).withPeer("[::1]:4321").withHost("[::1]:23333")},
+		// ssh -L 18080:127.0.0.1:23333: the browser on another machine
+		// names its own end of the tunnel, and sshd connects from loopback.
+		{"setup page through an SSH tunnel", fromServer(samePage("http://localhost:18080")...).withHost("localhost:18080")},
+		{"a navigation the user started", fromServer("Sec-Fetch-Site", "none")},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			handler, cfg, root, restarts := newSetupTestHandler(t)
 			cfg.BootstrapTokenGenerated = true
-			status := setupRequestWithHeaders(handler, peer, nil, nil)
+
+			status := test.request.send(handler, nil, "")
 			if !strings.Contains(status.Body.String(), `"token_required":false`) {
 				t.Fatalf("status = %s, want token_required false", status.Body.String())
 			}
-			recorder := setupRequestWithHeaders(handler, peer, nil, validSetupRequest(t, root))
-			if recorder.Code != http.StatusOK {
-				t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
-			}
-			if *restarts != 1 {
-				t.Fatalf("restart count = %d, want 1", *restarts)
+			recorder := test.request.send(handler, validSetupRequest(t, root), "")
+			if recorder.Code != http.StatusOK || *restarts != 1 || handler.NeedsSetup() {
+				t.Fatalf("status = %d, restarts = %d, body = %s", recorder.Code, *restarts, recorder.Body.String())
 			}
 		})
 	}
 }
 
-// The token is waived only when it was generated and the request reaches the
-// listener directly from loopback. A token the operator chose through
-// DEPSILO_BOOTSTRAP_TOKEN stays required even from the server itself.
-func TestSetupRequiresAGeneratedTokenFromAnyOtherRequest(t *testing.T) {
-	for name, test := range map[string]struct {
-		peer    string
-		headers map[string]string
+// Every other request needs the token, and is refused without it exactly as
+// a wrong token is: 403 BOOTSTRAP_TOKEN_REQUIRED, with setup still pending.
+// The status route says so too, except where only the body tells: a request
+// without one, such as the status request, cannot declare it.
+func TestSetupRequiresTheTokenFromAnyOtherRequest(t *testing.T) {
+	crossSite := func(contentType string) []string {
+		return []string{"Origin", "http://evil.example", "Sec-Fetch-Site", "cross-site", "Content-Type", contentType}
+	}
+	for _, test := range []struct {
+		name    string
+		request setupWaiverRequest
 		preset  bool
+		// statusWaived marks a request whose status answer is
+		// token_required false: only its body breaks the waiver.
+		statusWaived bool
 	}{
-		"preset token on loopback":        {peer: "127.0.0.1:4321", preset: true},
-		"remote peer":                     {peer: "203.0.113.10:4321"},
-		"container gateway":               {peer: "172.17.0.1:4321"},
-		"loopback behind X-Forwarded-For": {peer: "127.0.0.1:4321", headers: map[string]string{"X-Forwarded-For": "203.0.113.10"}},
-		"loopback behind Forwarded":       {peer: "127.0.0.1:4321", headers: map[string]string{"Forwarded": "for=203.0.113.10"}},
-		"loopback behind X-Real-IP":       {peer: "127.0.0.1:4321", headers: map[string]string{"X-Real-IP": "203.0.113.10"}},
-		"loopback behind Via":             {peer: "127.0.0.1:4321", headers: map[string]string{"Via": "1.1 proxy"}},
+		{name: "token set through DEPSILO_BOOTSTRAP_TOKEN", request: fromServer(), preset: true},
+
+		// Not a direct loopback peer.
+		{name: "another machine", request: fromServer().withPeer("203.0.113.10:4321")},
+		{name: "a container's published port", request: fromServer().withPeer("172.17.0.1:4321")},
+		{name: "behind X-Forwarded-For", request: fromServer("X-Forwarded-For", "203.0.113.10")},
+		{name: "behind Forwarded", request: fromServer("Forwarded", "for=203.0.113.10")},
+		{name: "behind X-Forwarded-Host", request: fromServer("X-Forwarded-Host", "depsilo.example.com")},
+		{name: "behind X-Forwarded-Proto", request: fromServer("X-Forwarded-Proto", "https")},
+		{name: "behind X-Real-IP", request: fromServer("X-Real-IP", "203.0.113.10")},
+		{name: "behind Via", request: fromServer("Via", "1.1 proxy")},
+		{name: "an empty forwarding header", request: fromServer().withLines("X-Forwarded-For", "")},
+
+		// A Host that is no loopback address or localhost: DNS rebinding
+		// sends the attacker's name, which resolves to 127.0.0.1, and the
+		// browser deems the page and the listener the same origin.
+		{name: "DNS rebinding", request: fromServer("Origin", "http://evil.example:23333", "Sec-Fetch-Site", "same-origin").withHost("evil.example:23333")},
+		{name: "a rebound name without browser headers", request: fromServer().withHost("evil.example:23333")},
+		{name: "the server's network name", request: fromServer().withHost("depsilo.internal:23333")},
+		{name: "a non-loopback address", request: fromServer().withHost("192.0.2.10:23333")},
+		{name: "localhost with a trailing dot", request: fromServer().withHost("localhost.:23333")},
+		{name: "a name under localhost", request: fromServer().withHost("evil.localhost:23333")},
+		{name: "no Host", request: fromServer().withHost("")},
+
+		// A page of another site, through the browser on the server.
+		{name: "cross-site fetch with text/plain", request: fromServer(crossSite("text/plain;charset=UTF-8")...)},
+		{name: "cross-site HTML form", request: fromServer(crossSite("application/x-www-form-urlencoded")...)},
+		{name: "cross-site HTML form as text/plain", request: fromServer(crossSite("text/plain")...)},
+		{name: "cross-site multipart form", request: fromServer(crossSite("multipart/form-data; boundary=x")...)},
+		{name: "cross-site JSON", request: fromServer(crossSite("application/json")...)},
+
+		// Sec-Fetch-Site alone.
+		{name: "Sec-Fetch-Site cross-site", request: fromServer("Sec-Fetch-Site", "cross-site")},
+		{name: "Sec-Fetch-Site same-site from another local port", request: fromServer("Sec-Fetch-Site", "same-site")},
+		{name: "an empty Sec-Fetch-Site", request: fromServer().withLines("Sec-Fetch-Site", "")},
+		{name: "Sec-Fetch-Site sent twice", request: fromServer().withLines("Sec-Fetch-Site", "same-origin", "Sec-Fetch-Site", "cross-site")},
+
+		// Origin alone.
+		{name: "Origin of another site", request: fromServer("Origin", "http://evil.example")},
+		{name: "Origin of another local port", request: fromServer("Origin", "http://127.0.0.1:3000")},
+		{name: "Origin localhost for Host 127.0.0.1", request: fromServer("Origin", "http://localhost:23333")},
+		{name: "Origin with https for plain HTTP", request: fromServer("Origin", "https://127.0.0.1:23333")},
+		{name: "opaque Origin", request: fromServer("Origin", "null")},
+		{name: "Origin with a path", request: fromServer("Origin", "http://127.0.0.1:23333/")},
+		{name: "an empty Origin", request: fromServer().withLines("Origin", "")},
+		{name: "Origin sent twice", request: fromServer().withLines("Origin", "http://127.0.0.1:23333", "Origin", "http://evil.example")},
+
+		// The body alone: what a form or a simple request declares.
+		{name: "form-encoded body", request: fromServer("Content-Type", "application/x-www-form-urlencoded"), statusWaived: true},
+		{name: "text/plain body", request: fromServer("Content-Type", "text/plain"), statusWaived: true},
+		{name: "another JSON media type", request: fromServer("Content-Type", "text/json"), statusWaived: true},
+		{name: "no Content-Type", request: fromServer("Content-Type", ""), statusWaived: true},
+		{name: "Content-Type sent twice", request: fromServer().withLines("Content-Type", "text/plain"), statusWaived: true},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			handler, cfg, root, restarts := newSetupTestHandler(t)
 			cfg.BootstrapTokenGenerated = !test.preset
-			status := setupRequestWithHeaders(handler, test.peer, test.headers, nil)
-			if !strings.Contains(status.Body.String(), `"token_required":true`) {
-				t.Fatalf("status = %s, want token_required true", status.Body.String())
+
+			status := test.request.send(handler, nil, "")
+			want := `"token_required":` + strconv.FormatBool(!test.statusWaived)
+			if status.Code != http.StatusOK || !strings.Contains(status.Body.String(), want) {
+				t.Fatalf("status = %d %s, want %s", status.Code, status.Body.String(), want)
 			}
 			if strings.Contains(status.Body.String(), cfg.BootstrapToken) || strings.Contains(status.Body.String(), cfg.ConfigPath) {
 				t.Fatalf("status leaked setup secrets: %s", status.Body.String())
 			}
-			recorder := setupRequestWithHeaders(handler, test.peer, test.headers, validSetupRequest(t, root))
-			if recorder.Code != http.StatusForbidden {
-				t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+
+			recorder := test.request.send(handler, validSetupRequest(t, root), "")
+			var refusal struct {
+				Code string `json:"code"`
 			}
-			if *restarts != 0 {
-				t.Fatalf("restart count = %d, want 0", *restarts)
+			_ = json.Unmarshal(recorder.Body.Bytes(), &refusal)
+			if recorder.Code != http.StatusForbidden || refusal.Code != "BOOTSTRAP_TOKEN_REQUIRED" {
+				t.Fatalf("status = %d, body = %s, want 403 BOOTSTRAP_TOKEN_REQUIRED", recorder.Code, recorder.Body.String())
+			}
+			if *restarts != 0 || !handler.NeedsSetup() || fileExists(t, cfg.ConfigPath) {
+				t.Fatalf("a refused request changed setup: restarts = %d, needs setup = %v", *restarts, handler.NeedsSetup())
+			}
+
+			// The token is what the request lacks; with it, it completes.
+			recorder = test.request.send(handler, validSetupRequest(t, root), cfg.BootstrapToken)
+			if recorder.Code != http.StatusOK || *restarts != 1 {
+				t.Fatalf("with the token: status = %d, restarts = %d, body = %s", recorder.Code, *restarts, recorder.Body.String())
 			}
 		})
 	}
