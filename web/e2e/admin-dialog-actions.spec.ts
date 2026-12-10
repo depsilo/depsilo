@@ -1,11 +1,10 @@
 import { test, expect, mockAdminApi, setUiPreferences } from './fixtures/admin-api'
 
-test('dialog traps focus, names its 40px close action with a tooltip, and restores its trigger', async ({ page }) => {
+test('dialog names its 40px close action and shows its tooltip on hover', async ({ page }) => {
   await page.goto('/admin/users')
-  const trigger = page.getByRole('button', { name: /添加用户/ })
-  await trigger.click()
+  await page.getByRole('button', { name: /添加用户/ }).click()
 
-  const dialog = page.getByRole('dialog')
+  const dialog = page.getByRole('dialog', { name: '添加用户' })
   await expect(dialog).toBeVisible()
   const closeButton = dialog.locator('[data-icon-button]:visible')
   await expect(closeButton).toHaveCount(1)
@@ -14,23 +13,58 @@ test('dialog traps focus, names its 40px close action with a tooltip, and restor
   await expect.poll(async () => (await closeButton.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(40)
   await expect.poll(async () => (await closeButton.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(40)
 
-  // Opening a dialog schedules its initial focus. Begin reverse tabbing only
-  // once the first field owns focus, rather than racing that handoff.
+  // Hover from a clean state: initial focus is on the first field, so the
+  // tooltip has never opened. When a tooltip closes after the pointer has
+  // entered its trigger, Base UI ignores hover until the pointer enters again,
+  // and a tooltip that keyboard focus opened closes some time after focus
+  // moves on. Hovering after keyboard focus has visited the button would race
+  // that close.
   await expect(dialog.getByRole('textbox', { name: '用户名', exact: true })).toBeFocused()
+  const tooltip = page.getByRole('tooltip', { name: '关闭', exact: true })
+  await expect(tooltip).toHaveCount(0)
+  await closeButton.hover()
+  await expect(tooltip).toBeVisible()
+  await expect(tooltip).toHaveText('关闭')
+})
+
+test('dialog traps focus in both directions and restores its trigger', async ({ page }) => {
+  await page.goto('/admin/users')
+  const trigger = page.getByRole('button', { name: /添加用户/ })
+  await trigger.click()
+
+  const dialog = page.getByRole('dialog', { name: '添加用户' })
+  await expect(dialog).toBeVisible()
+  const closeButton = dialog.getByRole('button', { name: '关闭', exact: true })
+  // Every control of the dialog in tab order; the close action comes last.
+  const tabOrder = [
+    dialog.getByRole('textbox', { name: '用户名', exact: true }),
+    dialog.getByLabel(/^密码$/),
+    dialog.getByRole('combobox', { name: '角色' }),
+    dialog.getByRole('button', { name: '取消', exact: true }),
+    dialog.getByRole('button', { name: '保存', exact: true }),
+    closeButton,
+  ]
+
+  // Opening a dialog schedules its initial focus. Begin tabbing only once the
+  // first field owns focus, rather than racing that handoff.
+  await expect(tabOrder[0]).toBeFocused()
   await page.keyboard.press('Shift+Tab')
   await expect(closeButton).toBeFocused()
-  const tooltip = page.getByRole('tooltip', { name: '关闭', exact: true })
-  await expect(tooltip).toContainText(/关闭/)
+  // Keyboard focus shows the close action's label as well.
+  await expect(page.getByRole('tooltip', { name: '关闭', exact: true })).toBeVisible()
 
-  for (let index = 0; index < 12; index += 1) {
+  // Tab once per control: the first press wraps to the first field and the
+  // last returns to the close action. Base UI's focus guards redirect the wrap
+  // in an animation frame, so each press waits until focus has landed; a press
+  // that reaches a guard before its redirect lets a busy browser stop the cycle
+  // on another control.
+  for (const control of tabOrder) {
     await page.keyboard.press('Tab')
+    await expect(control).toBeFocused()
   }
-  await expect.poll(() => dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true)
-
-  await closeButton.hover()
-  await expect(tooltip).toContainText(/关闭/)
 
   await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
   await expect(trigger).toBeFocused()
 })
 
