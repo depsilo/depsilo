@@ -463,8 +463,6 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   user, and pass the token with `docker exec -e DEPSILO_TOKEN`. A copy made with
   `docker cp` keeps the export's `0600` mode under another owner, and the import
   cannot open it.
-- `depsilo distribution prepare --help` and `depsilo distribution --help` show
-  `--python` and `--image` as alternatives; one of them is required.
 
 ### Security
 - The embedded web interface uses react-router 8.5.3 and i18next 26.7.2,
