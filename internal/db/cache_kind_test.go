@@ -29,6 +29,14 @@ func TestClassifyCacheKindAcrossEcosystems(t *testing.T) {
 		{"conda", "conda/linux-64/repodata.json", CacheKindMetadata},
 		{"helm", "helm/index.yaml", CacheKindMetadata},
 		{"alpine", "alpine/v3.20/main/x86_64/APKINDEX.tar.gz", CacheKindMetadata},
+		// Mutable files the kind once mistook for artifacts.
+		{"maven", "maven/org/x/maven-metadata.xml.sha1", CacheKindMetadata},
+		{"maven", "maven/.meta/prefixes.txt", CacheKindMetadata},
+		{"apt", "apt/debian/debian/dists/bookworm/main/i18n/Translation-en.bz2", CacheKindMetadata},
+		{"apt", "apt/debian/debian/dists/bookworm/main/Contents-amd64.gz", CacheKindMetadata},
+		{"alpine", "alpine/v3.20/releases/x86_64/latest-releases.yaml", CacheKindMetadata},
+		{"go", "go/example.com/mod/@v/master.info", CacheKindMetadata},
+		{"apt", "apt/debian/debian/pool/main/c/curl/curl_8.5.0-2_amd64.deb", CacheKindArtifact},
 	}
 	for _, tt := range tests {
 		if got := ClassifyCacheKind(tt.ecosystem, tt.key); got != tt.want {

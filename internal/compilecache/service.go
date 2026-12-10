@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"hash"
 	"io"
 	"sort"
 	"strings"
@@ -21,6 +20,7 @@ import (
 
 	"depsilo/internal/cache"
 	"depsilo/internal/db"
+	"depsilo/internal/digest"
 )
 
 var (
@@ -31,14 +31,12 @@ var (
 	ErrInsufficientStorage = errors.New("compile-cache capacity cannot be reclaimed")
 	ErrUploadBusy          = errors.New("compile-cache upload queue is full")
 	ErrDownloadBusy        = errors.New("compile-cache download concurrency is full")
-	ErrChecksumMismatch    = errors.New("compile-cache artifact checksum mismatch")
 )
 
 const (
 	compilerArtifactContentType = "application/octet-stream"
 	stagingCleanupGrace         = 5 * time.Minute
 	maximumUploadTimeout        = 24 * time.Hour
-	checksumHoldbackBytes       = 32 << 10
 )
 
 // Limits bounds logical capacity, transfers and per-namespace usage.
@@ -70,92 +68,6 @@ type boundedEntryBody struct {
 	closeOnce sync.Once
 	closeErr  error
 }
-
-// checksumVerifyingBody withholds the final chunk until the complete object
-// matches its committed SHA-256. A corrupt response is therefore shorter than
-// Content-Length and cannot be accepted as a successful cache hit by a client.
-type checksumVerifyingBody struct {
-	body       io.ReadCloser
-	hasher     hash.Hash
-	expected   string
-	pending    []byte
-	readBuffer []byte
-	reachedEOF bool
-	verified   bool
-	terminal   error
-	onMismatch func()
-	once       sync.Once
-}
-
-func newChecksumVerifyingBody(body io.ReadCloser, expected string, onMismatch func()) *checksumVerifyingBody {
-	return &checksumVerifyingBody{
-		body: body, hasher: sha256.New(), expected: expected,
-		readBuffer: make([]byte, checksumHoldbackBytes), onMismatch: onMismatch,
-	}
-}
-
-func (body *checksumVerifyingBody) Read(buffer []byte) (int, error) {
-	if len(buffer) == 0 {
-		return 0, nil
-	}
-	if body.terminal != nil {
-		return 0, body.terminal
-	}
-	for {
-		if body.reachedEOF {
-			if !body.verified {
-				body.verified = true
-				if hex.EncodeToString(body.hasher.Sum(nil)) != body.expected {
-					body.pending = nil
-					body.terminal = ErrChecksumMismatch
-					if body.onMismatch != nil {
-						body.once.Do(body.onMismatch)
-					}
-					return 0, body.terminal
-				}
-			}
-			if len(body.pending) == 0 {
-				body.terminal = io.EOF
-				return 0, io.EOF
-			}
-			n := copy(buffer, body.pending)
-			body.pending = body.pending[n:]
-			return n, nil
-		}
-
-		if len(body.pending) > checksumHoldbackBytes {
-			available := len(body.pending) - checksumHoldbackBytes
-			if available > len(buffer) {
-				available = len(buffer)
-			}
-			copy(buffer, body.pending[:available])
-			body.pending = body.pending[available:]
-			return available, nil
-		}
-
-		n, err := body.body.Read(body.readBuffer)
-		if n > 0 {
-			_, _ = body.hasher.Write(body.readBuffer[:n])
-			body.pending = append(body.pending, body.readBuffer[:n]...)
-		}
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				body.reachedEOF = true
-				continue
-			}
-			body.pending = nil
-			body.terminal = err
-			return 0, err
-		}
-		if n == 0 {
-			body.pending = nil
-			body.terminal = io.ErrNoProgress
-			return 0, body.terminal
-		}
-	}
-}
-
-func (body *checksumVerifyingBody) Close() error { return body.body.Close() }
 
 func (body *boundedEntryBody) releaseSlot() {
 	body.once.Do(body.release)
@@ -536,7 +448,7 @@ func (s *Service) Open(ctx context.Context, id ArtifactID) (Entry, error) {
 	}
 	s.queueTouch(id)
 	downloadActive = false
-	verified := newChecksumVerifyingBody(body, metadata.Checksum, func() {
+	verified := digest.NewVerifyingReader(body, metadata.Checksum, digest.DefaultHoldback, func() {
 		s.invalidateStreamedEntry(id, metadata)
 	})
 	return Entry{Body: &boundedEntryBody{body: verified, release: releaseDownload}, Size: size}, nil

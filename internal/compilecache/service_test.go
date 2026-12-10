@@ -14,6 +14,7 @@ import (
 
 	"depsilo/internal/cache"
 	"depsilo/internal/db"
+	"depsilo/internal/digest"
 )
 
 const (
@@ -805,7 +806,7 @@ func TestServiceRejectsAndInvalidatesChecksumCorruptObject(t *testing.T) {
 	}
 	body, readErr := io.ReadAll(entry.Body)
 	closeErr := entry.Body.Close()
-	if !errors.Is(readErr, ErrChecksumMismatch) || closeErr != nil {
+	if !errors.Is(readErr, digest.ErrChecksumMismatch) || closeErr != nil {
 		t.Fatalf("corrupt read = body %q, read %v, close %v", body, readErr, closeErr)
 	}
 	if len(body) != 0 {
