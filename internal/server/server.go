@@ -774,9 +774,8 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		return nil, err
 	}
 
-	if len(cfg.Docker.Registries) > 0 && cfg.Offline.Enabled {
-		registerOfflineRoutes(r.Group("/v2"))
-	} else if len(cfg.Docker.Registries) > 0 {
+	// In isolated mode registerActiveAdapters has already answered /v2.
+	if len(cfg.Docker.Registries) > 0 && !cfg.Offline.Enabled {
 		dockerHandler := dockeradapter.New(cacheMgr, cfg.Cache, database, cfg.Docker, egressPolicy, dockerRegistryDialer)
 		if quarantinePolicy.Threshold("docker") > 0 {
 			dockerHandler.SetProvenanceRequired(true)

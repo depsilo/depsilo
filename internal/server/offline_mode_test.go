@@ -82,6 +82,23 @@ func seedActiveSet(t *testing.T, databasePath string, cfg config.DistributionCon
 	return buf.Bytes(), wheel, set.ID
 }
 
+// addProject records a project so that its /p/<slug>/ routes resolve.
+func addProject(t *testing.T, databasePath, slug string) {
+	t.Helper()
+	database, err := db.Open("sqlite", databasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := database.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqlDB.Close()
+	if err := database.Create(&db.Project{Name: slug, Slug: slug, TokenHash: "unused-" + slug}).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestOfflineModeServesActiveSetsWithoutContactingAnyUpstream(t *testing.T) {
 	for name, upstreams := range map[string]bool{"with Upstreams configured": true, "without any Upstream": false} {
 		t.Run(name, func(t *testing.T) { checkOfflineMode(t, upstreams) })
@@ -106,6 +123,7 @@ func checkOfflineMode(t *testing.T, withUpstreams bool) {
 	retained := config.DistributionConfig{Enabled: true, MaxSizeBytes: 1 << 22, MaxObjectBytes: 1 << 20,
 		Storage: config.StorageConfig{Type: "local", Path: filepath.Join(dir, "retained")}}
 	wheelData, wheel, setID := seedActiveSet(t, databasePath, retained)
+	addProject(t, databasePath, "app")
 
 	upstreams := ""
 	if withUpstreams {
@@ -213,11 +231,20 @@ token_ttl = "1h"
 	if missing := get("/pypi/simple/requests/"); missing.Code != http.StatusNotFound {
 		t.Fatalf("uncovered project: %d %s", missing.Code, missing.Body.String())
 	}
-	if withUpstreams {
-		for _, path := range []string{"/npm/express", "/npm/express/-/express-4.0.0.tgz"} {
-			if other := get(path); other.Code != http.StatusServiceUnavailable || !strings.Contains(other.Body.String(), "OFFLINE_NO_UPSTREAM") {
-				t.Fatalf("%s in isolated mode: %d %s", path, other.Code, other.Body.String())
-			}
+	if page := get("/p/app/pypi/simple/localpkg/"); page.Code != http.StatusOK || !strings.Contains(page.Body.String(), wheel.Filename) {
+		t.Fatalf("project-scoped active project page: %d %s", page.Code, page.Body.String())
+	}
+	// Every other package route says why it cannot serve, whether or not its
+	// ecosystem has Upstreams: npm has them in one variant, and nothing else
+	// has any. Docker's registry and Hugging Face are not configured either.
+	for _, path := range []string{
+		"/npm/express", "/npm/express/-/express-4.0.0.tgz",
+		"/crates/config.json", "/huggingface/api/models/bert-base-uncased",
+		"/v2/", "/v2/library/alpine/manifests/latest",
+		"/p/app/npm/express", "/p/app/huggingface/api/models/bert-base-uncased",
+	} {
+		if other := get(path); other.Code != http.StatusServiceUnavailable || !strings.Contains(other.Body.String(), "OFFLINE_NO_UPSTREAM") {
+			t.Fatalf("%s in isolated mode: %d %s", path, other.Code, other.Body.String())
 		}
 	}
 	// Give every background task several of its configured intervals.

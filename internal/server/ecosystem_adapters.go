@@ -173,32 +173,18 @@ type adapterProvenanceWiring struct {
 
 	// pypiLocal serves activated dependency sets ahead of the PyPI Upstreams.
 	pypiLocal pypi.LocalSets
-	// offline answers every ecosystem but PyPI with OFFLINE_NO_UPSTREAM and
-	// keeps PyPI to the active sets.
+	// offline mounts the isolated-mode routes instead of the adapters: PyPI
+	// answers from the active sets alone, and every other package route
+	// answers OFFLINE_NO_UPSTREAM.
 	offline bool
 }
 
 func registerActiveAdapters(root *gin.Engine, project *gin.RouterGroup, definitions []ecosystemDef, pools map[string]*upstream.Pool, cacheMgr *cache.Manager, cacheConfig config.CacheConfig, database *gorm.DB, wiring adapterProvenanceWiring) error {
 	if wiring.offline {
-		pypiActive := false
-		for _, definition := range definitions {
-			pypiActive = pypiActive || definition.name == "pypi"
-		}
-		// An isolated instance needs no PyPI Upstream to serve its active
-		// sets. Its handler never reaches a selector in isolated mode.
-		if !pypiActive {
-			handler := pypi.New(cacheMgr, noUpstreamSelector{}, cacheConfig, database)
-			handler.SetLocalSets(wiring.pypiLocal, true)
-			handler.Register(root.Group("/pypi"))
-			handler.Register(project.Group("/pypi"))
-		}
+		registerIsolatedRoutes(root, project, cacheMgr, cacheConfig, database, wiring.pypiLocal)
+		return nil
 	}
 	for _, definition := range definitions {
-		if wiring.offline && definition.name != "pypi" {
-			registerOfflineRoutes(root.Group(definition.route))
-			registerOfflineRoutes(project.Group(definition.route))
-			continue
-		}
 		pool := pools[definition.name]
 		if pool == nil {
 			return fmt.Errorf("active ecosystem %s has no pool", definition.name)
@@ -224,14 +210,14 @@ func registerActiveAdapters(root *gin.Engine, project *gin.RouterGroup, definiti
 			}
 			setter.SetBlocklistCovered(true)
 		}
-		if definition.name == "pypi" && (wiring.pypiLocal != nil || wiring.offline) {
+		if definition.name == "pypi" && wiring.pypiLocal != nil {
 			setter, ok := handler.(interface {
 				SetLocalSets(pypi.LocalSets, bool)
 			})
 			if !ok {
 				return fmt.Errorf("pypi adapter does not support dependency-set serving")
 			}
-			setter.SetLocalSets(wiring.pypiLocal, wiring.offline)
+			setter.SetLocalSets(wiring.pypiLocal, false)
 		}
 		if definition.name == "nuget" && wiring.nugetRequired {
 			setter, ok := handler.(interface {
@@ -311,6 +297,30 @@ func registerActiveAdapters(root *gin.Engine, project *gin.RouterGroup, definiti
 	return nil
 }
 
+// registerIsolatedRoutes mounts the package routes of an isolated instance.
+// PyPI answers from the active dependency sets, so it needs no Upstream and
+// never reaches a selector. Every other route of the catalog, Docker's /v2
+// included, answers OFFLINE_NO_UPSTREAM whether or not its ecosystem has
+// Upstreams, so a client learns why instead of getting the plain 404 of an
+// unknown route.
+func registerIsolatedRoutes(root *gin.Engine, project *gin.RouterGroup, cacheMgr *cache.Manager, cacheConfig config.CacheConfig, database *gorm.DB, local pypi.LocalSets) {
+	for _, definition := range ecosystem.All() {
+		switch {
+		case definition.Name == "pypi":
+			handler := pypi.New(cacheMgr, noUpstreamSelector{}, cacheConfig, database)
+			handler.SetLocalSets(local, true)
+			handler.Register(root.Group(definition.Route))
+			handler.Register(project.Group(definition.Route))
+		case definition.StandardUpstreams:
+			registerOfflineRoutes(root.Group(definition.Route))
+			registerOfflineRoutes(project.Group(definition.Route))
+		default:
+			// The Docker registry has no project-scoped route.
+			registerOfflineRoutes(root.Group(definition.Route))
+		}
+	}
+}
+
 // registerOfflineRoutes answers a package route an isolated instance cannot
 // serve, before it could fall through to the SPA or dial an Upstream.
 func registerOfflineRoutes(group *gin.RouterGroup) {
@@ -322,8 +332,8 @@ func registerOfflineRoutes(group *gin.RouterGroup) {
 	})
 }
 
-// noUpstreamSelector backs the isolated-mode PyPI route when no PyPI Upstream
-// is configured.
+// noUpstreamSelector backs the isolated-mode PyPI route, which serves the
+// active sets alone whether or not a PyPI Upstream is configured.
 type noUpstreamSelector struct{}
 
 func (noUpstreamSelector) Select(context.Context) (*upstream.Upstream, error) {

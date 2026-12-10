@@ -285,8 +285,9 @@ requires `[distribution] enabled = true` and cannot be combined with
 
 - `/pypi/simple/` lists only the projects of the active sets; any other PyPI
   project or file answers `404`.
-- Every other package route, extra index and the Docker registry answer
-  `503 OFFLINE_NO_UPSTREAM`.
+- Every other package route answers `503 OFFLINE_NO_UPSTREAM`, at the root
+  and under `/p/<slug>/`, whether or not its ecosystem has Upstreams. So do
+  the extra indexes and the Docker registry (`/v2/`), configured or not.
 - Upstream health checks, the blocklist and advisory sync, and proactive
   metadata updates do not start. Policy checks use the data last synced before
   the instance was isolated.
