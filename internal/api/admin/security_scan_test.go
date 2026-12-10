@@ -48,7 +48,7 @@ func TestTriggerScanAtomicallyReservesServerOwnedJob(t *testing.T) {
 		<-releaseOSV
 	}))
 	t.Cleanup(osvServer.Close)
-	fetcher := security.NewFetcher(osvServer.URL, "")
+	fetcher := security.NewFetcher(osvServer.URL, osvServer.Client())
 	defer fetcher.Close()
 	scanner := security.NewScanner(database, fetcher, nil)
 	serverContext, cancelServer := context.WithCancel(context.Background())

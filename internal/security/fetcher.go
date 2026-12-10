@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"sync"
 	"time"
 
@@ -32,16 +31,21 @@ type Fetcher struct {
 	close   sync.Once
 }
 
-// NewFetcher creates a new OSV.dev API client.
-func NewFetcher(baseURL, proxy string) *Fetcher {
-	transport := &http.Transport{}
-	if proxy != "" {
-		if proxyURL, err := url.Parse(proxy); err == nil {
-			transport.Proxy = http.ProxyURL(proxyURL)
-		}
+// fetchTimeout bounds one OSV API request.
+const fetchTimeout = 30 * time.Second
+
+// NewFetcher creates a new OSV.dev API client. client carries the transport
+// (the composition root builds it with upstream.NewOriginClient, so the proxy
+// precedence and the egress guard apply); a copy of it gets the per-request
+// timeout.
+func NewFetcher(baseURL string, client *http.Client) *Fetcher {
+	bounded := &http.Client{}
+	if client != nil {
+		*bounded = *client
 	}
+	bounded.Timeout = fetchTimeout
 	return &Fetcher{
-		client:  &http.Client{Timeout: 30 * time.Second, Transport: transport},
+		client:  bounded,
 		baseURL: baseURL,
 		limiter: time.NewTicker(time.Second),
 		closed:  make(chan struct{}),

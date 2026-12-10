@@ -99,3 +99,23 @@ func TestFetcherCloseReleasesIdleConnections(t *testing.T) {
 		t.Fatal("Fetcher.Close did not close idle HTTP connections")
 	}
 }
+
+// The composition root builds the transport (proxy precedence and the egress
+// guard); the fetcher only adds its per-request timeout, on a copy.
+func TestNewFetcherUsesTheInjectedClientWithItsOwnTimeout(t *testing.T) {
+	transport := &idleClosingTransport{}
+	injected := &http.Client{Transport: transport}
+	fetcher := NewFetcher("https://api.osv.dev", injected)
+	t.Cleanup(fetcher.Close)
+	if fetcher.client.Transport != transport || fetcher.client.Timeout != fetchTimeout || fetchTimeout != 30*time.Second {
+		t.Fatalf("fetcher client = %+v, want the injected transport with a 30s timeout", fetcher.client)
+	}
+	if injected.Timeout != 0 {
+		t.Fatalf("the injected client was changed: timeout %s", injected.Timeout)
+	}
+	bare := NewFetcher("https://api.osv.dev", nil)
+	t.Cleanup(bare.Close)
+	if bare.client.Timeout != fetchTimeout {
+		t.Fatal("a nil client did not get the default transport with the timeout")
+	}
+}

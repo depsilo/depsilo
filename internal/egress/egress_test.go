@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -340,5 +341,80 @@ func TestPolicyRejectsMalformedProxySettings(t *testing.T) {
 	}
 	if _, err := NewPolicy(" https://user:secret@proxy.corp.example:3128/ ", []string{"*.lan"}, nil); err != nil {
 		t.Fatalf("valid proxy settings rejected: %v", err)
+	}
+}
+
+func TestValidateProxyURLSuggestsTheSchemeItLacks(t *testing.T) {
+	for raw, hint := range map[string]string{
+		"127.0.0.1:7890": `did you mean "http://127.0.0.1:7890"?`,
+		"localhost:7890": `did you mean "http://localhost:7890"?`,
+		// Credentials are never echoed back.
+		"user:secret@proxy.lan:3128": "did you mean to write http:// in front of it?",
+	} {
+		err := ValidateProxyURL(raw)
+		if err == nil || !strings.Contains(err.Error(), hint) || strings.Contains(err.Error(), "secret") {
+			t.Errorf("ValidateProxyURL(%q) = %v, want the hint %q", raw, err, hint)
+		}
+	}
+	for _, raw := range []string{"socks5://127.0.0.1:7891", "http://127.0.0.1:7890/path"} {
+		if err := ValidateProxyURL(raw); err == nil || strings.Contains(err.Error(), "did you mean") {
+			t.Errorf("ValidateProxyURL(%q) = %v, want a refusal without a hint", raw, err)
+		}
+	}
+	if err := ValidateProxyURL("https://user:secret@proxy.corp.example:3128"); err != nil {
+		t.Fatalf("valid proxy refused: %v", err)
+	}
+}
+
+func TestSyncProxyForPrecedence(t *testing.T) {
+	environment := func(proxy string) func(*url.URL) (*url.URL, error) {
+		return func(*url.URL) (*url.URL, error) {
+			if proxy == "" {
+				return nil, nil
+			}
+			return url.Parse(proxy)
+		}
+	}
+	untouchedEnvironment := func(*url.URL) (*url.URL, error) {
+		t.Error("the environment was consulted although a Depsilo setting decides")
+		return nil, nil
+	}
+	withEgress, err := NewPolicy("http://egress.lan:3128", []string{"mirror.lan"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const origin = "https://osv-vulnerabilities.storage.googleapis.com"
+
+	// The client's own key wins over everything.
+	if proxy, source, warning := withEgress.SyncProxyFor(origin, " http://own.lan:8080 ", untouchedEnvironment); proxy != "http://own.lan:8080" || source != ProxySourceOwn || warning != nil {
+		t.Fatalf("own key = %q, %q, %v", proxy, source, warning)
+	}
+	// [egress] upstream_proxy comes next, and its no_proxy and loopback answers
+	// are final: they never fall through to the environment.
+	if proxy, source, _ := withEgress.SyncProxyFor(origin, "", untouchedEnvironment); proxy != "http://egress.lan:3128" || source != ProxySourceEgress {
+		t.Fatalf("egress proxy = %q, %q", proxy, source)
+	}
+	for _, direct := range []string{"https://mirror.lan/osv", "http://127.0.0.1:9000", "http://localhost:9000"} {
+		if proxy, source, _ := withEgress.SyncProxyFor(direct, "", untouchedEnvironment); proxy != "" || source != ProxySourceDirect {
+			t.Fatalf("%s = %q, %q, want direct", direct, proxy, source)
+		}
+	}
+	// Without either, the environment decides.
+	var none Policy
+	if proxy, source, warning := none.SyncProxyFor(origin, "", environment("http://env.lan:7890")); proxy != "http://env.lan:7890" || source != ProxySourceEnvironment || warning != nil {
+		t.Fatalf("environment proxy = %q, %q, %v", proxy, source, warning)
+	}
+	if proxy, source, warning := none.SyncProxyFor(origin, "", environment("")); proxy != "" || source != ProxySourceDirect || warning != nil {
+		t.Fatalf("no proxy anywhere = %q, %q, %v", proxy, source, warning)
+	}
+	// A value the clients cannot use goes direct with a warning that keeps
+	// the credentials out.
+	proxy, source, warning := none.SyncProxyFor(origin, "", environment("socks5://user:secret@socks.lan:1080"))
+	if proxy != "" || source != ProxySourceDirect || warning == nil || strings.Contains(warning.Error(), "secret") {
+		t.Fatalf("socks5 environment proxy = %q, %q, %v", proxy, source, warning)
+	}
+	failing := func(*url.URL) (*url.URL, error) { return nil, errors.New("invalid proxy address") }
+	if proxy, source, warning := none.SyncProxyFor(origin, "", failing); proxy != "" || source != ProxySourceDirect || warning == nil {
+		t.Fatalf("unreadable environment proxy = %q, %q, %v", proxy, source, warning)
 	}
 }

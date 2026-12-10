@@ -403,6 +403,9 @@ func decodeViper(v *viper.Viper) (*Config, error) {
 	if _, err := cfg.Egress.Policy(); err != nil {
 		return nil, err
 	}
+	if err := validateDataSyncSources(cfg); err != nil {
+		return nil, err
+	}
 	if err := validatePolicyConfig(cfg.Policy); err != nil {
 		return nil, err
 	}

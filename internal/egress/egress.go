@@ -305,7 +305,7 @@ func NewPolicy(upstreamProxy string, noProxy, privateRanges []string, options ..
 	}
 	upstreamProxy = strings.TrimSpace(upstreamProxy)
 	if upstreamProxy != "" {
-		if err := validateProxyURL(upstreamProxy); err != nil {
+		if err := ValidateProxyURL(upstreamProxy); err != nil {
 			return Policy{}, fmt.Errorf("egress.upstream_proxy: %w", err)
 		}
 		policy.upstreamProxy = upstreamProxy
@@ -388,16 +388,82 @@ func (p Policy) HasUpstreamProxy() bool { return p.upstreamProxy != "" }
 // setting.
 func (p Policy) AllowsFakeIP() bool { return !p.refuseFakeIP }
 
-func validateProxyURL(raw string) error {
+// ValidateProxyURL accepts an http:// or https:// proxy URL with a host and
+// without a path, query or fragment. A value written without a scheme, such
+// as 127.0.0.1:7890, is refused with the URL it probably means: Go reads it as
+// no URL at all, or as the scheme "localhost".
+func ValidateProxyURL(raw string) error {
 	parsed, err := url.Parse(raw)
 	if err != nil || !parsed.IsAbs() || parsed.Opaque != "" || parsed.Hostname() == "" ||
 		(parsed.Scheme != "http" && parsed.Scheme != "https") {
-		return errors.New("must be an http:// or https:// proxy URL with a host")
+		message := "must be an http:// or https:// proxy URL with a host"
+		switch {
+		case raw == "" || strings.Contains(raw, "://"):
+		case strings.Contains(raw, "@"):
+			// Never echo credentials back into a log.
+			message += " (did you mean to write http:// in front of it?)"
+		default:
+			message += fmt.Sprintf(" (did you mean %q?)", "http://"+raw)
+		}
+		return errors.New(message)
 	}
 	if parsed.RawQuery != "" || parsed.Fragment != "" || (parsed.Path != "" && parsed.Path != "/") {
 		return errors.New("must not contain a path, query, or fragment")
 	}
 	return nil
+}
+
+// ProxySource names where the proxy of a data-sync client came from.
+type ProxySource string
+
+const (
+	// ProxySourceOwn is the client's own key: supply_chain.blocklist.proxy
+	// or security.proxy.
+	ProxySourceOwn ProxySource = "own"
+	// ProxySourceEgress is [egress] upstream_proxy.
+	ProxySourceEgress ProxySource = "egress"
+	// ProxySourceEnvironment is HTTPS_PROXY or HTTP_PROXY.
+	ProxySourceEnvironment ProxySource = "environment"
+	// ProxySourceDirect means that no proxy carries the client.
+	ProxySourceDirect ProxySource = "direct"
+)
+
+// SyncProxyFor decides, once per origin, the proxy of a data-sync client: the
+// known-malicious blocklist sync or the OSV vulnerability scanner. The
+// client's own key wins. Otherwise [egress] upstream_proxy decides when it is
+// set, as it does for an upstream, and its answer is final: a no_proxy or
+// loopback origin stays direct and never falls through to the environment.
+// Otherwise env decides (http.ProxyFromEnvironment in production, which
+// honours NO_PROXY). Its answer is used only when it is an http or https
+// proxy URL; any other value goes direct with a warning, because an ambient
+// setting must never stop startup. The warning carries no proxy credentials.
+// own must already have passed ValidateProxyURL.
+func (p Policy) SyncProxyFor(origin, own string, env func(*url.URL) (*url.URL, error)) (string, ProxySource, error) {
+	if own = strings.TrimSpace(own); own != "" {
+		return own, ProxySourceOwn, nil
+	}
+	if p.upstreamProxy != "" {
+		if proxy := p.UpstreamProxyFor(origin); proxy != "" {
+			return proxy, ProxySourceEgress, nil
+		}
+		return "", ProxySourceDirect, nil
+	}
+	target, err := url.Parse(origin)
+	if env == nil || err != nil || target.Hostname() == "" {
+		return "", ProxySourceDirect, nil
+	}
+	proxyURL, err := env(target)
+	if err != nil {
+		return "", ProxySourceDirect, fmt.Errorf("the environment proxy for %s is ignored: %w", target.Hostname(), err)
+	}
+	if proxyURL == nil {
+		return "", ProxySourceDirect, nil
+	}
+	value := proxyURL.String()
+	if err := ValidateProxyURL(value); err != nil {
+		return "", ProxySourceDirect, fmt.Errorf("the environment proxy %s for %s is ignored: %w", proxyURL.Redacted(), target.Hostname(), err)
+	}
+	return value, ProxySourceEnvironment, nil
 }
 
 // noProxyRule follows the common NO_PROXY conventions for upstream hosts: a

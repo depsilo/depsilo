@@ -238,11 +238,20 @@ type SupplyChainConfig struct {
 // package blocklist (DIRECTION Task 2). Enabled defaults to true;
 // sync failures degrade rather than break the proxy.
 type BlocklistConfig struct {
-	Enabled      *bool  `mapstructure:"enabled"`
-	SyncInterval string `mapstructure:"sync_interval"` // default 6h
-	MirrorURL    string `mapstructure:"mirror_url"`    // default: official OSV bucket
-	Proxy        string `mapstructure:"proxy"`         // HTTP(S) proxy for sync fetches
-	Mode         string `mapstructure:"mode"`          // block | warn; default block
+	Enabled *bool `mapstructure:"enabled"`
+	// SyncInterval is how often each activated ecosystem checks its change
+	// feed: default 1h, at least MinBlocklistSyncInterval.
+	SyncInterval string `mapstructure:"sync_interval"`
+	// MirrorURL defaults to the official OSV bucket. A mirror serves the same
+	// per-ecosystem layout: {Ecosystem}/modified_id.csv, {Ecosystem}/{ID}.json
+	// and {Ecosystem}/all.zip.
+	MirrorURL string `mapstructure:"mirror_url"`
+	// Proxy is the sync's own HTTP(S) proxy. Without it, [egress]
+	// upstream_proxy carries the sync when it is set (its no_proxy answers
+	// are final), then HTTPS_PROXY/HTTP_PROXY/NO_PROXY; otherwise the sync
+	// connects directly.
+	Proxy string `mapstructure:"proxy"`
+	Mode  string `mapstructure:"mode"` // block | warn; default block
 }
 
 // TamperConfig is [supply_chain.tamper_detection] (DIRECTION T1).
@@ -469,9 +478,14 @@ type RegistryConfig struct {
 }
 
 type SecurityConfig struct {
-	Enabled      bool          `mapstructure:"enabled"`
+	Enabled bool `mapstructure:"enabled"`
+	// OSVURL is the OSV API base, https://api.osv.dev by default.
 	OSVURL       string        `mapstructure:"osv_api_url"`
 	ScanInterval time.Duration `mapstructure:"scan_interval"`
 	CheckTTL     time.Duration `mapstructure:"check_ttl"`
-	Proxy        string        `mapstructure:"proxy"`
+	// Proxy is the scanner's own HTTP(S) proxy. Without it, [egress]
+	// upstream_proxy carries the scanner when it is set (its no_proxy
+	// answers are final), then HTTPS_PROXY/HTTP_PROXY/NO_PROXY; otherwise
+	// the scanner connects directly.
+	Proxy string `mapstructure:"proxy"`
 }

@@ -7,10 +7,12 @@ import "depsilo/internal/egress"
 // restart.
 type EgressConfig struct {
 	// UpstreamProxy is the default HTTP(S) proxy for package upstreams that
-	// have neither their own proxy nor a cascade parent, for Docker
-	// registries without their own proxy, and for the OSV scanner and the
-	// blocklist sync unless [security] or [supply_chain.blocklist] sets a
-	// proxy. The cascade relay keeps its own settings.
+	// have neither their own proxy nor a cascade parent, and for Docker
+	// registries without their own proxy. It is also the default proxy of the
+	// known-malicious blocklist sync and the OSV vulnerability scanner: their
+	// own proxy keys win, and no_proxy or a loopback host keeps them direct.
+	// When it is unset, those two clients read HTTPS_PROXY/HTTP_PROXY/NO_PROXY.
+	// The cascade relay keeps its own settings.
 	UpstreamProxy string `mapstructure:"upstream_proxy"`
 	// NoProxy lists upstream or registry hosts, domains, IP addresses, or CIDR
 	// ranges that keep direct egress while UpstreamProxy is set.

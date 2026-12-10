@@ -461,11 +461,15 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	if blocklistMirror == "" {
 		blocklistMirror = blocklist.DefaultMirrorURL
 	}
+	blocklistProxy, _, proxyWarning := egressPolicy.SyncProxyFor(blocklistMirror, cfg.SupplyChain.Blocklist.Proxy, environmentProxy)
+	if proxyWarning != nil {
+		zap.L().Warn("blocklist sync: the environment proxy is ignored", zap.Error(proxyWarning))
+	}
 	blCfg := blocklist.Config{
 		Enabled:      cfg.SupplyChain.Blocklist.Enabled,
 		SyncInterval: cfg.SupplyChain.Blocklist.SyncInterval,
 		MirrorURL:    cfg.SupplyChain.Blocklist.MirrorURL,
-		Proxy:        feedProxy(cfg.SupplyChain.Blocklist.Proxy, blocklistMirror, egressPolicy),
+		Proxy:        blocklistProxy,
 		Mode:         cfg.SupplyChain.Blocklist.Mode,
 	}
 	if blCfg.IsEnabled() {
@@ -617,7 +621,11 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		secCfg.CheckTTL = 24 * time.Hour
 	}
 
-	osvFetcher = security.NewFetcher(secCfg.OSVURL, feedProxy(secCfg.Proxy, secCfg.OSVURL, egressPolicy))
+	osvClient, err := newDataSyncClient("security scanner", secCfg.OSVURL, secCfg.Proxy, egressPolicy)
+	if err != nil {
+		return nil, err
+	}
+	osvFetcher = security.NewFetcher(secCfg.OSVURL, osvClient.client)
 	securityCatalog, err := security.NewAdvisoryCatalog(database, secCfg.CheckTTL)
 	if err != nil {
 		return nil, fmt.Errorf("configure security intelligence catalog: %w", err)
@@ -637,6 +645,8 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		zap.L().Info("security vulnerability scanner enabled",
 			zap.Duration("scan_interval", secCfg.ScanInterval),
 			zap.Duration("check_ttl", secCfg.CheckTTL),
+			zap.String("proxy_source", string(osvClient.proxySource)),
+			zap.String("proxy", osvClient.proxyOrigin),
 		)
 	}
 

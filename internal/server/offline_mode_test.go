@@ -186,7 +186,7 @@ scan_interval = "10ms"
 [supply_chain.blocklist]
 enabled = true
 mirror_url = %[4]q
-sync_interval = "1m"
+sync_interval = "15m"
 
 [auth]
 jwt_secret = "integration-test-secret-with-sufficient-length"
