@@ -22,6 +22,15 @@
 - [ ] `make test-docker-docker` passes with the Docker Registry client and dind
 - [ ] `make test-compiler-cache-qualified` passes with pinned ccache and sccache
 - [ ] `make test-s3` passes against the pinned S3 contract image (RustFS)
+- [ ] Offline delivery passes on the candidate, from a native Linux host:
+      `depsilo distribution prepare` and `export` on a connected instance,
+      `import --activate` on an `[offline] enabled = true` instance attached
+      to a `docker network create --internal` network, then
+      `testground/offline-pypi/run.py` against it. Keep the evidence
+      directory and name it in the release notes
+- [ ] The real-client run also passes from a mainland China network without a
+      proxy (the built-in groups stay on the mirrors there), or the gaps are
+      listed in the release notes
 
 ### Rollback rehearsal
 - [ ] `bin/depsilo backup --out <file>.tar.gz --json` reports `ok`, and the
@@ -38,7 +47,10 @@
 - [ ] `./bin/depsilo serve` starts without errors
 - [ ] `./bin/depsilo backup --out /tmp/test.tar.gz` works
 
-### Release Artifacts
+### Base images
+- [ ] The digest-pinned base images in `Dockerfile` (Go builder, Node
+      builder, Alpine runtime) are the current patch releases of their tags;
+      bump the digests in a commit of their own before qualifying
 - [ ] `install.sh` is executable and bash-syntax valid
 - [ ] `config.example.toml` has no real secrets
 - [ ] `SECURITY.md` still holds. This release is on the latest minor release
@@ -48,7 +60,9 @@
       is enabled:
       `gh api repos/depsilo/depsilo/private-vulnerability-reporting` returns
       `{"enabled":true}`
-- [ ] `CHANGELOG.md` updated with new version entry
+- [ ] `CHANGELOG.md` updated with new version entry: the `## [X.Y.Z]` section
+      opens with a short highlights paragraph, and upgrade notes come first
+      when an upgrade needs action
 - [ ] `goreleaser check` passes: `make release-check`
 
 ## Release
@@ -57,8 +71,13 @@
 Push the release commit to `master` and wait for CI; dispatch release
 qualification on it and wait for it to pass. The release workflow checks both
 runs for the tagged commit and does not repeat them.
+Push nothing else to `master` until the tag is pushed: `--ref master`
+qualifies whatever `master` points at when the run is dispatched, and a newer
+push cancels the CI run of the release commit.
 ```bash
 gh workflow run real-client-e2e.yml --ref master -f release_qualification=true
+# Once both runs passed, check the gate the release workflow will apply:
+bash scripts/check-release-qualification.sh depsilo/depsilo "$(git rev-parse HEAD)"
 git tag -a vX.Y.Z -m "vX.Y.Z"
 git push origin vX.Y.Z
 ```
@@ -102,6 +121,14 @@ git push origin vX.Y.Z
       release
 - [ ] `docker run ghcr.io/depsilo/depsilo:latest` starts successfully
 - [ ] Release notes published on GitHub Releases
+- [ ] The website (depsilo-landingpage) is updated the same day: its
+      `RELEASE_VERSION`, the commands it pins, the docs that describe changed
+      behaviour, and the screenshots. Every push to its `master` deploys at
+      once, so prepare the change on a branch and push it after the release
+      is published
+- [ ] The weekly security scan (`.github/workflows/security-scan.yml`) passes
+      for the new release tag; run it by hand once with
+      `gh workflow run security-scan.yml`
 
 ## Known release gaps
 
