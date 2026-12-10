@@ -1844,7 +1844,8 @@ export interface NowResponse {
 }
 /**
  * StatsServiceStatus is whether Depsilo is serving. Degraded means some
- * Upstream is unhealthy or slow; Failed means none is healthy.
+ * Upstream is unhealthy or slow; Failed means none is healthy. Upstreams do
+ * not count in isolated mode, where none is contacted.
  */
 export const StatsServiceStatusHealthy = "healthy";
 export const StatsServiceStatusDegraded = "degraded";
@@ -1857,6 +1858,11 @@ export interface StatsService {
   version: string;
   uptime_seconds: number /* int64 */;
   status: StatsServiceStatus;
+  /**
+   * Offline is true in isolated mode: the instance serves only the projects
+   * of its activated dependency sets and contacts no Upstream.
+   */
+  offline: boolean;
 }
 /**
  * StatsToday covers the current UTC day.
@@ -1915,9 +1921,20 @@ export interface StatsUpstream {
   name: string;
   adapter: string;
   url: string;
+  /**
+   * Healthy is the routing flag, true for an Upstream nothing has measured
+   * yet; a false value stays visible without an observation.
+   */
   healthy: boolean;
   avg_latency_ms: number /* int64 */;
   success_rate: number /* float64 */;
+  /**
+   * HasObservations is false while no probe or request has measured the
+   * Upstream, as in the Admin Upstream field of that name, and always in
+   * isolated mode, where none is contacted. The Upstream is then not
+   * checked, and AvgLatencyMs and SuccessRate carry no evidence.
+   */
+  has_observations: boolean;
 }
 /**
  * StatsExtraIndex is one configured extra package index route.

@@ -17,7 +17,9 @@ export const DEGRADED_LATENCY_MS = 1000
 export function upstreamStatus(upstream: UpstreamStatusInput): MirrorStatus {
   if (!upstream.healthy) return 'failed'
   // New runtimes start eligible for routing, but that is not yet evidence of
-  // health. Missing metadata preserves compatibility with the public API.
+  // health; the public stats also report every upstream of an isolated
+  // instance so. An input without the field, such as the Admin dashboard's
+  // upstream list, keeps its routing status.
   if (upstream.has_observations === false) return 'unknown'
   if (upstream.avg_latency_ms >= DEGRADED_LATENCY_MS) return 'degraded'
   return 'healthy'

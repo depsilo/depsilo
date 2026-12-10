@@ -162,6 +162,29 @@ test('Monitor exposes unified healthy, degraded, and failed status text and a se
   await expect(page.locator('[data-upstream-row]')).toHaveCount(3)
 })
 
+test('Monitor shows an upstream nothing has measured as not yet observed, not healthy', async ({ page }) => {
+  await setUiPreferences(page, 'light', 'en')
+  await mockAdminApi(page, {
+    'GET /api/v1/stats': {
+      service: { status: 'healthy', offline: false },
+      week: { total_requests: 0, hit_count: 0, hit_rate: 0, bytes_saved: 0 },
+      upstreams: [
+        { id: 1, name: 'probed mirror', adapter: 'pypi', url: 'https://probed.example', healthy: true, avg_latency_ms: 42, success_rate: 1, has_observations: true },
+        { id: 2, name: 'new mirror', adapter: 'pypi', url: 'https://new.example', healthy: true, avg_latency_ms: 0, success_rate: 1, has_observations: false },
+      ],
+    },
+  })
+
+  await page.goto('/monitor')
+
+  await expect(page.locator('[data-upstream-row][data-upstream-status="healthy"]')).toContainText('probed mirror')
+  const unobserved = page.locator('[data-upstream-row][data-upstream-status="unknown"]')
+  await expect(unobserved).toContainText('new mirror')
+  await expect(unobserved).toContainText('Not yet observed')
+  await expect(unobserved).not.toContainText('0 ms')
+  await expect(page.getByText('1/2 healthy')).toBeVisible()
+})
+
 function probeSeries(values: Array<number | false>) {
   return values.map((value, index) => ({
     time: new Date(Date.UTC(2026, 6, 28, 8, index * 30)).toISOString(),

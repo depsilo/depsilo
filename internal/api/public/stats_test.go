@@ -192,6 +192,55 @@ func TestStatsServiceStatusReflectsUpstreamHealth(t *testing.T) {
 	}
 }
 
+// An Upstream nothing has measured is reported as not checked rather than as
+// healthy, and an isolated instance, which contacts no Upstream, reports all
+// of them so and says it is isolated. Upstream health then does not touch the
+// service status.
+func TestStatsReportsUncheckedUpstreamsAndIsolatedMode(t *testing.T) {
+	checkedAt := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
+	pool, err := upstream.NewPoolFromRecords([]db.UpstreamRecord{
+		{ID: 1, AdapterType: "pypi", Name: "probed", URL: "https://one.example", Healthy: true, AvgLatencyMs: 40, SuccessRate: 1, LastCheckedAt: checkedAt},
+		{ID: 2, AdapterType: "pypi", Name: "new", URL: "https://two.example", Healthy: true, SuccessRate: 1},
+		{ID: 3, AdapterType: "pypi", Name: "failing", URL: "https://three.example", Healthy: false, LastCheckedAt: checkedAt},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	database := newStatsTestDB(t)
+	if err := database.AutoMigrate(&db.AccessLog{}, &db.CacheEntry{}); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewStatsHandler(database, nil, map[string]*upstream.Pool{"pypi": pool}, []string{"pypi"}, nil, false)
+	observations := func(snapshot contract.StatsResponse) map[string]bool {
+		got := map[string]bool{}
+		for _, item := range snapshot.Upstreams {
+			got[item.Name] = item.HasObservations
+		}
+		return got
+	}
+
+	connected := handler.snapshot(time.Now())
+	if want := map[string]bool{"probed": true, "new": false, "failing": true}; fmt.Sprint(observations(connected)) != fmt.Sprint(want) {
+		t.Errorf("connected has_observations = %v, want %v", observations(connected), want)
+	}
+	if connected.Service.Offline || connected.Service.Status != contract.StatsServiceStatusDegraded {
+		t.Errorf("connected service = %+v, want online and degraded", connected.Service)
+	}
+
+	handler.SetIsolated(true)
+	isolated := handler.snapshot(time.Now())
+	if want := map[string]bool{"probed": false, "new": false, "failing": false}; fmt.Sprint(observations(isolated)) != fmt.Sprint(want) {
+		t.Errorf("isolated has_observations = %v, want none", observations(isolated))
+	}
+	if !isolated.Service.Offline || isolated.Service.Status != contract.StatsServiceStatusHealthy {
+		t.Errorf("isolated service = %+v, want offline and healthy", isolated.Service)
+	}
+	// The configured Upstreams stay listed, credentials removed as always.
+	if len(isolated.Upstreams) != 3 || isolated.Upstreams[0].URL != "https://one.example" {
+		t.Errorf("isolated upstreams = %+v", isolated.Upstreams)
+	}
+}
+
 // Rollup rows are keyed by the request's UTC date. "Today" has to be that
 // same UTC day wherever the host's clock is: local midnight converted to UTC
 // names the previous date on a UTC+8 host from 08:00 local, and the next

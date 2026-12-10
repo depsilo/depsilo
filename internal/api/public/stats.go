@@ -28,6 +28,7 @@ type StatsHandler struct {
 	startTime    time.Time
 	extraIndexes []config.ExtraIndexConfig
 	useRollup    bool
+	isolated     bool
 }
 
 func NewStatsHandler(database *gorm.DB, storage cache.Storage, pools map[string]*upstream.Pool, ecosystems []string, extraIndexes []config.ExtraIndexConfig, useRollup bool) *StatsHandler {
@@ -46,6 +47,12 @@ func NewStatsHandler(database *gorm.DB, storage cache.Storage, pools map[string]
 // construction. Used by NewNowHandler so /api/v1/now's uptime agrees
 // with /api/v1/stats.
 func (h *StatsHandler) StartTime() time.Time { return h.startTime }
+
+// SetIsolated records that the instance runs in isolated mode. Its health
+// workers never start and no request reaches an Upstream, so the snapshot
+// reports every Upstream as not checked and derives the service status
+// without them.
+func (h *StatsHandler) SetIsolated(isolated bool) { h.isolated = isolated }
 
 // kpiSeries returns 12 five-minute buckets covering the last hour,
 // aggregated from the access_logs table.
@@ -294,7 +301,9 @@ func (h *StatsHandler) snapshot(now time.Time) contract.StatsResponse {
 	h.db.Model(&db.CacheEntry{}).Where("adapter_type = ?", "pypi").Count(&pypiFiles)
 	h.db.Model(&db.CacheEntry{}).Where("adapter_type = ?", "apt").Count(&aptFiles)
 
-	// Upstream status
+	// Upstream status. An isolated instance contacts no Upstream: what its
+	// runtime holds is the routing default or a check from before it was
+	// isolated, so none counts as an observation or toward the status.
 	upstreams := make([]contract.StatsUpstream, 0)
 	healthyUpstreams := 0
 	hasDegradedServiceCondition := false
@@ -312,18 +321,19 @@ func (h *StatsHandler) snapshot(now time.Time) contract.StatsResponse {
 				hasDegradedServiceCondition = true
 			}
 			upstreams = append(upstreams, contract.StatsUpstream{
-				ID:           u.ID,
-				Name:         u.Name,
-				Adapter:      name,
-				URL:          credentialurl.PublicOrigin(u.URL),
-				Healthy:      health.Healthy,
-				AvgLatencyMs: health.AvgLatency.Milliseconds(),
-				SuccessRate:  health.SuccessRate,
+				ID:              u.ID,
+				Name:            u.Name,
+				Adapter:         name,
+				URL:             credentialurl.PublicOrigin(u.URL),
+				Healthy:         health.Healthy,
+				AvgLatencyMs:    health.AvgLatency.Milliseconds(),
+				SuccessRate:     health.SuccessRate,
+				HasObservations: health.HasObservations && !h.isolated,
 			})
 		}
 	}
 	serviceStatus := contract.StatsServiceStatusHealthy
-	if len(upstreams) > 0 && hasDegradedServiceCondition {
+	if !h.isolated && len(upstreams) > 0 && hasDegradedServiceCondition {
 		serviceStatus = contract.StatsServiceStatusDegraded
 		if healthyUpstreams == 0 {
 			serviceStatus = contract.StatsServiceStatusFailed
@@ -341,6 +351,7 @@ func (h *StatsHandler) snapshot(now time.Time) contract.StatsResponse {
 			Version:       version.Version,
 			UptimeSeconds: int64(now.Sub(h.startTime).Seconds()),
 			Status:        serviceStatus,
+			Offline:       h.isolated,
 		},
 		Today: contract.StatsToday{
 			TotalRequests: totalRequests,

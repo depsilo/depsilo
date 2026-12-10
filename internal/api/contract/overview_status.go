@@ -64,7 +64,8 @@ type NowResponse struct {
 }
 
 // StatsServiceStatus is whether Depsilo is serving. Degraded means some
-// Upstream is unhealthy or slow; Failed means none is healthy.
+// Upstream is unhealthy or slow; Failed means none is healthy. Upstreams do
+// not count in isolated mode, where none is contacted.
 type StatsServiceStatus string
 
 const (
@@ -78,6 +79,9 @@ type StatsService struct {
 	Version       string             `json:"version"`
 	UptimeSeconds int64              `json:"uptime_seconds"`
 	Status        StatsServiceStatus `json:"status"`
+	// Offline is true in isolated mode: the instance serves only the projects
+	// of its activated dependency sets and contacts no Upstream.
+	Offline bool `json:"offline"`
 }
 
 // StatsToday covers the current UTC day.
@@ -126,13 +130,20 @@ type StatsSeries struct {
 // StatsUpstream is one live Upstream; URL is its public origin only, without
 // credentials or path.
 type StatsUpstream struct {
-	ID           uint    `json:"id"`
-	Name         string  `json:"name"`
-	Adapter      string  `json:"adapter"`
-	URL          string  `json:"url"`
+	ID      uint   `json:"id"`
+	Name    string `json:"name"`
+	Adapter string `json:"adapter"`
+	URL     string `json:"url"`
+	// Healthy is the routing flag, true for an Upstream nothing has measured
+	// yet; a false value stays visible without an observation.
 	Healthy      bool    `json:"healthy"`
 	AvgLatencyMs int64   `json:"avg_latency_ms"`
 	SuccessRate  float64 `json:"success_rate"`
+	// HasObservations is false while no probe or request has measured the
+	// Upstream, as in the Admin Upstream field of that name, and always in
+	// isolated mode, where none is contacted. The Upstream is then not
+	// checked, and AvgLatencyMs and SuccessRate carry no evidence.
+	HasObservations bool `json:"has_observations"`
 }
 
 // StatsExtraIndex is one configured extra package index route.

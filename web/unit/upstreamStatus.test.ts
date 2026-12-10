@@ -16,7 +16,7 @@ describe('upstream health observations', () => {
     expect(upstreamStatus({ healthy: true, avg_latency_ms: latency, has_observations: true })).toBe(status)
   })
 
-  it('preserves the public API status when observation metadata is absent', () => {
+  it('keeps the routing status when observation metadata is absent', () => {
     expect(upstreamStatus({ healthy: true, avg_latency_ms: 0 })).toBe('healthy')
     expect(upstreamStatus({ healthy: true, avg_latency_ms: 1000 })).toBe('degraded')
     expect(upstreamStatus({ healthy: false, avg_latency_ms: 20 })).toBe('failed')

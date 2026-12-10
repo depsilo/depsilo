@@ -155,6 +155,7 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	// Public stats. The same handler builds the MCP stats resource in-process,
 	// so both interfaces keep one response contract without HTTP self-fetching.
 	statsHandler := public.NewStatsHandler(deps.DB, deps.Storage, deps.Pools, deps.Ecosystems, deps.Config.ExtraIndexes, deps.Config.AccessLog.RollupEnabled)
+	statsHandler.SetIsolated(offline)
 	apiV1.GET("/stats", statsHandler.GetStats)
 	apiV1.GET("/latency-series", statsHandler.GetLatencySeries)
 

@@ -66,6 +66,9 @@ function toUpstreamItem(upstream: UpstreamInfo, locale: string): UpstreamItem {
     healthy: upstream.healthy,
     avg_latency_ms: upstream.avg_latency_ms,
     success_rate: upstream.success_rate,
+    // Nothing has measured an unobserved upstream: it reads "not yet
+    // observed", not healthy with a zero latency.
+    has_observations: upstream.has_observations,
     beats: beats.length > 0 ? beats : undefined,
     beatLabels: latencySeriesToLabels(upstream.latency_series, locale),
   }
