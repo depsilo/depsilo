@@ -36,6 +36,7 @@ GO_RACE_PKGS := \
 	./internal/config/... \
 	./internal/db/... \
 	./internal/distribution/... \
+	./internal/exposure/... \
 	./internal/identity/... \
 	./internal/middleware/... \
 	./internal/notify/... \
