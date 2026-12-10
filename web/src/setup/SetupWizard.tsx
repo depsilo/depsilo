@@ -86,6 +86,13 @@ async function waitForReconnect(reconnectURL: string, signal: AbortSignal) {
 
 const onboardingPath = '/admin/connect?new=1'
 
+// Moves focus to the bootstrap token field. A plain focus() scrolls only the
+// input into view and can leave its label above the top.
+function revealTokenField(input: HTMLInputElement | null) {
+  input?.focus({ preventScroll: true })
+  input?.closest('[data-slot="field"]')?.scrollIntoView({ block: 'center' })
+}
+
 function usernameValid(username: string) {
   return /^[\p{L}\p{N}][\p{L}\p{N}._-]{2,63}$/u.test(username)
 }
@@ -100,8 +107,15 @@ function validHTTPURL(value: string) {
 }
 
 export default function SetupWizard({ status }: SetupWizardProps) {
-  const { tokenRequired, listenPort, tokenCommand, configExists } = status
+  const { listenPort, tokenCommand, configExists } = status
   const { t } = useTranslation()
+  // The status answer says whether this browser's requests need the token,
+  // but the server decides again for the request that completes setup, for
+  // example behind a proxy on the server that sends a loopback Host. When it
+  // asks for the token after all, the field appears instead of an error that
+  // the page offers no way past.
+  const [tokenAsked, setTokenAsked] = useState(false)
+  const tokenRequired = status.tokenRequired || tokenAsked
   // Start from the port in use: the value is written to config.toml, so a
   // fixed default would move a server started with another port.
   const [port, setPort] = useState(listenPort)
@@ -175,13 +189,15 @@ export default function SetupWizard({ status }: SetupWizardProps) {
     : undefined
 
   // The server refused the token: the field is enabled again in the same
-  // render that marks it invalid, so move focus to it here. A plain focus()
-  // scrolls only the input into view and can leave its label above the top.
+  // render that marks it invalid, so move focus to it here.
   useEffect(() => {
-    if (!tokenRejected) return
-    tokenInputRef.current?.focus({ preventScroll: true })
-    tokenInputRef.current?.closest('[data-slot="field"]')?.scrollIntoView({ block: 'center' })
+    if (tokenRejected) revealTokenField(tokenInputRef.current)
   }, [tokenRejected])
+  // The server asked for a token the page did not show: the field appears
+  // in this render, already marked as missing.
+  useEffect(() => {
+    if (tokenAsked) revealTokenField(tokenInputRef.current)
+  }, [tokenAsked])
 
   useEffect(() => () => {
     reconnectAbortRef.current?.abort()
@@ -251,10 +267,10 @@ export default function SetupWizard({ status }: SetupWizardProps) {
   }
 
   // Codes of POST /api/v1/setup/complete that the operator can act on. Any
-  // other code keeps the server's own message.
+  // other code keeps the server's own message. BOOTSTRAP_TOKEN_REQUIRED is
+  // shown on the token field instead.
   function localizedSetupError(code: unknown) {
     switch (code) {
-      case 'BOOTSTRAP_TOKEN_REQUIRED': return t('setup.bootstrap_token_rejected')
       case 'ALREADY_CONFIGURED': return t('setup.error_already_configured')
       case 'ADMIN_CREDENTIALS_MISMATCH': return t('setup.error_admin_credentials_mismatch')
       case 'WRITE_FAILED': return t('setup.error_write_failed')
@@ -371,9 +387,10 @@ export default function SetupWizard({ status }: SetupWizardProps) {
     } catch (error) {
       setPhase('failed')
       const body = axios.isAxiosError(error) ? error.response?.data : undefined
-      if (body?.code === 'BOOTSTRAP_TOKEN_REQUIRED' && tokenRequired) {
-        // Shown as the token field's own error instead of the form alert.
-        setTokenRejected(true)
+      if (body?.code === 'BOOTSTRAP_TOKEN_REQUIRED') {
+        // Shown on the token field itself instead of the form alert.
+        if (tokenRequired) setTokenRejected(true)
+        else setTokenAsked(true)
         return
       }
       setSubmitError(localizedSetupError(body?.code) || body?.message || t('setup.save_failed'))

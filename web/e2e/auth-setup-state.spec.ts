@@ -285,6 +285,48 @@ for (const viewport of [{ width: 390, height: 844 }]) {
   })
 }
 
+// The status answer waived the token for this browser, but the server asks
+// for it when setup is sent, as it does behind a proxy on the server that
+// sends a loopback Host. The field appears instead of an error the page
+// offers no way past, and the next attempt carries the token.
+test('setup shows the token field when the server asks for a token the status waived', async ({ page }) => {
+  const sentTokens: Array<string | undefined> = []
+  await mockAdminApi(page, {
+    'GET /api/v1/setup/status': { needs_setup: true, token_required: false, listen_port: 23333, token_command: 'depsilo setup token', config_exists: false },
+    'POST /api/v1/setup/complete': (request: Request) => {
+      const sent = request.headers()['x-depsilo-bootstrap-token']
+      sentTokens.push(sent)
+      if (sent !== 'bootstrap-token-from-log') {
+        return { status: 403, body: { code: 'BOOTSTRAP_TOKEN_REQUIRED', message: 'A valid bootstrap token is required to complete initial setup' } }
+      }
+      return {
+        status: 'ok',
+        message: 'Configuration saved. Restart the server process to apply it.',
+        reconnect_url: 'http://127.0.0.1:23333/',
+        restart_strategy: 'supervisor_required',
+      }
+    },
+  })
+
+  await page.goto('/admin')
+  const token = page.getByLabel('初始化令牌', { exact: true })
+  await expect(token).toHaveCount(0)
+  await page.getByLabel('管理员密码').fill('Tr0ub4dor&Correct')
+  await page.getByLabel('确认密码').fill('Tr0ub4dor&Correct')
+  await page.getByRole('button', { name: '完成初始化' }).click()
+
+  await expect(token).toBeFocused()
+  await expect(token).toHaveAttribute('aria-invalid', 'true')
+  await expect(page.getByRole('alert')).toHaveText('请获取并填写初始化令牌。')
+  await expect(page.getByRole('region', { name: '获取初始化令牌' })).toBeVisible()
+  await expect(page.getByLabel('管理员密码')).toHaveValue('Tr0ub4dor&Correct')
+
+  await token.fill('bootstrap-token-from-log')
+  await page.getByRole('button', { name: '完成初始化' }).click()
+  await expect(page.locator('[data-setup-state]')).toHaveAttribute('data-setup-state', 'restart-required')
+  expect(sentTokens).toEqual([undefined, 'bootstrap-token-from-log'])
+})
+
 test('setup explains the failures an operator can act on in the page language', async ({ page }) => {
   let failure = { status: 500, body: { code: 'UNSET', message: 'unset' } }
   await mockAdminApi(page, {
