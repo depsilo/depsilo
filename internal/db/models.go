@@ -221,10 +221,18 @@ type UpstreamRecord struct {
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
 	// Via names an optional cascade peer that egresses this upstream. Empty
-	// keeps direct egress. The URL remains the real origin. It is declared last
-	// because the schema migration appends the SQLite column; the schema-parity
-	// test compares column order.
+	// keeps direct egress. The URL remains the real origin. The schema-parity
+	// test compares column order, so new columns follow the existing ones.
 	Via string `gorm:"size:64;default:''" json:"via"`
+	// Repos is a JSON array of the repositories (first path segments) this
+	// Upstream serves; empty serves every repository. Only APT uses it.
+	Repos string `gorm:"type:text;default:''" json:"repos"`
+	// ForwardCredentials trusts this Upstream with the credentials clients
+	// send. Only Hugging Face uses it.
+	ForwardCredentials bool `gorm:"default:false" json:"forward_credentials"`
+	// Builtin marks a row that Depsilo keeps equal to the running release's
+	// built-in Upstream until an operator changes where it points.
+	Builtin bool `gorm:"default:false" json:"builtin"`
 }
 
 const InitialCredentialVersion uint64 = 1
