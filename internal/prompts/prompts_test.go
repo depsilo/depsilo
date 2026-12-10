@@ -210,7 +210,7 @@ func TestIntegration_LockfileGuidanceMatchesTheNpmRoute(t *testing.T) {
 		"Report the limitation to the user",
 		// Pointing a locking Python client at another index invalidates its
 		// lockfile, and uv re-locks without being asked.
-		"An index set in `pyproject.toml` or `Pipfile`, or through `UV_INDEX_URL`, makes `uv.lock`, `poetry.lock`, `pdm.lock` or `Pipfile.lock` stale",
+		"An index set in `pyproject.toml` or `Pipfile`, or through `UV_DEFAULT_INDEX`, makes `uv.lock`, `poetry.lock`, `pdm.lock` or `Pipfile.lock` stale",
 		"a re-lock resolves it against this instance (a plain `uv sync` re-locks unasked)",
 		"Do not re-lock: name the stale lockfile in the plan and let the user decide",
 		"Every other lockfile stays untouched",
@@ -267,7 +267,9 @@ func TestIntegration_GivesEachClientTheSettingItReads(t *testing.T) {
 		// No exclusions: Bun also reads the npm variable and .npmrc.
 		{"Bun", []string{"`[install] registry = \"<URL>/npm/\"` in `bunfig.toml`"}, nil},
 		{"pip", []string{"env `PIP_INDEX_URL`", "`PIP_TRUSTED_HOST=<host>` only for plain HTTP"}, nil},
-		{"uv", []string{"env `UV_INDEX_URL`", "`[[tool.uv.index]]`", "`default = true` in `pyproject.toml`"}, []string{"PIP_"}},
+		// uv deprecates UV_INDEX_URL and --index-url in favour of
+		// UV_DEFAULT_INDEX and --default-index.
+		{"uv", []string{"env `UV_DEFAULT_INDEX`", "`[[tool.uv.index]]`", "`default = true` in `pyproject.toml`"}, []string{"PIP_", "UV_INDEX_URL", "--index-url"}},
 		{"Poetry", []string{"`[[tool.poetry.source]]`", "`priority = \"primary\"` in `pyproject.toml`"}, []string{"PIP_"}},
 		{"PDM", []string{"`[[tool.pdm.source]]` with `name = \"pypi\"`", "`verify_ssl = false` only for plain HTTP"}, []string{"PIP_"}},
 		{"Pipenv", []string{"env `PIPENV_PYPI_MIRROR`", "`[[source]]`", "in `Pipfile`", "`verify_ssl = false` only for plain HTTP"}, []string{"PIP_"}},

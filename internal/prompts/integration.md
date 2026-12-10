@@ -114,7 +114,7 @@ do not invent new ones or carry one client's setting over to another.
 | Yarn 1                        | `/npm/`                             | `registry "<URL>/npm/"` in `.yarnrc`                                                      |
 | Bun                           | `/npm/`                             | `[install] registry = "<URL>/npm/"` in `bunfig.toml`                                      |
 | pip                           | `/pypi/simple/`                     | env `PIP_INDEX_URL`; add `PIP_TRUSTED_HOST=<host>` only for plain HTTP, never HTTPS; or `[global] index-url = …` in `pip.conf` |
-| uv                            | `/pypi/simple/`                     | env `UV_INDEX_URL`; or `[[tool.uv.index]]` with `name = "depsilo"`, `url = "<URL>/pypi/simple/"`, `default = true` in `pyproject.toml` |
+| uv                            | `/pypi/simple/`                     | env `UV_DEFAULT_INDEX`; or `[[tool.uv.index]]` with `name = "depsilo"`, `url = "<URL>/pypi/simple/"`, `default = true` in `pyproject.toml` |
 | Poetry                        | `/pypi/simple/`                     | `[[tool.poetry.source]]` with `name = "depsilo"`, `url = "<URL>/pypi/simple/"`, `priority = "primary"` in `pyproject.toml` |
 | PDM                           | `/pypi/simple/`                     | `[[tool.pdm.source]]` with `name = "pypi"`, `url = "<URL>/pypi/simple/"` in `pyproject.toml`; add `verify_ssl = false` only for plain HTTP |
 | Pipenv                        | `/pypi/simple/`                     | env `PIPENV_PYPI_MIRROR`; or `[[source]]` with `name = "depsilo"`, `url = "<URL>/pypi/simple/"` in `Pipfile`, plus `verify_ssl = false` only for plain HTTP |
@@ -209,7 +209,7 @@ from a controlled mirror), the user will tell you. Do not assume.
     decide. Yarn 1, and Bun with another registry's URLs, do not fail: they
     follow the recorded URLs and bypass Depsilo.
   - **uv / Poetry / PDM / Pipenv.** An index set in `pyproject.toml` or
-    `Pipfile`, or through `UV_INDEX_URL`, makes `uv.lock`, `poetry.lock`,
+    `Pipfile`, or through `UV_DEFAULT_INDEX`, makes `uv.lock`, `poetry.lock`,
     `pdm.lock` or `Pipfile.lock` stale, and a re-lock resolves it against
     this instance (a plain `uv sync` re-locks unasked). Do not re-lock: name
     the stale lockfile in the plan and let the user decide.

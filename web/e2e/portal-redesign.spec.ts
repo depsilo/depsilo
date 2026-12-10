@@ -261,7 +261,9 @@ test('Python setup explains the channel-aware PyTorch cache route', async ({ pag
   const uvNotice = primary.locator('[data-pytorch-index]')
   await uvNotice.locator('summary').press('Enter')
   await expect(uvNotice.locator('pre')).toContainText('uv pip install torch')
-  await expect(uvNotice).toContainText(`${serviceOrigin}/pypi-torch/cpu/simple/`)
+  // uv deprecates --index-url in favour of --default-index.
+  await expect(uvNotice.locator('pre')).toContainText(`--default-index ${serviceOrigin}/pypi-torch/cpu/simple/`)
+  await expect(uvNotice.locator('pre')).not.toContainText('--index-url')
 
   await primary.getByRole('button', { name: 'Poetry', exact: true }).click()
   await expect(primary.locator('[data-pytorch-index]')).toHaveCount(0)
@@ -423,7 +425,7 @@ test('Node.js and Go setup carry the lockfile and checksum-database notes in bot
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations).toEqual([])
 
   // uv.lock names the index as the registry of every package, also when the
-  // index comes from uv.toml or UV_INDEX_URL.
+  // index comes from uv.toml or UV_DEFAULT_INDEX.
   await openManager(page, /^Python\b/, 'uv')
   await expect(notes).toHaveText(
     'NotesA uv.lock generated while Depsilo is the index records this instance\'s address, '

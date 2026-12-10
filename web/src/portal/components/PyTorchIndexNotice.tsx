@@ -89,9 +89,12 @@ export default function PyTorchIndexNotice({ endpoint, path, client }: Props) {
   const plainHTTP = /^http:\/\//i.test(serviceURL)
   const host = serviceURL.replace(/^https?:\/\//i, '')
   const executable = client === 'uv' ? 'uv pip' : 'pip'
+  // uv deprecates --index-url in favour of --default-index; pip has only the
+  // former.
+  const indexOption = client === 'uv' ? '--default-index' : '--index-url'
   const command = [
     `${executable} install torch torchvision torchaudio \\`,
-    `  --index-url ${indexURL}${plainHTTP ? ' \\' : ''}`,
+    `  ${indexOption} ${indexURL}${plainHTTP ? ' \\' : ''}`,
     ...(plainHTTP ? [`  --trusted-host ${host}`] : []),
   ].join('\n')
   const commandName = t('quickstart.pytorchIndexCommand', {

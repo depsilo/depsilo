@@ -61,8 +61,8 @@ const LOCKFILE_BOUND: ManagerNote = { text: 'quickstart.note.lockfileBound' }
 // registry and follows other registries' URLs as recorded.
 const BUN_LOCKFILE: ManagerNote = { text: 'quickstart.note.bunLockfile' }
 // uv.lock names the index as the registry of every package, whether the index
-// comes from pyproject.toml, uv.toml or UV_INDEX_URL, so its sentence names no
-// file. poetry.lock writes the url of the configured source under every
+// comes from pyproject.toml, uv.toml or UV_DEFAULT_INDEX, so its sentence names
+// no file. poetry.lock writes the url of the configured source under every
 // package it supplied, and Pipfile.lock lists the Pipfile's sources.
 const UV_LOCKFILE_BOUND: ManagerNote = { text: 'quickstart.note.uvLockfileBound' }
 const PYTHON_LOCKFILE_BOUND: ManagerNote = { text: 'quickstart.note.pythonLockfileBound' }
@@ -140,24 +140,24 @@ const LANGUAGE_DEFINITIONS: Language[] = [
       },
       {
         id: 'uv', name: 'uv', hint: 'astral.sh fast resolver',
-        quick:      { lang: 'sh', body: 'UV_INDEX_URL={URL}/pypi/simple/ uv pip install requests' },
+        quick:      { lang: 'sh', body: 'UV_DEFAULT_INDEX={URL}/pypi/simple/ uv pip install requests' },
         test:       { lang: 'sh', purpose: 'metadata', targetPackage: 'six', body: "printf 'six\\n' | uv pip compile --no-cache --no-deps -" },
         methods: [
-          { label: 'quickstart.method.cmdline', lang: 'sh', body: 'uv pip install --index-url {URL}/pypi/simple/ requests' },
-          { label: 'quickstart.method.envvar', lang: 'sh', body: 'UV_INDEX_URL={URL}/pypi/simple/ uv pip install requests' },
+          { label: 'quickstart.method.cmdline', lang: 'sh', body: 'uv pip install --default-index {URL}/pypi/simple/ requests' },
+          { label: 'quickstart.method.envvar', lang: 'sh', body: 'UV_DEFAULT_INDEX={URL}/pypi/simple/ uv pip install requests' },
         ],
         persistent: { file: 'pyproject.toml', lang: 'toml',
           body: '[[tool.uv.index]]\nname = "depsilo"\nurl = "{URL}/pypi/simple/"\ndefault = true' },
-        verify:     { lang: 'sh', body: 'uv pip compile --index-url {URL}/pypi/simple/ - <<< "six"' },
+        verify:     { lang: 'sh', body: 'uv pip compile --default-index {URL}/pypi/simple/ - <<< "six"' },
         paths: [
           { os: 'Per-project', path: './pyproject.toml' },
           { os: 'User config', path: '~/.config/uv/uv.toml' },
-          { os: 'Env (CI)',    path: 'UV_INDEX_URL / UV_DEFAULT_INDEX' },
+          { os: 'Env (CI)',    path: 'UV_DEFAULT_INDEX' },
         ],
         tutorial: [
           'Add the [[tool.uv.index]] block to your pyproject.toml.',
           'Set default = true so uv resolves all packages through Depsilo first.',
-          'For shell-wide setup, export UV_INDEX_URL in ~/.zshrc.',
+          'For shell-wide setup, export UV_DEFAULT_INDEX in ~/.zshrc.',
           'uv lock will rewrite uv.lock to point at the new index.',
         ],
         notes: [UV_LOCKFILE_BOUND],

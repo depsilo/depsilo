@@ -149,7 +149,7 @@ describe('connection checks and artifact tests', () => {
   it('tells uv, Poetry and Pipenv users that a lockfile written with this index records this instance', () => {
     const notes = (manager: string) => getClientConnection('python', manager, 'http://10.0.0.2:23333')?.notes
     // uv.lock names the index as the registry of every package, also when the
-    // index comes from uv.toml or UV_INDEX_URL, so its sentence names no file.
+    // index comes from uv.toml or UV_DEFAULT_INDEX, so its sentence names no file.
     expect(notes('uv')).toEqual([{ text: 'quickstart.note.uvLockfileBound' }])
     // poetry.lock writes the url of the configured source under every
     // package it supplied; Pipfile.lock lists the Pipfile's sources.
@@ -169,6 +169,29 @@ describe('connection checks and artifact tests', () => {
       .toBe("A lockfile generated with Depsilo as the index in the project file records this instance's address, so it depends on this address.")
     expect(zh.translation.quickstart.note.pythonLockfileBound)
       .toBe('项目文件把索引指向 Depsilo 后生成的 lockfile 记录的是本实例的地址，因此依赖这个服务地址。')
+  })
+
+  it('gives uv the index options it has not deprecated', () => {
+    // uv deprecates --index-url and UV_INDEX_URL in favour of --default-index
+    // and UV_DEFAULT_INDEX; every uv form the Portal copies uses the latter.
+    const uv = LANGUAGES.find(language => language.id === 'python')?.managers.find(manager => manager.id === 'uv')
+    expect(uv).toBeDefined()
+    const forms = [
+      uv!.quick.body, uv!.verify.body, uv!.test?.body ?? '', uv!.persistent.body,
+      ...(uv!.methods ?? []).map(method => method.body),
+      ...uv!.paths.map(path => path.path),
+      ...uv!.tutorial,
+    ]
+    for (const form of forms) {
+      expect(form).not.toMatch(/--index-url|UV_INDEX_URL/)
+    }
+    expect(uv!.quick.body).toBe('UV_DEFAULT_INDEX={URL}/pypi/simple/ uv pip install requests')
+    expect(uv!.methods?.map(method => method.body)).toEqual([
+      'uv pip install --default-index {URL}/pypi/simple/ requests',
+      'UV_DEFAULT_INDEX={URL}/pypi/simple/ uv pip install requests',
+    ])
+    expect(uv!.verify.body).toBe('uv pip compile --default-index {URL}/pypi/simple/ - <<< "six"')
+    expect(uv!.paths).toContainEqual({ os: 'Env (CI)', path: 'UV_DEFAULT_INDEX' })
   })
 
   it('says where Go checksum lookups go and names the reachable alternative', () => {
