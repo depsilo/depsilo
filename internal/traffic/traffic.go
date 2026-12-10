@@ -290,6 +290,16 @@ func WithAttribution(ctx context.Context, a *Attribution) context.Context {
 	return context.WithValue(ctx, attributionKey{}, a)
 }
 
+// ReplaceAttribution attaches a even when ctx already carries an accumulator.
+// Work that does its own accounting, such as an index refresh an Admin request
+// starts, must not charge the request that started it.
+func ReplaceAttribution(ctx context.Context, a *Attribution) context.Context {
+	if ctx == nil || a == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, attributionKey{}, a)
+}
+
 // AttributionFromContext returns the request accumulator, if any.
 func AttributionFromContext(ctx context.Context) *Attribution {
 	if ctx == nil {

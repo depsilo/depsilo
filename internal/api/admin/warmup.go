@@ -498,7 +498,7 @@ func (h *WarmupHandler) runWarmupJob(parent context.Context, job *warmupJob, eco
 		// Warmup traffic is no client's request: it is reported as background
 		// upstream traffic once the fill is done.
 		attribution := traffic.NewBackgroundAttribution()
-		ctx = traffic.WithAttribution(ctx, attribution)
+		ctx = traffic.ReplaceAttribution(ctx, attribution)
 		var servedBy string
 		err = h.cacheMgr.Prefetch(ctx, cacheKey, ecosystem, func(fetchCtx context.Context) (io.ReadCloser, string, int64, string, error) {
 			ups, err := selector.Select(fetchCtx)

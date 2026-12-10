@@ -18,6 +18,7 @@ import (
 	"depsilo/internal/config"
 	"depsilo/internal/db"
 	"depsilo/internal/rules"
+	"depsilo/internal/traffic"
 	"depsilo/internal/upstream"
 )
 
@@ -216,10 +217,13 @@ func TestCacheIndexRefresherForcesFreshPyPIEntryThroughProxy(t *testing.T) {
 	handler.Register(router.Group("/pypi"))
 
 	var background []cache.BackgroundTraffic
-	refresher := NewCacheIndexRefresher(router, nil, config.DockerConfig{}, func(traffic cache.BackgroundTraffic) {
-		background = append(background, traffic)
+	refresher := NewCacheIndexRefresher(router, nil, config.DockerConfig{}, func(reported cache.BackgroundTraffic) {
+		background = append(background, reported)
 	})
-	outcome, err := refresher(context.Background(), entry)
+	// A manual refresh runs inside the Admin request, which carries an
+	// accumulator of its own.
+	adminRequest := traffic.NewAttribution()
+	outcome, err := refresher(traffic.WithAttribution(context.Background(), adminRequest), entry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,10 +231,13 @@ func TestCacheIndexRefresherForcesFreshPyPIEntryThroughProxy(t *testing.T) {
 		t.Fatalf("refresh outcome = %+v", outcome)
 	}
 	// The refresh is no client's request: its upstream exchange is reported
-	// as background traffic.
+	// as background traffic, and the Admin request is not charged with it.
 	if len(background) != 1 || background[0].AdapterType != "pypi" || background[0].Upstream != "mock" ||
 		background[0].Requests != 1 || background[0].Bytes <= 0 {
 		t.Fatalf("background traffic = %+v, want one pypi exchange through mock", background)
+	}
+	if requests, bytes := adminRequest.Seal(); requests != 0 || bytes != 0 {
+		t.Fatalf("the Admin request was charged %d exchanges and %d bytes", requests, bytes)
 	}
 	if upstreamCalls.Load() != 1 {
 		t.Fatalf("upstream calls = %d, want 1", upstreamCalls.Load())

@@ -82,8 +82,10 @@ func NewCacheIndexRefresher(
 
 		refreshCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 		defer cancel()
+		// A manual refresh runs inside the Admin request that asked for it,
+		// whose accumulator must not absorb the refresh's upstream traffic.
 		attribution := traffic.NewBackgroundAttribution()
-		forceCtx, tracker := cache.WithTrackedForceRefresh(traffic.WithAttribution(refreshCtx, attribution))
+		forceCtx, tracker := cache.WithTrackedForceRefresh(traffic.ReplaceAttribution(refreshCtx, attribution))
 		req, err := http.NewRequestWithContext(
 			forceCtx,
 			http.MethodGet,
