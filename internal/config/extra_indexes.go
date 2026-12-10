@@ -257,6 +257,14 @@ func normalizeExtraIndexes(indexes []ExtraIndexConfig) error {
 			return fmt.Errorf("extra_indexes[%d].simple_path: %w", index, err)
 		}
 		indexes[index].SimplePath = simplePath
+		// Repository scopes belong to APT and credential trust to Hugging
+		// Face; an extra index serves one PEP 503 index and never forwards
+		// client credentials.
+		for _, upstream := range indexes[index].Upstreams {
+			if len(upstream.Repos) > 0 || upstream.ForwardCredentials != nil {
+				return fmt.Errorf("extra_indexes[%d] upstream %q: repos and forward_credentials are not accepted on extra indexes", index, upstream.Name)
+			}
+		}
 	}
 	return nil
 }

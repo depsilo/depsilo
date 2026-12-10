@@ -175,8 +175,8 @@ func ValidateSettingsSnapshot(s SettingsSnapshot) error {
 	default:
 		return fmt.Errorf("server.log_level must be debug, info, warn, or error")
 	}
-	if s.Cache.MaxSizeGB <= 0 {
-		return fmt.Errorf("cache.max_size_gb must be greater than zero")
+	if s.Cache.MaxSizeGB < 0 {
+		return fmt.Errorf("cache.max_size_gb must not be negative (0 sizes the cache automatically)")
 	}
 	if _, err := time.ParseDuration(s.Cache.TTLIndex); err != nil {
 		return fmt.Errorf("cache.ttl_index must be a Go duration: %w", err)

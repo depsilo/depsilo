@@ -168,7 +168,7 @@ func TestStoreUpdateRejectsInvalidPatchWithoutWriting(t *testing.T) {
 		name  string
 		patch func() SettingsPatch
 	}{
-		{"max size", func() SettingsPatch { value := 0; return SettingsPatch{Cache: &SettingsCachePatch{MaxSizeGB: &value}} }},
+		{"max size", func() SettingsPatch { value := -1; return SettingsPatch{Cache: &SettingsCachePatch{MaxSizeGB: &value}} }},
 		{"index ttl", func() SettingsPatch {
 			value := "bad"
 			return SettingsPatch{Cache: &SettingsCachePatch{TTLIndex: &value}}

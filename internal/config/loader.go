@@ -291,10 +291,13 @@ func MarkSetupPending(cfg *Config) error {
 	return nil
 }
 
+// explicitUpstreamEcosystems lists the ecosystems the config file itself
+// declares, with Upstreams or builtin_upstreams; environment values and
+// defaults never turn an ecosystem on.
 func explicitUpstreamEcosystems(v *viper.Viper) map[string]bool {
 	out := make(map[string]bool)
 	for _, definition := range ecosystem.StandardUpstreamDefinitions() {
-		if v.InConfig(definition.Name + ".upstreams") {
+		if v.InConfig(definition.Name+".upstreams") || v.InConfig(definition.Name+".builtin_upstreams") {
 			out[definition.Name] = true
 		}
 	}
@@ -317,6 +320,9 @@ func decodeViper(v *viper.Viper) (*Config, error) {
 	}
 	cfg.ExtraIndexes = resolvedExtraIndexes
 	if err := normalizeExtraIndexes(cfg.ExtraIndexes); err != nil {
+		return nil, err
+	}
+	if err := validateUpstreamDeclarations(cfg); err != nil {
 		return nil, err
 	}
 
@@ -588,7 +594,9 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("database.dsn", "./data/depsilo.db")
 	v.SetDefault("storage.type", "local")
 	v.SetDefault("storage.path", "./data/cache")
-	v.SetDefault("cache.max_size_gb", 20)
+	// 0 sizes the cache from the free space of its disk at every start.
+	v.SetDefault("cache.max_size_gb", 0)
+	v.SetDefault("cache.ecosystem_share_percent.huggingface", 60)
 	v.SetDefault("cache.ttl_index", "5m")
 	v.SetDefault("cache.ttl_blob", "72h")
 	v.SetDefault("cache.lru_threshold", 90)
@@ -645,16 +653,4 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("access_log.rollup_enabled", true)
 	v.SetDefault("access_log.rollup_retention_days", 365)
 	v.SetDefault("access_log.backfill_on_start", true)
-	v.SetDefault("alpine.upstreams", []map[string]any{
-		{
-			"name":     "tuna",
-			"url":      "https://mirrors.tuna.tsinghua.edu.cn/alpine",
-			"priority": 1,
-		},
-		{
-			"name":     "official",
-			"url":      "https://dl-cdn.alpinelinux.org/alpine",
-			"priority": 2,
-		},
-	})
 }

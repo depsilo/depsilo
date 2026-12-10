@@ -30,11 +30,8 @@ priority = 1
 	if !cfg.ExplicitUpstreamEcosystems["pypi"] {
 		t.Fatal("file-explicit pypi was not recorded")
 	}
-	if cfg.ExplicitUpstreamEcosystems["alpine"] {
-		t.Fatal("defaulted alpine was recorded as file-explicit")
-	}
-	if len(cfg.Alpine.Upstreams) == 0 {
-		t.Fatal("test did not retain the built-in Alpine runtime default")
+	if cfg.ExplicitUpstreamEcosystems["alpine"] || len(cfg.Alpine.Upstreams) != 0 {
+		t.Fatal("alpine was not in the file but has explicit Upstreams")
 	}
 }
 

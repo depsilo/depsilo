@@ -36,12 +36,25 @@ type SetupRequest struct {
 		Password string `json:"password"`
 	} `json:"admin"`
 	Ecosystems map[string]EcosystemSetup `json:"ecosystems"`
+	Cache      struct {
+		// MaxSizeGB is the package cache size; nil or 0 sizes it
+		// automatically.
+		MaxSizeGB *int `json:"max_size_gb"`
+	} `json:"cache"`
+	Egress struct {
+		// UpstreamProxy is the optional default outbound proxy ([egress]
+		// upstream_proxy); empty keeps direct egress.
+		UpstreamProxy string `json:"upstream_proxy"`
+	} `json:"egress"`
 }
 
 // EcosystemSetup configures one ecosystem in the setup wizard.
 type EcosystemSetup struct {
-	Enabled   bool            `json:"enabled"`
-	Upstreams []UpstreamSetup `json:"upstreams"`
+	Enabled bool `json:"enabled"`
+	// BuiltinUpstreams serves Depsilo's built-in Upstreams and keeps them
+	// current across releases; Upstreams are added beside them.
+	BuiltinUpstreams bool            `json:"builtin_upstreams"`
+	Upstreams        []UpstreamSetup `json:"upstreams"`
 }
 
 // UpstreamSetup configures one upstream source.
@@ -50,6 +63,11 @@ type UpstreamSetup struct {
 	URL      string `json:"url"`
 	Priority int    `json:"priority"`
 	Proxy    string `json:"proxy,omitempty"`
+	// Repos lists the APT repositories the Upstream serves; empty serves all.
+	Repos []string `json:"repos,omitempty"`
+	// ForwardCredentials trusts a Hugging Face Upstream with client tokens;
+	// nil keeps the default (true only for https://huggingface.co).
+	ForwardCredentials *bool `json:"forward_credentials,omitempty"`
 }
 
 // WriteConfig generates a TOML config file from the setup wizard data.
@@ -136,12 +154,29 @@ func writeConfig(path string, req SetupRequest, writer atomicFileWriter) error {
 	b.WriteString("\n")
 
 	// Cache section
+	maxSizeGB := 0
+	if req.Cache.MaxSizeGB != nil {
+		maxSizeGB = *req.Cache.MaxSizeGB
+	}
 	b.WriteString("[cache]\n")
-	b.WriteString("max_size_gb = 20\n")
+	b.WriteString("# 0 = automatic: half of the free space on the cache disk plus what the cache holds\n")
+	b.WriteString(fmt.Sprintf("max_size_gb = %d\n", maxSizeGB))
 	b.WriteString("ttl_index = \"5m\"\n")
 	b.WriteString("ttl_blob = \"72h\"\n")
 	b.WriteString("lru_threshold = 90\n")
 	b.WriteString("\n")
+	// Hugging Face files are large; its share keeps room for every other
+	// ecosystem. 100 means no share limit.
+	b.WriteString("[cache.ecosystem_share_percent]\n")
+	b.WriteString("huggingface = 60\n")
+	b.WriteString("\n")
+
+	if proxy := strings.TrimSpace(req.Egress.UpstreamProxy); proxy != "" {
+		b.WriteString("[egress]\n")
+		b.WriteString("# Outbound proxy for package Upstreams, the blocklist sync and the OSV scanner\n")
+		b.WriteString(fmt.Sprintf("upstream_proxy = %q\n", proxy))
+		b.WriteString("\n")
+	}
 
 	// Package-policy refreshes default to the availability-friendly
 	// last-known-good behavior, but keep the choice explicit in every newly
@@ -175,11 +210,28 @@ func writeConfig(path string, req SetupRequest, writer atomicFileWriter) error {
 		if !setup.Enabled {
 			continue
 		}
+		if setup.BuiltinUpstreams {
+			// Depsilo keeps these rows equal to the running release's
+			// built-in Upstreams until an operator changes where one points.
+			b.WriteString(fmt.Sprintf("[%s]\n", definition.Name))
+			b.WriteString("builtin_upstreams = true\n")
+			b.WriteString("\n")
+		}
 		for _, u := range setup.Upstreams {
 			b.WriteString(fmt.Sprintf("[[%s.upstreams]]\n", definition.Name))
 			b.WriteString(fmt.Sprintf("name = %q\n", u.Name))
 			b.WriteString(fmt.Sprintf("url = %q\n", u.URL))
 			b.WriteString(fmt.Sprintf("priority = %d\n", u.Priority))
+			if len(u.Repos) > 0 {
+				quoted := make([]string, 0, len(u.Repos))
+				for _, repo := range u.Repos {
+					quoted = append(quoted, fmt.Sprintf("%q", repo))
+				}
+				b.WriteString(fmt.Sprintf("repos = [%s]\n", strings.Join(quoted, ", ")))
+			}
+			if u.ForwardCredentials != nil {
+				b.WriteString(fmt.Sprintf("forward_credentials = %t\n", *u.ForwardCredentials))
+			}
 			if u.Proxy != "" {
 				b.WriteString(fmt.Sprintf("proxy = %q\n", u.Proxy))
 			} else {

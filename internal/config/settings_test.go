@@ -155,7 +155,7 @@ func TestValidateSettingsSnapshotRejectsInvalidEditableValues(t *testing.T) {
 		mutate func(*SettingsSnapshot)
 	}{
 		{"log level", func(s *SettingsSnapshot) { s.Server.LogLevel = "trace" }},
-		{"max size", func(s *SettingsSnapshot) { s.Cache.MaxSizeGB = 0 }},
+		{"negative max size", func(s *SettingsSnapshot) { s.Cache.MaxSizeGB = -1 }},
 		{"index duration", func(s *SettingsSnapshot) { s.Cache.TTLIndex = "tomorrow" }},
 		{"blob duration", func(s *SettingsSnapshot) { s.Cache.TTLBlob = "" }},
 		{"lru low", func(s *SettingsSnapshot) { s.Cache.LRUThreshold = 0 }},

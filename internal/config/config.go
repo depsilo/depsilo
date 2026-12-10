@@ -300,10 +300,16 @@ type StorageConfig struct {
 }
 
 type CacheConfig struct {
+	// MaxSizeGB is the package cache size; 0 sizes it automatically from the
+	// free space of the cache disk at every start (EffectiveCacheBytes).
 	MaxSizeGB    int           `mapstructure:"max_size_gb"`
 	TTLIndex     time.Duration `mapstructure:"ttl_index"`
 	TTLBlob      time.Duration `mapstructure:"ttl_blob"`
 	LRUThreshold int           `mapstructure:"lru_threshold"`
+	// EcosystemSharePercent caps an ecosystem at a percentage of the cache
+	// size, so one ecosystem with very large files (Hugging Face) cannot evict
+	// every other one. 100 means no share limit.
+	EcosystemSharePercent map[string]int `mapstructure:"ecosystem_share_percent"`
 }
 
 // CompileCacheConfig controls the ccache/sccache-compatible compiler cache. Its
@@ -386,7 +392,11 @@ type AccessLogConfig struct {
 }
 
 type AdapterConfig struct {
-	Upstreams []UpstreamConfig `mapstructure:"upstreams"`
+	// BuiltinUpstreams seeds the ecosystem with Depsilo's built-in Upstreams
+	// and keeps those rows equal to the running release until an operator
+	// changes where one points. It combines with explicit Upstreams.
+	BuiltinUpstreams bool             `mapstructure:"builtin_upstreams"`
+	Upstreams        []UpstreamConfig `mapstructure:"upstreams"`
 }
 
 // ExtraIndexPresets controls the third-party Python index families bundled
@@ -416,6 +426,12 @@ type UpstreamConfig struct {
 	// remains the real upstream origin, so cache keys, provenance identities,
 	// and health accounting keep their normal meaning.
 	Via string `mapstructure:"via"`
+	// Repos lists the repositories (first path segments of /apt/<repo>/) an
+	// APT Upstream serves; empty serves every repository.
+	Repos []string `mapstructure:"repos"`
+	// ForwardCredentials trusts a Hugging Face Upstream with the tokens
+	// clients send. Unset means true only for https://huggingface.co.
+	ForwardCredentials *bool `mapstructure:"forward_credentials"`
 }
 
 // UpstreamUpdatesConfig controls the optional package-metadata watcher.
