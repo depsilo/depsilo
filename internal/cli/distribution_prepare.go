@@ -63,14 +63,15 @@ type prepareOptions struct {
 }
 
 func printDistributionPrepareHelp() {
-	fmt.Println("Usage: depsilo distribution prepare --requirements FILE --python X.Y [--image IMAGE]\n" +
+	fmt.Println("Usage: depsilo distribution prepare --requirements FILE (--python X.Y | --image IMAGE)\n" +
 		"         [--name NAME] [--revision REV] [--out DIR] [--no-stage] [--url URL] [--json]\n\n" +
 		"Resolves FILE with native pip inside a linux/amd64 Python container, through\n" +
 		"this Depsilo instance's PyPI route, downloads wheels only, and stages and\n" +
 		"verifies the result as a dependency set ready for `distribution export`.\n" +
-		"Requires Docker. --python picks the official python:X.Y-slim image; --image\n" +
-		"names another linux/amd64 image with Python and pip. The image is pinned by\n" +
-		"digest in the manifest. NAME defaults to python and REV to the UTC time.\n" +
+		"Requires Docker. Give exactly one of --python, which picks the official\n" +
+		"python:X.Y-slim image, and --image, another linux/amd64 image with Python\n" +
+		"and pip. The image is pinned by digest in the manifest. NAME defaults to\n" +
+		"python and REV to the UTC time.\n" +
 		"--out keeps manifest.json and objects/ in a new directory; --no-stage writes\n" +
 		"only that directory. Index options, editable installs, local paths, direct\n" +
 		"URLs and nested -r/-c files are rejected in FILE.")

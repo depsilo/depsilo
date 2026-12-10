@@ -26,7 +26,7 @@ import (
 const distributionResponseLimit = 8 << 20
 
 func printDistributionHelp() {
-	fmt.Println("Usage: depsilo distribution prepare --requirements FILE --python X.Y [--name NAME] [--url URL] [--json]\n" +
+	fmt.Println("Usage: depsilo distribution prepare --requirements FILE (--python X.Y | --image IMAGE) [--name NAME] [--url URL] [--json]\n" +
 		"       depsilo distribution stage --manifest FILE --objects DIR [--url URL] [--json]\n" +
 		"       depsilo distribution list [--page N] [--per-page N] [--url URL] [--json]\n" +
 		"       depsilo distribution prune [--url URL] [--json]\n" +
