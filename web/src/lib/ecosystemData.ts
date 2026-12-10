@@ -241,11 +241,13 @@ const LANGUAGE_DEFINITIONS: Language[] = [
       },
       {
         id: 'pdm', name: 'PDM', hint: 'PEP 517 manager',
-        quick:      { lang: 'sh', body: 'pdm config pypi.url {URL}/pypi/simple/' },
-        configure:  { lang: 'sh', body: 'pdm config pypi.url {URL}/pypi/simple/' },
+        // PDM, like pip, skips an http index unless verify_ssl is off for
+        // it; the second line is dropped for an https address.
+        quick:      { lang: 'sh', body: 'pdm config pypi.url {URL}/pypi/simple/\npdm config pypi.verify_ssl false' },
+        configure:  { lang: 'sh', body: 'pdm config pypi.url {URL}/pypi/simple/\npdm config pypi.verify_ssl false' },
         test:       { lang: 'sh', purpose: 'metadata', targetPackage: 'six', body: 'pdm --no-cache add --dry-run six' },
         methods: [
-          { label: 'quickstart.method.cmdline', lang: 'sh', body: 'pdm config pypi.url {URL}/pypi/simple/' },
+          { label: 'quickstart.method.cmdline', lang: 'sh', body: 'pdm config pypi.url {URL}/pypi/simple/\npdm config pypi.verify_ssl false' },
         ],
         persistent: { file: 'pyproject.toml', lang: 'toml',
           body: '[[tool.pdm.source]]\nname = "pypi"\nurl = "{URL}/pypi/simple/"\nverify_ssl = false' },

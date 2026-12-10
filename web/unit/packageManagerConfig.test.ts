@@ -45,6 +45,7 @@ describe('package manager endpoint generation', () => {
       'trusted-host = {HOST}',
       'pip config set global.trusted-host {HOST}',
       'verify_ssl = false',
+      'pdm config pypi.verify_ssl false',
       'unsafeHttpWhitelist:',
       '  - {HOST}',
       'insecure = true',
@@ -62,6 +63,18 @@ describe('package manager endpoint generation', () => {
   it('keeps required exceptions for a plain HTTP endpoint', () => {
     expect(renderManagerTemplate('trusted-host = {HOST}', 'http://localhost:23333'))
       .toBe('trusted-host = localhost:23333')
+  })
+
+  it('turns verify_ssl off for PDM on a plain HTTP endpoint only', () => {
+    // PDM skips an http index unless verify_ssl is off for it, as pip does
+    // without trusted-host; the real-client fixture covers this.
+    const pdm = manager('python', 'pdm')
+    for (const body of [pdm.quick.body, pdm.configure?.body ?? '', ...(pdm.methods?.map(method => method.body) ?? [])]) {
+      expect(renderManagerTemplate(body, 'http://10.0.0.10:23333'))
+        .toBe('pdm config pypi.url http://10.0.0.10:23333/pypi/simple/\npdm config pypi.verify_ssl false')
+      expect(renderManagerTemplate(body, 'https://depsilo.example.com'))
+        .toBe('pdm config pypi.url https://depsilo.example.com/pypi/simple/')
+    }
   })
 
   it('lists only the host name in the Yarn 2+ plain-HTTP whitelist', () => {
@@ -212,7 +225,7 @@ describe('package manager endpoint generation', () => {
 
     for (const template of templates) {
       expect(renderManagerTemplate(template, 'https://depsilo.example.com'))
-        .not.toMatch(/trusted-host|PIP_TRUSTED_HOST|verify_ssl\s*=\s*false|unsafeHttpWhitelist|insecure\s*=\s*true|secure-http\s+false|"secure-http"\s*:\s*false|insecure-registries|allowInsecure|allow-insecure/)
+        .not.toMatch(/trusted-host|PIP_TRUSTED_HOST|verify_ssl\s*=\s*false|verify_ssl false|unsafeHttpWhitelist|insecure\s*=\s*true|secure-http\s+false|"secure-http"\s*:\s*false|insecure-registries|allowInsecure|allow-insecure/)
     }
   })
 

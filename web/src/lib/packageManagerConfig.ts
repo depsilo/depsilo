@@ -44,6 +44,7 @@ function removeHTTPSOnlyExceptions(source: string): string {
     if (/^\s*trusted-host\s*=/.test(line)) continue
     if (/^\s*pip config set global\.trusted-host\b/.test(line)) continue
     if (/^\s*verify_ssl\s*=\s*false\s*$/.test(line)) continue
+    if (/^\s*pdm config pypi\.verify_ssl false\s*$/.test(line)) continue
     if (/^\s*insecure\s*=\s*true\s*$/.test(line)) continue
     if (/^\s*composer\s+config\s+-g\s+secure-http\s+false\s*$/.test(line)) continue
     if (/^\s*allowInsecureProtocol\s*=\s*true\s*$/.test(line)) continue
