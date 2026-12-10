@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 	"gorm.io/gorm"
 
 	"depsilo/internal/config"
@@ -60,6 +62,23 @@ func TestBuiltinUpstreamsSeedManagedRowsBesideExplicitOnes(t *testing.T) {
 	}
 	if stored["tuna"].Priority != 10 || stored["tuna"].ProbeMode != "active" {
 		t.Fatalf("built-in row = %+v", stored["tuna"])
+	}
+
+	// Every later start reconciles the managed rows, and a built-in that an
+	// operator changed keeps its name: neither is worth a warning.
+	if err := database.Model(&dbmodel.UpstreamRecord{}).Where("id = ?", stored["official"].ID).Updates(map[string]any{"builtin": false, "url": "https://pypi.campus.example"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	core, logs := observer.New(zap.WarnLevel)
+	defer zap.ReplaceGlobals(zap.New(core))()
+	if _, err := ReconcileBootstrap(database, []SeedSource{{Ecosystem: "pypi", Builtin: true}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if entries := logs.All(); len(entries) != 0 {
+		t.Fatalf("a restart logged warnings: %+v", entries)
+	}
+	if restarted := rows(t, database, "pypi"); len(restarted) != 3 || restarted["official"].URL != "https://pypi.campus.example" {
+		t.Fatalf("rows after restart = %+v, want the changed built-in kept as the operator left it", restarted)
 	}
 }
 

@@ -53,11 +53,11 @@ describe('upstream priority groups', () => {
     expect(forwardsCredentialsToThirdParty('http://huggingface.co', true)).toBe(true)
   })
 
-  it('lists the built-ins an ecosystem lacks as managed rows', () => {
-    expect(missingBuiltins(['tuna', 'official'], [
-      { name: 'tuna', builtin: true },
-      { name: 'official', builtin: false },
-    ])).toEqual(['official'])
+  it('lists the built-ins whose names no row of the ecosystem holds', () => {
+    expect(missingBuiltins(['tuna', 'official'], [{ name: 'tuna' }])).toEqual(['official'])
+    // A built-in an operator changed keeps its name: Restore cannot add it
+    // back, so it is not missing.
+    expect(missingBuiltins(['tuna', 'official'], [{ name: 'tuna' }, { name: 'official' }])).toEqual([])
     expect(missingBuiltins([], [{ name: 'charts' }])).toEqual([])
   })
 

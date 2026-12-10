@@ -407,6 +407,8 @@ func builtinRecord(ecosystemName string, builtIn ecosystem.DefaultUpstream) db.U
 
 // insertBuiltinRows adds the ecosystem's built-ins that are neither
 // tombstoned nor named like an existing row, and returns how many it added.
+// A row with a built-in's name is that built-in, or the Upstream an operator
+// made of it by changing where it points; either way it stays as it is.
 func insertBuiltinRows(tx *gorm.DB, ecosystemName string) (int, error) {
 	removed, err := loadBuiltinTombstones(tx)
 	if err != nil {
@@ -422,8 +424,6 @@ func insertBuiltinRows(tx *gorm.DB, ecosystemName string) (int, error) {
 			return 0, err
 		}
 		if count != 0 {
-			zap.L().Warn("built-in upstream not added: an upstream already has its name",
-				zap.String("ecosystem", ecosystemName), zap.String("upstream", builtIn.Name))
 			continue
 		}
 		record := builtinRecord(ecosystemName, builtIn)

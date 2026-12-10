@@ -92,13 +92,17 @@ export function defaultForwardCredentials(url: string): boolean {
   return normalizedOrigin(url) === OFFICIAL_CREDENTIAL_ORIGIN
 }
 
-/** The names of an ecosystem's built-ins that are not present as managed rows. */
+/**
+ * The names of an ecosystem's built-ins that no row holds: the ones Restore
+ * can add back. A built-in an operator changed keeps its name and is not
+ * missing, as on the server.
+ */
 export function missingBuiltins(
   builtInNames: readonly string[],
-  rows: readonly { name: string; builtin?: boolean }[],
+  rows: readonly { name: string }[],
 ): string[] {
-  const managed = new Set(rows.filter(row => row.builtin).map(row => row.name))
-  return builtInNames.filter(name => !managed.has(name))
+  const present = new Set(rows.map(row => row.name))
+  return builtInNames.filter(name => !present.has(name))
 }
 
 /** Parses a comma- or space-separated repository list. */
