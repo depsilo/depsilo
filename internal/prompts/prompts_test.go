@@ -55,9 +55,9 @@ func TestIntegrationTemplate_HasMandatorySections(t *testing.T) {
 		// must fail loudly.
 		"Identification",
 		"Depsilo",
-		// Public-registry fallback is non-negotiable — a self-hosted
-		// enforcement layer that brings the build down when it's offline is
-		// worse than no recovery path.
+		// Public-registry fallback is non-negotiable — a self-hosted cache
+		// that brings the build down when it's offline is worse than no
+		// recovery path.
 		"Public-registry fallback",
 		"Discover before editing",
 		"Hard constraints",
@@ -89,6 +89,36 @@ func TestIntegrationTemplate_NoStealthLanguage(t *testing.T) {
 	for _, s := range mustNotContain {
 		if strings.Contains(tmpl, s) {
 			t.Errorf("stealth-language regression: prompt contains forbidden phrase %q", s)
+		}
+	}
+}
+
+// The agent learns what Depsilo is from the prompt's opening paragraphs. They
+// use the positioning of README.md (a dependency cache and distribution
+// service) and name the policy an install can meet, so a 451 is read as a
+// decision instead of an outage to route around.
+func TestIntegration_IntroducesDepsiloAsADependencyCache(t *testing.T) {
+	out := prompts.Integration("http://example.local")
+	opening, _, found := strings.Cut(out, "\n## ")
+	if !found {
+		t.Fatal("no section after the opening paragraphs")
+	}
+	opening = strings.Join(strings.Fields(opening), " ")
+	for _, expected := range []string{
+		"You are integrating **Depsilo**, a self-hosted dependency cache and distribution service, into this project.",
+		"answered from a shared cache",
+		"the known-malicious package blocklist (on by default)",
+		"package allow/deny rules, a minimum release age and snapshot-only mode",
+		"A refused package answers HTTP 451 with a reason.",
+		"do not route around it",
+	} {
+		if !strings.Contains(opening, expected) {
+			t.Errorf("opening omits %q:\n%s", expected, opening)
+		}
+	}
+	for _, retired := range []string{"enforcement layer", "enforcement proxy", "package cache +"} {
+		if strings.Contains(out, retired) {
+			t.Errorf("rendered prompt still says %q", retired)
 		}
 	}
 }

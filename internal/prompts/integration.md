@@ -9,16 +9,25 @@
 > The text below `---` is what reaches the LLM. Keep it transparent,
 > security-tool-discipline, prescriptive. Edits here ship to every user
 > immediately. **Never re-introduce stealth/branding-discipline language** —
-> a self-hosted supply-chain enforcement layer must be honest about what it did
-> to a codebase. See `docs/adr/0003-supply-chain-control-point.md`.
+> a self-hosted dependency cache that enforces supply-chain policy must be
+> honest about what it did to a codebase. See
+> `docs/adr/0008-dependency-cache-and-distribution.md` for the positioning and
+> `docs/adr/0003-supply-chain-control-point.md` for the transparency rule.
 
 ---
 
-You are integrating **Depsilo**, a self-hosted package cache + supply-chain
-enforcement layer, into this project. Goal: route the project's dependency-install
-traffic through `{{MIRROR_URL}}` so cold builds hit a local cache instead of the
-public CDN every time, **while preserving the original public-registry setting
-as a documented rollback, not an active parallel source**.
+You are integrating **Depsilo**, a self-hosted dependency cache and distribution
+service, into this project. Goal: route the project's dependency-install traffic
+through `{{MIRROR_URL}}` so cold builds are answered from a shared cache instead
+of downloading from the public registry every time, **while preserving the
+original public-registry setting as a documented rollback, not an active parallel
+source**.
+
+Depsilo also applies its operator's supply-chain policy to these installs: the
+known-malicious package blocklist (on by default) and, where the operator turns
+them on, package allow/deny rules, a minimum release age and snapshot-only mode.
+A refused package answers HTTP 451 with a reason. That is a policy decision, not
+an outage: report it to the user and do not route around it.
 
 ## Identification — every change must be traceable
 
@@ -239,7 +248,7 @@ per file you touched:
 | File | Ecosystem | Action | Why |
 |------|-----------|--------|-----|
 | `Dockerfile` | npm | Added `ENV NPM_REGISTRY={{MIRROR_URL}}/npm/` + Depsilo identification comment | route npm install through cache |
-| `pip.conf` | pip | Set `index-url` + documented the original PyPI value for rollback | route pip through enforcement proxy |
+| `pip.conf` | pip | Set `index-url` + documented the original PyPI value for rollback | route pip installs through the Depsilo cache |
 
 Then:
 

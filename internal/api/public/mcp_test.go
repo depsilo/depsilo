@@ -173,6 +173,36 @@ func TestMCPConfigureNpmCarriesTheLockfileNote(t *testing.T) {
 	}
 }
 
+// An agent's first impression of the service is the initialize result. It
+// introduces Depsilo the way README.md does, with its policy as one of the
+// cache's controls rather than as an enforcement proxy.
+func TestMCPInitializeIntroducesTheDependencyCache(t *testing.T) {
+	recorder := serveMCP(t, http.MethodPost, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	var envelope struct {
+		Result struct {
+			Instructions string `json:"instructions"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &envelope); err != nil || recorder.Code != http.StatusOK {
+		t.Fatalf("initialize: status = %d, err = %v, body = %s", recorder.Code, err, recorder.Body.String())
+	}
+	instructions := envelope.Result.Instructions
+	for _, expected := range []string{
+		"self-hosted dependency cache and distribution service",
+		"supply-chain policy",
+		"known-malicious package blocklist",
+		"HTTP 451",
+		"depsilo_status",
+	} {
+		if !strings.Contains(instructions, expected) {
+			t.Errorf("instructions omit %q: %q", expected, instructions)
+		}
+	}
+	if strings.Contains(instructions, "enforcement proxy") {
+		t.Errorf("instructions still describe an enforcement proxy: %q", instructions)
+	}
+}
+
 // The MCP schema types inputSchema as {"type":"object","properties"?:{...}}.
 // The official TypeScript SDK validates the whole listing against it, so one
 // null hides every tool from the client.

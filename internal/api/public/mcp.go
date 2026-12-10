@@ -96,6 +96,14 @@ const (
 	errInternal       = -32603
 )
 
+// mcpInstructions introduces the service in the initialize result. It uses
+// the positioning of README.md and PRODUCT.md: a dependency cache whose
+// supply-chain policy is one of its controls, not an enforcement proxy.
+const mcpInstructions = "Depsilo is a self-hosted dependency cache and distribution service: package managers download through it from one shared cache, " +
+	"and it applies its operator's supply-chain policy, such as the known-malicious package blocklist and package rules, to those downloads; a refused package answers HTTP 451. " +
+	"Call tools/list to see what you can do; depsilo_status is a good first call to verify connectivity and lists the ecosystems this instance serves. " +
+	"For human-readable bootstrap text, also fetch GET /api/v1/agent-prompt."
+
 // Handle is the single POST /mcp endpoint.
 func (h *MCPHandler) Handle(c *gin.Context) {
 	// One budget covers the entire diagnostic batch, including request reads.
@@ -189,7 +197,7 @@ func (h *MCPHandler) dispatch(c *gin.Context, req rpcRequest) (rpcResponse, bool
 				"name":    "depsilo",
 				"version": version.Version,
 			},
-			"instructions": "Depsilo is a supply-chain enforcement proxy for 14 package ecosystems plus Docker OCI. Call tools/list to see what you can do; depsilo_status is a good first call to verify connectivity. For human-readable bootstrap text, also fetch GET /api/v1/agent-prompt.",
+			"instructions": mcpInstructions,
 		}), true
 
 	case "tools/list":
