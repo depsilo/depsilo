@@ -119,11 +119,11 @@ func (retention *Retention) RemoveIfMatches(ctx context.Context, candidate Previ
 	return retention.removeCandidate(ctx, db.CacheEntry{
 		ID: candidate.ID, Key: candidate.Key, Size: candidate.Size,
 		AdapterType: candidate.AdapterType, PackageName: candidate.PackageName,
-		ExpiresAt: candidate.ExpiresAt, LastAccessed: candidate.LastAccessed,
+		ExpiresAt: new(candidate.ExpiresAt), LastAccessed: candidate.LastAccessed,
 	}, func(current db.CacheEntry) bool {
 		return current.Key == candidate.Key && current.Size == candidate.Size &&
 			current.AdapterType == candidate.AdapterType && current.PackageName == candidate.PackageName &&
-			current.ExpiresAt.Equal(candidate.ExpiresAt) && current.LastAccessed.Equal(candidate.LastAccessed)
+			current.ExpiresAt != nil && current.ExpiresAt.Equal(candidate.ExpiresAt) && current.LastAccessed.Equal(candidate.LastAccessed)
 	})
 }
 
@@ -326,7 +326,7 @@ func (retention *Retention) Preview(ctx context.Context, page, pageSize int) (Re
 				ID: row.ID, Key: row.Key, AdapterType: row.AdapterType,
 				PackageName: row.PackageName, Size: maxInt64(row.Size, 0),
 				HitCount: row.HitCount, LastAccessed: row.LastAccessed,
-				ExpiresAt: row.ExpiresAt, Reason: reason,
+				ExpiresAt: derefTime(row.ExpiresAt), Reason: reason,
 			})
 			remaining--
 		}
@@ -362,6 +362,13 @@ func (retention *Retention) Preview(ctx context.Context, page, pageSize int) (Re
 		}
 	}
 	return preview, nil
+}
+
+func derefTime(value *time.Time) time.Time {
+	if value == nil {
+		return time.Time{}
+	}
+	return *value
 }
 
 func maxInt64(value, fallback int64) int64 {
@@ -523,7 +530,7 @@ func (retention *Retention) Reclaim(ctx context.Context, mode ReclaimMode) (Recl
 		}
 		report.Examined++
 		removal, attempted, removeErr := retention.removeCandidate(ctx, candidate, func(current db.CacheEntry) bool {
-			return current.ExpiresAt.Before(now)
+			return current.ExpiresAt != nil && current.ExpiresAt.Before(now)
 		})
 		if attempted {
 			report.ReclaimedBytes += removal.ReclaimedBytes

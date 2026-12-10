@@ -28,7 +28,7 @@ func TestManagerHitCountWorkerBoundsPendingAndBacksOffAfterWriteFailure(t *testi
 			Key:          key,
 			AdapterType:  "pypi",
 			StoragePath:  key,
-			ExpiresAt:    time.Now().UTC().Add(time.Hour),
+			ExpiresAt:    new(time.Now().UTC().Add(time.Hour)),
 			LastAccessed: time.Now().UTC(),
 		})
 	}

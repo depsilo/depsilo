@@ -134,7 +134,7 @@ func TestPackageIndexUsesTTLAndSupportsForcedConditionalRefresh(t *testing.T) {
 	if err := database.Create(&db.CacheEntry{
 		Key: key, AdapterType: "pypi", CacheKind: db.CacheKindMetadata,
 		PackageName: "pillow", StoragePath: key, ContentType: "text/html",
-		ETag: `"pillow-v1"`, ExpiresAt: time.Now().Add(time.Hour), LastAccessed: time.Now(),
+		ETag: `"pillow-v1"`, ExpiresAt: new(time.Now().Add(time.Hour)), LastAccessed: time.Now(),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}

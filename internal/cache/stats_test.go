@@ -31,8 +31,8 @@ func TestManagerStatsReportsDurableBytesAndEntries(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	entries := []db.CacheEntry{
-		{Key: "pypi/files/one.whl", StoragePath: "objects/one", Size: 3, ExpiresAt: now, LastAccessed: now},
-		{Key: "npm/two.tgz", StoragePath: "objects/two", Size: 4, ExpiresAt: now, LastAccessed: now},
+		{Key: "pypi/files/one.whl", StoragePath: "objects/one", Size: 3, ExpiresAt: new(now), LastAccessed: now},
+		{Key: "npm/two.tgz", StoragePath: "objects/two", Size: 4, ExpiresAt: new(now), LastAccessed: now},
 	}
 	if err := database.Create(&entries).Error; err != nil {
 		t.Fatalf("seed cache entries: %v", err)
@@ -60,7 +60,7 @@ func TestManagerStatsDoesNotScanStorage(t *testing.T) {
 	now := time.Now().UTC()
 	if err := database.Create(&db.CacheEntry{
 		Key: "npm/example.tgz", StoragePath: "objects/example", Size: 4,
-		ExpiresAt: now, LastAccessed: now,
+		ExpiresAt: new(now), LastAccessed: now,
 	}).Error; err != nil {
 		t.Fatalf("seed cache entry: %v", err)
 	}

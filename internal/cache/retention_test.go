@@ -188,7 +188,7 @@ func seedRetentionEntry(
 		StoragePath:  key,
 		Size:         int64(size),
 		ContentType:  "application/octet-stream",
-		ExpiresAt:    expiresAt,
+		ExpiresAt:    new(expiresAt),
 		LastAccessed: lastAccessed,
 	}
 	if err := fixture.database.Create(&entry).Error; err != nil {
@@ -440,7 +440,7 @@ func TestRetentionRemoveIfMatchesSkipsChangedEntry(t *testing.T) {
 	entry := seedRetentionEntry(t, fixture, "changed", 10, now.Add(-time.Hour), now)
 	var candidate PreviewEntry
 	candidate.ID, candidate.Key, candidate.Size = entry.ID, entry.Key, entry.Size
-	candidate.AdapterType, candidate.ExpiresAt, candidate.LastAccessed = entry.AdapterType, entry.ExpiresAt, entry.LastAccessed
+	candidate.AdapterType, candidate.ExpiresAt, candidate.LastAccessed = entry.AdapterType, *entry.ExpiresAt, entry.LastAccessed
 	if err := fixture.database.Model(&db.CacheEntry{}).Where("id = ?", entry.ID).Update("size", 11).Error; err != nil {
 		t.Fatal(err)
 	}

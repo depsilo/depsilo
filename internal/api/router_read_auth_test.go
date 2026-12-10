@@ -60,7 +60,7 @@ func newReadAuthRouter(t *testing.T) (*gin.Engine, string, string) {
 		Size:         42,
 		HitCount:     3,
 		LastAccessed: now,
-		ExpiresAt:    now.Add(time.Hour),
+		ExpiresAt:    new(now.Add(time.Hour)),
 	}).Error; err != nil {
 		t.Fatalf("create cache entry: %v", err)
 	}

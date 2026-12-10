@@ -27,7 +27,7 @@ func TestCoalescedFollowerRecordsHitAfterExistingRowRefresh(t *testing.T) {
 		StoragePath:  key,
 		Size:         3,
 		ContentType:  "text/html",
-		ExpiresAt:    time.Now().UTC().Add(-time.Minute),
+		ExpiresAt:    new(time.Now().UTC().Add(-time.Minute)),
 		LastAccessed: time.Now().UTC().Add(-time.Minute),
 	}
 	if err := manager.db.Create(&existing).Error; err != nil {

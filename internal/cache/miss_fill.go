@@ -526,7 +526,7 @@ func (m *Manager) persistMissEntry(ctx context.Context, key, adapterType string,
 		LastModified:    validators.LastModified,
 		ResponseHeaders: encodeResponseMetadata(headers),
 		PackageName:     packagekey.ExtractName(adapterType, key),
-		ExpiresAt:       now.Add(ttl),
+		ExpiresAt:       new(now.Add(ttl)),
 		LastAccessed:    now,
 	}
 	persist := m.db.WithContext(ctx).

@@ -131,7 +131,7 @@ probe_interval = "30m"
 	entry := db.CacheEntry{
 		Key: key, AdapterType: "pypi", CacheKind: db.CacheKindMetadata,
 		PackageName: "pillow", StoragePath: key, ContentType: "text/html",
-		ETag: `"pillow-v1"`, ExpiresAt: time.Now().Add(time.Hour), LastAccessed: time.Now(),
+		ETag: `"pillow-v1"`, ExpiresAt: new(time.Now().Add(time.Hour)), LastAccessed: time.Now(),
 	}
 	if err := seedDatabase.Create(&entry).Error; err != nil {
 		t.Fatal(err)
@@ -144,7 +144,7 @@ probe_interval = "30m"
 	artifact := db.CacheEntry{
 		Key: artifactKey, AdapterType: "pypi", CacheKind: db.CacheKindArtifact,
 		PackageName: "pillow", StoragePath: artifactKey, ContentType: "application/octet-stream",
-		ExpiresAt: time.Now().Add(time.Hour), LastAccessed: time.Now(),
+		ExpiresAt: new(time.Now().Add(time.Hour)), LastAccessed: time.Now(),
 	}
 	if err := seedDatabase.Create(&artifact).Error; err != nil {
 		t.Fatal(err)

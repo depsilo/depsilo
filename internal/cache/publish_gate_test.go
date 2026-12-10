@@ -144,7 +144,7 @@ func TestManagerSlowStreamingRefreshServesStaleCopyToFollower(t *testing.T) {
 	storage := newObservedLocalStorage(t)
 	seedLocalEntry(t, storage.LocalStorage, database, db.CacheEntry{
 		Key: key, AdapterType: "pypi", StoragePath: key, ContentType: "text/old",
-		ExpiresAt: time.Now().Add(-time.Minute),
+		ExpiresAt: new(time.Now().Add(-time.Minute)),
 	}, "versions: 17.1.0")
 	m := NewManager(storage, database, NewEventBus(), 72*time.Hour)
 	m.staleRefreshBudget = 20 * time.Millisecond
@@ -211,7 +211,7 @@ func TestManagerHitDuringStreamingRewriteSeesOneConsistentRepresentation(t *test
 		Key: key, AdapterType: "pypi", StoragePath: key, CacheKind: db.CacheKindMetadata,
 		ContentType: "text/old", ETag: `"old"`,
 		ResponseHeaders: encodeResponseMetadata(http.Header{"ETag": {`"old"`}}),
-		ExpiresAt:       time.Now().Add(time.Hour),
+		ExpiresAt:       new(time.Now().Add(time.Hour)),
 	}, "old-body")
 	m := NewManager(storage, database, NewEventBus(), time.Hour)
 	t.Cleanup(func() { closeTestManager(t, m) })
@@ -259,7 +259,7 @@ func TestManagerInvalidationDuringStreamingWinsOverTheWriter(t *testing.T) {
 	storage := newObservedLocalStorage(t)
 	seedLocalEntry(t, storage.LocalStorage, database, db.CacheEntry{
 		Key: key, AdapterType: "pypi", StoragePath: key, CacheKind: db.CacheKindMetadata,
-		ContentType: "text/html", ExpiresAt: time.Now().Add(-time.Minute),
+		ContentType: "text/html", ExpiresAt: new(time.Now().Add(-time.Minute)),
 	}, "old-index")
 	m := NewManager(storage, database, NewEventBus(), 72*time.Hour)
 	m.invalidationTimeout = time.Second
@@ -401,7 +401,7 @@ func TestManagerSupersededRefreshKeepsANewerCommittedFill(t *testing.T) {
 	storage := &unserializedStagedStorage{observedLocalStorage: newObservedLocalStorage(t)}
 	seedLocalEntry(t, storage.LocalStorage, database, db.CacheEntry{
 		Key: key, AdapterType: "pypi", StoragePath: key, CacheKind: db.CacheKindMetadata,
-		ContentType: "text/old", ExpiresAt: time.Now().Add(-time.Minute),
+		ContentType: "text/old", ExpiresAt: new(time.Now().Add(-time.Minute)),
 	}, "old-index")
 	m := NewManager(storage, database, NewEventBus(), 72*time.Hour)
 	m.invalidationTimeout = time.Second
@@ -460,7 +460,7 @@ func TestManagerSupersededRefreshRetriesAnInvalidationWhoseDeletesFailed(t *test
 	storage := &unserializedStagedStorage{observedLocalStorage: newObservedLocalStorage(t)}
 	seedLocalEntry(t, storage.LocalStorage, database, db.CacheEntry{
 		Key: key, AdapterType: "pypi", StoragePath: key, CacheKind: db.CacheKindMetadata,
-		ContentType: "text/old", ExpiresAt: time.Now().Add(-time.Minute),
+		ContentType: "text/old", ExpiresAt: new(time.Now().Add(-time.Minute)),
 	}, "revoked-index")
 	m := NewManager(storage, database, NewEventBus(), 72*time.Hour)
 	m.invalidationTimeout = time.Second
@@ -520,7 +520,7 @@ func TestManagerRefreshSupersededAfterPublishRemovesItself(t *testing.T) {
 	storage := &unserializedStagedStorage{observedLocalStorage: newObservedLocalStorage(t)}
 	seedLocalEntry(t, storage.LocalStorage, database, db.CacheEntry{
 		Key: key, AdapterType: "pypi", StoragePath: key, CacheKind: db.CacheKindMetadata,
-		ContentType: "text/old", ExpiresAt: time.Now().Add(-time.Minute),
+		ContentType: "text/old", ExpiresAt: new(time.Now().Add(-time.Minute)),
 	}, "old-index")
 	m := NewManager(storage, database, NewEventBus(), 72*time.Hour)
 	m.invalidationTimeout = 50 * time.Millisecond

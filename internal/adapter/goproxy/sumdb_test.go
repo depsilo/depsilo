@@ -225,7 +225,7 @@ func TestSumDBCachesRecordsAndTilesForTheBlobTTLAndTheRestForTheIndexTTL(t *test
 		if strings.Contains(key, "/tile/") || strings.Contains(key, "/lookup/") {
 			want = sumDBTTL.TTLBlob
 		}
-		if lifetime := time.Until(entry.ExpiresAt); lifetime > want || lifetime < want-time.Minute {
+		if lifetime := time.Until(*entry.ExpiresAt); lifetime > want || lifetime < want-time.Minute {
 			t.Errorf("%s expires in %v, want %v", key, lifetime.Round(time.Second), want)
 		}
 		if entry.PackageName != "" {

@@ -198,7 +198,7 @@ func (m *Manager) readSnapshot(ctx context.Context, key, adapterType string, ttl
 	if !exists {
 		return nil, false, nil
 	}
-	isFresh := time.Now().Before(entry.ExpiresAt)
+	isFresh := entry.ExpiresAt != nil && time.Now().Before(*entry.ExpiresAt)
 	// Serving an expired package index before refreshing it makes a new
 	// release invisible for exactly one install attempt: pip receives the
 	// old version list, while the background refresh only helps the next

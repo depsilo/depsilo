@@ -73,7 +73,7 @@ func seedPackageInvalidationEntries(
 			PackageName: "acme/model",
 			StoragePath: key,
 			Size:        3,
-			ExpiresAt:   time.Now().Add(time.Hour),
+			ExpiresAt:   new(time.Now().Add(time.Hour)),
 		}).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -189,7 +189,7 @@ func TestInvalidatePackageMatchesLegacyHuggingFaceCaseAliases(t *testing.T) {
 	if err := manager.db.Create(&db.CacheEntry{
 		Key: key, AdapterType: "huggingface", CacheKind: db.CacheKindArtifact,
 		PackageName: "OpenAI/Whisper-Tiny", StoragePath: key, Size: 3,
-		ExpiresAt: time.Now().Add(time.Hour),
+		ExpiresAt: new(time.Now().Add(time.Hour)),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}

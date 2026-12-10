@@ -278,7 +278,7 @@ func TestManagerHitWaitsForAtomicObjectAndMetadataPublication(t *testing.T) {
 		Key: key, StoragePath: key, AdapterType: "pypi", CacheKind: db.CacheKindMetadata,
 		ContentType: "text/old", ETag: `"old"`,
 		ResponseHeaders: encodeResponseMetadata(http.Header{"ETag": {`"old"`}}),
-		ExpiresAt:       time.Now().Add(time.Hour),
+		ExpiresAt:       new(time.Now().Add(time.Hour)),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -381,7 +381,7 @@ func TestManagerFailedCommitCleanupStaysFailClosedUntilReplacement(t *testing.T)
 	storage.seed(key, []byte("old-body"))
 	if err := database.Create(&db.CacheEntry{
 		Key: key, StoragePath: key, AdapterType: "pypi", CacheKind: db.CacheKindMetadata,
-		ContentType: "text/old", ExpiresAt: time.Now().Add(time.Hour),
+		ContentType: "text/old", ExpiresAt: new(time.Now().Add(time.Hour)),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -496,7 +496,7 @@ func TestRetentionWaitsForInflightCommitAndThenWins(t *testing.T) {
 	key := "pypi/simple/concurrent-delete/index.html"
 	entry := db.CacheEntry{
 		Key: key, StoragePath: key, AdapterType: "pypi", CacheKind: db.CacheKindMetadata,
-		ExpiresAt: time.Now().Add(-time.Hour), LastAccessed: time.Now().Add(-time.Hour),
+		ExpiresAt: new(time.Now().Add(-time.Hour)), LastAccessed: time.Now().Add(-time.Hour),
 	}
 	if err := database.Create(&entry).Error; err != nil {
 		t.Fatal(err)
@@ -576,7 +576,7 @@ func TestManagerAuthoritativeInvalidationDoesNotDependOnExistsPreflight(t *testi
 	storage.seed(key, []byte(`{"public":true}`))
 	if err := database.Create(&db.CacheEntry{
 		Key: key, StoragePath: key, AdapterType: "huggingface", CacheKind: db.CacheKindMetadata,
-		ContentType: "application/json", ExpiresAt: time.Now().Add(time.Hour),
+		ContentType: "application/json", ExpiresAt: new(time.Now().Add(time.Hour)),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -665,7 +665,7 @@ func TestManagerAuthoritativeInvalidationSupersedesBlockedOldWriter(t *testing.T
 	storage.seed(key, []byte("trusted-old"))
 	if err := database.Create(&db.CacheEntry{
 		Key: key, StoragePath: key, AdapterType: "pypi", CacheKind: db.CacheKindArtifact,
-		ContentType: "application/octet-stream", ExpiresAt: time.Now().Add(-time.Hour),
+		ContentType: "application/octet-stream", ExpiresAt: new(time.Now().Add(-time.Hour)),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -762,7 +762,7 @@ func TestManagerFailedAuthoritativeCleanupKeepsTombstoneUntilSuccessfulWrite(t *
 	storage.seed(key, []byte(`{"public":true}`))
 	if err := database.Create(&db.CacheEntry{
 		Key: key, StoragePath: key, AdapterType: "huggingface", CacheKind: db.CacheKindMetadata,
-		ContentType: "application/json", ExpiresAt: time.Now().Add(time.Hour),
+		ContentType: "application/json", ExpiresAt: new(time.Now().Add(time.Hour)),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -859,7 +859,7 @@ func TestManagerServeStaleRejectsTombstonedKeyAtReadBoundary(t *testing.T) {
 	storage.seed(key, []byte("old-index"))
 	if err := database.Create(&db.CacheEntry{
 		Key: key, StoragePath: key, AdapterType: "pypi", CacheKind: db.CacheKindMetadata,
-		ContentType: "text/html", ExpiresAt: time.Now().Add(-time.Hour),
+		ContentType: "text/html", ExpiresAt: new(time.Now().Add(-time.Hour)),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -895,7 +895,7 @@ func TestManagerSlowStorageReadDoesNotBlockOtherKeyInvalidation(t *testing.T) {
 	for _, key := range []string{slowKey, otherKey} {
 		if err := database.Create(&db.CacheEntry{
 			Key: key, StoragePath: key, AdapterType: "pypi", CacheKind: db.CacheKindArtifact,
-			ContentType: "application/octet-stream", ExpiresAt: time.Now().Add(time.Hour),
+			ContentType: "application/octet-stream", ExpiresAt: new(time.Now().Add(time.Hour)),
 		}).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -952,7 +952,7 @@ func TestManagerBackgroundRefreshRechecksRowBeforeWriting(t *testing.T) {
 	key := "pypi/simple/removed/index.html"
 	entry := db.CacheEntry{
 		Key: key, StoragePath: key, AdapterType: "pypi", CacheKind: db.CacheKindMetadata,
-		ExpiresAt: time.Now().Add(-time.Hour), LastAccessed: time.Now().Add(-time.Hour),
+		ExpiresAt: new(time.Now().Add(-time.Hour)), LastAccessed: time.Now().Add(-time.Hour),
 	}
 	if err := database.Create(&entry).Error; err != nil {
 		t.Fatal(err)
@@ -1058,7 +1058,7 @@ func TestManagerBackgroundRefreshRemovesObjectWhenMetadataUpdateDoesNotCommit(t 
 			key := fmt.Sprintf("pypi/simple/%s/index.html", strings.ReplaceAll(test.name, " ", "-"))
 			entry := db.CacheEntry{
 				Key: key, StoragePath: key, AdapterType: "pypi", CacheKind: db.CacheKindMetadata,
-				ExpiresAt: time.Now().Add(-time.Hour), LastAccessed: time.Now().Add(-time.Hour),
+				ExpiresAt: new(time.Now().Add(-time.Hour)), LastAccessed: time.Now().Add(-time.Hour),
 			}
 			if err := database.Create(&entry).Error; err != nil {
 				t.Fatal(err)
@@ -1104,7 +1104,7 @@ func TestManagerTamperTTLMutationWaitsForKeyGate(t *testing.T) {
 	key := "pypi/files/gated-1.0.0.whl"
 	entry := db.CacheEntry{
 		Key: key, StoragePath: key, AdapterType: "pypi", CacheKind: db.CacheKindArtifact,
-		ExpiresAt: time.Now().Add(-time.Hour), LastAccessed: time.Now().Add(-time.Hour),
+		ExpiresAt: new(time.Now().Add(-time.Hour)), LastAccessed: time.Now().Add(-time.Hour),
 	}
 	if err := database.Create(&entry).Error; err != nil {
 		t.Fatal(err)

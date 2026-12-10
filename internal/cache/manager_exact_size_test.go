@@ -93,7 +93,7 @@ func TestManagerBackgroundSizeMismatchPreservesObjectAndMetadata(t *testing.T) {
 				ContentType:     "text/plain",
 				ETag:            `"trusted"`,
 				ResponseHeaders: `{"Etag":["\"trusted\""]}`,
-				ExpiresAt:       oldExpiry,
+				ExpiresAt:       new(oldExpiry),
 				LastAccessed:    oldExpiry,
 			}
 			if err := database.Create(&entry).Error; err != nil {

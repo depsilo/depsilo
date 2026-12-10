@@ -127,14 +127,14 @@ func (h *CacheHandler) ListIndexes(c *gin.Context) {
 	for i, row := range rows {
 		_, refreshErr := CacheIndexPublicPath(row)
 		rowStatus := contract.CacheIndexStatusStale
-		if row.ExpiresAt.After(now) {
+		if row.ExpiresAt != nil && row.ExpiresAt.After(now) {
 			rowStatus = contract.CacheIndexStatusFresh
 		}
 		items[i] = contract.CacheIndexEntry{
 			ID: row.ID, Key: row.Key, AdapterType: row.AdapterType,
 			PackageName: row.PackageName, Size: row.Size, HitCount: row.HitCount,
 			ETag: row.ETag, LastModified: row.LastModified,
-			LastAccessed: row.LastAccessed, ExpiresAt: row.ExpiresAt,
+			LastAccessed: row.LastAccessed, ExpiresAt: timeValue(row.ExpiresAt),
 			UpdatedAt: row.UpdatedAt, Status: rowStatus, RefreshSupported: refreshErr == nil && h.indexRefresher != nil,
 		}
 	}
@@ -169,6 +169,14 @@ func (h *CacheHandler) ListIndexes(c *gin.Context) {
 		}),
 		Ecosystems: ecosystems,
 	})
+}
+
+// timeValue reads an optional timestamp; nil reads as the zero time.
+func timeValue(value *time.Time) time.Time {
+	if value == nil {
+		return time.Time{}
+	}
+	return *value
 }
 
 func NewCacheHandler(database *gorm.DB, retention *cache.Retention, maxBytes int64) *CacheHandler {
@@ -448,7 +456,7 @@ func (h *CacheHandler) List(c *gin.Context) {
 				CacheKind: contract.CacheKind(entry.CacheKind), PackageName: entry.PackageName,
 				StoragePath: entry.StoragePath, Size: entry.Size, HitCount: entry.HitCount,
 				ContentType: entry.ContentType, ETag: entry.ETag, LastModified: entry.LastModified,
-				ExpiresAt: entry.ExpiresAt, LastAccessed: entry.LastAccessed,
+				ExpiresAt: timeValue(entry.ExpiresAt), LastAccessed: entry.LastAccessed,
 				CreatedAt: entry.CreatedAt, UpdatedAt: entry.UpdatedAt,
 			}
 		}),

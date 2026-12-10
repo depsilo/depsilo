@@ -7,23 +7,29 @@ const (
 	CacheKindArtifact = "artifact"
 )
 
+// CacheEntry is one stored representation. ContentSHA256 is the SHA-256
+// computed while the object was written and checked again each time it is
+// served. ExpiresAt is when a revalidated entry must next be validated; NULL
+// means it never expires. packagekey.Classify decides freshness when the row
+// is read, so an immutable key ignores any stored ExpiresAt.
 type CacheEntry struct {
-	ID              uint      `gorm:"primarykey" json:"id"`
-	Key             string    `gorm:"uniqueIndex;size:512" json:"key"`
-	AdapterType     string    `gorm:"size:16;index" json:"adapter_type"`
-	CacheKind       string    `gorm:"size:16;index" json:"cache_kind"` // CacheKindMetadata | CacheKindArtifact
-	PackageName     string    `gorm:"size:256;index" json:"package_name"`
-	StoragePath     string    `gorm:"size:512" json:"storage_path"`
-	Size            int64     `json:"size"`
-	HitCount        int64     `gorm:"default:0" json:"hit_count"`
-	ContentType     string    `gorm:"size:128" json:"content_type"`
-	ETag            string    `gorm:"column:etag;size:512" json:"etag"`
-	LastModified    string    `gorm:"size:128" json:"last_modified"`
-	ResponseHeaders string    `gorm:"type:text" json:"-"`
-	ExpiresAt       time.Time `gorm:"index" json:"expires_at"`
-	LastAccessed    time.Time `gorm:"index" json:"last_accessed"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	ID              uint       `gorm:"primarykey" json:"id"`
+	Key             string     `gorm:"uniqueIndex;size:512" json:"key"`
+	AdapterType     string     `gorm:"size:16;index" json:"adapter_type"`
+	CacheKind       string     `gorm:"size:16;index" json:"cache_kind"` // CacheKindMetadata | CacheKindArtifact
+	PackageName     string     `gorm:"size:256;index" json:"package_name"`
+	StoragePath     string     `gorm:"size:512" json:"storage_path"`
+	Size            int64      `json:"size"`
+	ContentSHA256   string     `gorm:"column:content_sha256;size:64" json:"content_sha256"`
+	HitCount        int64      `gorm:"default:0" json:"hit_count"`
+	ContentType     string     `gorm:"size:128" json:"content_type"`
+	ETag            string     `gorm:"column:etag;size:512" json:"etag"`
+	LastModified    string     `gorm:"size:128" json:"last_modified"`
+	ResponseHeaders string     `gorm:"type:text" json:"-"`
+	ExpiresAt       *time.Time `gorm:"index" json:"expires_at"`
+	LastAccessed    time.Time  `gorm:"index" json:"last_accessed"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
 }
 
 // HuggingFaceRefPin leases a mutable Hub ref (branch/tag) to one canonical
@@ -111,6 +117,10 @@ type AccessLogFiveMinutely struct {
 	UpdatedAt        time.Time `json:"updated_at"`
 	UpstreamRequests int64     `gorm:"default:0" json:"upstream_requests"`
 	UpstreamBytes    int64     `gorm:"default:0" json:"upstream_bytes"`
+	// Background* are the part of Upstream* no client request carried, such
+	// as bytes read after a client left, index refreshes and warmup.
+	BackgroundUpstreamRequests int64 `gorm:"default:0" json:"background_upstream_requests"`
+	BackgroundUpstreamBytes    int64 `gorm:"default:0" json:"background_upstream_bytes"`
 }
 
 // AccessLogHourly is the hourly rollup that powers today/recent dashboards.
@@ -132,6 +142,10 @@ type AccessLogHourly struct {
 	UpdatedAt        time.Time `json:"updated_at"`
 	UpstreamRequests int64     `gorm:"default:0" json:"upstream_requests"`
 	UpstreamBytes    int64     `gorm:"default:0" json:"upstream_bytes"`
+	// Background* are the part of Upstream* no client request carried, such
+	// as bytes read after a client left, index refreshes and warmup.
+	BackgroundUpstreamRequests int64 `gorm:"default:0" json:"background_upstream_requests"`
+	BackgroundUpstreamBytes    int64 `gorm:"default:0" json:"background_upstream_bytes"`
 }
 
 // AccessLogDaily is rolled up by the nightly compactor from
@@ -149,6 +163,10 @@ type AccessLogDaily struct {
 	UpdatedAt        time.Time `json:"updated_at"`
 	UpstreamRequests int64     `gorm:"default:0" json:"upstream_requests"`
 	UpstreamBytes    int64     `gorm:"default:0" json:"upstream_bytes"`
+	// Background* are the part of Upstream* no client request carried, such
+	// as bytes read after a client left, index refreshes and warmup.
+	BackgroundUpstreamRequests int64 `gorm:"default:0" json:"background_upstream_requests"`
+	BackgroundUpstreamBytes    int64 `gorm:"default:0" json:"background_upstream_bytes"`
 }
 
 // AccessLogPackageDaily is the package-grain daily rollup, kept separate
@@ -180,6 +198,10 @@ type AccessLogArchive struct {
 	SumLatencyMs     int64     `gorm:"not null;default:0" json:"sum_latency_ms"`
 	ErrorCount       int64     `gorm:"not null;default:0" json:"error_count"`
 	UpdatedAt        time.Time `json:"updated_at"`
+	// Background* are the part of Upstream* no client request carried, such
+	// as bytes read after a client left, index refreshes and warmup.
+	BackgroundUpstreamRequests int64 `gorm:"not null;default:0" json:"background_upstream_requests"`
+	BackgroundUpstreamBytes    int64 `gorm:"not null;default:0" json:"background_upstream_bytes"`
 }
 
 // AccessLogPackageArchive is the package-grain counterpart of

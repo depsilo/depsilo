@@ -29,10 +29,10 @@ func TestCacheIndexesListsMetadataAndSummarizesByEcosystem(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	rows := []db.CacheEntry{
-		{Key: "pypi/simple/av/index.html", AdapterType: "pypi", CacheKind: db.CacheKindMetadata, PackageName: "av", ETag: `"av-v1"`, ExpiresAt: now.Add(time.Hour), LastAccessed: now, UpdatedAt: now},
-		{Key: "npm-exact-v1/react/metadata.json", AdapterType: "npm", CacheKind: db.CacheKindMetadata, PackageName: "react", ExpiresAt: now.Add(-time.Hour), LastAccessed: now, UpdatedAt: now.Add(-time.Minute)},
-		{Key: "huggingface/__query__/metadata/hash/api/models/acme/model/tree/main", AdapterType: "huggingface", CacheKind: db.CacheKindMetadata, ExpiresAt: now.Add(time.Hour)},
-		{Key: "pypi/files/av.whl", AdapterType: "pypi", CacheKind: db.CacheKindArtifact, PackageName: "av", ExpiresAt: now.Add(time.Hour), LastAccessed: now},
+		{Key: "pypi/simple/av/index.html", AdapterType: "pypi", CacheKind: db.CacheKindMetadata, PackageName: "av", ETag: `"av-v1"`, ExpiresAt: new(now.Add(time.Hour)), LastAccessed: now, UpdatedAt: now},
+		{Key: "npm-exact-v1/react/metadata.json", AdapterType: "npm", CacheKind: db.CacheKindMetadata, PackageName: "react", ExpiresAt: new(now.Add(-time.Hour)), LastAccessed: now, UpdatedAt: now.Add(-time.Minute)},
+		{Key: "huggingface/__query__/metadata/hash/api/models/acme/model/tree/main", AdapterType: "huggingface", CacheKind: db.CacheKindMetadata, ExpiresAt: new(now.Add(time.Hour))},
+		{Key: "pypi/files/av.whl", AdapterType: "pypi", CacheKind: db.CacheKindArtifact, PackageName: "av", ExpiresAt: new(now.Add(time.Hour)), LastAccessed: now},
 	}
 	if err := database.Create(&rows).Error; err != nil {
 		t.Fatal(err)
@@ -82,13 +82,13 @@ func TestCacheIndexesLeaveOutTheGoChecksumDatabase(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	rows := []db.CacheEntry{
-		{Key: "go/example.com/sumdb/@v/list", AdapterType: "go", CacheKind: db.CacheKindMetadata, PackageName: "example.com/sumdb", ExpiresAt: now.Add(time.Hour)},
+		{Key: "go/example.com/sumdb/@v/list", AdapterType: "go", CacheKind: db.CacheKindMetadata, PackageName: "example.com/sumdb", ExpiresAt: new(now.Add(time.Hour))},
 		// The Go handler matches "sumdb" exactly: this spelling is a module.
-		{Key: "go/Sumdb/x/@v/list", AdapterType: "go", CacheKind: db.CacheKindMetadata, PackageName: "Sumdb/x", ExpiresAt: now.Add(time.Hour)},
-		{Key: "go/sumdb/sum.golang.org/supported", AdapterType: "go", CacheKind: db.CacheKindMetadata, ExpiresAt: now.Add(time.Hour)},
-		{Key: "go/sumdb/sum.golang.org/latest", AdapterType: "go", CacheKind: db.CacheKindMetadata, ExpiresAt: now.Add(-time.Hour)},
-		{Key: "go/sumdb/sum.golang.org/lookup/example.com/mod@v1.0.0", AdapterType: "go", CacheKind: db.CacheKindMetadata, ExpiresAt: now.Add(time.Hour)},
-		{Key: "go/sumdb/sum.golang.org/tile/8/0/x001/234", AdapterType: "go", CacheKind: db.CacheKindMetadata, ExpiresAt: now.Add(time.Hour)},
+		{Key: "go/Sumdb/x/@v/list", AdapterType: "go", CacheKind: db.CacheKindMetadata, PackageName: "Sumdb/x", ExpiresAt: new(now.Add(time.Hour))},
+		{Key: "go/sumdb/sum.golang.org/supported", AdapterType: "go", CacheKind: db.CacheKindMetadata, ExpiresAt: new(now.Add(time.Hour))},
+		{Key: "go/sumdb/sum.golang.org/latest", AdapterType: "go", CacheKind: db.CacheKindMetadata, ExpiresAt: new(now.Add(-time.Hour))},
+		{Key: "go/sumdb/sum.golang.org/lookup/example.com/mod@v1.0.0", AdapterType: "go", CacheKind: db.CacheKindMetadata, ExpiresAt: new(now.Add(time.Hour))},
+		{Key: "go/sumdb/sum.golang.org/tile/8/0/x001/234", AdapterType: "go", CacheKind: db.CacheKindMetadata, ExpiresAt: new(now.Add(time.Hour))},
 	}
 	if err := database.Create(&rows).Error; err != nil {
 		t.Fatal(err)
@@ -147,8 +147,8 @@ func TestCacheIndexesFiltersAndRejectsBadStatus(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	rows := []db.CacheEntry{
-		{Key: "pypi/simple/av/index.html", AdapterType: "pypi", CacheKind: db.CacheKindMetadata, PackageName: "av", ExpiresAt: now.Add(time.Hour)},
-		{Key: "npm-exact-v1/react/metadata.json", AdapterType: "npm", CacheKind: db.CacheKindMetadata, PackageName: "react", ExpiresAt: now.Add(-time.Hour)},
+		{Key: "pypi/simple/av/index.html", AdapterType: "pypi", CacheKind: db.CacheKindMetadata, PackageName: "av", ExpiresAt: new(now.Add(time.Hour))},
+		{Key: "npm-exact-v1/react/metadata.json", AdapterType: "npm", CacheKind: db.CacheKindMetadata, PackageName: "react", ExpiresAt: new(now.Add(-time.Hour))},
 	}
 	if err := database.Create(&rows).Error; err != nil {
 		t.Fatal(err)

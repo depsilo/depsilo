@@ -155,7 +155,7 @@ func TestManager_ResponseMetadataSurvivesStaleFallback(t *testing.T) {
 		StoragePath:     key,
 		ContentType:     "text/html",
 		ResponseHeaders: `{"ETag":["\"cached-v1\""],"X-Repo-Commit":["cached-commit"],"Location":["must-not-escape"]}`,
-		ExpiresAt:       time.Now().Add(-time.Minute),
+		ExpiresAt:       new(time.Now().Add(-time.Minute)),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestManager_RespectsAuthoritativeStaleFallbackPolicy(t *testing.T) {
 				CacheKind:   db.CacheKindMetadata,
 				StoragePath: key,
 				ContentType: "application/json",
-				ExpiresAt:   time.Now().Add(-time.Minute),
+				ExpiresAt:   new(time.Now().Add(-time.Minute)),
 			}).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -267,7 +267,7 @@ func TestManager_BackgroundAuthoritativeErrorInvalidatesStaleArtifact(t *testing
 		AdapterType: "huggingface",
 		CacheKind:   db.CacheKindArtifact,
 		StoragePath: key,
-		ExpiresAt:   time.Now().Add(-time.Minute),
+		ExpiresAt:   new(time.Now().Add(-time.Minute)),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +340,7 @@ func TestManager_TamperVerifyOnlyRefreshPreservesCachedRepresentation(t *testing
 		ContentType:     "application/octet-stream",
 		ETag:            `"old-etag"`,
 		ResponseHeaders: `{"Etag":["\"old-etag\""],"X-Repo-Commit":["old-commit"]}`,
-		ExpiresAt:       time.Now().Add(-time.Minute),
+		ExpiresAt:       new(time.Now().Add(-time.Minute)),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -415,7 +415,7 @@ func TestManager_BackgroundRefreshPersistsResponseMetadata(t *testing.T) {
 		StoragePath: key, ContentType: "application/octet-stream",
 		ETag:            `"old"`,
 		ResponseHeaders: `{"Etag":["\"old\""]}`,
-		ExpiresAt:       time.Now().Add(-time.Minute),
+		ExpiresAt:       new(time.Now().Add(-time.Minute)),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -503,7 +503,7 @@ func staleArtifactManager(t *testing.T, key, adapterType string) *Manager {
 	if err := database.Create(&db.CacheEntry{
 		Key: key, AdapterType: adapterType, CacheKind: db.CacheKindArtifact,
 		StoragePath: key, ContentType: "application/octet-stream",
-		ExpiresAt: time.Now().Add(-time.Minute),
+		ExpiresAt: new(time.Now().Add(-time.Minute)),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}

@@ -382,7 +382,7 @@ func TestManagerCloseRejectsRefreshAndScanAdmission(t *testing.T) {
 	storage.data[staleKey] = []byte("trusted")
 	if err := database.Create(&db.CacheEntry{
 		Key: staleKey, AdapterType: "pypi", StoragePath: staleKey, ContentType: "application/octet-stream",
-		ExpiresAt: time.Now().Add(-time.Hour),
+		ExpiresAt: new(time.Now().Add(-time.Hour)),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -426,7 +426,7 @@ func TestManagerHitUpdatesAreMergedAndFlushedOnClose(t *testing.T) {
 	storage.data[key] = []byte("cached")
 	entry := db.CacheEntry{
 		Key: key, AdapterType: "pypi", StoragePath: key, ContentType: "text/html",
-		ExpiresAt: time.Now().Add(time.Hour),
+		ExpiresAt: new(time.Now().Add(time.Hour)),
 	}
 	if err := database.Create(&entry).Error; err != nil {
 		t.Fatal(err)
@@ -990,7 +990,7 @@ func TestManagerConcurrentCloseAndHitsAreRaceSafe(t *testing.T) {
 	storage.data[key] = []byte("cached")
 	if err := database.Create(&db.CacheEntry{
 		Key: key, AdapterType: "pypi", StoragePath: key, ContentType: "text/html",
-		ExpiresAt: time.Now().Add(time.Hour),
+		ExpiresAt: new(time.Now().Add(time.Hour)),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}

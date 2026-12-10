@@ -190,8 +190,8 @@ func TestCacheDeleteUsesRetentionAndReturnsHonestFailures(t *testing.T) {
 	})
 	now := time.Now().UTC()
 	entries := []db.CacheEntry{
-		{Key: "removed", StoragePath: "removed-object", Size: 128, ExpiresAt: now.Add(time.Hour), LastAccessed: now},
-		{Key: "retained", StoragePath: "failed-object", Size: 256, ExpiresAt: now.Add(time.Hour), LastAccessed: now},
+		{Key: "removed", StoragePath: "removed-object", Size: 128, ExpiresAt: new(now.Add(time.Hour)), LastAccessed: now},
+		{Key: "retained", StoragePath: "failed-object", Size: 256, ExpiresAt: new(now.Add(time.Hour)), LastAccessed: now},
 	}
 	if err := database.Create(&entries).Error; err != nil {
 		t.Fatal(err)
@@ -251,8 +251,8 @@ func TestCacheCleanupReturnsPartialReportWithoutLeakingErrors(t *testing.T) {
 	})
 	now := time.Now().UTC()
 	entries := []db.CacheEntry{
-		{Key: "expired-removed", StoragePath: "removed-expired", Size: 100, ExpiresAt: now.Add(-2 * time.Hour), LastAccessed: now.Add(-2 * time.Hour)},
-		{Key: "expired-retained", StoragePath: "failed-expired", Size: 200, ExpiresAt: now.Add(-time.Hour), LastAccessed: now.Add(-time.Hour)},
+		{Key: "expired-removed", StoragePath: "removed-expired", Size: 100, ExpiresAt: new(now.Add(-2 * time.Hour)), LastAccessed: now.Add(-2 * time.Hour)},
+		{Key: "expired-retained", StoragePath: "failed-expired", Size: 200, ExpiresAt: new(now.Add(-time.Hour)), LastAccessed: now.Add(-time.Hour)},
 	}
 	if err := database.Create(&entries).Error; err != nil {
 		t.Fatal(err)
@@ -283,7 +283,7 @@ func TestCacheCleanupPreservesLegacyFieldsAndAddsReport(t *testing.T) {
 	now := time.Now().UTC()
 	entry := db.CacheEntry{
 		Key: "expired", StoragePath: "expired-object", Size: 96,
-		ExpiresAt: now.Add(-time.Hour), LastAccessed: now.Add(-time.Hour),
+		ExpiresAt: new(now.Add(-time.Hour)), LastAccessed: now.Add(-time.Hour),
 	}
 	if err := database.Create(&entry).Error; err != nil {
 		t.Fatal(err)
@@ -331,7 +331,7 @@ func TestCacheCleanupRejectsMalformedPlanBodiesWithoutMutation(t *testing.T) {
 	database, storage, router := newAdminRetentionTestHandler(t, nil)
 	entry := db.CacheEntry{
 		Key: "malformed-plan", StoragePath: "malformed-plan-object", Size: 16,
-		ExpiresAt: time.Now().Add(-time.Hour), LastAccessed: time.Now().Add(-time.Hour),
+		ExpiresAt: new(time.Now().Add(-time.Hour)), LastAccessed: time.Now().Add(-time.Hour),
 	}
 	if err := database.Create(&entry).Error; err != nil {
 		t.Fatal(err)
@@ -369,7 +369,7 @@ func TestCacheCleanupPlanExecutesOnlyThePreviewPage(t *testing.T) {
 	for i := range entries {
 		entries[i] = db.CacheEntry{
 			Key: formatUint(uint(i + 1)), StoragePath: "planned-" + formatUint(uint(i+1)), Size: 1,
-			ExpiresAt: now.Add(-time.Hour), LastAccessed: now.Add(-time.Hour),
+			ExpiresAt: new(now.Add(-time.Hour)), LastAccessed: now.Add(-time.Hour),
 		}
 	}
 	if err := database.Create(&entries).Error; err != nil {
@@ -410,7 +410,7 @@ func TestCacheCleanupPlanExecutesOnlyThePreviewPage(t *testing.T) {
 func TestCacheCleanupPlanSkipsChangedObjectsWithoutDeleting(t *testing.T) {
 	database, storage, router := newAdminRetentionTestHandler(t, nil)
 	now := time.Now().UTC()
-	entry := db.CacheEntry{Key: "changed", StoragePath: "changed-object", Size: 1, ExpiresAt: now.Add(-time.Hour), LastAccessed: now}
+	entry := db.CacheEntry{Key: "changed", StoragePath: "changed-object", Size: 1, ExpiresAt: new(now.Add(-time.Hour)), LastAccessed: now}
 	if err := database.Create(&entry).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -437,7 +437,7 @@ func TestCacheCleanupPlanRejectsOtherOwnersAndExpiredPlans(t *testing.T) {
 	database, storage, handler, router := newAdminRetentionTestHandlerWithHandler(t, nil)
 	entry := db.CacheEntry{
 		Key: "owned-plan", StoragePath: "owned-plan-object", Size: 1,
-		ExpiresAt: time.Now().Add(-time.Hour), LastAccessed: time.Now().Add(-time.Hour),
+		ExpiresAt: new(time.Now().Add(-time.Hour)), LastAccessed: time.Now().Add(-time.Hour),
 	}
 	if err := database.Create(&entry).Error; err != nil {
 		t.Fatal(err)
@@ -500,9 +500,9 @@ func TestCacheCleanupPlanReportsPartialAndTotalFailure(t *testing.T) {
 			if test.name == "partial" {
 				firstPath = "success-object"
 			}
-			entries := []db.CacheEntry{{Key: "first", StoragePath: firstPath, Size: 1, ExpiresAt: now.Add(-time.Hour), LastAccessed: now}}
+			entries := []db.CacheEntry{{Key: "first", StoragePath: firstPath, Size: 1, ExpiresAt: new(now.Add(-time.Hour)), LastAccessed: now}}
 			if test.name == "partial" {
-				entries = append(entries, db.CacheEntry{Key: "second", StoragePath: "partial-failed", Size: 1, ExpiresAt: now.Add(-time.Hour), LastAccessed: now})
+				entries = append(entries, db.CacheEntry{Key: "second", StoragePath: "partial-failed", Size: 1, ExpiresAt: new(now.Add(-time.Hour)), LastAccessed: now})
 			}
 			if err := database.Create(&entries).Error; err != nil {
 				t.Fatal(err)

@@ -543,7 +543,7 @@ func TestRepositoryRevocationWaitsForCachedResponseStream(t *testing.T) {
 		StoragePath: key,
 		Size:        int64(len(body)),
 		ContentType: "application/octet-stream",
-		ExpiresAt:   time.Now().UTC().Add(time.Hour),
+		ExpiresAt:   new(time.Now().UTC().Add(time.Hour)),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}

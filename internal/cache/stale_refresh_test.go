@@ -19,7 +19,7 @@ func staleMetadataManager(t *testing.T, key string, old []byte) *Manager {
 	database := openStreamTestDB(t)
 	storage := newMemStorage()
 	storage.data[key] = old
-	if err := database.Create(&db.CacheEntry{Key: key, AdapterType: "pypi", StoragePath: key, ContentType: "text/html", ExpiresAt: time.Now().Add(-time.Minute)}).Error; err != nil {
+	if err := database.Create(&db.CacheEntry{Key: key, AdapterType: "pypi", StoragePath: key, ContentType: "text/html", ExpiresAt: new(time.Now().Add(-time.Minute))}).Error; err != nil {
 		t.Fatal(err)
 	}
 	m := NewManager(storage, database, NewEventBus(), 72*time.Hour)

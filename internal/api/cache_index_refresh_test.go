@@ -188,7 +188,7 @@ func TestCacheIndexRefresherForcesFreshPyPIEntryThroughProxy(t *testing.T) {
 	entry := db.CacheEntry{
 		Key: key, AdapterType: "pypi", CacheKind: db.CacheKindMetadata,
 		PackageName: "pillow", StoragePath: key, ContentType: "text/html",
-		ETag: `"pillow-v1"`, ExpiresAt: time.Now().Add(time.Hour), LastAccessed: time.Now(),
+		ETag: `"pillow-v1"`, ExpiresAt: new(time.Now().Add(time.Hour)), LastAccessed: time.Now(),
 	}
 	if err := database.Create(&entry).Error; err != nil {
 		t.Fatal(err)
@@ -232,7 +232,7 @@ func TestCacheIndexRefresherForcesFreshPyPIEntryThroughProxy(t *testing.T) {
 	if err := database.First(&refreshed, entry.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if refreshed.ExpiresAt.Equal(originalExpiry) || refreshed.ETag != `"pillow-v2"` {
+	if refreshed.ExpiresAt.Equal(*originalExpiry) || refreshed.ETag != `"pillow-v2"` {
 		t.Fatalf("refreshed entry = %+v", refreshed)
 	}
 	reader, _, err := storage.Get(context.Background(), key)
@@ -270,7 +270,7 @@ func TestCacheIndexRefresherForcesFreshPyPIEntryThroughProxy(t *testing.T) {
 	if err := database.First(&revalidated, entry.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if !revalidated.ExpiresAt.After(firstRefreshExpiry) {
+	if !revalidated.ExpiresAt.After(*firstRefreshExpiry) {
 		t.Fatalf("304 did not extend expiry: before=%v after=%v", firstRefreshExpiry, revalidated.ExpiresAt)
 	}
 }
@@ -309,7 +309,7 @@ func TestCacheIndexRefresherHonorsPackageDenyRules(t *testing.T) {
 	entry := db.CacheEntry{
 		Key: key, AdapterType: "pypi", CacheKind: db.CacheKindMetadata,
 		PackageName: "pillow", StoragePath: key, ContentType: "text/html",
-		ExpiresAt: time.Now().Add(time.Hour), LastAccessed: time.Now(),
+		ExpiresAt: new(time.Now().Add(time.Hour)), LastAccessed: time.Now(),
 	}
 	if err := database.Create(&entry).Error; err != nil {
 		t.Fatal(err)
@@ -371,7 +371,7 @@ func TestCacheIndexRefresherReturnsProxyFailureWithoutTouchingExpiry(t *testing.
 	entry := db.CacheEntry{
 		Key: key, AdapterType: "pypi", CacheKind: db.CacheKindMetadata,
 		PackageName: "pillow", StoragePath: key, ContentType: "text/html", ETag: `"pillow-v1"`,
-		ExpiresAt: time.Now().Add(time.Hour), LastAccessed: time.Now(),
+		ExpiresAt: new(time.Now().Add(time.Hour)), LastAccessed: time.Now(),
 	}
 	if err := database.Create(&entry).Error; err != nil {
 		t.Fatal(err)
@@ -415,7 +415,7 @@ func TestCacheIndexRefresherReturnsProxyFailureWithoutTouchingExpiry(t *testing.
 	if err := database.First(&after, entry.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if !after.ExpiresAt.Equal(entry.ExpiresAt) {
+	if !after.ExpiresAt.Equal(*entry.ExpiresAt) {
 		t.Fatalf("failed refresh changed expiry from %v to %v", entry.ExpiresAt, after.ExpiresAt)
 	}
 }

@@ -690,7 +690,7 @@ func TestManager_PrefetchHitDoesNotFetch(t *testing.T) {
 	storage.data[key] = payload
 	if err := database.Create(&db.CacheEntry{
 		Key: key, AdapterType: "pypi", StoragePath: key, ContentType: "text/html",
-		ExpiresAt: time.Now().Add(time.Hour),
+		ExpiresAt: new(time.Now().Add(time.Hour)),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -799,7 +799,7 @@ func TestManager_StaleMetadataRefreshesBeforeServing(t *testing.T) {
 	storage := newMemStorage()
 	key := "pypi/simple/av/index.html"
 	storage.data[key] = []byte("versions: 17.1.0")
-	if err := database.Create(&db.CacheEntry{Key: key, AdapterType: "pypi", StoragePath: key, ContentType: "text/html", ExpiresAt: time.Now().Add(-time.Minute)}).Error; err != nil {
+	if err := database.Create(&db.CacheEntry{Key: key, AdapterType: "pypi", StoragePath: key, ContentType: "text/html", ExpiresAt: new(time.Now().Add(-time.Minute))}).Error; err != nil {
 		t.Fatal(err)
 	}
 	m := NewManager(storage, database, NewEventBus(), 72*time.Hour)
@@ -852,7 +852,7 @@ func TestManager_FreshMetadataOnlyRefreshesWhenForced(t *testing.T) {
 	storage.data[key] = old
 	if err := database.Create(&db.CacheEntry{
 		Key: key, AdapterType: "pypi", CacheKind: db.CacheKindMetadata,
-		StoragePath: key, ContentType: "text/html", ExpiresAt: time.Now().Add(time.Hour),
+		StoragePath: key, ContentType: "text/html", ExpiresAt: new(time.Now().Add(time.Hour)),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -904,7 +904,7 @@ func TestManager_ForcedMetadataRefreshReportsFailureAndKeepsCache(t *testing.T) 
 	storage.data[key] = old
 	if err := database.Create(&db.CacheEntry{
 		Key: key, AdapterType: "pypi", CacheKind: db.CacheKindMetadata,
-		StoragePath: key, ContentType: "text/html", ExpiresAt: time.Now().Add(time.Hour),
+		StoragePath: key, ContentType: "text/html", ExpiresAt: new(time.Now().Add(time.Hour)),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -944,7 +944,7 @@ func TestManager_TrackedForceRefreshWaitsForDurableCommitRegardlessOfTTL(t *test
 	storage.data[key] = []byte("old")
 	if err := database.Create(&db.CacheEntry{
 		Key: key, AdapterType: "pypi", CacheKind: db.CacheKindMetadata,
-		StoragePath: key, ContentType: "text/html", ExpiresAt: time.Now().Add(time.Hour),
+		StoragePath: key, ContentType: "text/html", ExpiresAt: new(time.Now().Add(time.Hour)),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -1004,7 +1004,7 @@ func TestManager_TrackedForceRefreshCancellationStopsItsFetch(t *testing.T) {
 	storage.data[key] = []byte("old")
 	if err := database.Create(&db.CacheEntry{
 		Key: key, AdapterType: "pypi", CacheKind: db.CacheKindMetadata,
-		StoragePath: key, ContentType: "text/html", ExpiresAt: time.Now().Add(time.Hour),
+		StoragePath: key, ContentType: "text/html", ExpiresAt: new(time.Now().Add(time.Hour)),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}

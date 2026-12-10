@@ -151,7 +151,7 @@ func TestHandlerRestartBypassesResidualCommitCacheAfterDoubleDeleteFailure(t *te
 	if err := storage.Put(context.Background(), key, strings.NewReader("stale"), 5, "application/octet-stream"); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Create(&db.CacheEntry{Key: key, AdapterType: "huggingface", PackageName: "acme/model", StoragePath: key, Size: 5, ExpiresAt: time.Now().Add(time.Hour)}).Error; err != nil {
+	if err := database.Create(&db.CacheEntry{Key: key, AdapterType: "huggingface", PackageName: "acme/model", StoragePath: key, Size: 5, ExpiresAt: new(time.Now().Add(time.Hour))}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Exec(`CREATE TRIGGER fail_cache_delete BEFORE DELETE ON cache_entries BEGIN SELECT RAISE(FAIL, 'db delete unavailable'); END;`).Error; err != nil {
@@ -223,7 +223,7 @@ func TestHandlerNewLoadFailureDisablesCacheGlobally(t *testing.T) {
 		PackageName: "acme/model",
 		StoragePath: key,
 		Size:        13,
-		ExpiresAt:   time.Now().Add(time.Hour),
+		ExpiresAt:   new(time.Now().Add(time.Hour)),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}

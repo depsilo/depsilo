@@ -22,7 +22,7 @@ func TestManagerHeadReturnsDurableRepresentationMetadata(t *testing.T) {
 		Size:            7,
 		ContentType:     "application/octet-stream",
 		ResponseHeaders: `{"X-Linked-Etag":["sha256:model"],"X-Repo-Commit":["0123456789abcdef0123456789abcdef01234567"]}`,
-		ExpiresAt:       time.Now().Add(time.Hour),
+		ExpiresAt:       new(time.Now().Add(time.Hour)),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
