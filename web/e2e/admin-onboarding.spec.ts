@@ -427,7 +427,9 @@ test('the Node.js and Go instructions carry the lockfile and checksum-database n
     .toHaveText('npm install --package-lock-only --omit-lockfile-registry-resolved\nnpm ci')
   await expect(notes.locator('pre').nth(1)).toHaveText('omit-lockfile-registry-resolved=true')
   await page.setViewportSize({ width: 320, height: 844 })
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  // Layout settles after the resize; under load one read can still see the
+  // old width, so wait for the page to fit the narrow viewport.
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   await page.setViewportSize({ width: 1280, height: 1000 })
 
   await selectClientOption(page, 'Package manager', 'pnpm')
