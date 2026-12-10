@@ -356,6 +356,8 @@ func TestPreparePullFailureHint(t *testing.T) {
 		{"localhost/python:3.11", timeout, "reach localhost"},
 		{"python:3.99-slim", "manifest for python:3.99-slim not found: manifest unknown: manifest unknown", "no such image or tag"},
 		{"arm/python:3.11", "no matching manifest for linux/amd64 in the manifest list entries", "no linux/amd64 variant"},
+		{"python:3.11-slim", "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?", "start Docker"},
+		{"python:3.11-slim", "permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock", "this user may not use it"},
 	} {
 		if got := pullFailureHint(test.image, test.output); !strings.Contains(got, test.want) {
 			t.Errorf("hint for %s after %q = %q, want it to contain %q", test.image, test.output, got, test.want)

@@ -435,6 +435,9 @@ func pinPrepareImage(ctx context.Context, docker, image string) (string, error) 
 // works, because the manifest pins whichever image ran by its digest.
 func pullFailureHint(image, output string) string {
 	switch {
+	case strings.Contains(output, "Cannot connect to the Docker daemon") ||
+		strings.Contains(output, "permission denied while trying to connect to the Docker daemon"):
+		return "The Docker engine is not running, or this user may not use it: start Docker, or set DOCKER_HOST to an engine this user can reach."
 	case strings.Contains(output, "no matching manifest"):
 		return "The image has no " + prepareTargetPlatform + " variant; --image must name a " + prepareTargetPlatform + " image with Python and pip."
 	case strings.Contains(output, "manifest unknown") || strings.Contains(output, "not found") || strings.Contains(output, "does not exist"):
