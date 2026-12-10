@@ -9,18 +9,22 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"depsilo/internal/db"
 	"depsilo/internal/packagepolicy"
 )
 
-// Store owns the three blocklist tables. Safe for concurrent use, except
-// that ReplaceEcosystem calls must not overlap; the Syncer runs one sync at a
-// time.
+// Store owns the blocklist tables: malicious_package (the request-time
+// index), malware_override, blocklist_feed (each ecosystem's sync state) and
+// blocklist_advisory (the ledger of applied advisory versions). Safe for
+// concurrent use, except that writes of one ecosystem's advisories must not
+// overlap; the Syncer works on one ecosystem at a time.
 type Store struct {
 	db  *gorm.DB
 	now func() time.Time // injectable for tests
-	// replaceBatch and replacePause pace ReplaceEcosystem.
+	// replaceBatch and replacePause pace ApplyAdvisories and
+	// DeleteAdvisories.
 	replaceBatch int
 	replacePause time.Duration
 }
@@ -290,6 +294,110 @@ func (s *Store) EntryCounts(ctx context.Context) (map[string]int64, int64, error
 		total += r.N
 	}
 	return out, total, nil
+}
+
+// AdvisoryCounts returns, per ecosystem, how many advisories hold at least
+// one row.
+func (s *Store) AdvisoryCounts(ctx context.Context) (map[string]int64, error) {
+	type row struct {
+		Ecosystem string
+		N         int64
+	}
+	var rows []row
+	if err := s.db.WithContext(ctx).Model(&db.BlocklistAdvisory{}).
+		Select("ecosystem, COUNT(*) AS n").Where("row_count > 0").Group("ecosystem").Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make(map[string]int64, len(rows))
+	for _, r := range rows {
+		out[r.Ecosystem] = r.N
+	}
+	return out, nil
+}
+
+// FeedStates returns the sync state of every ecosystem that has one, by
+// ecosystem.
+func (s *Store) FeedStates(ctx context.Context) (map[string]db.BlocklistFeed, error) {
+	var rows []db.BlocklistFeed
+	if err := s.db.WithContext(ctx).Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("read blocklist feed state: %w", err)
+	}
+	out := make(map[string]db.BlocklistFeed, len(rows))
+	for _, row := range rows {
+		out[row.Ecosystem] = row
+	}
+	return out, nil
+}
+
+// SaveFeedState writes one ecosystem's sync state.
+func (s *Store) SaveFeedState(ctx context.Context, state db.BlocklistFeed) error {
+	return saveFeedState(s.db.WithContext(ctx), &state)
+}
+
+// saveFeedState upserts state in tx; a nil state writes nothing.
+func saveFeedState(tx *gorm.DB, state *db.BlocklistFeed) error {
+	if state == nil {
+		return nil
+	}
+	row := *state
+	if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&row).Error; err != nil {
+		return fmt.Errorf("record %s blocklist feed state: %w", row.Ecosystem, err)
+	}
+	return nil
+}
+
+// ledgerVersions returns the recorded version (Unix nanoseconds) of each of
+// ids that the ledger holds, reading at most ledgerBatch IDs per query.
+func ledgerVersions(tx *gorm.DB, ecosystem string, ids []string) (map[string]int64, error) {
+	versions := make(map[string]int64, len(ids))
+	for start := 0; start < len(ids); start += ledgerBatch {
+		var page []db.BlocklistAdvisory
+		if err := tx.Model(&db.BlocklistAdvisory{}).Select("source_id", "modified").
+			Where("ecosystem = ? AND source_id IN ?", ecosystem, ids[start:min(start+ledgerBatch, len(ids))]).
+			Find(&page).Error; err != nil {
+			return nil, fmt.Errorf("read %s advisory versions: %w", ecosystem, err)
+		}
+		for _, entry := range page {
+			versions[entry.SourceID] = entry.Modified
+		}
+	}
+	return versions, nil
+}
+
+// LedgerVersions is ledgerVersions in a read-only transaction.
+func (s *Store) LedgerVersions(ctx context.Context, ecosystem string, ids []string) (map[string]int64, error) {
+	var versions map[string]int64
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var err error
+		versions, err = ledgerVersions(tx, ecosystem, ids)
+		return err
+	}, db.ReadOnlyTx())
+	return versions, err
+}
+
+// LedgerIDs streams every advisory the ledger holds for ecosystem, with its
+// row count, in one read-only transaction. fn must not use the database: an
+// in-memory database has a single connection, which the read holds.
+func (s *Store) LedgerIDs(ctx context.Context, ecosystem string, fn func(id string, rows int) error) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		rows, err := tx.Model(&db.BlocklistAdvisory{}).Select("source_id", "row_count").
+			Where("ecosystem = ?", ecosystem).Rows()
+		if err != nil {
+			return fmt.Errorf("read %s advisories: %w", ecosystem, err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			var count int
+			if err := rows.Scan(&id, &count); err != nil {
+				return fmt.Errorf("read %s advisory: %w", ecosystem, err)
+			}
+			if err := fn(id, count); err != nil {
+				return err
+			}
+		}
+		return rows.Err()
+	}, db.ReadOnlyTx())
 }
 
 // SyncState returns the singleton status row (zero value when the

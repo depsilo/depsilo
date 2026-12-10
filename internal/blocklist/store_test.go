@@ -2,6 +2,7 @@ package blocklist
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -18,6 +19,118 @@ func testStore(t *testing.T) *Store {
 		t.Fatal(err)
 	}
 	return NewStore(database)
+}
+
+// seedRows stores rows as imported advisories, one per source ID.
+func seedRows(ctx context.Context, s *Store, ecosystem string, rows []db.MaliciousPackage) (int, error) {
+	byID := make(map[string]int)
+	var advisories []advisory
+	for _, row := range rows {
+		index, ok := byID[row.SourceID]
+		if !ok {
+			index = len(advisories)
+			byID[row.SourceID] = index
+			advisories = append(advisories, advisory{ID: row.SourceID, Modified: advisoryEpoch, Outcome: outcomeImported})
+		}
+		advisories[index].Rows = append(advisories[index].Rows, row)
+	}
+	return s.ApplyAdvisories(ctx, ecosystem, advisories, applyOptions{})
+}
+
+func TestFeedStatesRoundTrip(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	if states, err := s.FeedStates(ctx); err != nil || len(states) != 0 {
+		t.Fatalf("initial feed states = %+v, %v", states, err)
+	}
+	activated := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	state := db.BlocklistFeed{
+		Ecosystem: "npm", SourceKey: "abc", ParserVersion: 1, ActivatedAt: &activated,
+		Layout: "full", FeedETag: `"etag"`, BulkState: "running", BulkOffset: 1 << 20, BulkLastName: "MAL-2026-1.json",
+		BytesTotal: 42,
+	}
+	if err := s.SaveFeedState(ctx, state); err != nil {
+		t.Fatal(err)
+	}
+	// A second save replaces the row, zero values included.
+	state.BulkState, state.BulkOffset, state.BulkLastName = "", 0, ""
+	if err := s.SaveFeedState(ctx, state); err != nil {
+		t.Fatal(err)
+	}
+	states, err := s.FeedStates(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := states["npm"]
+	if len(states) != 1 || got.SourceKey != "abc" || got.ActivatedAt == nil || !got.ActivatedAt.Equal(activated) ||
+		got.BulkState != "" || got.BulkOffset != 0 || got.BulkLastName != "" || got.BytesTotal != 42 || got.FeedETag != `"etag"` {
+		t.Fatalf("feed state = %+v", got)
+	}
+}
+
+func TestLedgerReadsBatchAndCount(t *testing.T) {
+	s := testStore(t)
+	s.replacePause = 0
+	ctx := context.Background()
+	advisories := make([]advisory, 0, ledgerBatch*2+3)
+	ids := make([]string, 0, cap(advisories)+1)
+	for index := range cap(advisories) {
+		id := fmt.Sprintf("MAL-%04d", index)
+		adv := advisory{ID: id, Modified: advisoryEpoch.Add(time.Duration(index) * time.Second), Outcome: outcomeUnmatched}
+		if index%2 == 0 {
+			adv.Outcome = outcomeImported
+			adv.Rows = []db.MaliciousPackage{{SourceID: id, Ecosystem: "npm", Package: "pkg-" + id}}
+		}
+		advisories = append(advisories, adv)
+		ids = append(ids, id)
+	}
+	if _, err := s.ApplyAdvisories(ctx, "npm", advisories, applyOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	versions, err := s.LedgerVersions(ctx, "npm", append(ids, "MAL-UNKNOWN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(versions) != len(advisories) || versions["MAL-1002"] != advisoryEpoch.Add(1002*time.Second).UnixNano() {
+		t.Fatalf("ledger versions = %d entries, MAL-1002 = %d", len(versions), versions["MAL-1002"])
+	}
+	if _, unknown := versions["MAL-UNKNOWN"]; unknown {
+		t.Fatal("an unknown advisory has a version")
+	}
+	counts, err := s.AdvisoryCounts(ctx)
+	if err != nil || counts["npm"] != int64((len(advisories)+1)/2) {
+		t.Fatalf("advisory counts = %+v, %v; want only advisories with rows", counts, err)
+	}
+	seen, withRows := 0, 0
+	if err := s.LedgerIDs(ctx, "npm", func(id string, rows int) error {
+		seen++
+		if rows > 0 {
+			withRows++
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if seen != len(advisories) || int64(withRows) != counts["npm"] {
+		t.Fatalf("ledger stream saw %d advisories, %d with rows", seen, withRows)
+	}
+}
+
+func TestQuarantineBridgeReportsTheCanonicalEcosystem(t *testing.T) {
+	s := testStore(t)
+	var observed []string
+	bridge := s.QuarantineBridge(func(ecosystem string) { observed = append(observed, ecosystem) })
+	for _, ecosystem := range []string{"npm", "extra:corp-mirror", "PyPI"} {
+		if _, _, err := bridge.Check(context.Background(), ecosystem, "clean", "1.0.0"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if fmt.Sprint(observed) != "[npm pypi pypi]" {
+		t.Fatalf("observed = %v", observed)
+	}
+	if _, _, err := s.QuarantineBridge(nil).Check(context.Background(), "npm", "clean", "1.0.0"); err != nil {
+		t.Fatalf("a bridge without an observer: %v", err)
+	}
 }
 
 func TestNormalizeName(t *testing.T) {
@@ -44,7 +157,7 @@ func TestStore_NPMPackageIdentityIsCaseSensitive(t *testing.T) {
 		{SourceID: "MAL-EXPRESS-LOWER", Ecosystem: "npm", Package: "express", Versions: ""},
 		{SourceID: "MAL-JSONSTREAM", Ecosystem: "npm", Package: "JSONStream", Versions: ""},
 	}
-	if _, err := s.ReplaceEcosystem(ctx, "npm", rows); err != nil {
+	if _, err := seedRows(ctx, s, "npm", rows); err != nil {
 		t.Fatal(err)
 	}
 
@@ -82,7 +195,7 @@ func TestStore_Check(t *testing.T) {
 		{SourceID: "MAL-2026-0001", Ecosystem: "npm", Package: "evil-pkg", Versions: ""}, // all versions
 		{SourceID: "MAL-2026-0002", Ecosystem: "npm", Package: "sometimes-evil", Versions: `["1.2.3","1.2.4"]`},
 	}
-	if _, err := s.ReplaceEcosystem(ctx, "npm", rows); err != nil {
+	if _, err := seedRows(ctx, s, "npm", rows); err != nil {
 		t.Fatal(err)
 	}
 
@@ -117,12 +230,15 @@ func TestStore_Check(t *testing.T) {
 		}
 	})
 
-	t.Run("replace removes retracted advisories", func(t *testing.T) {
-		if _, err := s.ReplaceEcosystem(ctx, "npm", rows[1:]); err != nil {
+	t.Run("a deleted advisory stops matching", func(t *testing.T) {
+		if err := s.DeleteAdvisories(ctx, "npm", []string{"MAL-2026-0001"}); err != nil {
 			t.Fatal(err)
 		}
 		if m, _, _ := s.Check(ctx, "npm", "evil-pkg", "1.0.0"); m != nil {
-			t.Error("retracted advisory still matches after replace")
+			t.Error("deleted advisory still matches")
+		}
+		if m, _, _ := s.Check(ctx, "npm", "sometimes-evil", "1.2.3"); m == nil {
+			t.Error("deleting one advisory removed another")
 		}
 	})
 }
@@ -131,7 +247,7 @@ func TestStore_Overrides(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
 
-	if _, err := s.ReplaceEcosystem(ctx, "pypi", []db.MaliciousPackage{
+	if _, err := seedRows(ctx, s, "pypi", []db.MaliciousPackage{
 		{SourceID: "MAL-2026-0003", Ecosystem: "pypi", Package: "false-positive", Versions: ""},
 	}); err != nil {
 		t.Fatal(err)
@@ -194,7 +310,7 @@ func TestStore_Overrides(t *testing.T) {
 func TestStore_PackageWideOverride(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
-	if _, err := s.ReplaceEcosystem(ctx, "npm", []db.MaliciousPackage{
+	if _, err := seedRows(ctx, s, "npm", []db.MaliciousPackage{
 		{SourceID: "MAL-2026-0004", Ecosystem: "npm", Package: "wide", Versions: ""},
 	}); err != nil {
 		t.Fatal(err)
@@ -211,17 +327,17 @@ func TestStore_CanonicalizationRegressions(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
 
-	if _, err := s.ReplaceEcosystem(ctx, "nuget", []db.MaliciousPackage{
+	if _, err := seedRows(ctx, s, "nuget", []db.MaliciousPackage{
 		{SourceID: "MAL-2026-0005", Ecosystem: "nuget", Package: "evil.client", Versions: `["1.0","2.0.0-Alpha"]`},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ReplaceEcosystem(ctx, "go", []db.MaliciousPackage{
+	if _, err := seedRows(ctx, s, "go", []db.MaliciousPackage{
 		{SourceID: "MAL-2026-0006", Ecosystem: "go", Package: "github.com/evil/module", Versions: `["1.2.3"]`},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ReplaceEcosystem(ctx, "pypi", []db.MaliciousPackage{
+	if _, err := seedRows(ctx, s, "pypi", []db.MaliciousPackage{
 		{SourceID: "MAL-2026-0007", Ecosystem: "pypi", Package: "evil-py", Versions: ""},
 	}); err != nil {
 		t.Fatal(err)
@@ -272,7 +388,7 @@ func TestStore_ExplicitVersionsUseDialectEquality(t *testing.T) {
 			Package:   fixture.pkg,
 			Versions:  `["` + fixture.stored + `"]`,
 		}
-		if _, err := s.ReplaceEcosystem(ctx, fixture.ecosystem, []db.MaliciousPackage{row}); err != nil {
+		if _, err := seedRows(ctx, s, fixture.ecosystem, []db.MaliciousPackage{row}); err != nil {
 			t.Fatal(err)
 		}
 		t.Run(fixture.ecosystem, func(t *testing.T) {
@@ -287,7 +403,7 @@ func TestStore_ExplicitVersionsUseDialectEquality(t *testing.T) {
 func TestStore_OverrideUsesDialectVersionIdentity(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
-	if _, err := s.ReplaceEcosystem(ctx, "nuget", []db.MaliciousPackage{{
+	if _, err := seedRows(ctx, s, "nuget", []db.MaliciousPackage{{
 		SourceID: "MAL-NUGET", Ecosystem: "nuget", Package: "example.client", Versions: `["1.0"]`,
 	}}); err != nil {
 		t.Fatal(err)
@@ -304,7 +420,7 @@ func TestStore_OverrideUsesDialectVersionIdentity(t *testing.T) {
 func TestStore_InvalidExplicitVersionIsObservable(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
-	if _, err := s.ReplaceEcosystem(ctx, "nuget", []db.MaliciousPackage{{
+	if _, err := seedRows(ctx, s, "nuget", []db.MaliciousPackage{{
 		SourceID: "MAL-CORRUPT", Ecosystem: "nuget", Package: "bad.client", Versions: `["1..0"]`,
 	}}); err != nil {
 		t.Fatal(err)

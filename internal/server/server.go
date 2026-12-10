@@ -486,7 +486,7 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		if err != nil {
 			return nil, fmt.Errorf("blocklist: %w", err)
 		}
-		quarantineChecker.SetBlocklist(blocklistStore.QuarantineBridge())
+		quarantineChecker.SetBlocklist(blocklistStore.QuarantineBridge(nil))
 		quarantineChecker.SetBlocklistMode(blocklistMode)
 		// An isolated instance keeps checking against its last synced data
 		// but never downloads the dataset.

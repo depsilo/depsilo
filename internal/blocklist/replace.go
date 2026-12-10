@@ -4,74 +4,28 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"sort"
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"depsilo/internal/db"
 )
 
 const (
-	// replaceBatchRows bounds the row changes one ReplaceEcosystem
-	// transaction carries. A package's changes are never split, so a batch
-	// can exceed it by one package's rows.
+	// replaceBatchRows bounds the row changes one ApplyAdvisories
+	// transaction carries. An advisory's changes are never split, so a
+	// transaction can exceed it by one advisory's rows.
 	replaceBatchRows = 500
-	// replaceBatchPause leaves the write lock free between batches, so
+	// replaceBatchPause leaves the write lock free between transactions, so
 	// writers queued in busy_timeout get it while a large import runs.
 	replaceBatchPause = 20 * time.Millisecond
+	// ledgerBatch bounds the advisory IDs of one IN query or deletion.
+	ledgerBatch = 500
 )
-
-// ReplaceEcosystem makes the stored rows of one ecosystem equal rows and
-// returns how many rows the ecosystem now holds. The dataset is
-// authoritative, so rows the archive no longer carries (retracted advisories)
-// are deleted. Rows of one advisory and package are merged into one.
-//
-// Only the difference is written, in transactions of about replaceBatchRows
-// changes: one transaction for a whole ecosystem (npm holds over 100,000 rows)
-// would hold the write lock past busy_timeout and fail other writers. A lookup
-// reads one package (Check), and a transaction carries every change of each
-// package it covers, so a lookup sees a package entirely as it was before the
-// sync or entirely as it is after. A failed batch leaves the packages before
-// it updated and the rest as they were; the next sync applies what is left.
-func (s *Store) ReplaceEcosystem(ctx context.Context, ecosystem string, rows []db.MaliciousPackage) (int64, error) {
-	wanted := mergeRows(rows)
-	stored := int64(len(wanted))
-	changes, err := s.ecosystemChanges(ctx, ecosystem, wanted)
-	if err != nil {
-		return 0, err
-	}
-	for start := 0; start < len(changes); {
-		end := nextBatchEnd(changes, start, s.replaceBatch)
-		if err := s.applyChanges(ctx, changes[start:end]); err != nil {
-			return 0, fmt.Errorf("apply %s blocklist changes: %w", ecosystem, err)
-		}
-		start = end
-		if start == len(changes) {
-			break
-		}
-		timer := time.NewTimer(s.replacePause)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return 0, ctx.Err()
-		case <-timer.C:
-		}
-	}
-	return stored, nil
-}
 
 // rowKey identifies a row within an ecosystem, as the unique index does.
 type rowKey struct{ sourceID, pkg string }
-
-// packageChanges is everything a sync changes for one package. Rows point at
-// the dataset passed to ReplaceEcosystem, so the changes add no copy of it.
-type packageChanges struct {
-	pkg     string
-	inserts []*db.MaliciousPackage
-	updates []rowUpdate
-	deletes []uint
-}
 
 // rowUpdate rewrites the stored row id with the content of row.
 type rowUpdate struct {
@@ -79,7 +33,215 @@ type rowUpdate struct {
 	row *db.MaliciousPackage
 }
 
-func (c packageChanges) size() int { return len(c.inserts) + len(c.updates) + len(c.deletes) }
+// applyOptions control ApplyAdvisories.
+type applyOptions struct {
+	// Force also applies an advisory whose version equals the ledger's, so a
+	// parser change re-derives the rows of every advisory it sees again.
+	Force bool
+	// State, when set, is saved in the last transaction, so a resume point
+	// commits together with the rows and ledger entries it covers.
+	State *db.BlocklistFeed
+}
+
+// ApplyAdvisories makes the rows and the ledger entry of each advisory match
+// it when it is newer than the version the ledger records, and returns how
+// many advisories it applied. Versions never move backwards: an advisory at
+// or below the ledger's version (a stale edge copy, or a revert) changes
+// nothing, unless Force allows the equal version again.
+//
+// Only differences are written, in transactions of about replaceBatchRows row
+// changes that each carry whole advisories together with their ledger
+// entries, so a lookup sees an advisory entirely as it was or entirely as it
+// is, and an interrupted run repeats at most the transaction it was in. The
+// transactions pause between each other for other writers.
+func (s *Store) ApplyAdvisories(ctx context.Context, ecosystem string, advisories []advisory, opts applyOptions) (int, error) {
+	chunks := advisoryChunks(advisories, s.replaceBatch)
+	if len(chunks) == 0 {
+		if opts.State == nil {
+			return 0, nil
+		}
+		return 0, s.SaveFeedState(ctx, *opts.State)
+	}
+	applied := 0
+	for index, chunk := range chunks {
+		if index > 0 {
+			if err := sleepContext(ctx, s.replacePause); err != nil {
+				return applied, err
+			}
+		}
+		var state *db.BlocklistFeed
+		if index == len(chunks)-1 {
+			state = opts.State
+		}
+		n, err := s.applyChunk(ctx, ecosystem, chunk, opts.Force, state)
+		if err != nil {
+			return applied, fmt.Errorf("apply %s advisories: %w", ecosystem, err)
+		}
+		applied += n
+	}
+	return applied, nil
+}
+
+// advisoryChunks splits advisories into runs of about limit row changes (an
+// advisory counts its rows and its ledger entry), never splitting one.
+func advisoryChunks(advisories []advisory, limit int) [][]advisory {
+	var chunks [][]advisory
+	start, size := 0, 0
+	for index := range advisories {
+		next := len(advisories[index].Rows) + 1
+		if index > start && size+next > limit {
+			chunks = append(chunks, advisories[start:index])
+			start, size = index, 0
+		}
+		size += next
+	}
+	if start < len(advisories) {
+		chunks = append(chunks, advisories[start:])
+	}
+	return chunks
+}
+
+// applyChunk applies one run of advisories in one transaction.
+func (s *Store) applyChunk(ctx context.Context, ecosystem string, chunk []advisory, force bool, state *db.BlocklistFeed) (int, error) {
+	applied := 0
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		applied = 0
+		ids := make([]string, 0, len(chunk))
+		for index := range chunk {
+			ids = append(ids, chunk[index].ID)
+		}
+		versions, err := ledgerVersions(tx, ecosystem, ids)
+		if err != nil {
+			return err
+		}
+		wanted := make(map[string]*advisory, len(chunk))
+		order := make([]string, 0, len(chunk))
+		for index := range chunk {
+			candidate := &chunk[index]
+			version := candidate.Modified.UnixNano()
+			if current, known := versions[candidate.ID]; known && (version < current || version == current && !force) {
+				continue
+			}
+			if _, seen := wanted[candidate.ID]; !seen {
+				order = append(order, candidate.ID)
+			}
+			wanted[candidate.ID] = candidate
+			versions[candidate.ID] = version
+		}
+		if len(order) > 0 {
+			if err := writeAdvisories(tx, ecosystem, order, wanted); err != nil {
+				return err
+			}
+		}
+		applied = len(order)
+		return saveFeedState(tx, state)
+	})
+	return applied, err
+}
+
+// writeAdvisories writes the rows and ledger entries of the advisories named
+// by order.
+func writeAdvisories(tx *gorm.DB, ecosystem string, order []string, wanted map[string]*advisory) error {
+	stored := make(map[string][]db.MaliciousPackage, len(order))
+	for start := 0; start < len(order); start += ledgerBatch {
+		var page []db.MaliciousPackage
+		if err := tx.Select("id", "source_id", "package", "versions", "aliases", "summary").
+			Where("ecosystem = ? AND source_id IN ?", ecosystem, order[start:min(start+ledgerBatch, len(order))]).
+			Find(&page).Error; err != nil {
+			return fmt.Errorf("read stored rows: %w", err)
+		}
+		for _, row := range page {
+			stored[row.SourceID] = append(stored[row.SourceID], row)
+		}
+	}
+	var deletes []uint
+	var inserts []db.MaliciousPackage
+	var updates []rowUpdate
+	ledger := make([]db.BlocklistAdvisory, 0, len(order))
+	for _, id := range order {
+		adv := wanted[id]
+		rows := make([]db.MaliciousPackage, len(adv.Rows))
+		for index, row := range adv.Rows {
+			row.ID, row.SourceID, row.Ecosystem = 0, id, ecosystem
+			rows[index] = row
+		}
+		merged := mergeRows(rows)
+		pending := make(map[rowKey]bool, len(merged))
+		for key := range merged {
+			pending[key] = true
+		}
+		for _, row := range stored[id] {
+			key := rowKey{sourceID: row.SourceID, pkg: row.Package}
+			want, ok := merged[key]
+			if !ok {
+				deletes = append(deletes, row.ID)
+				continue
+			}
+			delete(pending, key)
+			if !sameContent(row, *want) {
+				updates = append(updates, rowUpdate{id: row.ID, row: want})
+			}
+		}
+		for key := range pending {
+			inserts = append(inserts, *merged[key])
+		}
+		ledger = append(ledger, db.BlocklistAdvisory{
+			Ecosystem: ecosystem, SourceID: id, Modified: adv.Modified.UnixNano(),
+			Outcome: adv.Outcome, RowCount: len(merged),
+		})
+	}
+	if len(deletes) > 0 {
+		if err := tx.Where("id IN ?", deletes).Delete(&db.MaliciousPackage{}).Error; err != nil {
+			return fmt.Errorf("delete rows: %w", err)
+		}
+	}
+	for _, update := range updates {
+		if err := updateRow(tx, update); err != nil {
+			return fmt.Errorf("update row: %w", err)
+		}
+	}
+	if len(inserts) > 0 {
+		if err := tx.CreateInBatches(inserts, 200).Error; err != nil {
+			return fmt.Errorf("insert rows: %w", err)
+		}
+	}
+	if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).CreateInBatches(ledger, 200).Error; err != nil {
+		return fmt.Errorf("record advisory versions: %w", err)
+	}
+	return nil
+}
+
+// updateRow rewrites the content of one stored row.
+func updateRow(tx *gorm.DB, update rowUpdate) error {
+	return tx.Model(&db.MaliciousPackage{}).Where("id = ?", update.id).Updates(map[string]any{
+		"versions": update.row.Versions,
+		"aliases":  update.row.Aliases,
+		"summary":  update.row.Summary,
+	}).Error
+}
+
+// DeleteAdvisories removes the rows and ledger entries of advisories that
+// left the dataset, together and in transactions of at most ledgerBatch
+// advisories.
+func (s *Store) DeleteAdvisories(ctx context.Context, ecosystem string, ids []string) error {
+	for start := 0; start < len(ids); start += ledgerBatch {
+		if start > 0 {
+			if err := sleepContext(ctx, s.replacePause); err != nil {
+				return err
+			}
+		}
+		batch := ids[start:min(start+ledgerBatch, len(ids))]
+		if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if err := tx.Where("ecosystem = ? AND source_id IN ?", ecosystem, batch).Delete(&db.MaliciousPackage{}).Error; err != nil {
+				return err
+			}
+			return tx.Where("ecosystem = ? AND source_id IN ?", ecosystem, batch).Delete(&db.BlocklistAdvisory{}).Error
+		}); err != nil {
+			return fmt.Errorf("delete %s advisories: %w", ecosystem, err)
+		}
+	}
+	return nil
+}
 
 // mergeRows keys rows by advisory and package. One advisory can list the same
 // package twice; its version lists are joined so both stay blocked. Merging
@@ -133,66 +295,6 @@ func unionVersions(first, second string) string {
 
 func allVersions(versions string) bool { return versions == "" || versions == "[]" }
 
-// ecosystemChanges compares the stored rows of the ecosystem with wanted and
-// returns the changes per package, ordered by package name. It streams the
-// stored rows, so memory holds wanted and the changes, not a second dataset.
-func (s *Store) ecosystemChanges(ctx context.Context, ecosystem string, wanted map[rowKey]*db.MaliciousPackage) ([]packageChanges, error) {
-	byPackage := make(map[string]*packageChanges)
-	changesOf := func(pkg string) *packageChanges {
-		changes := byPackage[pkg]
-		if changes == nil {
-			changes = &packageChanges{pkg: pkg}
-			byPackage[pkg] = changes
-		}
-		return changes
-	}
-	pending := make(map[rowKey]bool, len(wanted))
-	for key := range wanted {
-		pending[key] = true
-	}
-	// One pass in storage order: paging by id under the ecosystem filter would
-	// make SQLite sort the whole ecosystem again for every page.
-	stored, err := s.db.WithContext(ctx).Model(&db.MaliciousPackage{}).
-		Select("id", "source_id", "package", "versions", "aliases", "summary").
-		Where("ecosystem = ?", ecosystem).Rows()
-	if err != nil {
-		return nil, fmt.Errorf("read stored %s blocklist rows: %w", ecosystem, err)
-	}
-	defer stored.Close()
-	for stored.Next() {
-		var row db.MaliciousPackage
-		if err := stored.Scan(&row.ID, &row.SourceID, &row.Package, &row.Versions, &row.Aliases, &row.Summary); err != nil {
-			return nil, fmt.Errorf("read stored %s blocklist row: %w", ecosystem, err)
-		}
-		key := rowKey{sourceID: row.SourceID, pkg: row.Package}
-		want, ok := wanted[key]
-		if !ok || !pending[key] {
-			changes := changesOf(row.Package)
-			changes.deletes = append(changes.deletes, row.ID)
-			continue
-		}
-		delete(pending, key)
-		if sameContent(row, *want) {
-			continue
-		}
-		changes := changesOf(row.Package)
-		changes.updates = append(changes.updates, rowUpdate{id: row.ID, row: want})
-	}
-	if err := stored.Err(); err != nil {
-		return nil, fmt.Errorf("read stored %s blocklist rows: %w", ecosystem, err)
-	}
-	for key := range pending {
-		changes := changesOf(key.pkg)
-		changes.inserts = append(changes.inserts, wanted[key])
-	}
-	changes := make([]packageChanges, 0, len(byPackage))
-	for _, packageChange := range byPackage {
-		changes = append(changes, *packageChange)
-	}
-	sort.Slice(changes, func(i, j int) bool { return changes[i].pkg < changes[j].pkg })
-	return changes, nil
-}
-
 // sameContent reports whether a stored row already says what want says. The
 // advisory's modified time lives in the ledger, so a re-stamp that changes
 // nothing else rewrites no row.
@@ -201,52 +303,17 @@ func sameContent(stored, want db.MaliciousPackage) bool {
 		stored.Summary == want.Summary
 }
 
-// nextBatchEnd returns where the batch starting at start ends: packages are
-// added while the batch stays within limit row changes, and a batch always
-// holds at least one package.
-func nextBatchEnd(changes []packageChanges, start, limit int) int {
-	end, size := start, 0
-	for end < len(changes) {
-		next := changes[end].size()
-		if size > 0 && size+next > limit {
-			break
-		}
-		size += next
-		end++
+// sleepContext waits for d or until ctx ends.
+func sleepContext(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
 	}
-	return end
-}
-
-// applyChanges writes the changes of a batch of packages in one transaction.
-func (s *Store) applyChanges(ctx context.Context, batch []packageChanges) error {
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var deletes []uint
-		var inserts []db.MaliciousPackage
-		for _, changes := range batch {
-			deletes = append(deletes, changes.deletes...)
-			for _, row := range changes.inserts {
-				insert := *row
-				insert.ID = 0
-				inserts = append(inserts, insert)
-			}
-			for _, update := range changes.updates {
-				if err := tx.Model(&db.MaliciousPackage{}).Where("id = ?", update.id).Updates(map[string]any{
-					"versions": update.row.Versions,
-					"aliases":  update.row.Aliases,
-					"summary":  update.row.Summary,
-				}).Error; err != nil {
-					return err
-				}
-			}
-		}
-		if len(deletes) > 0 {
-			if err := tx.Where("id IN ?", deletes).Delete(&db.MaliciousPackage{}).Error; err != nil {
-				return err
-			}
-		}
-		if len(inserts) > 0 {
-			return tx.CreateInBatches(inserts, 200).Error
-		}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
 		return nil
-	})
+	}
 }
