@@ -82,6 +82,15 @@ func TestUpstreamMeterExcludesProbesAndErrors(t *testing.T) {
 	if got := probe(context.Background(), u); got.Err != nil || !got.Healthy {
 		t.Fatalf("health probe = %+v", got)
 	}
+	// The probes that measure a group are not background traffic either,
+	// even when a background context sends them: they read no body.
+	background := traffic.NewBackgroundAttribution()
+	if got := probe(traffic.WithAttribution(context.Background(), background), u); got.Err != nil || !got.Healthy {
+		t.Fatalf("health probe in a background context = %+v", got)
+	}
+	if requests, bytes := background.Seal(); requests != 0 || bytes != 0 {
+		t.Fatalf("health probe counted as background traffic: %d exchanges, %d bytes", requests, bytes)
+	}
 	if _, err := u.Fetch(context.Background(), "/error"); err == nil {
 		t.Fatal("error response unexpectedly succeeded")
 	}
