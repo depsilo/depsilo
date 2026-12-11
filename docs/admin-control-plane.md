@@ -464,11 +464,13 @@ that member's `config.json`.
 An APT Upstream with `repos` serves only those repositories (the first path segment after
 `/apt/`); a request for a repository that no Upstream serves answers
 `404 APT_REPOSITORY_NOT_SERVED`. A package route of an ecosystem the instance does not
-serve answers `404 ECOSYSTEM_NOT_SERVED`. Create and Update accept `repos` (APT only:
-lowercase repository names, at most 32) and `forward_credentials` (Hugging Face only;
-`true` needs `https` or a loopback `http` host). Unset `forward_credentials` means `true`
-exactly for `https://huggingface.co`; a Hugging Face client token reaches no other
-Upstream, and every start logs a warning for each other host that has it.
+serve answers `404 ECOSYSTEM_NOT_SERVED`; Docker's `/v2/`, without a configured registry,
+adds the registry error format (`errors` with code `UNSUPPORTED`). Create and Update
+accept `repos` (APT only: lowercase repository names, at most 32) and
+`forward_credentials` (Hugging Face only; `true` needs `https` or a loopback `http`
+host). Unset `forward_credentials` means `true` exactly for `https://huggingface.co`; a
+Hugging Face client token reaches no other Upstream, and every start logs a warning for
+each other host that has it.
 
 `GET /api/v1/admin/upstreams` returns `{items,total}` runtime resources. Create and full
 Update return the resulting runtime resource; Delete returns `{deleted_id,adapter_type}`.

@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -824,12 +825,17 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	if err := registerActiveAdapters(r, projectGroup, activeDefs, pools, cacheMgr, cfg.Cache, database, wiring); err != nil {
 		return nil, err
 	}
+	dockerServed := len(cfg.Docker.Registries) > 0
 	if !cfg.Offline.Enabled {
-		registerNotServedRoutes(r, projectGroup, bootstrap.ActiveEcosystems)
+		served := slices.Clone(bootstrap.ActiveEcosystems)
+		if dockerServed {
+			served = append(served, "docker")
+		}
+		registerNotServedRoutes(r, projectGroup, served)
 	}
 
 	// In isolated mode registerActiveAdapters has already answered /v2.
-	if len(cfg.Docker.Registries) > 0 && !cfg.Offline.Enabled {
+	if dockerServed && !cfg.Offline.Enabled {
 		dockerHandler := dockeradapter.New(cacheMgr, cfg.Cache, database, cfg.Docker, egressPolicy, dockerRegistryDialer)
 		if quarantinePolicy.Threshold("docker") > 0 {
 			dockerHandler.SetProvenanceRequired(true)

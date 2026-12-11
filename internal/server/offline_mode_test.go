@@ -272,6 +272,19 @@ token_ttl = "1h"
 			t.Fatalf("%s in isolated mode: %d %s", path, other.Code, other.Body.String())
 		}
 	}
+	// Docker clients read the registry's error format, so /v2 carries it too.
+	var registryRefusal struct {
+		Code   string `json:"code"`
+		Errors []struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(get("/v2/library/alpine/manifests/latest").Body.Bytes(), &registryRefusal); err != nil ||
+		registryRefusal.Code != "OFFLINE_NO_UPSTREAM" || len(registryRefusal.Errors) != 1 ||
+		registryRefusal.Errors[0].Code != "UNAVAILABLE" || !strings.Contains(registryRefusal.Errors[0].Message, "isolated mode") {
+		t.Fatalf("isolated /v2 refusal = %+v, %v", registryRefusal, err)
+	}
 	// An operator cannot start a blocklist download either.
 	login := httptest.NewRecorder()
 	loginRequest := httptest.NewRequest(http.MethodPost, "http://depsilo.internal/api/v1/auth/login",

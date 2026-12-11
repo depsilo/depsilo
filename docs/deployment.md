@@ -993,7 +993,9 @@ Every other ecosystem works without configuration, Hugging Face included (see
   service after saving. Existing custom registries remain file-managed under
   `[docker]` and `[[docker.registries]]`; ordinary Upstream management does not
   change them. The OCI route caches client `GET` and `HEAD` pulls, not image
-  pushes or hosted repositories.
+  pushes or hosted repositories. Until a registry is configured, `/v2/`
+  answers `404` with the code `ECOSYSTEM_NOT_SERVED`, in the registry's error
+  format as well, so a Docker client shows how to turn it on.
 - **Helm:** Depsilo has no built-in chart repository, so Helm stays off until
   you name one. Check Helm in the setup form and enter the repository URL, or
   add it to the active configuration and restart:

@@ -339,49 +339,77 @@ func registerIsolatedRoutes(root *gin.Engine, project *gin.RouterGroup, cacheMgr
 			registerOfflineRoutes(root.Group(definition.Route))
 			registerOfflineRoutes(project.Group(definition.Route))
 		default:
-			// The Docker registry has no project-scoped route.
-			registerOfflineRoutes(root.Group(definition.Route))
+			// The Docker registry has no project-scoped route, and its
+			// clients read the registry's error format.
+			root.Group(definition.Route).Any("/*path", func(c *gin.Context) {
+				writePackageRouteRefusal(c, http.StatusServiceUnavailable, "OFFLINE_NO_UPSTREAM", offlineMessage, "UNAVAILABLE")
+			})
 		}
 	}
 }
+
+const offlineMessage = "this instance runs in isolated mode (offline.enabled) and serves only activated PyPI dependency sets"
 
 // registerOfflineRoutes answers a package route an isolated instance cannot
 // serve, before it could fall through to the SPA or dial an Upstream.
 func registerOfflineRoutes(group *gin.RouterGroup) {
 	group.Any("/*path", func(c *gin.Context) {
-		c.JSON(http.StatusServiceUnavailable, gin.H{
-			"code":    "OFFLINE_NO_UPSTREAM",
-			"message": "this instance runs in isolated mode (offline.enabled) and serves only activated PyPI dependency sets",
-		})
+		writePackageRouteRefusal(c, http.StatusServiceUnavailable, "OFFLINE_NO_UPSTREAM", offlineMessage, "")
 	})
 }
 
-// registerNotServedRoutes answers the package routes of the standard
-// ecosystems this instance does not serve with 404 ECOSYSTEM_NOT_SERVED and
-// how to turn the ecosystem on, before a request could fall through to the
-// SPA. huggingface_hub shows X-Error-Message, so Hugging Face also gets it.
-func registerNotServedRoutes(root *gin.Engine, project *gin.RouterGroup, active []string) {
-	served := make(map[string]bool, len(active))
-	for _, name := range active {
-		served[name] = true
+// registerNotServedRoutes answers the package routes of the ecosystems this
+// instance does not serve with 404 ECOSYSTEM_NOT_SERVED and how to turn the
+// ecosystem on, before a request could fall through to the SPA. served lists
+// the active ecosystems, and "docker" when a Docker registry is configured.
+// huggingface_hub shows X-Error-Message, so Hugging Face also gets it.
+// Docker's /v2 has no project-scoped route, and it answers in the registry's
+// error format too, which docker, containerd and crane show.
+func registerNotServedRoutes(root *gin.Engine, project *gin.RouterGroup, served []string) {
+	serves := make(map[string]bool, len(served))
+	for _, name := range served {
+		serves[name] = true
 	}
-	for _, definition := range ecosystem.StandardUpstreamDefinitions() {
-		if served[definition.Name] {
+	for _, definition := range ecosystem.All() {
+		if serves[definition.Name] {
 			continue
 		}
 		message := notServedMessage(definition.Name)
+		registryCode := ""
+		if definition.Name == "docker" {
+			registryCode = "UNSUPPORTED"
+		}
 		answer := func(c *gin.Context) {
 			if definition.Name == "huggingface" {
 				c.Header("X-Error-Message", message)
 			}
-			c.JSON(http.StatusNotFound, gin.H{"code": "ECOSYSTEM_NOT_SERVED", "message": message})
+			writePackageRouteRefusal(c, http.StatusNotFound, "ECOSYSTEM_NOT_SERVED", message, registryCode)
 		}
 		root.Group(definition.Route).Any("/*path", answer)
-		project.Group(definition.Route).Any("/*path", answer)
+		if definition.StandardUpstreams {
+			project.Group(definition.Route).Any("/*path", answer)
+		}
 	}
 }
 
+// writePackageRouteRefusal writes the {code, message} body of a package
+// route that cannot serve. A registryCode adds the Docker registry's error
+// format, {"errors":[{"code","message"}]}, with that error code: a Docker
+// client shows its message, while a body without it reads to the client as
+// an unparsable answer. The answer never carries
+// Docker-Distribution-API-Version, so a ping does not take it for a registry.
+func writePackageRouteRefusal(c *gin.Context, status int, code, message, registryCode string) {
+	body := gin.H{"code": code, "message": message}
+	if registryCode != "" {
+		body["errors"] = []gin.H{{"code": registryCode, "message": message}}
+	}
+	c.JSON(status, body)
+}
+
 func notServedMessage(name string) string {
+	if name == "docker" {
+		return "this instance does not serve docker; select Enable Docker Hub on the Admin page Connect a client, or add [[docker.registries]] to config.toml, and restart"
+	}
 	if len(ecosystem.DefaultUpstreams(name)) == 0 {
 		return fmt.Sprintf("this instance does not serve %s; add the repository to serve under [[%s.upstreams]] in config.toml and restart", name, name)
 	}
