@@ -268,12 +268,13 @@ rollup_retention_days = 365    # dated rollup horizon; older days become archive
 token_ttl  = "168h"         # 7 days
 
 # Optional authentication sources. No external source is enabled or assumed by
-# default. Add sources by protocol; currently only OpenID Connect (OIDC) is
-# supported. Casdoor is one compatible provider, not a required/default product.
+# default. Add sources by protocol: OpenID Connect (protocol = "oidc") or LDAP
+# (protocol = "ldap"; see the directory example below). Casdoor is one
+# compatible OIDC provider, not a required/default product.
 # Each source ID is stable: 1–32 lowercase letters/digits/hyphens, beginning with
 # a letter. Rename display_name rather than the ID; bindings retain their ID.
-# Nonempty issuer values must be distinct across sources, including disabled
-# sources. Disabled drafts may leave the issuer unset until activation.
+# For OIDC, nonempty issuer values must be distinct across sources, including
+# disabled sources. Disabled drafts may leave the issuer unset until activation.
 # Configure Authorization Code + PKCE and register the exact source callback.
 # All enabled callbacks must share the instance's browser-visible HTTPS origin.
 # Keep a local password administrator for recovery. Changes apply on restart;
