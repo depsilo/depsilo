@@ -900,6 +900,34 @@ instance. Create few of them, give each an expiry, store them like the
 administrator password, and revoke the ones that are no longer used. A
 read-only token cannot change accounts.
 
+**Sign-in limits.** A sign-in past one of these limits answers
+`429 RATE_LIMITED` with a `Retry-After` header. Depsilo counts in the running
+process, so a restart clears the counts.
+
+- Password sign-in allows five attempts a minute for each client address and
+  user name; signing in clears that user name's count. One client network, an
+  IPv4 address or an IPv6 /64, may make 160 attempts a minute across all user
+  names.
+- OIDC and LDAP sign-in allow five requests a minute from each client
+  address: starting a sign-in, a directory login, answering an account
+  choice, linking or unlinking an identity, and an administrator's check or
+  trial of a source. The addresses of one IPv6 /64 may make 160 together.
+  The password of one account, a directory user or the local account that a
+  link or an account choice proves, may be tried five times a minute from all
+  addresses together.
+
+The clients that share one address share its limits: clients behind a
+reverse proxy without `trusted_proxies` (see
+[Reverse proxy and TLS](#reverse-proxy-and-tls)), behind NAT, or reaching a
+container through Docker Desktop's port forwarding. Five failed sign-ins for
+a user name lock that name for all of them for a minute, and five OIDC or
+LDAP requests a minute serve all of them. A client among them that fails
+under other user names refuses no one else's password sign-in until it
+reaches 160 failed attempts in a minute; from then on every password sign-in
+from that address is refused until a minute has passed since the first of
+them. The hosts of an IPv6 LAN share a /64: each keeps the limits of its own
+address, and together they share the 160 a minute.
+
 ## Client setup
 
 The Portal provides package-manager instructions; authenticated operators can
@@ -1340,12 +1368,15 @@ turn off response buffering for the event stream yourself.
 Depsilo setting. Two other things do:
 
 - **Client addresses.** Without `trusted_proxies`, Depsilo sees every request
-  as coming from the proxy. The sign-in limiter allows five attempts a
-  minute for each client address and user name, so five failed sign-ins for
-  a user name then lock that name for everyone behind the proxy, for one
-  minute, and the [notice about public clients](#instances-reachable-from-the-internet)
-  never sees one. List the proxy under `[server]` in `config.toml`, or in
-  `DEPSILO_SERVER_TRUSTED_PROXIES` as a comma-separated list, and restart:
+  as coming from the proxy. Everyone behind it then shares the proxy's
+  [sign-in limits](#administrator-access): five failed sign-ins for a user
+  name lock that name for everyone for a minute, five OIDC or LDAP requests
+  a minute serve everyone, and 160 failed password sign-ins a minute under
+  any user names refuse everyone's password sign-in. The
+  [notice about public clients](#instances-reachable-from-the-internet)
+  never sees a public client either. List the proxy under `[server]` in
+  `config.toml`, or in `DEPSILO_SERVER_TRUSTED_PROXIES` as a comma-separated
+  list, and restart:
 
   ```toml
   [server]

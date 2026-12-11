@@ -130,10 +130,8 @@ func (h *OIDCHandler) LDAPLink(c *gin.Context) {
 	}
 	// Directory guesses share the login endpoint's per-account budget even
 	// when several already-authenticated local users attempt a binding.
-	allowed, retry := h.limiter.reserve("account", "proof:ldap:"+req.ProviderID+":"+strings.ToLower(strings.TrimSpace(req.Username)))
-	if !allowed {
-		c.Header("Retry-After", strconv.FormatInt(int64((retry+time.Second-1)/time.Second), 10))
-		oidcError(c, identity.ErrRateLimited)
+	if allowed, retry := h.accountLimiter.reserve("", "proof:ldap:"+req.ProviderID+":"+strings.ToLower(strings.TrimSpace(req.Username))); !allowed {
+		rateLimited(c, retry)
 		return
 	}
 	result, err := m.LDAPAuthenticate(c.Request.Context(), "link", "/admin/account", req.Username, req.DirectoryPassword, user.ID, user.CredentialVersion)

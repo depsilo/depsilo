@@ -583,8 +583,8 @@ func TestLoginRejectsOversizedRequestBody(t *testing.T) {
 }
 
 // One client trying many usernames must not lock every other client out of
-// password sign-in: it hits its own cap, and the table makes room by dropping
-// tuples that are not blocked, never a blocked one.
+// password sign-in: it hits its own network's budget, and the table makes
+// room by dropping tuples that are not blocked, never a blocked one.
 func TestLoginLimiterKeepsOtherClientsAbleToSignIn(t *testing.T) {
 	t.Run("one client cannot fill the table", func(t *testing.T) {
 		limiter := newLoginAttemptLimiter()
@@ -594,8 +594,11 @@ func TestLoginLimiterKeepsOtherClientsAbleToSignIn(t *testing.T) {
 				refused++
 			}
 		}
-		if allowed := maxTrackedLoginAttempts + 100 - refused; allowed != maxTrackedLoginAttemptsPerClient {
-			t.Fatalf("one client tracked %d usernames, want the cap of %d", allowed, maxTrackedLoginAttemptsPerClient)
+		if allowed := maxTrackedLoginAttempts + 100 - refused; allowed != maxLoginAttemptsPerNetwork {
+			t.Fatalf("one client made %d attempts, want its network's budget of %d", allowed, maxLoginAttemptsPerNetwork)
+		}
+		if got := len(limiter.attempts); got != maxLoginAttemptsPerNetwork {
+			t.Fatalf("table holds %d tuples of one client, want %d", got, maxLoginAttemptsPerNetwork)
 		}
 		if allowed, _ := limiter.reserve("198.51.100.9", "admin"); !allowed {
 			t.Fatal("another client was refused after one client churned usernames")
@@ -604,13 +607,13 @@ func TestLoginLimiterKeepsOtherClientsAbleToSignIn(t *testing.T) {
 
 	t.Run("an IPv6 client is grouped by its /64", func(t *testing.T) {
 		limiter := newLoginAttemptLimiter()
-		for i := 0; i < maxTrackedLoginAttemptsPerClient; i++ {
+		for i := 0; i < maxLoginAttemptsPerNetwork; i++ {
 			if allowed, _ := limiter.reserve(fmt.Sprintf("2001:db8:1:2::%x", i+1), fmt.Sprintf("user-%d", i)); !allowed {
-				t.Fatalf("attempt %d within the cap was refused", i)
+				t.Fatalf("attempt %d within the budget was refused", i)
 			}
 		}
 		if allowed, _ := limiter.reserve("2001:db8:1:2::ffff", "one-more"); allowed {
-			t.Fatal("a new address in the same /64 escaped the per-client cap")
+			t.Fatal("a new address in the same /64 escaped the network's budget")
 		}
 		if allowed, _ := limiter.reserve("2001:db8:1:3::1", "admin"); !allowed {
 			t.Fatal("a client in another /64 was refused")
@@ -640,14 +643,34 @@ func TestLoginLimiterKeepsOtherClientsAbleToSignIn(t *testing.T) {
 		}
 	})
 
-	t.Run("clearing a tuple frees its client's slot", func(t *testing.T) {
+	t.Run("clearing a tuple gives its attempts back to its network", func(t *testing.T) {
 		limiter := newLoginAttemptLimiter()
-		for i := 0; i < maxTrackedLoginAttemptsPerClient; i++ {
-			limiter.reserve("192.0.2.50", fmt.Sprintf("user-%d", i))
+		for i := 0; i < maxLoginAttemptsPerNetwork/loginAttemptLimit; i++ {
+			for attempt := 0; attempt < loginAttemptLimit; attempt++ {
+				limiter.reserve("192.0.2.50", fmt.Sprintf("user-%d", i))
+			}
+		}
+		if allowed, _ := limiter.reserve("192.0.2.50", "user-new"); allowed {
+			t.Fatal("a network with its budget spent took a new name")
 		}
 		limiter.clear("192.0.2.50", "user-0")
 		if allowed, _ := limiter.reserve("192.0.2.50", "user-new"); !allowed {
-			t.Fatal("a cleared tuple did not free its client's slot")
+			t.Fatal("a cleared tuple did not give its attempts back to its network")
+		}
+	})
+
+	t.Run("an account limiter has no network budget", func(t *testing.T) {
+		limiter := newAccountAttemptLimiter()
+		for i := 0; i < 2*maxLoginAttemptsPerNetwork; i++ {
+			if allowed, _ := limiter.reserve("", fmt.Sprintf("proof:user-%d", i)); !allowed {
+				t.Fatalf("account %d was refused", i)
+			}
+		}
+		for attempt := 0; attempt < loginAttemptLimit; attempt++ {
+			limiter.reserve("", "proof:admin")
+		}
+		if allowed, _ := limiter.reserve("", "proof:admin"); allowed {
+			t.Fatal("an account was not blocked after the limit")
 		}
 	})
 }

@@ -20,18 +20,26 @@ import (
 )
 
 type OIDCHandler struct {
-	registry  *identity.Registry
-	db        *gorm.DB
-	auth      config.AuthConfig
-	limiter   *loginAttemptLimiter
-	ipLimiter *loginAttemptLimiter
-	trialMu   sync.Mutex
-	trials    map[string]oidcTrial
-	preview   authenticationDraftStore
+	registry *identity.Registry
+	db       *gorm.DB
+	auth     config.AuthConfig
+	// ipLimiter counts every sign-in step of a client address, limiter each
+	// step of that address, and accountLimiter each credential proof of one
+	// account from all addresses. See reserve.
+	limiter        *loginAttemptLimiter
+	ipLimiter      *loginAttemptLimiter
+	accountLimiter *loginAttemptLimiter
+	trialMu        sync.Mutex
+	trials         map[string]oidcTrial
+	preview        authenticationDraftStore
 }
 
 func NewOIDCHandler(registry *identity.Registry, database *gorm.DB, auth config.AuthConfig) *OIDCHandler {
-	return &OIDCHandler{registry: registry, db: database, auth: auth, limiter: newLoginAttemptLimiter(), ipLimiter: newLoginAttemptLimiter(), trials: make(map[string]oidcTrial)}
+	return &OIDCHandler{
+		registry: registry, db: database, auth: auth,
+		limiter: newLoginAttemptLimiter(), ipLimiter: newLoginAttemptLimiter(), accountLimiter: newAccountAttemptLimiter(),
+		trials: make(map[string]oidcTrial),
+	}
 }
 
 func (h *OIDCHandler) Providers(c *gin.Context) {
@@ -343,21 +351,32 @@ func (h *OIDCHandler) bind(c *gin.Context, target any) bool {
 	return true
 }
 
+// reserve counts one sign-in step of this request's client. Each client
+// address may take loginAttemptLimit steps a minute, and each step
+// loginAttemptLimit. An IPv6 address keeps these budgets of its own, so that
+// the hosts of a LAN, which share a /64, do not share five steps a minute;
+// both limiters also count the /64 as one network, so a host that takes many
+// addresses of its /64 stays within maxLoginAttemptsPerNetwork. A step that
+// proves a credential also counts against its account from every address.
 func (h *OIDCHandler) reserve(c *gin.Context, key string) bool {
-	allowed, retry := h.ipLimiter.reserve(c.ClientIP(), "oidc")
+	client := c.ClientIP()
+	allowed, retry := h.ipLimiter.reserve(client, "oidc")
 	if allowed {
-		allowed, retry = h.limiter.reserve("oidc", key+":"+c.ClientIP())
+		allowed, retry = h.limiter.reserve(client, key)
 	}
-	// Password guessing is also bounded per account across source addresses.
 	if allowed && strings.HasPrefix(key, "proof:") {
-		allowed, retry = h.limiter.reserve("account", key)
+		allowed, retry = h.accountLimiter.reserve("", key)
 	}
 	if !allowed {
-		c.Header("Retry-After", strconv.FormatInt(int64((retry+time.Second-1)/time.Second), 10))
-		oidcError(c, identity.ErrRateLimited)
+		rateLimited(c, retry)
 		return false
 	}
 	return true
+}
+
+func rateLimited(c *gin.Context, retry time.Duration) {
+	c.Header("Retry-After", strconv.FormatInt(int64((retry+time.Second-1)/time.Second), 10))
+	oidcError(c, identity.ErrRateLimited)
 }
 
 func identityProvider(manager *identity.Manager) contract.IdentityProvider {

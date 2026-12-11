@@ -744,8 +744,19 @@ These are deliberate, documented, and not vulnerabilities:
   backup). Anchoring without shipping the file off-box adds little.
   (`checkpoint_url` covers the push case; RFC 3161 timestamping is out of
   scope.)
-- Login starts and local password proofs have bounded in-process attempt
-  limits. General traffic/abuse rate limiting remains a reverse-proxy concern.
+- Sign-in has bounded in-process attempt limits: five a minute for each
+  client address and user name, 160 a minute across user names from one
+  client network (an IPv4 address or an IPv6 /64), five OIDC or LDAP
+  requests a minute from each client address, and five password checks a
+  minute for one account from all addresses. A network never drops its own
+  counts to make room, so trying other user names or other addresses of its
+  /64 does not reset the count of the name a client attacks, and a full table
+  drops only counts that are not blocked. The clients behind one shared
+  address (a reverse proxy without `trusted_proxies`, NAT, Docker Desktop's
+  port forwarding) share its limits: one of them can lock a user name for
+  the others with five failed attempts, use up their OIDC and LDAP requests
+  with five, and refuse their password sign-in with 160 failed attempts a
+  minute. General traffic/abuse rate limiting remains a reverse-proxy concern.
 - A configured HTTP forward proxy and cross-origin registry Bearer realms
   are trusted egress components, and so, while `[egress] allow_fake_ip` is
   on, is the proxy software whose TUN carries Depsilo's connections to
@@ -775,6 +786,7 @@ These are deliberate, documented, and not vulnerabilities:
 | Scheme taken from `X-Forwarded-Proto` | `internal/requestorigin` tests |
 | Integration prompt `url` validation | `internal/prompts/baseurl_test.go`, `internal/api/public/integration_prompt_test.go` |
 | External login, explicit binding, and bounded sessions | `internal/identity`, `internal/api/oidc.go`, `internal/api/ldap.go`, `internal/middleware/identity_auth_test.go`; isolated fixtures under `testground/oidc-casdoor` and `testground/ldap` |
+| Sign-in attempt limits (shared addresses, IPv6 /64s, OIDC and LDAP clients and accounts) | `internal/api/signin_limits_test.go`, `internal/api/auth_test.go` (`TestLoginLimiterKeepsOtherClientsAbleToSignIn`) |
 | Audit forwarding integrity of delivery | `internal/audit/forwarder_test.go`, `internal/api/admin/audit_exporters_test.go` |
 | Hugging Face tokens only to trusted Upstreams, public first | `internal/adapter/huggingface/credentials_test.go`, `tests/integration/huggingface_credentials_test.go`, `internal/config/upstream_declarations_test.go` (`forward_credentials` rules) |
 | Measured groups and managed built-ins | `internal/upstream/rank_test.go`, `internal/upstream/builtin_test.go`, `tests/integration/selection_test.go` |

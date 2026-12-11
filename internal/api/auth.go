@@ -44,11 +44,13 @@ const (
 	loginAttemptLimit       = 5
 	loginAttemptWindow      = time.Minute
 	maxTrackedLoginAttempts = 4096
-	// maxTrackedLoginAttemptsPerClient bounds the usernames one client
-	// network may try at once, so that a single client cannot fill the table
-	// and lock every other client out of password sign-in.
-	maxTrackedLoginAttemptsPerClient = 32
-	maxLoginRequestBody              = 8 << 10
+	// maxLoginAttemptsPerNetwork bounds the attempts that one client network
+	// may hold across all names: what 32 blocked names hold. A network
+	// therefore never holds more than 32 blocked tuples, so filling the table
+	// with blocked tuples takes 128 networks, and refusing the clients behind
+	// one shared address takes this many attempts a minute.
+	maxLoginAttemptsPerNetwork = 32 * loginAttemptLimit
+	maxLoginRequestBody        = 8 << 10
 )
 
 type loginAttemptKey [sha256.Size]byte
@@ -56,32 +58,52 @@ type loginAttemptKey [sha256.Size]byte
 type loginAttemptWindowState struct {
 	attempts int
 	resetAt  time.Time
-	client   string
+	network  string
 }
 
 // loginAttemptLimiter bounds both work per credential tuple and its own
-// memory. It has no cleanup goroutine: the first request at an expiry boundary
-// reclaims stale entries. One client network (an IPv4 address or an IPv6 /64)
-// may track at most maxTrackedLoginAttemptsPerClient tuples. A full table
-// makes room by dropping its oldest tuple that is not blocked; a blocked
-// tuple is never dropped, so key churn cannot lift an active block.
+// memory. A tuple is a client address and a name; it allows loginAttemptLimit
+// attempts in a window that starts at its first attempt.
+//
+// A limiter made by newLoginAttemptLimiter also counts each client network (an
+// IPv4 address or an IPv6 /64) across its tuples: once the network's tuples
+// hold maxLoginAttemptsPerNetwork attempts, every attempt from it is refused
+// until one of its windows ends. A network never drops its own tuples to make
+// room, because forgetting a tuple would let its client reset the count of
+// the name it attacks by trying other names or other addresses of its /64.
+//
+// A full table makes room by dropping its oldest tuple that is not blocked; a
+// blocked tuple is never dropped, so key churn cannot lift an active block. It
+// has no cleanup goroutine: the first request at an expiry boundary reclaims
+// stale entries.
 type loginAttemptLimiter struct {
-	mu         sync.Mutex
-	attempts   map[loginAttemptKey]loginAttemptWindowState
-	perClient  map[string]int
+	mu       sync.Mutex
+	attempts map[loginAttemptKey]loginAttemptWindowState
+	// perNetwork holds the attempts of each client network's tuples. It is
+	// nil in a limiter that counts names across all addresses.
+	perNetwork map[string]int
 	nextExpiry time.Time
 }
 
 func newLoginAttemptLimiter() *loginAttemptLimiter {
 	return &loginAttemptLimiter{
-		attempts:  make(map[loginAttemptKey]loginAttemptWindowState),
-		perClient: make(map[string]int),
+		attempts:   make(map[loginAttemptKey]loginAttemptWindowState),
+		perNetwork: make(map[string]int),
 	}
 }
 
-// loginClientNetwork groups the addresses one client controls: an IPv4
-// address, or the /64 of an IPv6 address, which a single host usually holds
-// whole.
+// newAccountAttemptLimiter counts the attempts at a name from all addresses
+// together, such as password guesses for one account. Its tuples belong to no
+// client network, so no network budget applies; callers pass an empty client
+// address.
+func newAccountAttemptLimiter() *loginAttemptLimiter {
+	return &loginAttemptLimiter{attempts: make(map[loginAttemptKey]loginAttemptWindowState)}
+}
+
+// loginClientNetwork groups the addresses one client can take: an IPv4
+// address, or the /64 of an IPv6 address, any address of which its host may
+// use. The hosts of an IPv6 LAN share one /64 too, so a network's budget
+// leaves room for many hosts.
 func loginClientNetwork(clientIP string) string {
 	trimmed := strings.TrimSpace(clientIP)
 	ip := net.ParseIP(trimmed)
@@ -109,27 +131,30 @@ func (l *loginAttemptLimiter) reserve(clientIP, username string) (bool, time.Dur
 	if !l.nextExpiry.IsZero() && !now.Before(l.nextExpiry) {
 		l.pruneExpiredLocked(now)
 	}
-	if state, ok := l.attempts[key]; ok {
-		if state.attempts >= loginAttemptLimit {
-			return false, positiveRetryDelay(state.resetAt.Sub(now))
+	state, tracked := l.attempts[key]
+	if tracked && state.attempts >= loginAttemptLimit {
+		return false, positiveRetryDelay(state.resetAt.Sub(now))
+	}
+	network := ""
+	if l.perNetwork != nil {
+		network = loginClientNetwork(clientIP)
+		if l.perNetwork[network] >= maxLoginAttemptsPerNetwork {
+			return false, l.retryDelayLocked(now)
 		}
-		state.attempts++
-		l.attempts[key] = state
-		return true, 0
 	}
-	client := loginClientNetwork(clientIP)
-	if l.perClient[client] >= maxTrackedLoginAttemptsPerClient {
-		return false, l.retryDelayLocked(now)
+	if !tracked {
+		if len(l.attempts) >= maxTrackedLoginAttempts && !l.evictOldestUnblockedLocked() {
+			return false, l.retryDelayLocked(now)
+		}
+		state = loginAttemptWindowState{resetAt: now.Add(loginAttemptWindow), network: network}
+		if l.nextExpiry.IsZero() || state.resetAt.Before(l.nextExpiry) {
+			l.nextExpiry = state.resetAt
+		}
 	}
-	if len(l.attempts) >= maxTrackedLoginAttempts && !l.evictOldestUnblockedLocked() {
-		return false, l.retryDelayLocked(now)
-	}
-
-	resetAt := now.Add(loginAttemptWindow)
-	l.attempts[key] = loginAttemptWindowState{attempts: 1, resetAt: resetAt, client: client}
-	l.perClient[client]++
-	if l.nextExpiry.IsZero() || resetAt.Before(l.nextExpiry) {
-		l.nextExpiry = resetAt
+	state.attempts++
+	l.attempts[key] = state
+	if l.perNetwork != nil {
+		l.perNetwork[network]++
 	}
 	return true, 0
 }
@@ -147,10 +172,13 @@ func (l *loginAttemptLimiter) deleteLocked(key loginAttemptKey) {
 		return
 	}
 	delete(l.attempts, key)
-	if l.perClient[state.client] <= 1 {
-		delete(l.perClient, state.client)
+	if l.perNetwork == nil {
+		return
+	}
+	if held := l.perNetwork[state.network] - state.attempts; held > 0 {
+		l.perNetwork[state.network] = held
 	} else {
-		l.perClient[state.client]--
+		delete(l.perNetwork, state.network)
 	}
 }
 
