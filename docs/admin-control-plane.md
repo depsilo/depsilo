@@ -414,8 +414,12 @@ An instance without a config file seeds the built-in Upstreams
 (`internal/ecosystem/defaults.go`) when no ordinary Upstream is persisted yet, so package
 routes serve before first-run setup. The first start with a config file deletes those
 seeded rows and their probe history and imports the config as on a fresh database, so
-the setup form's choice replaces the defaults instead of merging with them. A database
-that already holds Upstreams keeps them and gains no defaults.
+the setup form's choice replaces the defaults instead of merging with them. The one
+exception is a seeded built-in that the config keeps (`builtin_upstreams = true`, the
+setup default): its row, ID and probe history stay, because a new row would be another
+provenance source and the npm packuments cached and the signed tarball URLs issued before
+setup would no longer resolve. A database that already holds Upstreams keeps them and
+gains no defaults.
 
 **Managed built-ins.** `builtin_upstreams = true` imports the ecosystem's built-in
 Upstreams as rows with `builtin: true`. Every start brings those rows in line with the

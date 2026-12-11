@@ -90,7 +90,7 @@ func ReconcileBootstrap(database *gorm.DB, sources []SeedSource, builtIn []SeedS
 			return err
 		}
 		if fromBuiltIn && builtIn == nil {
-			if err := releaseBuiltInSeed(tx); err != nil {
+			if err := releaseBuiltInSeed(tx, explicit); err != nil {
 				return err
 			}
 			seeded, fromBuiltIn = false, false
@@ -216,13 +216,37 @@ func countStandardUpstreams(tx *gorm.DB) (int64, error) {
 // releaseBuiltInSeed removes the built-in Upstreams and the seed state so the
 // config can be imported as on a fresh database. Nobody can have edited those
 // rows: no administrator exists before setup.
-func releaseBuiltInSeed(tx *gorm.DB) error {
-	builtIn := tx.Model(&db.UpstreamRecord{}).Select("id").Where("adapter_type IN ?", supportedEcosystems)
-	if err := tx.Where("upstream_id IN (?)", builtIn).Delete(&db.UpstreamLatencyLog{}).Error; err != nil {
-		return fmt.Errorf("clear built-in upstream history: %w", err)
+//
+// A built-in that the config keeps (builtin_upstreams = true, as setup writes
+// by default) stays as it is instead: importing it again would only give it a
+// new row ID, and the ID is part of its provenance source ID. Kept, it still
+// resolves the npm packuments cached before setup and the signed tarball URLs
+// that lockfiles recorded then, as setup keeps the signing key for them.
+func releaseBuiltInSeed(tx *gorm.DB, explicit map[string]SeedSource) error {
+	query := tx.Model(&db.UpstreamRecord{}).Where("adapter_type IN ?", supportedEcosystems)
+	for ecosystemName, src := range explicit {
+		if !src.Builtin {
+			continue
+		}
+		names := make([]string, 0)
+		for _, builtIn := range builtinDefaults(ecosystemName) {
+			names = append(names, builtIn.Name)
+		}
+		if len(names) > 0 {
+			query = query.Where("NOT (adapter_type = ? AND builtin = ? AND name IN ?)", ecosystemName, true, names)
+		}
 	}
-	if err := tx.Where("adapter_type IN ?", supportedEcosystems).Delete(&db.UpstreamRecord{}).Error; err != nil {
-		return fmt.Errorf("remove built-in upstreams: %w", err)
+	var released []uint
+	if err := query.Pluck("id", &released).Error; err != nil {
+		return fmt.Errorf("list built-in upstreams: %w", err)
+	}
+	if len(released) > 0 {
+		if err := tx.Where("upstream_id IN ?", released).Delete(&db.UpstreamLatencyLog{}).Error; err != nil {
+			return fmt.Errorf("clear built-in upstream history: %w", err)
+		}
+		if err := tx.Where("id IN ?", released).Delete(&db.UpstreamRecord{}).Error; err != nil {
+			return fmt.Errorf("remove built-in upstreams: %w", err)
+		}
 	}
 	if err := tx.Where("key IN ?", []string{SeedMarkerKey, ActiveEcosystemsKey, seedOriginKey, builtinRemovedKey}).Delete(&db.ControlPlaneState{}).Error; err != nil {
 		return fmt.Errorf("clear built-in seed state: %w", err)

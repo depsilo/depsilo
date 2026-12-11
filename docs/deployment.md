@@ -2204,7 +2204,9 @@ in full. Once that Upstream no longer exists as the same source, because it
 was renamed, given another URL or proxy, or deleted, the next request
 downloads the packument in full from the current Upstreams before it
 answers, even within `cache.metadata_ttl`. While no Upstream answers, the
-cached copy is served as before.
+cached copy is served as before. Completing first-run setup leaves the
+built-in Upstreams it keeps unchanged, so the packuments and tarballs cached
+before setup stay valid.
 
 An Upstream whose requests fail slowly twice in a row, each waiting at least
 10 seconds as on a link that drops packets, leaves selection. Depsilo re-probes

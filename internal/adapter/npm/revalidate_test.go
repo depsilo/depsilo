@@ -235,8 +235,10 @@ func TestFreshPackumentOfAChangedUpstreamIsPreparedAgain(t *testing.T) {
 
 // First-run sequence: packages are installed before setup, setup writes the
 // config, and the restarted instance imports the configured Upstream again
-// with a new row ID. The next install after the TTL gets a 304 from the
-// unchanged registry and must still receive tarball URLs that resolve.
+// with a new row ID (a built-in that setup keeps would keep its row; an
+// Upstream the config lists itself does not). The next install after the TTL
+// gets a 304 from the unchanged registry and must still receive tarball URLs
+// that resolve.
 func TestPackumentRebindsAfterSetupImportsTheUpstreamsAgain(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	origin := newUnchangedRegistry(t)

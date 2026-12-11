@@ -421,6 +421,93 @@ func TestSeedAndMutationValidateScopesAndCredentialTrust(t *testing.T) {
 	}
 }
 
+// provenanceSources returns each Upstream's provenance source ID, which npm
+// packuments and signed tarball URLs are bound to.
+func provenanceSources(t *testing.T, database *gorm.DB, ecosystemName string) map[string]string {
+	t.Helper()
+	var records []dbmodel.UpstreamRecord
+	if err := database.Where("adapter_type = ?", ecosystemName).Order("priority, id").Find(&records).Error; err != nil {
+		t.Fatal(err)
+	}
+	pool, err := NewPoolFromRecords(records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make(map[string]string)
+	for _, member := range pool.Snapshot() {
+		out[member.Name] = member.ProvenanceSourceID()
+	}
+	return out
+}
+
+// Setup that keeps an ecosystem's built-ins keeps their rows: importing them
+// again would give them new row IDs, and with them new provenance source IDs,
+// so the npm packuments cached and the tarball URLs that lockfiles recorded
+// before setup would no longer resolve. Built-ins the config does not keep
+// still go, and so does every row of an ecosystem it does not serve.
+func TestSetupKeepsTheBuiltinsItKeepsWithTheirIdentity(t *testing.T) {
+	withBuiltinDefaults(t, map[string][]ecosystem.DefaultUpstream{
+		"npm": {
+			{Name: "npmmirror", URL: "https://npm.mirror.example", Priority: 10},
+			{Name: "official", URL: "https://npm.example", Priority: 10, Official: true},
+		},
+		"pypi":  {{Name: "tuna", URL: "https://tuna.example", Priority: 10}},
+		"cargo": {{Name: "crates-io", URL: "https://index.crates.example", Priority: 10}},
+	})
+	database := bootstrapDB(t)
+	preSetup := []SeedSource{{Ecosystem: "npm", Builtin: true}, {Ecosystem: "pypi", Builtin: true}, {Ecosystem: "cargo", Builtin: true}}
+	if _, err := ReconcileBootstrap(database, nil, preSetup); err != nil {
+		t.Fatal(err)
+	}
+	npmBefore := provenanceSources(t, database, "npm")
+	tunaID := rows(t, database, "pypi")["tuna"].ID
+	if err := database.Create(&dbmodel.UpstreamLatencyLog{UpstreamID: rows(t, database, "npm")["official"].ID, LatencyMs: 12}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(&dbmodel.UpstreamLatencyLog{UpstreamID: tunaID, LatencyMs: 34}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// The wizard keeps npm's built-ins beside an Upstream of its own,
+	// replaces PyPI's with its own, and does not serve Cargo.
+	setup := []SeedSource{
+		{Ecosystem: "npm", Builtin: true, Upstreams: []config.UpstreamConfig{{Name: "corp", URL: "https://npm.corp.example", Priority: 5}}},
+		source("pypi", config.UpstreamConfig{Name: "campus", URL: "https://pypi.campus.example", Priority: 1}),
+	}
+	for range 2 { // and a later restart changes nothing
+		got, err := ReconcileBootstrap(database, setup, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"pypi", "npm"}; !reflect.DeepEqual(got.ActiveEcosystems, want) {
+			t.Fatalf("active = %v, want %v", got.ActiveEcosystems, want)
+		}
+	}
+
+	npmAfter := provenanceSources(t, database, "npm")
+	for _, name := range []string{"npmmirror", "official"} {
+		if npmAfter[name] == "" || npmAfter[name] != npmBefore[name] {
+			t.Fatalf("built-in npm/%s source %q after setup, %q before; want it kept", name, npmAfter[name], npmBefore[name])
+		}
+	}
+	stored := rows(t, database, "npm")
+	if len(stored) != 3 || !stored["npmmirror"].Builtin || !stored["official"].Builtin || stored["corp"].Builtin {
+		t.Fatalf("npm rows after setup = %+v, want the two built-ins and the operator row", stored)
+	}
+	if pypi := rows(t, database, "pypi"); len(pypi) != 1 || pypi["campus"].ID == 0 {
+		t.Fatalf("pypi rows after setup = %+v, want only the configured Upstream", pypi)
+	}
+	if cargo := rows(t, database, "cargo"); len(cargo) != 0 {
+		t.Fatalf("cargo rows after setup = %+v, want none", cargo)
+	}
+	var kept, released int64
+	database.Model(&dbmodel.UpstreamLatencyLog{}).Where("upstream_id = ?", stored["official"].ID).Count(&kept)
+	database.Model(&dbmodel.UpstreamLatencyLog{}).Where("upstream_id = ?", tunaID).Count(&released)
+	if kept != 1 || released != 0 {
+		t.Fatalf("latency history: kept built-in %d rows, released built-in %d rows; want 1 and 0", kept, released)
+	}
+}
+
 func TestSetupReplacesThePreSetupBuiltinsAndTheirTombstones(t *testing.T) {
 	withBuiltinDefaults(t, map[string][]ecosystem.DefaultUpstream{"pypi": {
 		{Name: "tuna", URL: "https://tuna.example", Priority: 10},

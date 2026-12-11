@@ -312,6 +312,10 @@ stops working when any of the following changes:
   [Automatic OSV scan identities](#automatic-osv-scan-identities) covers
   rotation and restarts.
 
+Completing first-run setup keeps the signing secret and the built-in
+Upstreams that it keeps, so a lockfile generated through the instance before
+setup keeps working while the instance stays at the same address.
+
 After a change to the Upstream or the secret, the signed URLs return `404`
 with an empty body. In each case the lockfile has to be regenerated. Such a
 lockfile also does not install directly from the public registry, and
