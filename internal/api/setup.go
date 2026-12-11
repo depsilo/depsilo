@@ -173,9 +173,10 @@ type SetupHandler struct {
 	// half-published document, so the path alone no longer answers whether an
 	// operator's configuration is being replaced. Guarded by mu.
 	previousConfigKept bool
-	// restartPending records that this process completed setup and still runs
-	// the first-run routes: the package routes exist only after the restart.
-	// It is never set in a process that started configured. Guarded by mu.
+	// restartPending records that this process completed setup and is about
+	// to be replaced. Until the restart it keeps serving the package routes
+	// with the Upstreams it started with. It is never set in a process that
+	// started configured. Guarded by mu.
 	restartPending bool
 	// busyBudget is setupBusyBudget; tests shorten it.
 	busyBudget time.Duration
@@ -241,9 +242,9 @@ func (h *SetupHandler) Status(c *gin.Context) {
 		status.CacheAutomaticSizeGB = &automaticGB
 	}
 	if h.restartPending {
-		// needs_setup is already false, but this process serves no package
-		// route and is about to be replaced. A script that waits for setup
-		// must wait for this field to go away as well.
+		// needs_setup is already false, but this process still runs with the
+		// configuration it started with and is about to be replaced. A script
+		// that waits for setup must wait for this field to go away as well.
 		status.RestartPending = true
 	}
 	c.JSON(http.StatusOK, status)

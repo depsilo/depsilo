@@ -29,8 +29,8 @@ type DefaultUpstream struct {
 	Official bool `json:"official,omitempty"`
 }
 
-// Every ecosystem lists its mainland-China mirror first and the official
-// source beside it at the same priority. Depsilo measures both from where it
+// Every ecosystem with a mainland-China mirror lists it first and the official
+// source beside it at the same priority; NuGet has only the official source. Depsilo measures both from where it
 // runs: the mirror keeps the lead unless the official source answers at least
 // twice as fast, so the same list serves mainland China and everywhere else.
 // Members of one group must serve one repository. Helm has no built-in: no

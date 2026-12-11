@@ -1643,8 +1643,9 @@ func TestSetupStatusDisclosesNothingAboutAConfiguredServer(t *testing.T) {
 }
 
 // Between a completed setup and the restart, the process answers needs_setup
-// false while it still serves no package route. restart_pending is the one
-// signal a script has for that window, and it exists in no other state.
+// false while it still runs with the configuration it started with.
+// restart_pending is the one signal a script has for that window, and it
+// exists in no other state.
 func TestSetupStatusReportsRestartPendingOnlyBetweenCompletionAndRestart(t *testing.T) {
 	handler, cfg, root, restarts := newSetupTestHandler(t)
 	if fields := setupStatusFields(t, handler); fields["needs_setup"] != true {
