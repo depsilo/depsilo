@@ -38,7 +38,7 @@ export default function BlocklistEcosystems({ ecosystems, canSync, pending, onSy
     return (
       <div className="flex min-w-0 flex-col gap-1">
         <Badge variant={view.variant}>{t(view.labelKey, { percent: view.percent ?? 0 })}</Badge>
-        {view.noteKey && <span className="text-[12px] leading-4 text-[var(--muted-foreground)]">{t(view.noteKey)}</span>}
+        {view.noteKey && <span className="max-w-[260px] whitespace-normal text-[12px] leading-4 text-[var(--muted-foreground)]">{t(view.noteKey)}</span>}
       </div>
     )
   }
@@ -109,8 +109,8 @@ export default function BlocklistEcosystems({ ecosystems, canSync, pending, onSy
         {ecosystems.map(ecosystem => (
           <li key={ecosystem.ecosystem} className="space-y-3 py-4 first:pt-0" data-blocklist-ecosystem={ecosystem.ecosystem}>
             <div className="flex min-w-0 items-start justify-between gap-3">
-              {identity(ecosystem, 16)}
-              <div className="shrink-0 text-right">{stateBadge(ecosystem)}</div>
+              <div className="shrink-0">{identity(ecosystem, 16)}</div>
+              <div className="min-w-0 text-right">{stateBadge(ecosystem)}</div>
             </div>
             {ecosystem.state !== 'not_served' && (
               <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-[13px]">

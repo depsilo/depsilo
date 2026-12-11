@@ -23,6 +23,10 @@ const servedStatus = blocklistStatus({ proxy_source: 'environment', proxy: 'http
     state: 'failing', entries: 900, advisories: 880, activated_at: activated, imported_at: '2026-12-09T06:00:00Z',
     last_error: 'GET https://osv-vulnerabilities.storage.googleapis.com/RubyGems/modified_id.csv: HTTP 503', error_kind: 'http_status', http_status: 503,
   }),
+  blocklistEcosystem('nuget', {
+    state: 'current', layout: 'archive_only', entries: 120, advisories: 118, activated_at: activated, imported_at: '2026-12-08T06:00:00Z',
+    checked_at: '2026-12-10T06:00:00Z', next_check_at: '2026-12-11T06:00:00Z', bytes_last_run: 561_000, bytes_total: 1_683_000,
+  }),
   blocklistEcosystem('maven', { state: 'waiting' }),
 ])
 
@@ -37,8 +41,11 @@ test('blocklist status shows each ecosystem\'s progress, data and remedy, and sy
 
   await expect(page.getByText('http://proxy.internal:3128')).toBeVisible()
   await expect(page.getByText('from HTTPS_PROXY / HTTP_PROXY')).toBeVisible()
+  await expect(page.getByText('Change-feed checks', { exact: true })).toBeVisible()
   await expect(page.getByText('every 1h', { exact: true })).toBeVisible()
+  await expect(page.getByText('checks its change feed every 1h; one whose source publishes no change feed is marked archive only and checked once a day instead.')).toBeVisible()
   const table = page.getByRole('region', { name: 'Blocklist ecosystems table' })
+  await expect(table.locator('[data-blocklist-ecosystem="nuget"]')).toContainText('archive only: checked once a day, downloading the malware block of each new archive (about 197 MB for npm); nothing is deleted')
   await expect(table.locator('[data-blocklist-ecosystem="npm"]')).toContainText('Downloading 50%')
   await expect(table.locator('[data-blocklist-ecosystem="npm"]')).toContainText('archive malware block')
   await expect(table.locator('[data-blocklist-ecosystem="pypi"]')).toContainText('12,169')
@@ -136,4 +143,13 @@ test('the ecosystem list fits a 320px screen', async ({ page }) => {
   await expect(list.getByRole('button', { name: 'Download now: Maven' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Blocklist ecosystems table' })).toBeHidden()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  // The archive-only note wraps beside the ecosystem's name instead of
+  // pushing the row wider or over the name.
+  const archiveOnly = list.locator('[data-blocklist-ecosystem="nuget"]')
+  const [name, note, row] = await Promise.all([
+    archiveOnly.getByText('NuGet', { exact: true }).boundingBox(),
+    archiveOnly.getByText(/^archive only:/).boundingBox(),
+    archiveOnly.boundingBox(),
+  ])
+  expect(name && note && row && name.x + name.width <= note.x && note.x + note.width <= row.x + row.width).toBe(true)
 })
