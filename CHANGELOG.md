@@ -21,10 +21,10 @@ access as signed bundles.
   (for example `-v depsilo-data-016:/root/.depsilo`), a new volume name in
   Compose, or `mv ~/.depsilo ~/.depsilo-0.15` for a binary install. A
   `config.toml` that 0.15.0's setup wrote fails first with
-  `'auth' has invalid keys: enabled`; removing that line only leads to the
-  database refusal, so start fresh instead of editing the old file. A backup
-  taken by 0.15.0 cannot be restored into this release; keep it only for
-  going back to 0.15.0. See
+  `'cache' has invalid keys: ttl_blob, ttl_index; 'auth' has invalid keys: enabled`;
+  removing those keys only leads to the database refusal, so start fresh
+  instead of editing the old file. A backup taken by 0.15.0 cannot be restored
+  into this release; keep it only for going back to 0.15.0. See
   [Upgrade](docs/deployment.md#releases-before-the-schema-baseline).
 - On the new instance, create the administrator, users and API tokens again,
   and add back the OIDC or LDAP sources, changed Upstreams, package rules and

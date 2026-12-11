@@ -2612,13 +2612,14 @@ the database at <path> was created by a Depsilo release or development build bef
 ```
 
 A `config.toml` that the earlier release's setup wrote stops the start even
-earlier, because it still has the removed `auth.enabled` key:
+earlier, because it still has the removed `cache.ttl_index`, `cache.ttl_blob`
+and `auth.enabled` keys:
 
 ```text
-decode config schema: decoding failed due to the following error(s): 'auth' has invalid keys: enabled; remove unknown keys or consult config.example.toml
+decode config schema: decoding failed due to the following error(s): 'cache' has invalid keys: ttl_blob, ttl_index; 'auth' has invalid keys: enabled; remove unknown keys or consult config.example.toml
 ```
 
-Removing that line only leads to the database refusal above, so do not edit
+Removing those keys only leads to the database refusal above, so do not edit
 the old state. Start the new version on an empty state directory or volume
 and complete first-run setup again:
 
