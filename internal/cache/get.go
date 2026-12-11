@@ -124,7 +124,7 @@ func (m *Manager) get(ctx context.Context, key string, adapterType string, fetch
 		}
 		exists = snapshot.exists
 		if snapshot.revalidate {
-			ctx = withStoredValidators(ctx, snapshot.etag, snapshot.lastModified)
+			ctx = withStoredValidators(ctx, snapshot.validators)
 		}
 	}
 	if forced && !joined {
@@ -141,18 +141,20 @@ func (m *Manager) get(ctx context.Context, key string, adapterType string, fetch
 	return result, nil
 }
 
-// withRowValidators attaches the cached row's validators for a forced
-// refresh, which skips the snapshot read that would otherwise supply them.
+// withRowValidators attaches the cached row's validators, and the source the
+// row was prepared for, for a forced refresh, which skips the snapshot read
+// that would otherwise supply them.
 func (m *Manager) withRowValidators(ctx context.Context, key string) context.Context {
 	var row struct {
 		ETag         string `gorm:"column:etag"`
 		LastModified string
+		SourceID     string
 	}
-	if err := m.db.WithContext(ctx).Model(&db.CacheEntry{}).Select("etag", "last_modified").
+	if err := m.db.WithContext(ctx).Model(&db.CacheEntry{}).Select("etag", "last_modified", "source_id").
 		Where("key = ?", key).Limit(1).Scan(&row).Error; err != nil {
 		return ctx
 	}
-	return withStoredValidators(ctx, row.ETag, row.LastModified)
+	return withStoredValidators(ctx, storedValidators{etag: row.ETag, lastModified: row.LastModified, sourceID: row.SourceID})
 }
 
 // joinInflight follows a fetch already in flight for key. Followers must join
@@ -188,13 +190,12 @@ func (m *Manager) joinInflight(ctx context.Context, key, adapterType string) (re
 // snapshotOutcome is what readSnapshot found. hit is set when the cached copy
 // answers. Otherwise exists reports whether a copy the error path may still
 // serve as stale was found, and revalidate whether the refill may send the
-// copy's validators (etag, lastModified) instead of downloading it in full.
+// copy's validators instead of downloading it in full.
 type snapshotOutcome struct {
-	hit          *GetResult
-	exists       bool
-	revalidate   bool
-	etag         string
-	lastModified string
+	hit        *GetResult
+	exists     bool
+	revalidate bool
+	validators storedValidators
 }
 
 // readSnapshot serves key from cache when it may: an immutable entry, or a
@@ -243,6 +244,15 @@ func (m *Manager) readSnapshot(ctx context.Context, key, adapterType string) (ou
 	if revalidateRequested(ctx) {
 		fresh = false
 	}
+	if fresh && !keyClass.Immutable() && sourceRetired(ctx, entry.SourceID) {
+		// The copy was prepared for a source this request's pool no longer
+		// has, such as an npm packument whose tarballs would not resolve.
+		zap.L().Debug("cached copy names a source that no longer exists; refreshing it",
+			zap.String("key", key),
+			zap.String("adapter_type", adapterType),
+		)
+		fresh = false
+	}
 	if !fresh {
 		// Serving stale metadata before refreshing it makes a new release
 		// invisible for exactly one install attempt. Fall through to a
@@ -252,7 +262,9 @@ func (m *Manager) readSnapshot(ctx context.Context, key, adapterType string) (ou
 			zap.String("key", key),
 			zap.String("adapter_type", adapterType),
 		)
-		return snapshotOutcome{exists: true, revalidate: true, etag: entry.ETag, lastModified: entry.LastModified}, nil
+		return snapshotOutcome{exists: true, revalidate: true, validators: storedValidators{
+			etag: entry.ETag, lastModified: entry.LastModified, sourceID: entry.SourceID,
+		}}, nil
 	}
 	if !m.invalidations.readable(key) {
 		return snapshotOutcome{exists: true}, nil

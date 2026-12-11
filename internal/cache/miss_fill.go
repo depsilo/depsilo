@@ -111,8 +111,8 @@ func (m *Manager) fetchAndStore(ctx context.Context, key string, adapterType str
 	// the freshness hints and the stored validators must cross the same seam.
 	fetchCtx = cascade.WithChain(fetchCtx, cascade.ChainFrom(ctx))
 	fetchCtx = m.withCascadeHints(fetchCtx, ctx, adapterType, key)
-	if etag, lastModified, ok := StoredValidators(ctx); ok {
-		fetchCtx = withStoredValidators(fetchCtx, etag, lastModified)
+	if stored, ok := storedValidatorsFrom(ctx); ok {
+		fetchCtx = withStoredValidators(fetchCtx, stored)
 	}
 	if m.revalidateParentsFor(key) {
 		// A purge removed this key: the cascade parent must not answer the
@@ -165,6 +165,7 @@ func (m *Manager) fetchAndStore(ctx context.Context, key string, adapterType str
 	}
 	headers := responseMetadataFrom(body)
 	validators := responseValidatorsFromMetadata(headers)
+	sourceID := responseSourceFrom(body)
 	check := &fillCheck{
 		key: key, adapterType: adapterType, upstream: upstreamName,
 		expectations: append(expectations, responseExpectationsFrom(body)...),
@@ -208,7 +209,7 @@ func (m *Manager) fetchAndStore(ctx context.Context, key string, adapterType str
 		func(context.Context) {
 			defer cancelStore(nil)
 			m.storeAndCommit(storeOperationCtx, streamState, fillTarget{
-				key: key, adapterType: adapterType, class: keyClass, ttl: m.revalidationTTL(ctx),
+				key: key, adapterType: adapterType, class: keyClass, ttl: m.revalidationTTL(ctx), sourceID: sourceID,
 			}, contentType, size, validators, headers, storageR, flight, writeGeneration, check)
 		},
 	)
@@ -405,6 +406,8 @@ type fillTarget struct {
 	class       packagekey.Class
 	// ttl is the validity a revalidating entry receives.
 	ttl time.Duration
+	// sourceID is the source the fetched body was prepared for (WithSource).
+	sourceID string
 }
 
 // fillCheck carries the source's view of the streamed bytes to the storage
@@ -613,6 +616,7 @@ func (m *Manager) persistMissEntry(ctx context.Context, target fillTarget, conte
 		ContentType:     contentType,
 		ETag:            validators.ETag,
 		LastModified:    validators.LastModified,
+		SourceID:        target.sourceID,
 		ResponseHeaders: encodeResponseMetadata(headers),
 		PackageName:     packagekey.ExtractName(adapterType, key),
 		ExpiresAt:       expiresAt,
@@ -629,6 +633,7 @@ func (m *Manager) persistMissEntry(ctx context.Context, target fillTarget, conte
 				"content_type":     contentType,
 				"etag":             validators.ETag,
 				"last_modified":    validators.LastModified,
+				"source_id":        target.sourceID,
 				"response_headers": encodeResponseMetadata(headers),
 				"cache_kind":       cacheKindOf(target.class),
 				"package_name":     packagekey.ExtractName(adapterType, key),

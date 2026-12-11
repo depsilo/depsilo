@@ -12,7 +12,20 @@ import (
 // If-Modified-Since for the cached copy a fetch is revalidating, if any. A
 // first fill, and a refill that must replace its copy, sends headers alone.
 func RevalidationHeaders(ctx context.Context, headers map[string]string) map[string]string {
-	conditional := cache.ConditionalHeaders(ctx)
+	return withConditionalHeaders(headers, cache.ConditionalHeaders(ctx))
+}
+
+// RevalidationHeadersFor is RevalidationHeaders for a copy that the adapter
+// prepares for the member that serves it (cache.WithSource), such as an npm
+// packument whose tarball references name that member's provenance source:
+// the stored validators go only to the member whose source ID the copy was
+// prepared for. Any other member, including one whose identity changed since
+// the fill, is asked without them, so its answer replaces the copy.
+func RevalidationHeadersFor(ctx context.Context, sourceID string, headers map[string]string) map[string]string {
+	return withConditionalHeaders(headers, cache.ConditionalHeadersFor(ctx, sourceID))
+}
+
+func withConditionalHeaders(headers, conditional map[string]string) map[string]string {
 	if len(conditional) == 0 {
 		return headers
 	}

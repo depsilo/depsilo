@@ -101,20 +101,30 @@ func (h *Handler) proxyMetadata(c *gin.Context, fullName, cacheKey, upstreamPath
 	acceptHeader := c.GetHeader("Accept")
 	cacheKey = metadataCacheKeyForAccept(cacheKey, acceptHeader)
 
-	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "npm", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
+	// A cached packument binds its tarballs to the provenance source that
+	// served it, and the signed tarball route resolves exactly that source.
+	// A copy whose source the pool no longer has, because its Upstream was
+	// renamed, pointed elsewhere, given another proxy, or imported again with
+	// a new row (as first-run setup does), is prepared again before it is
+	// served, even while it is fresh.
+	ctx := cache.WithSourceCheck(c.Request.Context(), h.sourceResolves)
+	result, err := h.cacheMgr.Get(ctx, cacheKey, "npm", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		ups, err := h.selector.Select(ctx)
 		if err != nil {
 			return nil, "", 0, "", err
 		}
 
 		// A packument never moves on a 404: one member's answer that the
-		// package does not exist is the pool's answer.
+		// package does not exist is the pool's answer. The stored validators
+		// go only to the source the cached copy was prepared for: a 304 from
+		// any other source would keep tarball references to a source that
+		// may no longer resolve, so that source's answer replaces the copy.
 		fetchResult, ups, err := adapter.FetchFromPool(ctx, h.selector, ups, false, func(member *upstream.Upstream) (*upstream.FetchResult, error) {
 			zap.L().Info("fetching npm metadata from upstream",
 				zap.String("package", fullName),
 				zap.String("upstream", member.Name),
 			)
-			return member.FetchWithHeaders(ctx, upstreamPath, adapter.RevalidationHeaders(ctx, map[string]string{
+			return member.FetchWithHeaders(ctx, upstreamPath, adapter.RevalidationHeadersFor(ctx, member.ProvenanceSourceID(), map[string]string{
 				"Accept": acceptHeader,
 			}))
 		})
@@ -133,11 +143,12 @@ func (h *Handler) proxyMetadata(c *gin.Context, fullName, cacheKey, upstreamPath
 
 		// Validate and retain the exact metadata source + dist target before the
 		// cache commits. Runtime responses sign these stable placeholders.
+		sourceID := ups.ProvenanceSourceID()
 		rewritten, err := PreparePackument(
 			body,
 			fullName,
 			fetchResult.URL,
-			ups.ProvenanceSourceID(),
+			sourceID,
 		)
 		if err != nil {
 			return nil, "", 0, ups.Name, fmt.Errorf("%w: %v", errInvalidPackumentProvenance, err)
@@ -149,9 +160,10 @@ func (h *Handler) proxyMetadata(c *gin.Context, fullName, cacheKey, upstreamPath
 		}
 
 		// The upstream validators describe the packument the prepared copy
-		// was derived from, so the next revalidation can be conditional.
+		// was derived from, and the copy is bound to the source that sent
+		// it: the next revalidation is conditional only towards that source.
 		prepared := cache.WithResponseValidators(io.NopCloser(strings.NewReader(string(rewritten))), fetchResult.ETag, fetchResult.LastModified)
-		return prepared, ct, int64(len(rewritten)), ups.Name, nil
+		return cache.WithSource(prepared, sourceID), ct, int64(len(rewritten)), ups.Name, nil
 	})
 
 	if err != nil {
@@ -203,6 +215,20 @@ func (h *Handler) proxyMetadata(c *gin.Context, fullName, cacheKey, upstreamPath
 	c.String(http.StatusOK, string(content))
 
 	adapter.LogAccess(c.Request.Context(), h.db, "npm", c.Request.Method, cacheKey, result.Hit, result.Upstream, time.Since(start), http.StatusOK, c.ClientIP(), int64(len(content)))
+}
+
+// sourceResolves reports whether a provenance source still names a member of
+// the pool, which the signed tarball route requires before it serves a
+// tarball bound to it.
+func (h *Handler) sourceResolves(sourceID string) bool {
+	resolver, ok := h.selector.(upstream.ProvenanceSourceResolver)
+	if !ok {
+		// Without a resolver no signed tarball resolves; refreshing the
+		// packument would not change that.
+		return true
+	}
+	_, err := resolver.ResolveProvenanceSource(sourceID)
+	return err == nil
 }
 
 // unsignedTarballMessage tells the person behind a failed install why a

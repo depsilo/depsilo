@@ -129,7 +129,12 @@ last-known-good snapshot, while an explicit `allow` or `deny` mode applies its
 configured no-snapshot decision. Allowed requests then enter
 quarantine and malicious-package checks and fetch the recorded target through
 that exact source. The Upstream selector is not called again and cannot fail
-over to a different registry. Artifact cache identity is likewise bound to
+over to a different registry. The cached packument keeps the source it was
+prepared for: its conditional revalidation goes to that source only, and once
+the source no longer resolves, the next metadata request prepares the
+packument again from the current Upstreams before it answers, so the URLs it
+issues name a source that resolves; while no Upstream answers, the cached
+copy is served as before. Artifact cache identity is likewise bound to
 the source ID, exact target, and declared digest fields, so equal-looking paths
 from different sources or targets do not share an object. Binding
 `integrity`/`shasum` authenticates what the packument declared and separates

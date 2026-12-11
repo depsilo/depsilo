@@ -94,48 +94,99 @@ func revalidateRequested(ctx context.Context) bool {
 	return requested
 }
 
+// storedValidators are the validators of the cached copy a fetch refreshes,
+// and the source the copy was prepared for (see WithSource), if any.
 type storedValidators struct {
 	etag         string
 	lastModified string
+	sourceID     string
 }
 
-func withStoredValidators(ctx context.Context, etag, lastModified string) context.Context {
-	if etag == "" && lastModified == "" {
+func withStoredValidators(ctx context.Context, stored storedValidators) context.Context {
+	if stored.etag == "" && stored.lastModified == "" {
 		return ctx
 	}
-	return context.WithValue(ctx, storedValidatorsContextKey{}, storedValidators{etag: etag, lastModified: lastModified})
+	return context.WithValue(ctx, storedValidatorsContextKey{}, stored)
+}
+
+func storedValidatorsFrom(ctx context.Context) (storedValidators, bool) {
+	if ctx == nil {
+		return storedValidators{}, false
+	}
+	stored, found := ctx.Value(storedValidatorsContextKey{}).(storedValidators)
+	return stored, found
 }
 
 // StoredValidators returns the validators of the cached copy a FetchFunc is
-// refreshing, so it can send If-None-Match and If-Modified-Since and report a
-// 304 as ErrNotModified. ok is false on a first fill and whenever the cached
-// copy must be replaced rather than revalidated.
+// refreshing. ok is false on a first fill and whenever the cached copy must
+// be replaced rather than revalidated. A FetchFunc sends them with
+// ConditionalHeaders or ConditionalHeadersFor, which also check the source
+// the copy was prepared for.
 func StoredValidators(ctx context.Context) (etag, lastModified string, ok bool) {
-	if ctx == nil {
-		return "", "", false
-	}
-	validators, found := ctx.Value(storedValidatorsContextKey{}).(storedValidators)
-	if !found {
-		return "", "", false
-	}
-	return validators.etag, validators.lastModified, true
+	stored, found := storedValidatorsFrom(ctx)
+	return stored.etag, stored.lastModified, found
 }
 
 // ConditionalHeaders returns If-None-Match and If-Modified-Since for the
-// stored validators, or nil when there are none.
+// stored validators of a copy that does not depend on the source that served
+// it, or nil when there are none. A copy prepared for one source (WithSource)
+// gets them only through ConditionalHeadersFor.
 func ConditionalHeaders(ctx context.Context) map[string]string {
-	etag, lastModified, ok := StoredValidators(ctx)
-	if !ok {
+	return ConditionalHeadersFor(ctx, "")
+}
+
+// ConditionalHeadersFor returns If-None-Match and If-Modified-Since for the
+// stored validators when the cached copy was prepared for sourceID, and nil
+// otherwise. Validators describe one source's representation: a 304 from
+// another source, or from a source whose identity changed since the fill,
+// would keep a copy bound to a source that no longer exists. Such a request
+// goes out without validators, and its answer replaces the copy.
+func ConditionalHeadersFor(ctx context.Context, sourceID string) map[string]string {
+	stored, ok := storedValidatorsFrom(ctx)
+	if !ok || stored.sourceID != sourceID {
 		return nil
 	}
 	headers := make(map[string]string, 2)
-	if etag != "" {
-		headers["If-None-Match"] = etag
+	if stored.etag != "" {
+		headers["If-None-Match"] = stored.etag
 	}
-	if lastModified != "" {
-		headers["If-Modified-Since"] = lastModified
+	if stored.lastModified != "" {
+		headers["If-Modified-Since"] = stored.lastModified
 	}
 	return headers
+}
+
+type sourceCheckContextKey struct{}
+
+// WithSourceCheck tells Get which sources a cached copy may still be bound
+// to. A revalidating copy prepared for a source that current rejects is
+// treated as stale even before it expires: it is refreshed before it is
+// served, in full because no current source matches its validators, and is
+// served again only when no Upstream answers. An immutable copy is never
+// affected.
+func WithSourceCheck(ctx context.Context, current func(sourceID string) bool) context.Context {
+	if current == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, sourceCheckContextKey{}, current)
+}
+
+func sourceCheckFrom(ctx context.Context) func(string) bool {
+	if ctx == nil {
+		return nil
+	}
+	current, _ := ctx.Value(sourceCheckContextKey{}).(func(string) bool)
+	return current
+}
+
+// sourceRetired reports whether this request's source check rejects the
+// source a cached copy was prepared for.
+func sourceRetired(ctx context.Context, sourceID string) bool {
+	if sourceID == "" {
+		return false
+	}
+	current := sourceCheckFrom(ctx)
+	return current != nil && !current(sourceID)
 }
 
 // WithResponseDigests annotates a fetched body with digests its response

@@ -522,12 +522,17 @@ func (h *WarmupHandler) runWarmupJob(parent context.Context, job *warmupJob, eco
 				return nil, "", 0, ups.Name, errors.New("upstream metadata exceeds warmup limit")
 			}
 			var rewritten []byte
+			// A prepared packument binds its tarballs to the source that
+			// served it; the cache keeps that source with the copy, as for
+			// the npm adapter's own fills.
+			sourceID := ""
 			if ecosystem == "npm" {
+				sourceID = ups.ProvenanceSourceID()
 				rewritten, err = npmadapter.PreparePackument(
 					body,
 					pkg,
 					result.URL,
-					ups.ProvenanceSourceID(),
+					sourceID,
 				)
 			} else {
 				rewritten, err = rewriteWarmupIndex(ecosystem, body)
@@ -543,7 +548,7 @@ func (h *WarmupHandler) runWarmupJob(parent context.Context, job *warmupJob, eco
 					contentType = "text/html"
 				}
 			}
-			return io.NopCloser(strings.NewReader(string(rewritten))), contentType, int64(len(rewritten)), ups.Name, nil
+			return cache.WithSource(io.NopCloser(strings.NewReader(string(rewritten))), sourceID), contentType, int64(len(rewritten)), ups.Name, nil
 		})
 		cancel()
 		if requests, bytes := attribution.Seal(); requests > 0 || bytes > 0 {

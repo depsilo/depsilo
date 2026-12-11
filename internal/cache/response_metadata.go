@@ -73,6 +73,8 @@ type responseMetadataReadCloser struct {
 	// digests are content digests the response declared; see
 	// WithResponseDigests.
 	digests []digest.Digest
+	// sourceID is the source the body was prepared for; see WithSource.
+	sourceID string
 }
 
 // DecorateBodyIdleTimeout keeps the watchdog adjacent to the transport body.
@@ -99,14 +101,44 @@ func WithResponseMetadata(body io.ReadCloser, headers http.Header) io.ReadCloser
 		merged[key] = append([]string(nil), values...)
 	}
 	var digests []digest.Digest
+	sourceID := ""
 	if wrapped, ok := body.(*responseMetadataReadCloser); ok {
 		digests = append(digests, wrapped.digests...)
+		sourceID = wrapped.sourceID
 	}
 	return &responseMetadataReadCloser{
 		ReadCloser: body,
 		headers:    sanitizeResponseMetadata(merged),
 		digests:    digests,
+		sourceID:   sourceID,
 	}
+}
+
+// WithSource records that a fetched body was prepared for one source, such
+// as an npm packument whose tarball references name the Upstream that served
+// it. The cache stores sourceID with the copy: its validators then go to that
+// source only (ConditionalHeadersFor), and a request whose WithSourceCheck
+// rejects the source refreshes the copy before it is served. sourceID is
+// opaque to the cache and is never replayed to clients.
+func WithSource(body io.ReadCloser, sourceID string) io.ReadCloser {
+	if body == nil || sourceID == "" {
+		return body
+	}
+	wrapped, ok := body.(*responseMetadataReadCloser)
+	if !ok {
+		wrapped = &responseMetadataReadCloser{ReadCloser: body, headers: make(http.Header)}
+	}
+	wrapped.sourceID = sourceID
+	return wrapped
+}
+
+// responseSourceFrom returns the source a fetched body was prepared for, or
+// "" when its copy does not depend on the source that served it.
+func responseSourceFrom(body io.ReadCloser) string {
+	if wrapped, ok := body.(*responseMetadataReadCloser); ok {
+		return wrapped.sourceID
+	}
+	return ""
 }
 
 func responseMetadataFrom(body io.ReadCloser) http.Header {

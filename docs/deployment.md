@@ -2197,6 +2197,15 @@ one `304` and no body. If the revalidation fails, or is still waiting after
 10 seconds, the cached metadata is served while the revalidation continues.
 Only content that was never cached needs a reachable Upstream.
 
+An npm packument names, in its tarball links, the Upstream that served it,
+and each tarball is fetched from that Upstream only. Its conditional request
+therefore goes to that Upstream alone; another member of the group answers
+in full. Once that Upstream no longer exists as the same source, because it
+was renamed, given another URL or proxy, or deleted, the next request
+downloads the packument in full from the current Upstreams before it
+answers, even within `cache.metadata_ttl`. While no Upstream answers, the
+cached copy is served as before.
+
 An Upstream whose requests fail slowly twice in a row, each waiting at least
 10 seconds as on a link that drops packets, leaves selection. Depsilo re-probes
 an active Upstream after 30 seconds and then at doubling delays of up to 5

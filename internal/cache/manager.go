@@ -252,6 +252,7 @@ func carryRequestValues(target, source context.Context) context.Context {
 	if revalidateRequested(source) {
 		target = WithRevalidate(target)
 	}
+	target = WithSourceCheck(target, sourceCheckFrom(source))
 	if name := traffic.TransferName(source); name != "" {
 		target = traffic.WithTransferName(target, name)
 	}

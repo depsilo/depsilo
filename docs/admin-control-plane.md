@@ -458,6 +458,10 @@ signed or checksum-bound metadata. Index and metadata files never move on a 404,
 request never mixes snapshots of different mirrors, and a file every member reports
 missing is answered with 404. A 404 does not mark an Upstream unhealthy. npm tarballs and
 signed external artifact references stay bound to the source whose metadata named them.
+A cached npm packument sends its validators only to the Upstream it is bound to, and an
+Update that renames that Upstream or changes its URL or proxy, or a Delete, makes the next
+request download the packument again before answering, so the tarball URLs it issues
+resolve; tarball URLs issued before the change stop resolving.
 A Cargo crate downloads from the `dl` template of the member that serves it, read from
 that member's `config.json`.
 

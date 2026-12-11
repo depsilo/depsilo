@@ -154,6 +154,16 @@ func TestWarmupNPMUsesAdapterKeyAndRewritesTarballs(t *testing.T) {
 	if !strings.Contains(string(got), `"tarball":"depsilo:npm-artifact-reference:v1:`) {
 		t.Fatalf("npm tarball reference was not provenance-prepared before caching: %s", got)
 	}
+	// The copy records the source its tarballs are bound to, so a request
+	// refreshes it once that Upstream changes instead of serving tarball URLs
+	// that no longer resolve.
+	var entry db.CacheEntry
+	if err := database.Where("key = ?", npmadapter.ScopedMetadataCacheKey("scope", "widget")).First(&entry).Error; err != nil {
+		t.Fatal(err)
+	}
+	if want := pool.Snapshot()[0].ProvenanceSourceID(); entry.SourceID != want {
+		t.Fatalf("warmed packument source = %q, want %q", entry.SourceID, want)
+	}
 }
 
 // runWarmupThroughHandler starts one warmup through the HTTP handler, runs the

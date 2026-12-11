@@ -11,7 +11,10 @@ const (
 // computed while the object was written and checked again each time it is
 // served. ExpiresAt is when a revalidated entry must next be validated; NULL
 // means it never expires. packagekey.Classify decides freshness when the row
-// is read, so an immutable key ignores any stored ExpiresAt.
+// is read, so an immutable key ignores any stored ExpiresAt. SourceID names
+// the Upstream source a copy was prepared for when the copy depends on it,
+// such as an npm packument whose tarball references name that source; its
+// ETag and LastModified are then sent to that source only.
 type CacheEntry struct {
 	ID              uint       `gorm:"primarykey" json:"id"`
 	Key             string     `gorm:"uniqueIndex;size:512" json:"key"`
@@ -25,6 +28,7 @@ type CacheEntry struct {
 	ContentType     string     `gorm:"size:128" json:"content_type"`
 	ETag            string     `gorm:"column:etag;size:512" json:"etag"`
 	LastModified    string     `gorm:"size:128" json:"last_modified"`
+	SourceID        string     `gorm:"size:128" json:"-"`
 	ResponseHeaders string     `gorm:"type:text" json:"-"`
 	ExpiresAt       *time.Time `gorm:"index" json:"expires_at"`
 	LastAccessed    time.Time  `gorm:"index" json:"last_accessed"`
