@@ -686,7 +686,9 @@ every step on the server itself.
 
 4. Wait for the restarted instance. Until the process restarts,
    `GET /api/v1/setup/status` answers `"restart_pending":true` beside
-   `"needs_setup":false`, and package routes answer `404`. During the restart
+   `"needs_setup":false`, and package routes keep serving from the Upstreams
+   the process started with, the built-in ones on a new instance; the
+   Upstreams chosen in setup apply only after the restart. During the restart
    the connection is refused. Poll until an answer with status `200` has
    `needs_setup` false and no `restart_pending`. Count a refused connection,
    another status or a body that is not JSON as "not yet". With `jq`:
@@ -701,7 +703,8 @@ every step on the server itself.
 
    With `supervisor_required`, `restart_pending` stays until you restart the
    process. The restarted instance answers
-   `{"needs_setup":false,"token_required":false}` and serves packages.
+   `{"needs_setup":false,"token_required":false}` and serves packages from
+   the Upstreams chosen in setup.
    `depsilo setup token` now reports that initial setup is already complete,
    and the administrator can sign in to Admin.
 
