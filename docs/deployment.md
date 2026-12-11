@@ -1388,12 +1388,16 @@ Depsilo setting. Two other things do:
 
   Entries are IP addresses or CIDR ranges; a host name stops Depsilo at
   startup with `configure server.trusted_proxies: invalid IP address`. The
-  address to list is the one Depsilo sees. To find it, make one request
-  through the proxy while the list is empty and read the `client_ip` field
-  of that request in Depsilo's log. For a container reached through a
-  published port, it is the gateway address of the Docker network, not
-  `127.0.0.1`. List only proxies that you operate: a listed proxy decides
-  the client address of its requests.
+  address to list is the one Depsilo sees. To find it, make one package
+  request through the proxy while the list is empty, for example an install
+  with a client set up for the proxy's address. A few seconds later
+  Admin → Access Logs lists the request, and its details show that address
+  as **Client IP**. The server log names it only at log level `debug`, in
+  the `client_ip` field of the request's `request` line; at the default
+  level, `info`, it writes that line only for a `5xx` answer. For a
+  container reached through a published port, the address is the gateway
+  address of the Docker network, not `127.0.0.1`. List only proxies that
+  you operate: a listed proxy decides the client address of its requests.
 - **Compiler cache.** The addresses in a compiler-cache credential come from
   `public_url` under `[compile_cache]`, not from the request. Set it to the
   external origin, for example `https://depsilo.example.com`.
