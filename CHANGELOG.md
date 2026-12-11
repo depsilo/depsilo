@@ -334,6 +334,12 @@ access as signed bundles.
   Advisory versions never move backwards. A weekly full check removes advisories
   that left the dataset: each removal needs a 404, and a per-run cap holds the
   rest until an Admin Full check. All eight ecosystems cost about 2.5 MB a day.
+  An ecosystem whose `supply_chain.blocklist.mirror_url` publishes no change
+  feed is checked through its archive once a day instead, streaming the MAL-
+  block again whenever the archive changed (about 197 MB for npm) and deleting
+  nothing. It switches only after its feed has answered 404 for a day, so an
+  outage of a mirror, CDN or proxy keeps the feed, and it returns to the feed
+  once the feed answers again.
 - The blocklist sync and the OSV vulnerability scanner use the Upstream
   connection guard (allow_fake_ip, private_ranges) and choose their proxy once
   at startup. The order is their own key (supply_chain.blocklist.proxy or
