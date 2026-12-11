@@ -1,7 +1,8 @@
 package contract
 
 // NowStatus is the coarse live signal: Down when no Upstream is healthy,
-// Degraded when some are not. An instance with no Upstreams is Healthy.
+// Degraded when an Upstream in use is not. A standby's health does not count.
+// An instance with no Upstreams is Healthy.
 type NowStatus string
 
 const (

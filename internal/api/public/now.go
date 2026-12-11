@@ -55,16 +55,17 @@ func (h *NowHandler) Get(c *gin.Context) {
 		nowDatabaseError(c, err)
 		return
 	}
+	upstreams, failingInUse := h.upstreamRollup(now)
 	resp := contract.NowResponse{
 		UptimeSeconds: int64(time.Since(h.startTime).Seconds()),
 		NowUnix:       now.Unix(),
 		Version:       version.Version,
-		Upstreams:     h.upstreamRollup(),
+		Upstreams:     upstreams,
 		Sparkline:     sparkline,
 		LastActivity:  lastActivity,
 		Rate:          rate,
 	}
-	resp.Status = h.computeStatus(resp.Upstreams, resp.Rate)
+	resp.Status = h.computeStatus(resp.Upstreams, failingInUse)
 
 	c.JSON(http.StatusOK, resp)
 }
@@ -77,23 +78,25 @@ func nowDatabaseError(c *gin.Context, err error) {
 	})
 }
 
-// upstreamRollup tallies healthy vs total across every wired pool. The pool
-// objects already hold this state in memory — no DB hit.
-func (h *NowHandler) upstreamRollup() contract.NowUpstreams {
-	var total, healthy int
+// upstreamRollup tallies healthy vs total across every wired pool, and counts
+// the Upstreams in use that are not healthy. The pool objects already hold
+// this state in memory — no DB hit.
+func (h *NowHandler) upstreamRollup(now time.Time) (rollup contract.NowUpstreams, failingInUse int) {
 	for _, pool := range h.pools {
 		if pool == nil {
 			continue
 		}
+		inUse := pool.InUse(now)
 		for _, u := range pool.Snapshot() {
-			health := u.HealthSnapshot()
-			total++
-			if health.Healthy {
-				healthy++
+			rollup.Total++
+			if u.HealthSnapshot().Healthy {
+				rollup.Healthy++
+			} else if inUse[u.ID] {
+				failingInUse++
 			}
 		}
 	}
-	return contract.NowUpstreams{Total: total, Healthy: healthy}
+	return rollup, failingInUse
 }
 
 // lastActivity returns the most recent access_log row as a relative timestamp
@@ -210,15 +213,17 @@ func (h *NowHandler) sparkline(ctx context.Context, now time.Time) ([]contract.N
 // computeStatus is a deliberately coarse signal — the strip only cares about
 // "is anything obviously broken right now". Refinements (per-upstream
 // severity, error rate thresholds) belong on the dedicated dashboard cards,
-// not here.
-func (h *NowHandler) computeStatus(u contract.NowUpstreams, _ contract.NowRate) contract.NowStatus {
+// not here. Only an Upstream in use degrades it: an unreachable standby, such
+// as an official source a mainland instance does not use, does not, as in
+// the service status.
+func (h *NowHandler) computeStatus(u contract.NowUpstreams, failingInUse int) contract.NowStatus {
 	if u.Total == 0 {
 		return contract.NowStatusHealthy // no upstreams wired yet (fresh install) — not a failure
 	}
 	if u.Healthy == 0 {
 		return contract.NowStatusDown
 	}
-	if u.Healthy < u.Total {
+	if failingInUse > 0 {
 		return contract.NowStatusDegraded
 	}
 	return contract.NowStatusHealthy
