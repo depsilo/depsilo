@@ -6,14 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"net/http"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
+	"gorm.io/gorm"
 
 	"depsilo/internal/db"
 )
@@ -712,6 +715,102 @@ func TestServedEcosystems(t *testing.T) {
 	}
 	if got := ServedEcosystems([]string{"apt", "huggingface"}, false); len(got) != 0 {
 		t.Fatalf("no dataset ecosystem serves %v", got)
+	}
+}
+
+// When the sync state cannot be written, as on a full disk, the stored next
+// check stays due. The sync still waits before it runs the ecosystem again:
+// the interval after a check, and 1, 5 and 15 minutes after successive
+// failures. It logs the failure at WARN once, and the stored schedule returns
+// once a write succeeds.
+func TestAnUnwrittenStateStillWaitsBeforeTheNextRun(t *testing.T) {
+	fake := newFakeOSV(t)
+	fillArchive(fake, "npm", 5, 10)
+	store := testStore(t)
+	s, clock := importNPM(t, store, fake)
+	core, logs := observer.New(zap.DebugLevel)
+	t.Cleanup(zap.ReplaceGlobals(zap.New(core)))
+	var full atomic.Bool
+	full.Store(true)
+	if err := store.db.Callback().Create().Before("gorm:create").Register("test:disk_full", func(tx *gorm.DB) {
+		if full.Load() && tx.Statement.Table == "blocklist_feed" {
+			tx.AddError(errors.New("database or disk is full"))
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	// runs passes at the current time and returns how long the sync waits
+	// and how many feed requests the passes sent.
+	runs := func() (time.Duration, int) {
+		fake.resetCounters()
+		var wait time.Duration
+		for range 3 {
+			wait = s.pass(ctx, false).Sub(s.now())
+		}
+		return wait, fake.requestCount("npm/modified_id.csv")
+	}
+	clock.advance(time.Hour)
+	if wait, requests := runs(); wait != time.Hour || requests != 1 {
+		t.Fatalf("after a check whose state was not written: wait %s with %d feed requests, want 1h and 1", wait, requests)
+	}
+	fake.mu.Lock()
+	fake.status["npm/modified_id.csv"] = http.StatusServiceUnavailable
+	fake.mu.Unlock()
+	for _, want := range []time.Duration{5 * time.Minute, 15 * time.Minute, time.Hour, time.Hour} {
+		clock.advance(time.Hour)
+		if wait, requests := runs(); wait != want || requests != 1 {
+			t.Fatalf("after a failure whose state was not written: wait %s with %d feed requests, want %s and 1", wait, requests, want)
+		}
+	}
+	if warned := logs.FilterLevelExact(zap.WarnLevel).FilterMessageSnippet("sync state").Len(); warned != 1 {
+		t.Fatalf("logged %d warnings about the sync state, want 1", warned)
+	}
+	full.Store(false)
+	fake.mu.Lock()
+	delete(fake.status, "npm/modified_id.csv")
+	fake.mu.Unlock()
+	clock.advance(time.Hour)
+	if wait, requests := runs(); wait != time.Hour || requests != 1 {
+		t.Fatalf("after the writes recovered: wait %s with %d feed requests", wait, requests)
+	}
+	if st := feedState(t, store, "npm"); st.LastError != "" || st.NextCheckAt == nil || !st.NextCheckAt.Equal(clock.Now().Add(time.Hour)) {
+		t.Fatalf("stored state after the writes recovered = %+v", st)
+	}
+}
+
+// A run that cannot read its sync state waits before the ecosystem runs
+// again, although the stored next check, read before and after it, is due.
+func TestAnUnreadStateStillWaitsBeforeTheNextRun(t *testing.T) {
+	fake := newFakeOSV(t)
+	fillArchive(fake, "npm", 5, 10)
+	store := testStore(t)
+	s, clock := importNPM(t, store, fake)
+	var armed atomic.Bool
+	var reads atomic.Int32
+	if err := store.db.Callback().Query().Before("gorm:query").Register("test:fail_run_read", func(tx *gorm.DB) {
+		// A pass reads the state, then the run, then the pass again.
+		if armed.Load() && tx.Statement.Table == "blocklist_feed" && reads.Add(1) == 2 {
+			tx.AddError(errors.New("disk I/O error"))
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	armed.Store(true)
+	clock.advance(time.Hour)
+	fake.resetCounters()
+	ctx := context.Background()
+	for range 2 {
+		if next := s.pass(ctx, false); next.Sub(s.now()) != time.Minute {
+			t.Fatalf("after a failed read the next run is due in %s, want 1m", next.Sub(s.now()))
+		}
+	}
+	if requests := len(fake.requestLog()); requests != 0 || reads.Load() < 4 {
+		t.Fatalf("a held ecosystem sent %d requests (%d state reads)", requests, reads.Load())
+	}
+	clock.advance(time.Minute)
+	if next := s.pass(ctx, false); next.Sub(s.now()) != time.Hour || fake.requestCount("npm/modified_id.csv") != 1 {
+		t.Fatalf("after the hold: next run in %s, requests %v", next.Sub(s.now()), fake.requestLog())
 	}
 }
 

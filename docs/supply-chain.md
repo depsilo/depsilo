@@ -97,6 +97,9 @@ Use **Sync now** to download ahead of use. A failed or stale sync neither adds
 nor removes rows: imported advisories keep blocking, and the other ecosystems
 keep synchronizing. A failed ecosystem is retried after 1, 5 and 15 minutes,
 then at the interval, and reports the kind of failure with a fix in Admin.
+While the database cannot record an ecosystem's sync state, for example on a
+full disk, the sync keeps that ecosystem's schedule, with these delays, in
+memory and warns about it in the log at most once a day.
 
 ### Source and proxy
 

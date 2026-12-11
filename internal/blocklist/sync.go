@@ -64,6 +64,17 @@ type warning struct {
 	at   time.Time
 }
 
+// hold keeps an ecosystem whose state could not be read or written from
+// running again before until. Its stored next check is stale then, and would
+// be due at once.
+type hold struct {
+	until time.Time
+	// failures counts the runs in a row whose state could not be read or
+	// written.
+	failures int
+	warnedAt time.Time
+}
+
 // Syncer keeps each served ecosystem's known-malicious data current. An
 // ecosystem is activated by its first package request (NoteUse) or an
 // operator (Trigger); its first import streams the archive's MAL- members,
@@ -96,6 +107,7 @@ type Syncer struct {
 	progress   map[string]*progress
 	unresolved map[string]map[string]int
 	warned     map[string]warning
+	holds      map[string]hold
 }
 
 // NewSyncer builds a Syncer; Start runs it.
@@ -126,6 +138,7 @@ func NewSyncer(store *Store, opts Options) (*Syncer, error) {
 		wake: make(chan struct{}, 1), classify: opts.Classify, now: now, cfg: defaultTuning(),
 		requests: make(map[string]syncRequest), progress: make(map[string]*progress),
 		unresolved: make(map[string]map[string]int), warned: make(map[string]warning),
+		holds: make(map[string]hold),
 	}
 	for _, ecosystem := range opts.Served {
 		ecosystem = CanonicalEcosystem(ecosystem)
@@ -271,7 +284,13 @@ func (s *Syncer) pass(ctx context.Context, startup bool) time.Time {
 	}
 	due := func(ecosystem string) bool {
 		st := states[ecosystem]
-		return st.ActivatedAt != nil && (requests[ecosystem].check || st.NextCheckAt == nil || !now.Before(*st.NextCheckAt))
+		switch {
+		case st.ActivatedAt == nil:
+			return false
+		case requests[ecosystem].check:
+			return true
+		}
+		return !now.Before(s.dueAt(ecosystem, st, now))
 	}
 	var results []string
 	worked := make(map[string]bool)
@@ -361,14 +380,60 @@ func (s *Syncer) nextDue(ctx context.Context) time.Time {
 			}
 			continue
 		}
-		if st.NextCheckAt == nil {
-			return now
-		}
-		if st.NextCheckAt.Before(next) {
-			next = *st.NextCheckAt
+		if at := s.dueAt(ecosystem, st, now); at.Before(next) {
+			next = at
 		}
 	}
 	return next
+}
+
+// dueAt returns when an activated ecosystem's next run is due: its stored
+// next check, or later while it is held.
+func (s *Syncer) dueAt(ecosystem string, st db.BlocklistFeed, now time.Time) time.Time {
+	at := now
+	if st.NextCheckAt != nil {
+		at = *st.NextCheckAt
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if held, ok := s.holds[ecosystem]; ok && held.until.After(at) {
+		at = held.until
+	}
+	return at
+}
+
+// holdAfter holds ecosystem after its state could not be read or written.
+// The hold lasts until next, the run's own next attempt, and at least the
+// failure backoff, which grows with each such run in a row. The first
+// failure, and one a day after it, is logged at WARN.
+func (s *Syncer) holdAfter(ecosystem, action string, err error, next time.Time) {
+	now := s.now()
+	s.mu.Lock()
+	held := s.holds[ecosystem]
+	held.failures++
+	held.until = now.Add(backoff(held.failures, s.interval))
+	if next.After(held.until) {
+		held.until = next
+	}
+	loud := held.failures == 1 || now.Sub(held.warnedAt) >= 24*time.Hour
+	if loud {
+		held.warnedAt = now
+	}
+	s.holds[ecosystem] = held
+	s.mu.Unlock()
+	fields := []zap.Field{zap.String("ecosystem", ecosystem), zap.Error(err), zap.Time("next_attempt", held.until)}
+	if loud {
+		zap.L().Warn("blocklist: could not "+action+"; the ecosystem waits before it runs again", fields...)
+		return
+	}
+	zap.L().Debug("blocklist: could not "+action+" again", fields...)
+}
+
+// release ends an ecosystem's hold once its state is written.
+func (s *Syncer) release(ecosystem string) {
+	s.mu.Lock()
+	delete(s.holds, ecosystem)
+	s.mu.Unlock()
 }
 
 // runEcosystem does one ecosystem's due work and records its outcome.
@@ -377,7 +442,10 @@ func (s *Syncer) runEcosystem(ctx context.Context, ecosystem string, request syn
 	defer s.running.Store(false)
 	states, err := s.store.FeedStates(ctx)
 	if err != nil {
-		zap.L().Warn("blocklist: read the sync state", zap.String("ecosystem", ecosystem), zap.Error(err))
+		if ctx.Err() != nil {
+			return ecosystem + "=interrupted"
+		}
+		s.holdAfter(ecosystem, "read the sync state", err, s.now())
 		return ecosystem + "=store_error"
 	}
 	r := s.newRun(ecosystem, states[ecosystem])
@@ -404,7 +472,11 @@ func (s *Syncer) runEcosystem(ctx context.Context, ecosystem string, request syn
 			zap.String("ecosystem", ecosystem), zap.Int64("count", malformed))
 	}
 	if saveErr != nil {
-		zap.L().Warn("blocklist: record the sync state", zap.String("ecosystem", ecosystem), zap.Error(saveErr))
+		// The stored next check is stale: hold the ecosystem until this
+		// run's next check, in memory.
+		s.holdAfter(ecosystem, "record the sync state", saveErr, *r.st.NextCheckAt)
+	} else {
+		s.release(ecosystem)
 	}
 	if err != nil {
 		s.logFailure(ecosystem, kind, err, r.st.NextCheckAt)
