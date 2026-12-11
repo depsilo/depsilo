@@ -372,7 +372,9 @@ the signer that was trusted at import time.
 depsilo distribution export <set-id> --out python-v1.depsilo-bundle.tar --json
 ```
 
-The set must be `content_verified`. The server signs a transfer manifest and
+The set must be `content_verified`, and export needs a read-write
+administrator API token, as `stage` does; a `readonly` token gets `403`.
+The server signs a transfer manifest and
 streams the bundle with an exact `Content-Length`, verifying each object's
 length and SHA-256 again while reading. If content fails mid-stream, the body
 ends short. The CLI writes to a private temporary file beside the destination,
@@ -483,8 +485,10 @@ than 8 GiB, the USTAR member limit.
 
 ## Admin API
 
-All routes are under `/api/v1/admin/distribution`. Reads use existing Admin read
-permissions; mutations additionally require the `admin` role. Anonymous access
+All routes are under `/api/v1/admin/distribution`. Reads other than the bundle
+export use existing Admin read permissions; mutations and the bundle export,
+which signs with the transfer signing key, require the `admin` role and write
+capability: an administrator's session or `readwrite` API token. Anonymous access
 is denied. Active sets are downloaded through the [PyPI route](#what-clients-see).
 
 | Method and path | Action |
@@ -496,7 +500,7 @@ is denied. Active sets are downloaded through the [PyPI route](#what-clients-see
 | `POST /sets/:id/verify` | Re-read and verify every declared object |
 | `DELETE /sets/:id` | Remove catalog references |
 | `POST /prune` | Reclaim unreferenced owned bytes |
-| `GET /sets/:id/bundle` | Stream a signed full transfer bundle (`admin` role) |
+| `GET /sets/:id/bundle` | Stream a signed full transfer bundle (`admin` role and write capability) |
 | `POST /import?activate=true` | Stream a transfer bundle as the request body (`application/x-tar`); `activate=true` also activates it |
 | `POST /sets/:id/activate` | Verify and activate a set revision |
 | `GET /active` | Active set revisions with their projects and file counts |

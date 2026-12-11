@@ -41,8 +41,11 @@ The latest manual results are retained in the open page, not across navigation.
 ## Permissions
 
 Principal capability groups allow both `admin` and `readonly` principals to call every
-Admin `GET` route, including CSV exports. Nothing is gated by a license, a
-project count or an export allowance
+Admin `GET` route, including CSV exports, except the transfer-bundle export
+`GET /api/v1/admin/distribution/sets/:id/bundle`: it signs with the instance's transfer
+signing key, so it requires the `admin` role and a write-capable Principal, and a
+`readonly` user or an administrator's `readonly` API token gets `403 FORBIDDEN`.
+Nothing is gated by a license, a project count or an export allowance
 ([ADR-0010](adr/0010-free-self-hosted-product.md)).
 `POST /api/v1/admin/rules/test` is also read-only. Every other Admin
 `POST`, `PUT`, `PATCH`, and `DELETE` requires a write-capable Principal. API tokens cannot
