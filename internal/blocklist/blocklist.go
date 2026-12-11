@@ -116,6 +116,9 @@ const (
 	// importSlice bounds one stretch of import work, so the checks of other
 	// ecosystems are never starved.
 	importSlice = 10 * time.Minute
+	// importRetry is how long an import that moved nothing forward waits
+	// before it runs again; one that did continues at once.
+	importRetry = time.Minute
 	// archiveOnlyCheckEvery is how often a source without a change feed is
 	// checked.
 	archiveOnlyCheckEvery = 24 * time.Hour

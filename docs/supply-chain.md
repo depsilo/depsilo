@@ -99,7 +99,9 @@ keep synchronizing. A failed ecosystem is retried after 1, 5 and 15 minutes,
 then at the interval, and reports the kind of failure with a fix in Admin.
 While the database cannot record an ecosystem's sync state, for example on a
 full disk, the sync keeps that ecosystem's schedule, with these delays, in
-memory and warns about it in the log at most once a day.
+memory and warns about it in the log at most once a day. An import that
+receives an older copy of the change feed than one it has already read, from a
+lagging cache or mirror node, asks again after a minute.
 
 ### Source and proxy
 

@@ -814,6 +814,55 @@ func TestAnUnreadStateStillWaitsBeforeTheNextRun(t *testing.T) {
 	}
 }
 
+// A records-only import that reads an older copy of the feed than one it has
+// seen, from a lagging edge or mirror node, waits before it reads the feed
+// again, and completes once the current copy is back.
+func TestARecordsImportWaitsOutAStaleFeedCopy(t *testing.T) {
+	fake := newFakeOSV(t)
+	packages := fillArchive(fake, "npm", 5, 600)
+	fake.publish("npm") // the same records in a newer copy of the feed
+	fake.mu.Lock()
+	fake.status["npm/all.zip"] = http.StatusNotFound
+	fake.mu.Unlock()
+	store := testStore(t)
+	s, clock := newTestSyncer(t, store, fake, "npm")
+	// Each record takes a second, so a one-minute slice ends after a batch.
+	s.cfg.importSlice = time.Minute
+	fake.onRequest(func(r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/npm/MAL-") {
+			clock.advance(time.Second)
+		}
+	})
+	ctx := context.Background()
+	s.NoteUse("npm")
+	s.pass(ctx, true)
+	if st := feedState(t, store, "npm"); st.Layout != layoutRecordsOnly || st.ImportedAt != nil || st.FeedNewestSeen == nil || len(ledgerOf(t, store, "npm")) != ledgerBatch {
+		t.Fatalf("state after the first slice = %+v", st)
+	}
+	swap := func() {
+		fake.mu.Lock()
+		fake.current["npm"], fake.previous["npm"] = fake.previous["npm"], fake.current["npm"]
+		fake.mu.Unlock()
+	}
+	swap()
+	fake.resetCounters()
+	for range 3 {
+		if next := s.pass(ctx, false); !next.After(s.now()) {
+			t.Fatalf("an import that read a stale copy runs again at %s, now %s", next, s.now())
+		}
+	}
+	if requests := fake.requestCount("npm/modified_id.csv"); requests != 1 {
+		t.Fatalf("the stale copy was read %d times, want once", requests)
+	}
+	swap()
+	clock.advance(time.Minute)
+	drain(t, s, false)
+	importedAll(t, store, packages)
+	if st := feedState(t, store, "npm"); st.ImportedAt == nil {
+		t.Fatalf("state after the current copy returned = %+v", st)
+	}
+}
+
 // difference lists the entries of a that b lacks.
 func difference(a, b []string) []string {
 	present := make(map[string]bool, len(b))

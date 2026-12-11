@@ -652,8 +652,13 @@ func (r *run) finish(err error) {
 		st.Failures, st.LastError, st.ErrorKind, st.HTTPStatus = 0, "", "", 0
 		next := now.Add(r.interval)
 		switch {
-		case needsImport(*st):
+		case needsImport(*st) && r.progressed:
 			next = now
+		case needsImport(*st):
+			// An import that moved nothing forward, such as one that read an
+			// older copy of the feed than one already seen, waits before it
+			// reads again.
+			next = now.Add(importRetry)
 		case st.Layout == layoutArchiveOnly:
 			next = now.Add(max(r.interval, archiveOnlyCheckEvery))
 		}
