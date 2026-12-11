@@ -2718,7 +2718,7 @@ Portal's commands store for the user:
 | Client | The Portal's command | Undo |
 | --- | --- | --- |
 | pip | `pip config set global.index-url`, and `pip config set global.trusted-host` for a plain-HTTP address | `pip config unset global.index-url`, and `pip config unset global.trusted-host` if it was set |
-| PDM | `pdm config pypi.url` | `pdm config -d pypi.url` |
+| PDM | `pdm config pypi.url`, and `pdm config pypi.verify_ssl false` for a plain-HTTP address | `pdm config -d pypi.url`, and `pdm config -d pypi.verify_ssl` if it was set |
 | Conda | `conda config --set repodata_use_zst false` | `conda config --remove-key repodata_use_zst` |
 | npm | `npm config set registry` | `npm config delete registry` |
 | pnpm | `pnpm config set registry` | `pnpm config delete registry` |
