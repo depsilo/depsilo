@@ -6,6 +6,7 @@ import {
   needsAttention,
   parseRepos,
   priorityTiers,
+  unreachableByRole,
   upstreamBadges,
   upstreamRole,
   validRepos,
@@ -42,6 +43,20 @@ describe('upstream priority groups', () => {
     expect(needsAttention(down)).toBe(true)
     expect(needsAttention({ healthy: true, avg_latency_ms: 2500, has_observations: true, inUse: false })).toBe(false)
     expect(needsAttention({ healthy: true, avg_latency_ms: 40, has_observations: true, inUse: true })).toBe(false)
+  })
+
+  it('splits unreachable upstreams into faults in use and standbys', () => {
+    const rows = [
+      { name: 'goproxy-cn', healthy: true, in_use: true },
+      { name: 'official', healthy: false, in_use: false },
+      { name: 'campus', healthy: false, in_use: true },
+      { name: 'unreported', healthy: false },
+      { name: 'spare', healthy: true, in_use: false },
+    ]
+    const { inUse, standby } = unreachableByRole(rows)
+    expect(inUse.map(row => row.name)).toEqual(['campus', 'unreported'])
+    expect(standby.map(row => row.name)).toEqual(['official'])
+    expect(unreachableByRole([])).toEqual({ inUse: [], standby: [] })
   })
 
   it('warns about any host but the official Hub that receives client tokens', () => {

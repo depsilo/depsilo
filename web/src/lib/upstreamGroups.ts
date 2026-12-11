@@ -67,6 +67,22 @@ export function needsAttention(upstream: Parameters<typeof upstreamStatus>[0] & 
   return (status === 'failed' || status === 'degraded') && upstream.inUse !== false
 }
 
+/**
+ * The unreachable Upstreams of an API list, by role. One in use is a fault.
+ * A standby carries no traffic, so its failure is information that a page
+ * shows apart from the faults and without a warning. A row whose role the
+ * server did not report counts as in use.
+ */
+export function unreachableByRole<T extends { healthy: boolean; in_use?: boolean }>(
+  upstreams: readonly T[],
+): { inUse: T[]; standby: T[] } {
+  const unreachable = upstreams.filter(upstream => !upstream.healthy)
+  return {
+    inUse: unreachable.filter(upstream => upstream.in_use !== false),
+    standby: unreachable.filter(upstream => upstream.in_use === false),
+  }
+}
+
 /** The official Hugging Face Hub, the only host that receives client tokens unless an operator trusts another. */
 const OFFICIAL_CREDENTIAL_ORIGIN = 'https://huggingface.co'
 

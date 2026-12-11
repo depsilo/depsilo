@@ -1525,7 +1525,11 @@ when it leads its ecosystem or served a request in the last hour, and
 **Standby** otherwise. An unreachable standby Upstream, such as an official
 source that a network in mainland China blocks, neither degrades the service
 status nor fails `depsilo doctor`; an ecosystem without any healthy Upstream
-does both.
+does both. Nor do the Portal's status band, Admin's Overview and Attention
+page, or **Connect a client** count it as a failing Upstream; the band, the
+Attention page and **Connect a client** show it apart, without a warning. For
+Hugging Face, **Connect a client** adds that gated or private models need it
+while no reachable Upstream receives client tokens.
 
 ## Built-in Upstreams
 
@@ -1955,7 +1959,7 @@ Depsilo shows it in four places:
 
 - Admin → Upstreams, on the failing Upstream and in its check result.
 - Admin → **Connect a client**, in the warning for the selected ecosystem,
-  when the code is `egress_fake_ip`.
+  when an Upstream in use fails with the code `egress_fake_ip`.
 - `depsilo doctor`, when it has an Admin token in `DEPSILO_TOKEN` or
   `~/.config/depsilo/token`. Its Upstream health line then ends with the codes
   and their counts, for example `failure codes: egress_fake_ip x2, timeout x1`.

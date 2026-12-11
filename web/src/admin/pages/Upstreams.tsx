@@ -256,6 +256,8 @@ export default function Upstreams() {
     for (const item of upstreamItems) counts[upstreamStatus(item)] += 1
     return counts
   }, [upstreamItems])
+  // The attention filter counts what it lists: a failed or slow standby is not in it.
+  const attentionCount = useMemo(() => upstreamItems.filter(item => needsAttention(item)).length, [upstreamItems])
 
   const normalizedSearch = search.trim().toLowerCase()
   const checkedAtFormatter = useMemo(() => new Intl.DateTimeFormat(
@@ -599,7 +601,7 @@ export default function Upstreams() {
     dot?: UpstreamHealth
   }> = [
     { value: 'all', label: t('all'), count: upstreamItems.length },
-    ...(statusFilter === 'attention' ? [{ value: 'attention' as const, label: t('attention.queueTitle'), count: statusCounts.failed + statusCounts.degraded }] : []),
+    ...(statusFilter === 'attention' ? [{ value: 'attention' as const, label: t('attention.queueTitle'), count: attentionCount }] : []),
     { value: 'healthy', label: t('monitor.healthy'), count: statusCounts.healthy, dot: 'healthy' },
     { value: 'degraded', label: t('monitor.degraded'), count: statusCounts.degraded, dot: 'degraded' },
     { value: 'failed', label: t('monitor.failed'), count: statusCounts.failed, dot: 'failed' },

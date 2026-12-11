@@ -6,7 +6,7 @@ import Icon from '@/components/Icon'
 import StatusDot from '@/components/StatusDot'
 import { LANGUAGES } from '@/lib/ecosystemData'
 import { formatUptimeSeconds } from '@/lib/dashboardOverview'
-import { upstreamStatus } from '@/lib/upstreamStatus'
+import { unreachableByRole } from '@/lib/upstreamGroups'
 import { formatBytes } from '@/lib/utils'
 import { serviceHealth, usePortalStats, type PortalStats } from '@/portal/portalStats'
 
@@ -78,6 +78,8 @@ function Figure({ label, value, detail, loading, optional = false }: {
  * One row of live service figures above Quick Start: is Depsilo serving,
  * how much it served today, what the cache saved, and which upstream mirrors
  * are failing. A failing mirror opens its ecosystem's configuration below.
+ * A standby mirror carries no traffic, so one that cannot be reached is a
+ * muted count beside them, not a failing mirror.
  */
 export default function StatusBand({ onOpenEcosystem }: Props) {
   const { t, i18n } = useTranslation()
@@ -87,7 +89,7 @@ export default function StatusBand({ onOpenEcosystem }: Props) {
   const upstreams = stats?.upstreams ?? []
   // An isolated instance contacts no Upstream, so none can be failing.
   const isolated = stats?.service.offline === true
-  const failing = isolated ? [] : upstreams.filter(upstream => upstreamStatus(upstream) === 'failed')
+  const { inUse: failing, standby } = unreachableByRole(isolated ? [] : upstreams)
   const number = (value: number) => value.toLocaleString(i18n.language)
   const percent = (rate: number) => `${(rate * 100).toFixed(1)}%`
   const headline = isPending
@@ -171,7 +173,9 @@ export default function StatusBand({ onOpenEcosystem }: Props) {
               <Icon name={failing.length ? 'warning' : 'check_circle'} size="sm" />
               {failing.length
                 ? t('quickstart.status.upstreamsFailing', { count: failing.length })
-                : t('quickstart.status.upstreamsHealthy')}
+                : standby.length
+                  ? t('quickstart.status.upstreamsInUseHealthy')
+                  : t('quickstart.status.upstreamsHealthy')}
               {failing.slice(0, 2).map(upstream => {
                 const language = LANGUAGES.find(item => item.iconAdapter === upstream.adapter)
                 const label = language ? `${language.name} · ${upstream.name}` : upstream.name
@@ -190,6 +194,11 @@ export default function StatusBand({ onOpenEcosystem }: Props) {
                 )
               })}
               {failing.length > 2 && <small>+{failing.length - 2}</small>}
+              {standby.length > 0 && (
+                <span className="status-band-standby" data-status-band-standby={standby.length}>
+                  {t('quickstart.status.upstreamsStandby', { count: standby.length })}
+                </span>
+              )}
             </>
           )}
         </span>

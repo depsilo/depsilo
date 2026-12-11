@@ -63,6 +63,35 @@ test('built-in groups show their rule, roles, badges and scopes, and pass axe', 
   expect(result.violations).toEqual([])
 })
 
+for (const viewport of [{ width: 1440, height: 1000 }, { width: 320, height: 844 }]) {
+  test(`the attention filter counts what it lists, never an unreachable standby, at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await setUiPreferences(page, 'light', 'en')
+    await mockAdminApi(page, { 'GET /api/v1/admin/upstreams': list(builtins) })
+    await page.goto('/admin/upstreams?status=attention')
+
+    const filters = page.getByRole('group', { name: 'Filter upstreams by health' })
+    const attention = filters.getByRole('button', { name: /^Needs attention/ })
+    await expect(attention).toHaveAttribute('aria-pressed', 'true')
+    await expect(attention).toHaveAccessibleName('Needs attention 0')
+    await expect(page.locator('[data-upstream-row]')).toHaveCount(0)
+    await expect(page.getByText('No upstreams match this health filter')).toBeVisible()
+    // The standby is still a fact under its health.
+    await expect(filters.getByRole('button', { name: /^failed/ })).toHaveAccessibleName('failed 1')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width)
+
+    // A member in use that fails is counted and listed.
+    await mockAdminApi(page, {
+      'GET /api/v1/admin/upstreams': list([{ ...builtins[0], healthy: false, avg_latency_ms: 0, success_rate: 0 }, ...builtins.slice(1)]),
+    })
+    await page.reload()
+    await expect(attention).toHaveAccessibleName('Needs attention 1')
+    await expect(page.locator('[data-upstream-row]')).toHaveCount(1)
+    await expect(page.locator('[data-upstream-row]')).toContainText('pypi.tuna.tsinghua.edu.cn')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width)
+  })
+}
+
 test('changing where a built-in points asks for confirmation before it stops following releases', async ({ page }) => {
   const updates: UpstreamMutationRequest[] = []
   await setUiPreferences(page, 'light', 'en')

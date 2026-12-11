@@ -23,6 +23,7 @@ import {
 import { isLoopbackServiceOrigin, resolveServiceOrigin } from '@/lib/packageManagerConfig'
 import { getReadiness } from '@/lib/readiness'
 import { readSessionStorage, removeSessionStorage } from '@/lib/storage'
+import { unreachableByRole } from '@/lib/upstreamGroups'
 import CodeBlock from '@/portal/components/CodeBlock'
 import './ConnectProject.css'
 
@@ -41,22 +42,31 @@ function ConnectionHealth({ ecosystem, onNavigate }: { ecosystem: string; onNavi
   const { t } = useTranslation()
   const ready = useQuery({ queryKey: ['admin', 'readiness'], queryFn: async ({ signal }) => (await getReadiness({ signal })).data, refetchInterval: 30_000, retry: false })
   const upstreams = useQuery({ queryKey: ['admin', 'connect-upstreams'], queryFn: async ({ signal }) => (await adminApi.listUpstreams({ signal })).data, refetchInterval: 30_000, retry: false })
-  const affected = upstreams.data?.items.filter(upstream => upstream.adapter_type === ecosystem && upstream.healthy === false)
+  const related = upstreams.data?.items.filter(upstream => upstream.adapter_type === ecosystem) ?? []
+  // A standby carries no traffic, so one that cannot be reached is a note, not a warning about this client's requests.
+  const { inUse: affected, standby } = unreachableByRole(related)
+  // Hugging Face tokens go only to upstreams trusted with them: when none of those can be reached, gated and private models cannot be either.
+  const tokenStandby = related.some(upstream => upstream.forward_credentials && upstream.healthy)
+    ? [] : standby.filter(upstream => upstream.forward_credentials)
   // Fake-IP DNS that Depsilo cannot connect through fails every public upstream at once, with the same fixes for all, so name them here instead of only on the Upstreams page.
-  const fakeIP = affected?.filter(upstream => upstream.last_failure?.code === 'egress_fake_ip')
+  const fakeIP = affected.filter(upstream => upstream.last_failure?.code === 'egress_fake_ip')
   return <>
     {ready.data?.status === 'not_ready' && <p role="alert" className="connection-notice connection-danger"><Icon name="warning" size="sm" /><span>
       {ready.isError && `${t('onboarding.lastKnownHealth')} `}
       {t('onboarding.proxyUnavailable')} <Button variant="link" type="button" onClick={() => onNavigate('dashboard')}>{t('onboarding.viewServiceStatus')}</Button>
     </span></p>}
-    {Boolean(affected?.length) && <p className="connection-notice connection-warning"><Icon name="warning" size="sm" /><span>
+    {affected.length > 0 && <p className="connection-notice connection-warning"><Icon name="warning" size="sm" /><span>
       {upstreams.isError && `${t('onboarding.lastKnownHealth')} `}
-      {t('onboarding.upstreamAttention', { names: affected!.map(upstream => upstream.name).join(', ') })}{' '}
-      {Boolean(fakeIP?.length) && <span data-connect-upstream-failure="egress_fake_ip">
-        {t('onboarding.upstreamFakeIP', { names: fakeIP!.map(upstream => upstream.name).join(', ') })} {t('upstreams.failure.egress_fake_ip.action')}{' '}
+      {t('onboarding.upstreamAttention', { names: affected.map(upstream => upstream.name).join(', ') })}{' '}
+      {fakeIP.length > 0 && <span data-connect-upstream-failure="egress_fake_ip">
+        {t('onboarding.upstreamFakeIP', { names: fakeIP.map(upstream => upstream.name).join(', ') })} {t('upstreams.failure.egress_fake_ip.action')}{' '}
       </span>}
       <Button variant="link" type="button" onClick={() => onNavigate('upstreams')}>{t('onboarding.viewUpstreams')}</Button>
     </span></p>}
+    {standby.length > 0 && <p data-connect-standby className="connection-note">
+      {t('onboarding.standbyUnreachable', { count: standby.length, names: standby.map(upstream => upstream.name).join(', ') })}
+      {tokenStandby.length > 0 && ` ${t('onboarding.standbyTokens', { count: tokenStandby.length, names: tokenStandby.map(upstream => upstream.name).join(', ') })}`}
+    </p>}
     {(ready.isError || upstreams.isError) && <p className="connection-note">{t('onboarding.healthUnknown')} <Button variant="link" type="button" onClick={() => onNavigate('dashboard')}>{t('onboarding.viewServiceStatus')}</Button></p>}
   </>
 }

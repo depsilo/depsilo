@@ -622,6 +622,56 @@ test('upstream warnings follow the selected ecosystem even when check timestamps
   await expect(page.getByText('Related upstreams need attention: python-official.', { exact: false })).toHaveCount(0)
 })
 
+for (const viewport of [{ width: 1280, height: 1000 }, { width: 320, height: 844 }]) {
+  test(`an unreachable standby upstream is a note, not a warning, before connecting at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await setUiPreferences(page, 'light', 'en')
+    // Built-in groups as an instance in mainland China sees them.
+    const reachable = { healthy: true, has_observations: true, avg_latency_ms: 90, success_rate: 1 }
+    const standbyRow = { has_observations: true, in_use: false, official: true }
+    await mockAdminApi(page, {
+      'GET /api/v1/admin/onboarding/status': response(),
+      'GET /api/v1/admin/upstreams': { items: [
+        { ...upstream(1, 'go', 'goproxy-cn'), ...reachable },
+        { ...upstream(2, 'go', 'official'), ...standbyRow },
+        { ...upstream(3, 'huggingface', 'hf-mirror'), ...reachable },
+        { ...upstream(4, 'huggingface', 'official'), ...standbyRow, forward_credentials: true },
+      ], total: 4 },
+    })
+    await page.goto('/admin/connect')
+    const standby = page.locator('[data-connect-standby]')
+    const noOverflow = async () => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width)
+      const note = (await standby.boundingBox())!
+      expect(note.x + note.width).toBeLessThanOrEqual(viewport.width)
+    }
+
+    await selectClientOption(page, 'Ecosystem', 'Go')
+    await expect(standby).toHaveText('Unreachable standby upstream: official. Requests go to the upstream in use.')
+    await expect(page.getByText('Related upstreams need attention', { exact: false })).toHaveCount(0)
+    await expect(page.locator('.connection-warning')).toHaveCount(0)
+    await noOverflow()
+
+    // Hugging Face tokens reach only the official Hub, so gated and private
+    // models still depend on it. The last option sits under the menu's
+    // scroll arrow, so typeahead picks it.
+    const ecosystem = page.getByRole('combobox', { name: 'Ecosystem', exact: true })
+    await ecosystem.focus()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('h')
+    await expect(page.getByRole('option', { name: 'Hugging Face', exact: true })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(ecosystem).toHaveText('Hugging Face')
+    await expect(standby).toHaveText(
+      'Unreachable standby upstream: official. Requests go to the upstream in use. '
+      + 'Gated or private models need official to be reachable, as Hugging Face tokens go only to upstreams that receive client tokens. '
+      + 'Public models are not affected.',
+    )
+    await expect(page.locator('.connection-warning')).toHaveCount(0)
+    await noOverflow()
+  })
+}
+
 test('upstreams failing for fake-IP DNS show the cause and the remedy before the link to Upstreams', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 })
   await setUiPreferences(page, 'light', 'en')

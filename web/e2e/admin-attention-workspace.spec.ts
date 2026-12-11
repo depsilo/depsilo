@@ -1,6 +1,6 @@
 import type { Request } from '@playwright/test'
-import type { SecurityVulnerability } from '../src/lib/adminApi.types'
-import { expect, mockAdminApi, test } from './fixtures/admin-api'
+import type { AdminUpstream, SecurityVulnerability } from '../src/lib/adminApi.types'
+import { expect, mockAdminApi, setUiPreferences, test } from './fixtures/admin-api'
 
 const securitySuggestion: SecurityVulnerability = {
   id: 41,
@@ -71,6 +71,65 @@ test('attention workspace brings operational risks into one direct queue', async
   await expect(page).toHaveURL(/\/admin\/security\?tab=suggestions$/)
   await expect(page.getByRole('combobox', { name: /情报视图|Intelligence view/ })).toHaveValue('suggestions')
 })
+
+function upstream(id: number, ecosystem: string, name: string, overrides: Partial<AdminUpstream> = {}): AdminUpstream {
+  return {
+    id, adapter_type: ecosystem, name, url: `https://${name}.example`, proxy: '', priority: 10,
+    probe_mode: 'active', probe_interval: '30m0s', via: '', healthy: true, avg_latency_ms: 80, success_rate: 1,
+    last_checked_at: '2026-12-10T08:00:00Z', has_observations: true, runtime_sample_count: 4, worker_running: true,
+    proxy_source: '', last_failure: null, repos: [], forward_credentials: false, builtin: true, official: false,
+    in_use: true, created_at: '2026-12-10T08:00:00Z', updated_at: '2026-12-10T08:00:00Z', ...overrides,
+  }
+}
+
+// Built-in groups as an instance in mainland China sees them: the mirrors
+// serve, and the blocked official sources stand by unreachable.
+const unreachable = { healthy: false, avg_latency_ms: 0, success_rate: 0 }
+const mainlandUpstreams = [
+  upstream(1, 'go', 'goproxy-cn'),
+  upstream(2, 'go', 'official', { ...unreachable, official: true, in_use: false }),
+  upstream(3, 'huggingface', 'hf-mirror'),
+  upstream(4, 'huggingface', 'official', { ...unreachable, official: true, forward_credentials: true, in_use: false }),
+]
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 320, height: 844 }]) {
+  test(`attention counts only upstreams in use and notes unreachable standbys at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await setUiPreferences(page, 'light', 'en')
+    await mockAdminApi(page, { 'GET /api/v1/admin/upstreams': { items: mainlandUpstreams, total: mainlandUpstreams.length } })
+    await page.goto('/admin/attention')
+
+    const queue = page.locator('section[aria-labelledby="attention-queue-title"]')
+    const standby = queue.locator('[data-attention-standby]')
+    await expect(queue.getByText('No active operational risks')).toBeVisible()
+    await expect(queue.getByText('Upstreams need attention')).toHaveCount(0)
+    await expect(standby).toHaveText(
+      '2 standby upstreams are unreachable: official (Go), official (Hugging Face). '
+      + 'They carry no traffic now and are not counted as failures.',
+    )
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width)
+
+    // An upstream in use that fails is the one queue item; the standbys stay a note.
+    await mockAdminApi(page, {
+      'GET /api/v1/admin/upstreams': { items: [{ ...mainlandUpstreams[0], ...unreachable }, ...mainlandUpstreams.slice(1)], total: mainlandUpstreams.length },
+    })
+    await page.reload()
+    const item = queue.getByRole('listitem').filter({ hasText: 'Upstreams need attention' })
+    await expect(item).toContainText('degraded or unavailable: goproxy-cn.')
+    await expect(item.locator('[data-slot="badge"]')).toHaveText('1')
+    await expect(standby).toContainText('2 standby upstreams are unreachable')
+    await expect(queue.getByText('No active operational risks')).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width)
+
+    // The upstreams it opens are the ones it counted.
+    await item.getByRole('link', { name: 'Review upstreams' }).click()
+    await expect(page).toHaveURL(/\/admin\/upstreams\?status=attention$/)
+    await expect(page.getByRole('group', { name: 'Filter upstreams by health' }).getByRole('button', { name: /^Needs attention/ }))
+      .toHaveAccessibleName('Needs attention 1')
+    await expect(page.locator('[data-upstream-row]')).toHaveCount(1)
+    await expect(page.locator('[data-upstream-row]')).toContainText('goproxy-cn')
+  })
+}
 
 test('attention keeps available queue items beside an unavailable initial signal', async ({ page }) => {
   await mockAdminApi(page, {

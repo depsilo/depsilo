@@ -7,6 +7,7 @@ import { Link } from 'react-router'
 
 import AdminPage from '@/admin/components/AdminPage'
 import PublicClientsNotice from '@/admin/components/PublicClientsNotice'
+import { ecosystemLabel } from '@/admin/operatorEcosystems'
 import { getAdminRouteHref } from '@/admin/routes'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -21,6 +22,7 @@ import type { DashboardResponse, SecuritySuggestionPage } from '@/lib/adminApi.t
 import { isAdminEcosystem } from '@/lib/adminApi.types'
 import { publicClientsNeedAttention } from '@/lib/overviewCockpit'
 import { formatTime } from '@/lib/utils'
+import { needsAttention, unreachableByRole } from '@/lib/upstreamGroups'
 import { upstreamStatus } from '@/lib/upstreamStatus'
 
 interface AttentionQuarantineEvent {
@@ -125,8 +127,13 @@ export default function Attention() {
 
   const dashboard = dashboardQuery.data?.data as DashboardResponse | undefined
   const suggestions = suggestionsQuery.data?.data as SecuritySuggestionPage | undefined
-  const unhealthyUpstreams = upstreamsQuery.data?.items.filter(item => ['failed', 'degraded'].includes(upstreamStatus(item))) ?? []
-  const unobservedUpstreams = upstreamsQuery.data?.items.filter(item => upstreamStatus(item) === 'unknown') ?? []
+  const upstreamItems = upstreamsQuery.data?.items ?? []
+  // Only an Upstream in use needs attention, as on the Overview and the
+  // Upstreams page it links to. An unreachable standby, such as an official
+  // source a mainland instance does not use, is a note beside the queue.
+  const unhealthyUpstreams = upstreamItems.filter(item => needsAttention({ ...item, inUse: item.in_use }))
+  const standbyUpstreams = unreachableByRole(upstreamItems).standby
+  const unobservedUpstreams = upstreamItems.filter(item => upstreamStatus(item) === 'unknown')
   const suggestionCount = suggestions?.total ?? 0
   const cacheUsagePercent = dashboard?.cache_usage_percent
   const cacheLRUThresholdPercent = dashboard?.cache_lru_threshold_percent
@@ -198,6 +205,16 @@ export default function Attention() {
                 </AlertDescription></Alert>
               )}
               {unobservedUpstreams.length > 0 && <p className="text-[14px] text-muted-foreground">{t('attention.unobserved', { count: unobservedUpstreams.length })}</p>}
+              {standbyUpstreams.length > 0 && (
+                <p data-attention-standby className="text-[14px] text-muted-foreground [overflow-wrap:anywhere]">
+                  {t('attention.standbyUnreachable', {
+                    count: standbyUpstreams.length,
+                    names: standbyUpstreams.slice(0, 3)
+                      .map(item => t('attention.standbyName', { name: item.name, ecosystem: ecosystemLabel(item.adapter_type) }))
+                      .join(t('dashboard.listSeparator')),
+                  })}
+                </p>
+              )}
               {!queueInitialFailure && queueIsEmpty ? (
                 <Empty style={{ minHeight: 180 }}><EmptyHeader><EmptyMedia variant="icon"><Icon name={"task_alt"} size="sm" /></EmptyMedia><EmptyTitle>{t('attention.allClearTitle')}</EmptyTitle>{t('attention.allClearHint') && <EmptyDescription>{t('attention.allClearHint')}</EmptyDescription>}</EmptyHeader></Empty>
               ) : !queueIsEmpty ? (

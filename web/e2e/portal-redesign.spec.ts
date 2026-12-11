@@ -171,6 +171,73 @@ test('the status band names failing mirrors and opens their ecosystem', async ({
   await expect(page.locator('[data-quickstart-primary]').getByRole('heading', { name: 'Configure Ruby' })).toBeVisible()
 })
 
+// Built-in groups as an instance in mainland China sees them: the mirrors
+// serve, and the blocked official sources stand by unreachable.
+const mainlandStats = {
+  ...populatedStats,
+  service: { status: 'healthy', version: 'v0.16.0', uptime_seconds: 3_600 },
+  upstreams: [
+    { id: 1, name: 'goproxy-cn', adapter: 'go', url: 'https://goproxy.cn', healthy: true, avg_latency_ms: 90, success_rate: 1, has_observations: true, in_use: true },
+    { id: 2, name: 'official', adapter: 'go', url: 'https://proxy.golang.org', healthy: false, avg_latency_ms: 0, success_rate: 0, has_observations: true, in_use: false },
+    { id: 3, name: 'hf-mirror', adapter: 'huggingface', url: 'https://hf-mirror.com', healthy: true, avg_latency_ms: 120, success_rate: 1, has_observations: true, in_use: true },
+    { id: 4, name: 'official', adapter: 'huggingface', url: 'https://huggingface.co', healthy: false, avg_latency_ms: 0, success_rate: 0, has_observations: true, in_use: false },
+  ],
+}
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 320, height: 844 }]) {
+  test(`the status band counts unreachable standbys apart from failing mirrors at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await setUiPreferences(page, 'light', 'en')
+    await mockAdminApi(page, { 'GET /api/v1/stats': mainlandStats })
+    await page.goto('/')
+
+    const band = page.getByRole('region', { name: 'Service status' })
+    const mirrors = band.locator('.status-band-upstreams')
+    const standby = mirrors.locator('[data-status-band-standby]')
+    const muted = await mirrors.locator('.status-band-label').evaluate(element => getComputedStyle(element).color)
+    await expect(mirrors).toContainText('Upstream mirrors · 4 total')
+    // A standby carries no traffic: its failure is a muted fact, not a warning.
+    await expect(mirrors).toHaveAttribute('data-tone', 'ok')
+    await expect(mirrors).toContainText('In use: healthy')
+    await expect(mirrors).not.toContainText('failing')
+    await expect(mirrors.locator('.status-band-failing')).toHaveCount(0)
+    await expect(standby).toHaveText('2 standby unreachable')
+    await expect(standby).toBeVisible()
+    expect(await standby.evaluate(element => getComputedStyle(element).color)).toBe(muted)
+    await expectNoDocumentOverflow(page)
+    // The band clips its cells, so nothing in this one may run past its edge.
+    const cell = (await mirrors.boundingBox())!
+    const note = (await standby.boundingBox())!
+    expect(note.x + note.width).toBeLessThanOrEqual(cell.x + cell.width)
+    expect(await mirrors.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0)
+
+    // A mirror in use that fails is the one failing mirror; the standbys stay muted beside it.
+    await mockAdminApi(page, {
+      'GET /api/v1/stats': {
+        ...mainlandStats,
+        upstreams: mainlandStats.upstreams.map(upstream => upstream.id === 1 ? { ...upstream, healthy: false } : upstream),
+      },
+    })
+    await page.reload()
+    await expect(mirrors).toHaveAttribute('data-tone', 'warn')
+    await expect(mirrors).toContainText('1 failing')
+    await expect(mirrors.locator('.status-band-failing')).toHaveText(['Go · goproxy-cn'])
+    await expect(standby).toHaveText('2 standby unreachable')
+    expect(await standby.evaluate(element => getComputedStyle(element).color)).toBe(muted)
+    expect(await mirrors.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0)
+    await expectNoDocumentOverflow(page)
+
+    await mockAdminApi(page, { 'GET /api/v1/stats': mainlandStats })
+    await setUiPreferences(page, 'light', 'zh')
+    await page.reload()
+    const zhMirrors = page.getByRole('region', { name: '服务状态' }).locator('.status-band-upstreams')
+    await expect(zhMirrors).toContainText('在用镜像均正常')
+    await expect(zhMirrors.locator('[data-status-band-standby]')).toHaveText('2 个备用镜像不可达')
+    expect(await zhMirrors.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0)
+    await expectNoDocumentOverflow(page)
+  })
+}
+
 test('the compile cache is a catalog entry with its own client steps', async ({ page }) => {
   await setUiPreferences(page, 'light', 'en')
   await page.goto('/')
