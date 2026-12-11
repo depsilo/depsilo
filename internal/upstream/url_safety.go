@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+
+	"depsilo/internal/egress"
 )
 
 const opaqueURL = "***"
@@ -21,6 +23,16 @@ func safeURLOrigin(raw string) string {
 		return opaqueURL
 	}
 	return (&url.URL{Scheme: parsed.Scheme, Host: parsed.Host}).String()
+}
+
+// safeProxyOrigin is safeURLOrigin for a proxy URL. A proxy whose user
+// information URL parsing misreads (egress.MisreadsUserinfo) is opaque, since
+// its host can be the user name and the start of the password.
+func safeProxyOrigin(raw string) string {
+	if egress.MisreadsUserinfo(raw) {
+		return opaqueURL
+	}
+	return safeURLOrigin(raw)
 }
 
 type redactedTransportError struct{ cause error }

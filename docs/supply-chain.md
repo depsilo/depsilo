@@ -116,7 +116,9 @@ at startup, in this order:
    `no_proxy` entries and loopback hosts stay direct, and that answer is
    final;
 3. `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` from the environment, used only
-   for an `http` or `https` proxy URL (any other value is logged and ignored);
+   for an `http` or `https` proxy URL. Any other value is ignored with a
+   startup warning that names the variable but never shows its value; a user
+   name or password in it must be percent-encoded, as `%2F` for `/`;
 4. a direct connection.
 
 The two proxy keys, `mirror_url`, `security.osv_api_url` and `sync_interval`

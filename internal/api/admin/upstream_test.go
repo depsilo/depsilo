@@ -355,6 +355,22 @@ func TestUpstreamHandlerMasksCredentialsForReadonlyResponses(t *testing.T) {
 	if updated.URL != "http://127.0.0.1:1/***" || updated.Proxy != "http://127.0.0.1:1/***" {
 		t.Fatalf("updated=%#v", updated)
 	}
+	// An unencoded "/" after a password's digits ends the authority early:
+	// the proxy's host reads as the user name and those digits, so none of
+	// it is shown.
+	misreadBody := `{"adapter_type":"pypi","name":"masked","url":"http://127.0.0.1:1","proxy":"http://erin:2024/x9@proxy.example:3128","priority":2,"probe_mode":"passive","probe_interval":"30m"}`
+	w = performJSON(readonly, http.MethodPut, fmt.Sprintf("/upstreams/%d", created.ID), misreadBody)
+	var misread contract.AdminUpstream
+	if err := json.Unmarshal(w.Body.Bytes(), &misread); err != nil {
+		t.Fatal(err)
+	}
+	if misread.Proxy != "***" || strings.Contains(w.Body.String(), "erin") || strings.Contains(w.Body.String(), "2024") {
+		t.Fatalf("misread proxy shown to a readonly principal: %s", w.Body.String())
+	}
+	w = performJSON(readonly, http.MethodPut, fmt.Sprintf("/upstreams/%d", created.ID), updateBody)
+	if err := json.Unmarshal(w.Body.Bytes(), &updated); err != nil || updated.Proxy != "http://127.0.0.1:1/***" {
+		t.Fatalf("restored=%#v, err=%v", updated, err)
+	}
 
 	w = performJSON(readonly, http.MethodPost, fmt.Sprintf("/upstreams/%d/check", created.ID), "")
 	var checked contract.CheckUpstreamResponse

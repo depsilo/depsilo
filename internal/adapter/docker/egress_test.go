@@ -173,6 +173,29 @@ func TestNewResolverChoosesOneEgressRoutePerRegistry(t *testing.T) {
 	}
 }
 
+// A registry proxy whose password holds an unencoded "/" after digits parses
+// with the user name and those digits as its host and port; the egress log
+// line shows nothing of it.
+func TestRegistryEgressLogNeverShowsAMisreadProxyPassword(t *testing.T) {
+	core, logs := observer.New(zap.InfoLevel)
+	t.Cleanup(zap.ReplaceGlobals(zap.New(core)))
+	newResolver(config.DockerConfig{Registries: []config.RegistryConfig{
+		{Name: "corp", URL: "https://registry.example", Proxy: "http://svc:2024/x9@proxy.corp:3128"},
+	}}, egress.Policy{}, staticIPResolver{}, (&net.Dialer{}).DialContext)
+	routes := logs.FilterMessage("docker registry egress").All()
+	if len(routes) != 1 {
+		t.Fatalf("egress log lines = %+v, want one", logs.All())
+	}
+	for _, entry := range logs.All() {
+		text := fmt.Sprint(entry.Message, entry.ContextMap())
+		for _, secret := range []string{"svc", "2024", "x9", "proxy.corp"} {
+			if strings.Contains(text, secret) {
+				t.Errorf("log line shows %q: %s", secret, text)
+			}
+		}
+	}
+}
+
 // dnsAnswer is a DNS answer of the given addresses, in their order.
 func dnsAnswer(addresses ...string) []net.IPAddr {
 	answer := make([]net.IPAddr, 0, len(addresses))

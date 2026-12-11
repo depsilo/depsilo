@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/net/http/httpproxy"
 )
 
 // answerOf is a DNS answer of the given addresses, in their order.
@@ -416,5 +418,56 @@ func TestSyncProxyForPrecedence(t *testing.T) {
 	failing := func(*url.URL) (*url.URL, error) { return nil, errors.New("invalid proxy address") }
 	if proxy, source, warning := none.SyncProxyFor(origin, "", failing); proxy != "" || source != ProxySourceDirect || warning == nil {
 		t.Fatalf("unreadable environment proxy = %q, %q, %v", proxy, source, warning)
+	}
+}
+
+// An environment proxy that the clients cannot use is named by its variable,
+// never shown. net/http reads a value that does not parse again with
+// "http://" in front of it, so a password holding an unencoded "/", "#" or
+// "?" becomes the path, fragment or query of a URL without user information,
+// which Redacted leaves whole; a password that is not a URL character comes
+// back percent-encoded. The values go through net/http's own parsing
+// (x/net's httpproxy, which the standard library vendors).
+func TestSyncProxyForNeverShowsAnEnvironmentProxy(t *testing.T) {
+	var none Policy
+	for _, test := range []struct {
+		value   string
+		secrets []string
+		// misread is a value whose user information net/http did not read
+		// as such, which the warning explains.
+		misread bool
+	}{
+		{"http://svc:Ab3/x9@proxy.corp:3128", []string{"svc", "Ab3", "x9", "proxy.corp"}, true},
+		{"http://svc:Ab3#x9@proxy.corp:3128", []string{"svc", "Ab3", "x9", "proxy.corp"}, true},
+		{"http://svc:Ab3?x9@proxy.corp:3128", []string{"svc", "Ab3", "x9", "proxy.corp"}, true},
+		{"http://svc:Ab^x9@proxy.corp:3128", []string{"svc", "Ab", "x9", "%5E", "proxy.corp"}, true},
+		{"http://svc:Ab x9@proxy.corp:3128", []string{"svc", "Ab", "x9", "%20", "proxy.corp"}, true},
+		// The password's digits read as a port of the host "svc".
+		{"http://svc:123/x9@proxy.corp:3128", []string{"svc", "123", "x9", "proxy.corp"}, true},
+		{"svc:Ab3/x9@proxy.corp:3128", []string{"svc", "Ab3", "x9", "proxy.corp"}, true},
+		{"socks5://svc:Ab3x9@socks.corp:1080", []string{"svc", "Ab3x9", "socks.corp"}, false},
+	} {
+		for origin, variable := range map[string]string{
+			"https://api.osv.dev": "HTTPS_PROXY",
+			"http://mirror.lan":   "HTTP_PROXY",
+		} {
+			env := (&httpproxy.Config{HTTPProxy: test.value, HTTPSProxy: test.value}).ProxyFunc()
+			proxy, source, warning := none.SyncProxyFor(origin, "", env)
+			if proxy != "" || source != ProxySourceDirect || warning == nil {
+				t.Fatalf("%s for %s = %q, %q, %v; want direct with a warning", test.value, origin, proxy, source, warning)
+			}
+			text := warning.Error()
+			for _, secret := range test.secrets {
+				if strings.Contains(text, secret) {
+					t.Errorf("the warning for %s shows %q: %s", test.value, secret, text)
+				}
+			}
+			if !strings.Contains(text, variable) {
+				t.Errorf("the warning for %s does not name %s: %s", test.value, variable, text)
+			}
+			if hint := strings.Contains(text, "percent-encode"); hint != test.misread {
+				t.Errorf("the warning for %s gives the percent-encoding hint = %v, want %v: %s", test.value, hint, test.misread, text)
+			}
+		}
 	}
 }

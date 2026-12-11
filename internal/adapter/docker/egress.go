@@ -156,10 +156,16 @@ func registryEgressFor(registry config.RegistryConfig, policy egress.Policy) reg
 
 // logRegistryEgress names a registry's route in the manner of the Upstream
 // pool's "using proxy" line. The proxy appears as scheme and host only, so
-// userinfo never reaches the log.
+// userinfo never reaches the log, and not at all when URL parsing misreads
+// its userinfo (egress.MisreadsUserinfo): that host can be the user name and
+// the start of the password.
 func logRegistryEgress(name, route, proxy string) {
 	fields := []zap.Field{zap.String("registry", name), zap.String("route", route)}
-	if proxy != "" {
+	switch {
+	case proxy == "":
+	case egress.MisreadsUserinfo(proxy):
+		fields = append(fields, zap.String("proxy", opaqueOrigin))
+	default:
 		fields = append(fields, zap.String("proxy", urlOrigin(proxy)))
 	}
 	zap.L().Info("docker registry egress", fields...)

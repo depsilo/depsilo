@@ -291,7 +291,8 @@ consequence.
   Upstream, so `no_proxy` and loopback sources stay direct. When neither
   their own key nor `upstream_proxy` is set, those two clients, and only
   they, read `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`; an environment value
-  that is not an `http` or `https` proxy URL is logged and ignored.
+  that is not an `http` or `https` proxy URL is ignored, and the warning names
+  the variable without showing its value.
 - `supply_chain.blocklist.sync_interval` is how often each activated
   ecosystem checks its change feed; it defaults to `1h` and must be at least
   `15m`. `supply_chain.blocklist.proxy` and `security.proxy` must be `http://`

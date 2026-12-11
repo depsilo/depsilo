@@ -13,6 +13,7 @@ import (
 	"go.uber.org/zap"
 
 	"depsilo/internal/api/contract"
+	"depsilo/internal/egress"
 	"depsilo/internal/upstream"
 )
 
@@ -197,7 +198,7 @@ func mapAdminUpstream(item upstream.RuntimeUpstream, canViewCredentials bool) co
 	urlValue, proxyValue := item.URL, item.Proxy
 	if !canViewCredentials {
 		urlValue = readableMaskedURL(urlValue)
-		proxyValue = readableMaskedURL(proxyValue)
+		proxyValue = readableMaskedProxy(proxyValue)
 	}
 
 	var checkedAt *time.Time
@@ -236,6 +237,17 @@ func mapAdminUpstream(item upstream.RuntimeUpstream, canViewCredentials bool) co
 }
 
 func readableMaskedURL(value string) string {
+	return maskCredentialURL(value)
+}
+
+// readableMaskedProxy masks a proxy URL as readableMaskedURL does, and
+// whole, as an unreadable URL is, when URL parsing misreads its userinfo
+// (egress.MisreadsUserinfo): that host can be the user name and the start of
+// the password.
+func readableMaskedProxy(value string) string {
+	if egress.MisreadsUserinfo(value) {
+		return "***"
+	}
 	return maskCredentialURL(value)
 }
 

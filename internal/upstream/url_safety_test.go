@@ -3,11 +3,17 @@ package upstream
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
+
+	"depsilo/internal/config"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -171,5 +177,30 @@ func TestBuildClientRejectsOriginQueryAndFragment(t *testing.T) {
 	}
 	if _, err := buildClient("", "https://example.test/base", PoolOptions{}); err != nil {
 		t.Fatalf("buildClient rejected base-path origin: %v", err)
+	}
+}
+
+// A proxy whose password holds an unencoded "/" after digits parses with the
+// user name and those digits as its host and port. The pool's log lines,
+// which show a proxy as scheme and host, show nothing of such a value.
+func TestPoolLogLinesNeverShowAMisreadProxyPassword(t *testing.T) {
+	core, logs := observer.New(zap.InfoLevel)
+	defer zap.ReplaceGlobals(zap.New(core))()
+	if _, err := NewPoolWithOptions([]config.UpstreamConfig{{
+		Name: "corp", URL: "https://pypi.example", Priority: 1, ProbeMode: "passive",
+		Proxy: "http://svc:2024/x9@proxy.corp:3128",
+	}}, PoolOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if logs.FilterMessage("using proxy").Len() == 0 || logs.FilterMessage("registered upstream").Len() == 0 {
+		t.Fatalf("the pool logged neither its proxy nor its upstream: %+v", logs.All())
+	}
+	for _, entry := range logs.All() {
+		text := fmt.Sprint(entry.Message, entry.ContextMap())
+		for _, secret := range []string{"svc", "2024", "x9", "proxy.corp"} {
+			if strings.Contains(text, secret) {
+				t.Errorf("log line shows %q: %s", secret, text)
+			}
+		}
 	}
 }

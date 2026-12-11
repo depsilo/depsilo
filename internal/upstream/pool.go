@@ -283,7 +283,7 @@ func NewPoolWithOptions(cfgs []config.UpstreamConfig, options PoolOptions) (*Poo
 			zap.String("name", u.Name),
 			zap.String("url", safeURLOrigin(u.URL)),
 			zap.Int("priority", u.Priority),
-			zap.String("proxy", safeURLOrigin(u.Proxy)),
+			zap.String("proxy", safeProxyOrigin(u.Proxy)),
 			zap.String("probe_mode", u.ProbeMode),
 			zap.Duration("probe_interval", u.ProbeInterval),
 		)
@@ -978,13 +978,13 @@ func buildClient(proxy, origin string, options PoolOptions) (*http.Client, error
 	if proxy != "" {
 		proxyURL, err := url.Parse(proxy)
 		if err != nil || !validHTTPURL(proxy) {
-			return nil, fmt.Errorf("parse proxy URL %s: invalid URL", safeURLOrigin(proxy))
+			return nil, fmt.Errorf("parse proxy URL %s: invalid URL", safeProxyOrigin(proxy))
 		}
 		transport.Proxy = http.ProxyURL(proxyURL)
 		// Probes, Admin checks, fetches and a cascade parent's relay calls
 		// all share this transport, so the hook covers each of them.
 		transport.OnProxyConnectResponse = refuseProxyConnect
-		zap.L().Info("using proxy", zap.String("proxy", safeURLOrigin(proxy)))
+		zap.L().Info("using proxy", zap.String("proxy", safeProxyOrigin(proxy)))
 	} else {
 		network := options.network
 		if network.resolver == nil {

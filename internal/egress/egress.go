@@ -438,8 +438,12 @@ const (
 // Otherwise env decides (http.ProxyFromEnvironment in production, which
 // honours NO_PROXY). Its answer is used only when it is an http or https
 // proxy URL; any other value goes direct with a warning, because an ambient
-// setting must never stop startup. The warning carries no proxy credentials.
-// own must already have passed ValidateProxyURL.
+// setting must never stop startup. The warning names the variable and never
+// shows its value, not even redacted: net/http reads a value that does not
+// parse again with "http://" in front of it, so a password holding an
+// unencoded "/", "#" or "?" becomes the path, fragment or query of a URL
+// without user information, which Redacted leaves whole. own must already
+// have passed ValidateProxyURL.
 func (p Policy) SyncProxyFor(origin, own string, env func(*url.URL) (*url.URL, error)) (string, ProxySource, error) {
 	if own = strings.TrimSpace(own); own != "" {
 		return own, ProxySourceOwn, nil
@@ -454,18 +458,44 @@ func (p Policy) SyncProxyFor(origin, own string, env func(*url.URL) (*url.URL, e
 	if env == nil || err != nil || target.Hostname() == "" {
 		return "", ProxySourceDirect, nil
 	}
+	variable := environmentProxyVariable(target)
 	proxyURL, err := env(target)
 	if err != nil {
-		return "", ProxySourceDirect, fmt.Errorf("the environment proxy for %s is ignored: %w", target.Hostname(), err)
+		return "", ProxySourceDirect, fmt.Errorf("the %s environment variable is ignored for %s: %w", variable, target.Hostname(), err)
 	}
 	if proxyURL == nil {
 		return "", ProxySourceDirect, nil
 	}
 	value := proxyURL.String()
 	if err := ValidateProxyURL(value); err != nil {
-		return "", ProxySourceDirect, fmt.Errorf("the environment proxy %s for %s is ignored: %w", proxyURL.Redacted(), target.Hostname(), err)
+		hint := ""
+		if MisreadsUserinfo(value) {
+			hint = "; percent-encode a reserved character, such as / # or ?, in its user name and password"
+		}
+		return "", ProxySourceDirect, fmt.Errorf("the %s environment variable is ignored for %s: %w%s", variable, target.Hostname(), err, hint)
 	}
 	return value, ProxySourceEnvironment, nil
+}
+
+// MisreadsUserinfo reports whether URL parsing misreads the user information
+// of the proxy URL raw: it holds an "@" outside any user information. An
+// unencoded "/", "#" or "?" in a password ends the authority early, so the
+// "host" is then the user name and, when the password starts with digits,
+// the start of the password as a port. Show nothing of such a value, not
+// even its scheme and host.
+func MisreadsUserinfo(raw string) bool {
+	parsed, err := url.Parse(raw)
+	return strings.Contains(raw, "@") && (err != nil || parsed.User == nil)
+}
+
+// environmentProxyVariable names the variable net/http reads for target:
+// HTTPS_PROXY for an https URL and HTTP_PROXY otherwise (or the lowercase
+// form of either).
+func environmentProxyVariable(target *url.URL) string {
+	if target.Scheme == "https" {
+		return "HTTPS_PROXY"
+	}
+	return "HTTP_PROXY"
 }
 
 // noProxyRule follows the common NO_PROXY conventions for upstream hosts: a
