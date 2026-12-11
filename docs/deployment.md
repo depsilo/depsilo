@@ -1181,11 +1181,22 @@ keeps its place under the state root, wherever Depsilo is started: with
 `DEPSILO_CONFIG=/srv/depsilo/config.toml`, the database is
 `/srv/depsilo/data/depsilo.db`. A relative path resolves against the state
 root as well, whether `config.toml` or a `DEPSILO_*` variable sets it:
-`dsn = "db/depsilo.db"` is `/srv/depsilo/db/depsilo.db`. The working
-directory of the process matters only when no state root is known, with
-`DEPSILO_CONFIG` unset and no home directory. Paths given to a command on the
-command line, such as `depsilo backup --out`, resolve against the working
-directory.
+`dsn = "db/depsilo.db"` is `/srv/depsilo/db/depsilo.db`. Paths given to a
+command on the command line, such as `depsilo backup --out`, resolve against
+the working directory.
+
+Depsilo takes `config.toml` from `--config` in the commands that accept it
+(`serve`, `start`, `setup token` and `reset-password`), and otherwise from
+`DEPSILO_CONFIG`. Without either, it uses the first `config.toml` it finds in
+the working directory, in `/app` and in `~/.depsilo`, in that order; when it
+finds none, the state root is `~/.depsilo`, or the working directory when
+the process has no home directory. A `config.toml` in the working directory
+therefore selects that instance and its `data/`, for `depsilo serve` and for
+every command that reads the configuration, such as `backup`, `restore`,
+`reset-password` and `setup token`. The search also takes `config.json`,
+`config.yaml`, a `config` without an extension and other such names, and
+Depsilo reads the file it takes as TOML. Set `DEPSILO_CONFIG`, or start
+Depsilo and its commands in a directory that holds none of these files.
 
 After setup, the browser reconnects through its current scheme, hostname, and
 port. For example, an HTTPS reverse proxy can keep serving port 443 while
@@ -2388,10 +2399,15 @@ Neither command takes `--config`. If the server is started with
 DEPSILO_CONFIG=/var/lib/depsilo/config.toml depsilo backup --out depsilo-backup.tar.gz
 ```
 
-Without the variable, both commands use the default paths under
-`~/.depsilo`. When no instance is there, `backup` stops with
-`load config: instance signing key is missing`, and `restore` writes the
-files there and leaves the server's instance as it was.
+Without the variable, both commands use the first `config.toml` in the
+working directory, in `/app` and in `~/.depsilo`, and the default paths
+under `~/.depsilo` when there is none; see [Default paths](#default-paths).
+A `config.toml` in the working directory, such as a copy of the server's,
+therefore takes the place of the server's: run the commands from another
+directory, or set the variable. When no instance is where they look,
+`backup` stops with `load config: instance signing key is missing`, and
+`restore` writes the files there and leaves the server's instance as it
+was.
 
 Without `--out`, the archive is `depsilo-backup.tar.gz` in the current
 directory. The directory of the archive must be writable, because the backup
