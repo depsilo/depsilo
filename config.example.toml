@@ -348,7 +348,9 @@ token_ttl  = "168h"         # 7 days
 # indexes stay owned by this file. A row takes name, url and priority, and
 # optionally proxy (an HTTP proxy for this Upstream only), via (the cascade
 # peer that carries its requests), probe_mode ("active" or "passive") and
-# probe_interval.
+# probe_interval. Depsilo appends request paths to url, so it is an http or
+# https URL with a host and no query (?) or fragment (#); a start refuses
+# any other.
 
 [pypi]
 builtin_upstreams = true    # TUNA and pypi.org

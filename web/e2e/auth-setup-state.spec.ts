@@ -646,6 +646,64 @@ test('setup submits customized upstreams, a fixed cache size and an outbound pro
   expect(body.ecosystems.huggingface).toEqual({ enabled: true, builtin_upstreams: true, upstreams: [] })
 })
 
+// The restarted server seeds every Upstream by config.ValidateUpstreamURL and
+// does not start on a URL that breaks it, by which time setup has saved the
+// administrator and config.toml. The page applies that rule before it sends
+// anything.
+test('setup refuses an Upstream URL with a query or a fragment before it sends the form', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  await setUiPreferences(page, 'light', 'en')
+  let submitted: { ecosystems: Record<string, unknown> } | undefined
+  let setupRequests = 0
+  await mockAdminApi(page, {
+    'GET /api/v1/setup/status': { needs_setup: true, token_required: false, listen_port: 23333, token_command: 'depsilo setup token', config_exists: false },
+    'POST /api/v1/setup/complete': async (request: Request) => {
+      setupRequests += 1
+      submitted = request.postDataJSON() as { ecosystems: Record<string, unknown> }
+      return { status: 'ok', message: 'saved', reconnect_url: 'http://127.0.0.1:23333/', restart_strategy: 'supervisor_required' }
+    },
+  })
+
+  await page.goto('/admin')
+  await page.getByLabel('Administrator password').fill('Tr0ub4dor&Correct')
+  await page.getByLabel('Confirm password').fill('Tr0ub4dor&Correct')
+  await page.locator('summary').filter({ hasText: 'Advanced settings' }).click()
+  await page.getByRole('button', { name: 'Customize the upstreams of PyPI (pip)' }).click()
+  const rows = page.locator('#setup-pypi-upstreams')
+  await rows.getByRole('button', { name: 'Add upstream' }).click()
+  await rows.getByLabel('Upstream name').last().fill('corp')
+  const url = rows.getByLabel('Upstream URL').last()
+  const submit = page.getByRole('button', { name: 'Complete setup' })
+
+  // A bare "?" or "#" counts: the request path would land in it.
+  for (const value of [
+    'https://pkgs.example.com/pypi/simple?team=web',
+    'https://pkgs.example.com/pypi/simple#frag',
+    'https://pkgs.example.com/pypi/simple?',
+    'https://pkgs.example.com/pypi/simple#',
+  ]) {
+    await url.fill(value)
+    await submit.click()
+    await expect(page.getByRole('alert')).toHaveText('Enter each PyPI (pip) upstream URL as an http or https URL with a host and no query (?) or fragment (#).')
+    await expect(url).toHaveAttribute('aria-invalid', 'true')
+    await expect(url).toBeFocused()
+  }
+  expect(setupRequests).toBe(0)
+  // The built-in rows above stay valid, and the message fits a phone.
+  await expect(rows.locator('input[aria-invalid="true"]')).toHaveCount(1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
+
+  await url.fill('https://pkgs.example.com/pypi/simple')
+  await expect(url).not.toHaveAttribute('aria-invalid', 'true')
+  await submit.click()
+  await expect(page.locator('[data-setup-state]')).toHaveAttribute('data-setup-state', 'restart-required')
+  expect(setupRequests).toBe(1)
+  expect(submitted?.ecosystems.pypi).toEqual({
+    enabled: true, builtin_upstreams: true,
+    upstreams: [{ name: 'corp', url: 'https://pkgs.example.com/pypi/simple', priority: 10 }],
+  })
+})
+
 test('setup that needs a manual restart reports success and waits for the operator', async ({ page }) => {
   let healthRequests = 0
   await page.clock.install()

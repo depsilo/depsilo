@@ -10,6 +10,7 @@ import {
   upstreamBadges,
   upstreamRole,
   validRepos,
+  validUpstreamURL,
 } from '../src/lib/upstreamGroups'
 
 describe('upstream priority groups', () => {
@@ -82,5 +83,37 @@ describe('upstream priority groups', () => {
     expect(validRepos(['debian', 'ubuntu-ports'])).toBe(true)
     expect(validRepos(['Debian'])).toBe(false)
     expect(validRepos(['debian/'])).toBe(false)
+  })
+
+  // Cases from TestValidateUpstreamURL in internal/config: the server
+  // refuses each of the second list at setup, at every start and in Admin.
+  it('checks an Upstream URL as the server does', () => {
+    for (const accepted of [
+      'https://pypi.org',
+      'https://pypi.org/simple/',
+      'http://127.0.0.1:8081/repository/pypi/simple',
+      'https://[::1]:8443/simple',
+      'HTTPS://Mirrors.Example.edu/pypi/web/simple',
+      'https://user:private%2Ftoken@registry.example/npm/',
+      'https://registry.example/a%20b',
+    ]) {
+      expect(validUpstreamURL(accepted), accepted).toBe(true)
+    }
+    for (const refused of [
+      '',
+      'pypi.org/simple',
+      '/simple',
+      'ftp://mirror.example/pypi',
+      'file:///srv/pypi',
+      'https:mirror.example',
+      'https:///simple',
+      'https://:8443/simple',
+      'https://mirror.example/simple?team=web',
+      'https://mirror.example/simple?',
+      'https://mirror.example/simple#frag',
+      'https://mirror.example/simple#',
+    ]) {
+      expect(validUpstreamURL(refused), refused).toBe(false)
+    }
   })
 })

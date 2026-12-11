@@ -134,10 +134,13 @@ func validateAndNormalizeSetupRequest(req *config.SetupRequest) *setupValidation
 			if upstream.Priority <= 0 {
 				return setupIssue("INVALID_UPSTREAM", fmt.Sprintf("Upstream %d for %q must have a positive priority", index+1, ecosystemName))
 			}
-			if !validSetupHTTPURL(upstream.URL) {
-				return setupIssue("INVALID_UPSTREAM", fmt.Sprintf("Upstream %d for %q must use an HTTP or HTTPS URL with a host", index+1, ecosystemName))
+			// The start after setup imports this Upstream by the same rule
+			// and stops on a URL that breaks it, when the administrator and
+			// config.toml are already committed.
+			if err := config.ValidateUpstreamURL(upstream.URL); err != nil {
+				return setupIssue("INVALID_UPSTREAM", fmt.Sprintf("Upstream %d for %q: %v", index+1, ecosystemName, err))
 			}
-			if upstream.Proxy != "" && !validSetupHTTPURL(upstream.Proxy) {
+			if upstream.Proxy != "" && !validSetupProxyURL(upstream.Proxy) {
 				return setupIssue("INVALID_UPSTREAM", fmt.Sprintf("Proxy for upstream %d in %q must use an HTTP or HTTPS URL with a host", index+1, ecosystemName))
 			}
 		}
@@ -154,7 +157,9 @@ func setupIssue(code, message string) *setupValidationIssue {
 	return &setupValidationIssue{code: code, message: message}
 }
 
-func validSetupHTTPURL(value string) bool {
+// validSetupProxyURL is the rule for an Upstream's own proxy, the same as
+// seeding applies to it.
+func validSetupProxyURL(value string) bool {
 	parsed, err := url.ParseRequestURI(value)
 	return err == nil && parsed.Host != "" && (parsed.Scheme == "http" || parsed.Scheme == "https")
 }

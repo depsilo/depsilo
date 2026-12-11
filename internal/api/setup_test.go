@@ -1385,6 +1385,54 @@ func TestSetupCompleteRejectsInvalidConfigurationInputs(t *testing.T) {
 	}
 }
 
+// The start after setup seeds config.toml's Upstreams by
+// config.ValidateUpstreamURL and refuses to run when one fails it. Setup
+// refuses such a URL by the same rule before it commits anything, or the
+// administrator and config.toml would be left behind a server that does not
+// start again.
+func TestSetupRefusesAnUpstreamURLTheRestartedServerRefuses(t *testing.T) {
+	for name, rawURL := range map[string]string{
+		"query":                 "https://pkgs.example.com/pypi/simple?team=web",
+		"fragment":              "https://pkgs.example.com/pypi/simple#private-frag",
+		"empty query marker":    "https://pkgs.example.com/pypi/simple?",
+		"empty fragment marker": "https://pkgs.example.com/pypi/simple#",
+	} {
+		t.Run(name, func(t *testing.T) {
+			handler, cfg, root, restarts := newSetupTestHandler(t)
+			request := decodeValidSetupRequest(t, root)
+			request.Ecosystems["pypi"] = config.EcosystemSetup{Enabled: true, BuiltinUpstreams: true, Upstreams: []config.UpstreamSetup{{
+				Name: "corp", URL: rawURL, Priority: 10,
+			}}}
+			body, err := json.Marshal(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			recorder := setupRequest(handler, "203.0.113.10:4321", cfg.BootstrapToken, body)
+			if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), "INVALID_UPSTREAM") {
+				t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+			}
+			for _, private := range []string{"team=web", "private-frag", "pkgs.example.com"} {
+				if strings.Contains(recorder.Body.String(), private) {
+					t.Fatalf("validation response repeats the URL: %s", recorder.Body.String())
+				}
+			}
+			var administrators int64
+			if err := handler.db.Model(&db.User{}).Count(&administrators).Error; err != nil {
+				t.Fatal(err)
+			}
+			if administrators != 0 {
+				t.Fatalf("administrator rows = %d, want 0", administrators)
+			}
+			if fileExists(t, cfg.ConfigPath) {
+				t.Fatal("config.toml was written for a URL the restarted server refuses")
+			}
+			if *restarts != 0 || !cfg.IsDefault {
+				t.Fatalf("restarts = %d, IsDefault = %v; setup must stay pending", *restarts, cfg.IsDefault)
+			}
+		})
+	}
+}
+
 func TestValidateAndNormalizeSetupRequest(t *testing.T) {
 	root := t.TempDir()
 	req := decodeValidSetupRequest(t, root)

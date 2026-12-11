@@ -962,9 +962,15 @@ func (u *Upstream) IsHealthy() bool {
 // buildClient builds the client of an upstream or cascade parent at origin:
 // through proxy when one is set, and otherwise through a guarded dialer that
 // applies options.Egress on options.network.
+//
+// The origin check only guards the transport. The rule for an origin belongs
+// to its owner, which applies it first: config.ValidateUpstreamURL for an
+// Upstream, and the config section of a cascade parent or a data source.
 func buildClient(proxy, origin string, options PoolOptions) (*http.Client, error) {
 	originURL, err := url.Parse(origin)
-	if err != nil || !validOriginURL(origin) {
+	if err != nil || !originURL.IsAbs() || originURL.Opaque != "" || originURL.Host == "" ||
+		(originURL.Scheme != "http" && originURL.Scheme != "https") ||
+		originURL.RawQuery != "" || originURL.Fragment != "" {
 		return nil, fmt.Errorf("parse origin URL %s: invalid URL", safeURLOrigin(origin))
 	}
 	transport := &http.Transport{

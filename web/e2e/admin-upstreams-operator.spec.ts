@@ -720,6 +720,15 @@ test('invalid upstream and proxy schemes expose associated errors without an API
     proxyUrl,
     'Enter a valid HTTP/HTTPS proxy URL',
   )
+  // A bare "?" or "#" is refused too, as setup and every start refuse it.
+  for (const bare of ['https://registry.example/simple?', 'https://registry.example/simple#']) {
+    await upstreamUrl.fill(bare)
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+    await expectAssociatedError(
+      upstreamUrl,
+      'Enter an HTTP/HTTPS URL without a query or fragment',
+    )
+  }
   expect(createRequests).toBe(0)
   await expect(dialog).toBeVisible()
 })

@@ -16,6 +16,22 @@ const MaxUpstreamRepos = 32
 
 var upstreamRepoName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
+// ValidateUpstreamURL checks the URL of an ordinary Upstream: an absolute
+// http or https URL with a host. Depsilo appends each request path to it as
+// text, so it has no query and no fragment, not even a bare "?" or "#".
+// Setup, the import of config.toml's Upstreams at every start and Admin
+// edits all apply this rule, so none of them accepts a URL that the next
+// start refuses. The error never repeats the URL, which may hold
+// credentials.
+func ValidateUpstreamURL(rawURL string) error {
+	parsed, err := url.Parse(rawURL)
+	if err != nil || !parsed.IsAbs() || parsed.Opaque != "" || parsed.Hostname() == "" ||
+		(parsed.Scheme != "http" && parsed.Scheme != "https") || strings.ContainsAny(rawURL, "?#") {
+		return errors.New("url must be an http or https URL with a host and no query (?) or fragment (#)")
+	}
+	return nil
+}
+
 // NormalizeUpstreamRepos validates the repositories an Upstream of
 // ecosystemName serves and returns them trimmed. Only ecosystems whose
 // catalog entry has RepoScopedUpstreams (APT) accept any; an empty list

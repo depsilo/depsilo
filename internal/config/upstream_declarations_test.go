@@ -176,3 +176,54 @@ func TestResolveForwardCredentialsDerivesTheOfficialHubOnly(t *testing.T) {
 		t.Fatal("ForwardsCredentialsToThirdParty misjudged a host")
 	}
 }
+
+// One rule for setup, seeding and Admin edits. Depsilo appends request paths
+// to an Upstream URL as text, so a bare "?" or "#" is refused like a query or
+// a fragment with content.
+func TestValidateUpstreamURL(t *testing.T) {
+	for _, accepted := range []string{
+		"https://pypi.org",
+		"https://pypi.org/simple/",
+		"http://127.0.0.1:8081/repository/pypi/simple",
+		"https://[::1]:8443/simple",
+		"HTTPS://Mirrors.Example.edu/pypi/web/simple",
+		"https://user:private%2Ftoken@registry.example/npm/",
+		"https://registry.example/a%20b",
+	} {
+		if err := ValidateUpstreamURL(accepted); err != nil {
+			t.Errorf("ValidateUpstreamURL(%q) = %v, want nil", accepted, err)
+		}
+	}
+	for _, refused := range []string{
+		"",
+		"pypi.org/simple",
+		"/simple",
+		"ftp://mirror.example/pypi",
+		"file:///srv/pypi",
+		"https:mirror.example",
+		"https:///simple",
+		"https://:8443/simple",
+		"https://mirror.example/simple?team=web",
+		"https://mirror.example/simple?",
+		"https://mirror.example/simple#frag",
+		"https://mirror.example/simple#",
+		"https://mirror.example/simple\n",
+	} {
+		err := ValidateUpstreamURL(refused)
+		if err == nil {
+			t.Errorf("ValidateUpstreamURL(%q) = nil, want a refusal", refused)
+			continue
+		}
+		if refused != "" && strings.Contains(err.Error(), refused) {
+			t.Errorf("ValidateUpstreamURL(%q) repeats the URL: %v", refused, err)
+		}
+	}
+	// Built-in rows are written without the check, so each must pass it.
+	for _, definition := range ecosystem.All() {
+		for _, builtIn := range ecosystem.DefaultUpstreams(definition.Name) {
+			if err := ValidateUpstreamURL(builtIn.URL); err != nil {
+				t.Errorf("built-in %s/%s: %v", definition.Name, builtIn.Name, err)
+			}
+		}
+	}
+}

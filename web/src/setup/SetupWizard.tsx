@@ -14,7 +14,7 @@ import Logo from '../components/Logo'
 import ThemeToggle from '../components/ThemeToggle'
 import { adminApi, authApi, setupApi, type SetupRequired } from '../lib/api'
 import type { SetupRequest } from '../lib/adminApi.types'
-import { defaultForwardCredentials, forwardsCredentialsToThirdParty, parseRepos, validRepos } from '../lib/upstreamGroups'
+import { defaultForwardCredentials, forwardsCredentialsToThirdParty, parseRepos, validRepos, validUpstreamURL } from '../lib/upstreamGroups'
 import { adminLoginURL } from '../lib/adminLoginDestination'
 import { ldapBrowserCredentialsAllowed } from '../lib/ldapBrowserOrigin'
 import { passwordIssue, passwordLimits } from '../lib/passwordPolicy'
@@ -106,6 +106,7 @@ function validCacheSize(value: string) {
   return Number.isInteger(size) && size >= 1 && size <= 100000
 }
 
+// The outbound proxy's rule. An Upstream URL has its own, validUpstreamURL.
 function validHTTPURL(value: string) {
   try {
     const parsed = new URL(value)
@@ -285,9 +286,17 @@ export default function SetupWizard({ status }: SetupWizardProps) {
         }
       }
       for (const source of sources) {
-        if (!source.name.trim() || !validHTTPURL(source.url.trim()) || source.priority < 1 || !validRepos(source.repos ?? [])) {
+        if (!source.name.trim() || source.priority < 1 || !validRepos(source.repos ?? [])) {
           return {
             message: t('setup.upstream_invalid', { name: ecosystem.label }),
+            ecosystemKey: ecosystem.key,
+          }
+        }
+        // The server refuses such a URL (INVALID_UPSTREAM), as the start
+        // after setup would; name the rule before sending anything.
+        if (!validUpstreamURL(source.url.trim())) {
+          return {
+            message: t('setup.upstream_url_invalid', { name: ecosystem.label }),
             ecosystemKey: ecosystem.key,
           }
         }
@@ -693,6 +702,7 @@ export default function SetupWizard({ status }: SetupWizardProps) {
                         )}
                         {ecosystemUpstreams.map((upstream, index) => {
                           const trusted = upstream.forward_credentials ?? defaultForwardCredentials(upstream.url)
+                          const urlInvalid = attemptedSubmit && !validUpstreamURL(upstream.url.trim())
                           return (
                           <div key={`${ecosystem.key}-${index}`} className="space-y-3">
                           <div
@@ -706,9 +716,9 @@ export default function SetupWizard({ status }: SetupWizardProps) {
                                 onChange={(event) => updateUpstream(ecosystem.key, index, { name: event.target.value })}
                               />
                             </Field>
-                            <Field disabled={submitting}>
+                            <Field invalid={urlInvalid} disabled={submitting}>
                               <FieldLabel>{t('setup.upstream_url')}</FieldLabel>
-                              <Input className="font-mono"
+                              <Input aria-invalid={urlInvalid || undefined} className="font-mono"
                                 value={upstream.url}
                                 disabled={submitting}
                                 onChange={(event) => updateUpstream(ecosystem.key, index, { url: event.target.value })}

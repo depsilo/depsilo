@@ -79,8 +79,8 @@ func validateMutation(input MutationInput) (MutationInput, error) {
 	if input.Name == "" || len(input.Name) > 128 || input.Priority <= 0 {
 		return input, fmt.Errorf("%w: name and positive priority are required", ErrInvalidUpstream)
 	}
-	if !validOriginURL(input.URL) {
-		return input, fmt.Errorf("%w: invalid url", ErrInvalidUpstream)
+	if err := config.ValidateUpstreamURL(input.URL); err != nil {
+		return input, fmt.Errorf("%w: %v", ErrInvalidUpstream, err)
 	}
 	if input.Proxy != "" && !validHTTPURL(input.Proxy) {
 		return input, fmt.Errorf("%w: invalid proxy", ErrInvalidUpstream)

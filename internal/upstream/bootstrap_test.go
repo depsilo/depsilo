@@ -154,6 +154,13 @@ func TestReconcileBootstrap_ValidatesAllSourcesBeforeWriting(t *testing.T) {
 		{name: "zero priority", sources: []SeedSource{source("pypi", config.UpstreamConfig{Name: "one", URL: "https://one.example"})}},
 		{name: "invalid url", sources: []SeedSource{source("pypi", config.UpstreamConfig{Name: "one", URL: "file:///tmp/one", Priority: 1})}},
 		{name: "missing url host", sources: []SeedSource{source("pypi", config.UpstreamConfig{Name: "one", URL: "https:///one", Priority: 1})}},
+		{name: "url with only a port", sources: []SeedSource{source("pypi", config.UpstreamConfig{Name: "one", URL: "https://:8443/simple", Priority: 1})}},
+		// Request paths are appended to the URL as text: even a bare "?" or
+		// "#" would send every request to the wrong place.
+		{name: "url with a query", sources: []SeedSource{source("pypi", config.UpstreamConfig{Name: "one", URL: "https://one.example/simple?team=web", Priority: 1})}},
+		{name: "url with a fragment", sources: []SeedSource{source("pypi", config.UpstreamConfig{Name: "one", URL: "https://one.example/simple#frag", Priority: 1})}},
+		{name: "url with a bare query marker", sources: []SeedSource{source("pypi", config.UpstreamConfig{Name: "one", URL: "https://one.example/simple?", Priority: 1})}},
+		{name: "url with a bare fragment marker", sources: []SeedSource{source("pypi", config.UpstreamConfig{Name: "one", URL: "https://one.example/simple#", Priority: 1})}},
 		{name: "invalid proxy", sources: []SeedSource{source("pypi", config.UpstreamConfig{Name: "one", URL: "https://one.example", Proxy: "socks5://proxy.example", Priority: 1})}},
 		{name: "invalid probe mode", sources: []SeedSource{source("pypi", config.UpstreamConfig{Name: "one", URL: "https://one.example", Priority: 1, ProbeMode: "sometimes"})}},
 		{name: "invalid probe interval", sources: []SeedSource{source("pypi", config.UpstreamConfig{Name: "one", URL: "https://one.example", Priority: 1, ProbeInterval: "later"})}},
@@ -198,6 +205,22 @@ func TestReconcileBootstrap_ValidatesAllSourcesBeforeWriting(t *testing.T) {
 				t.Fatalf("invalid input changed state: marker=%q active=%q", marker.Value, active.Value)
 			}
 		})
+	}
+}
+
+// A start that refuses a config.toml Upstream names it, without its URL,
+// which may hold credentials.
+func TestReconcileBootstrap_NamesTheUpstreamItRefuses(t *testing.T) {
+	_, err := ReconcileBootstrap(bootstrapDB(t), []SeedSource{source("pypi", config.UpstreamConfig{
+		Name: " corp ", URL: "https://user:private-token@pkgs.example.com/pypi/simple?team=web", Priority: 10,
+	})}, nil)
+	if err == nil || !strings.Contains(err.Error(), `invalid seed pypi upstream "corp": url must be`) {
+		t.Fatalf("err = %v", err)
+	}
+	for _, private := range []string{"private-token", "pkgs.example.com", "team=web"} {
+		if strings.Contains(err.Error(), private) {
+			t.Fatalf("error repeats the URL: %v", err)
+		}
 	}
 }
 

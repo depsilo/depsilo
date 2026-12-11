@@ -2928,6 +2928,7 @@ const en = {
       remove_upstream: 'Remove upstream {{name}}',
       upstream_required: '{{name}} needs at least one upstream.',
       upstream_invalid: 'Check the upstream name, URL, and priority for {{name}}.',
+      upstream_url_invalid: 'Enter each {{name}} upstream URL as an http or https URL with a host and no query (?) or fragment (#).',
       repository_required: 'Add the repository {{name}} serves, or turn {{name}} off.',
       customize: 'Customize',
       customize_named: 'Customize the upstreams of {{name}}',

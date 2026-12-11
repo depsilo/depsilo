@@ -272,7 +272,7 @@ func indexSeedSources(sources []SeedSource) (map[string]SeedSource, error) {
 		for _, item := range src.Upstreams {
 			item, err := normalizeSeedUpstream(src.Ecosystem, item)
 			if err != nil {
-				return nil, fmt.Errorf("invalid seed %s: %w", src.Ecosystem, err)
+				return nil, fmt.Errorf("invalid seed %s upstream %q: %w", src.Ecosystem, item.Name, err)
 			}
 			if names[item.Name] {
 				return nil, fmt.Errorf("invalid seed %s: duplicate upstream name %q", src.Ecosystem, item.Name)
@@ -297,8 +297,8 @@ func normalizeSeedUpstream(ecosystemName string, item config.UpstreamConfig) (co
 	if item.Priority <= 0 {
 		return item, errors.New("priority must be positive")
 	}
-	if !validOriginURL(item.URL) {
-		return item, errors.New("url must be an http or https URL with a host and no query or fragment")
+	if err := config.ValidateUpstreamURL(item.URL); err != nil {
+		return item, err
 	}
 	if item.Proxy != "" && !validHTTPURL(item.Proxy) {
 		return item, errors.New("proxy must be an http or https URL with a host")
@@ -331,13 +331,6 @@ func normalizeSeedUpstream(ecosystemName string, item config.UpstreamConfig) (co
 func validHTTPURL(value string) bool {
 	parsed, err := url.ParseRequestURI(value)
 	return err == nil && parsed.Host != "" && (parsed.Scheme == "http" || parsed.Scheme == "https")
-}
-
-func validOriginURL(value string) bool {
-	parsed, err := url.Parse(value)
-	return err == nil && parsed.IsAbs() && parsed.Opaque == "" && parsed.Host != "" &&
-		(parsed.Scheme == "http" || parsed.Scheme == "https") &&
-		parsed.RawQuery == "" && parsed.Fragment == ""
 }
 
 func canonicalActive(stored []string) ([]string, error) {

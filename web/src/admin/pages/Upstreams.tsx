@@ -26,7 +26,7 @@ import StaleDataNotice from '@/admin/components/StaleDataNotice'
 import { usePrincipal } from '@/hooks/usePrincipal'
 import { getApiError } from '@/lib/apiError'
 import { upstreamStatus } from '@/lib/upstreamStatus'
-import { forwardsCredentialsToThirdParty, defaultForwardCredentials, missingBuiltins, needsAttention, parseRepos, upstreamBadges, validRepos } from '@/lib/upstreamGroups'
+import { forwardsCredentialsToThirdParty, defaultForwardCredentials, missingBuiltins, needsAttention, parseRepos, upstreamBadges, validRepos, validUpstreamURL } from '@/lib/upstreamGroups'
 import { setupUpstreamDefaults } from '@/lib/generated/setupUpstreamDefaults'
 import { ecosystemLabel, standardUpstreamEcosystems } from '@/admin/operatorEcosystems'
 import {
@@ -73,12 +73,11 @@ const builtInNames = new Map<string, string[]>(
 
 type SaveConfirmation = 'detach' | 'trust'
 
-function isHTTPURL(value: string, originOnly = false): boolean {
+// The rule for an Upstream's proxy. Its URL has its own, validUpstreamURL.
+function isHTTPURL(value: string): boolean {
   try {
     const parsed = new URL(value)
-    return Boolean(parsed.host)
-      && (parsed.protocol === 'http:' || parsed.protocol === 'https:')
-      && (!originOnly || (!parsed.search && !parsed.hash))
+    return Boolean(parsed.host) && (parsed.protocol === 'http:' || parsed.protocol === 'https:')
   } catch {
     return false
   }
@@ -406,7 +405,7 @@ export default function Upstreams() {
     else if (utf8ByteLength(normalized.name) > 128) {
       nextErrors.name = t('upstreams.nameTooLong')
     }
-    if (!isHTTPURL(normalized.url, true)) nextErrors.url = t('upstreams.invalidUrl')
+    if (!validUpstreamURL(normalized.url)) nextErrors.url = t('upstreams.invalidUrl')
     if (normalized.proxy && !isHTTPURL(normalized.proxy)) nextErrors.proxy = t('upstreams.invalidProxy')
     if (normalized.repos && !validRepos(normalized.repos)) nextErrors.repos = t('upstreams.invalidRepos')
     setFieldErrors(nextErrors)

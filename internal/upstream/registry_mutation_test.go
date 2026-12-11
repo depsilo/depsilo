@@ -166,6 +166,37 @@ func TestRegistryMutationValidation(t *testing.T) {
 	}
 }
 
+// An Admin edit applies the URL rule that seeding applies at every start
+// (config.ValidateUpstreamURL), so it cannot store a URL that setup or a
+// config.toml import would refuse, a bare "?" or "#" included.
+func TestRegistryUpdateRefusesAURLThatSeedingRefuses(t *testing.T) {
+	database, registry := registryFixture(t, "pypi", 1)
+	before := registry.Pools()["pypi"].Snapshot()
+	id := before[0].ID
+	for _, rawURL := range []string{
+		"https://source-1.example/simple?team=web",
+		"https://source-1.example/simple#frag",
+		"https://source-1.example/simple?",
+		"https://source-1.example/simple#",
+		"https://:8443/simple",
+	} {
+		_, err := registry.Update(context.Background(), id, MutationInput{AdapterType: "pypi", Name: "source-1", URL: rawURL, Priority: 1, ProbeMode: "passive", ProbeInterval: "30m"})
+		if !errors.Is(err, ErrInvalidUpstream) {
+			t.Fatalf("update to %q: err=%v, want ErrInvalidUpstream", rawURL, err)
+		}
+	}
+	var record db.UpstreamRecord
+	if err := database.First(&record, id).Error; err != nil {
+		t.Fatal(err)
+	}
+	if record.URL != "https://source-1.example" {
+		t.Fatalf("stored url=%q", record.URL)
+	}
+	if got := registry.Pools()["pypi"].Snapshot(); len(got) != 1 || got[0] != before[0] {
+		t.Fatalf("snapshot changed: %#v", got)
+	}
+}
+
 func TestRegistryConflictRollsBackWithoutPublishing(t *testing.T) {
 	database, registry := registryFixture(t, "pypi", 1)
 	before := registry.Pools()["pypi"].Snapshot()

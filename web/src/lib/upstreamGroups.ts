@@ -132,3 +132,20 @@ const repoName = /^[a-z0-9][a-z0-9._-]{0,63}$/
 export function validRepos(repos: readonly string[]): boolean {
   return repos.length <= 32 && repos.every(repo => repoName.test(repo))
 }
+
+/**
+ * Mirrors the server's rule for an Upstream URL (config.ValidateUpstreamURL),
+ * which setup, the start after it and Admin edits all apply: an http or https
+ * URL with a host and no query or fragment, not even a bare "?" or "#",
+ * because Depsilo appends request paths to it.
+ */
+export function validUpstreamURL(value: string): boolean {
+  // The browser's parser forgives a missing "//" and drops an empty query
+  // or fragment, which the server refuses.
+  if (!/^https?:\/\/[^/]/i.test(value) || /[?#]/.test(value)) return false
+  try {
+    return Boolean(new URL(value).hostname)
+  } catch {
+    return false
+  }
+}

@@ -2935,6 +2935,7 @@ const zh = {
       remove_upstream: '删除上游源 {{name}}',
       upstream_required: '{{name}} 至少需要一个上游源。',
       upstream_invalid: '请检查 {{name}} 的上游名称、URL 和优先级。',
+      upstream_url_invalid: '{{name}} 的上游 URL 须为带主机名的 http 或 https 地址，且不得包含查询参数（?）或片段（#）。',
       repository_required: '请添加 {{name}} 需要提供的仓库，或关闭 {{name}}。',
       customize: '自定义',
       customize_named: '自定义 {{name}} 的上游',
