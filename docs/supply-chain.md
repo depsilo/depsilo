@@ -112,7 +112,11 @@ layout: `{Ecosystem}/modified_id.csv`, `{Ecosystem}/{ID}.json` and
 `PyPI`, `crates.io`, `RubyGems`, `Packagist`, `NuGet`, `Go`, `Maven`). A
 mirror without the change feed runs `archive_only`: each check sends a
 conditional `HEAD` for the archive and streams its `MAL-` block again when it
-changed, and advisories that disappear are never deleted. A mirror without
+changed, and advisories that disappear are never deleted. An `archive_only`
+ecosystem is checked every 24 hours, or every `sync_interval` when that is
+longer, and at once on **Sync now** or a restart. An ecosystem switches to
+`archive_only` the first time its `modified_id.csv` answers `404`, and stays
+there until the source changes. A mirror without
 the archive runs `records_only`: the import reads the feed and fetches every
 record. Credentials in `mirror_url` are never logged, stored or shown;
 plain `http` logs a warning at startup.

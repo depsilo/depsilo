@@ -102,7 +102,9 @@ filename is known-malicious, if snapshot-only mode excludes every reading, or
 if a minimum release age covers the ecosystem.
 
 **Residual:** the dataset is third-party; with the default `1h` interval and
-edge caching, data lags OSV by up to about two hours. An ecosystem's first
+edge caching, data lags OSV by up to about two hours. A mirror without the
+change feed is checked once a day, so its data lags by up to a day plus the
+mirror's own delay. An ecosystem's first
 requests after activation are served unchecked until its import completes
 (seconds for most ecosystems, minutes for npm), and an ecosystem whose source
 is unreachable, as storage.googleapis.com is from mainland China without a
