@@ -122,6 +122,13 @@ const (
 	// archiveOnlyCheckEvery is how often a source without a change feed is
 	// checked.
 	archiveOnlyCheckEvery = 24 * time.Hour
+	// A source publishes no change feed once its feed answered 404 at the
+	// last two checks, at least feedMissingChecks checks in a row failed,
+	// and none read the feed for feedMissingFor. A shorter outage, as from a
+	// mirror being updated or a CDN or proxy answering 404 for a while, only
+	// fails its checks.
+	feedMissingChecks = 3
+	feedMissingFor    = 24 * time.Hour
 	// unresolvedRuns is how many runs an unresolved record holds the
 	// cursor.
 	unresolvedRuns = 3

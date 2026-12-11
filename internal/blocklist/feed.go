@@ -70,7 +70,8 @@ type feedReader struct {
 // when the pending records would cost more than the archive's MAL- block. A
 // full read takes the whole feed in feedChunkMax ranges, restarting when the
 // feed changes, and must end exactly at the size the server reported.
-func (r *run) readFeed(ctx context.Context, mode feedMode) (feedResult, error) {
+func (r *run) readFeed(ctx context.Context, mode feedMode) (_ feedResult, err error) {
+	defer func() { r.feedRead = r.feedRead || err == nil }()
 	st := &r.st
 	f := &feedReader{r: r, mode: mode, candidates: make(map[string]time.Time)}
 	f.result.pending = make(map[string]time.Time)

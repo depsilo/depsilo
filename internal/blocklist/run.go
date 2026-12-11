@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"go.uber.org/zap"
+
 	"depsilo/internal/db"
 )
 
@@ -118,6 +120,9 @@ type run struct {
 	// restreamed reports that this run streamed the archive's block again,
 	// so it does not switch to it a second time.
 	restreamed bool
+	// feedRead reports that the change feed answered in this run, so a 404
+	// later in the run shows no missing feed.
+	feedRead bool
 	// startBytes is BytesTotal when the run started.
 	startBytes int64
 	// cdOffset is where the archive's central directory starts, which ends
@@ -189,14 +194,16 @@ func fullCheckDue(st db.BlocklistFeed, now time.Time) bool {
 }
 
 // prepare applies what changed since the state was written: a different
-// source restarts validators and the import and forces a full check; a
-// different parser re-derives every advisory from the archive.
+// source restarts validators, the import and the failure count, so nothing
+// the old source answered decides this one's layout, and forces a full
+// check; a different parser re-derives every advisory from the archive.
 func (r *run) prepare(sourceKey string) {
 	st := &r.st
 	if st.SourceKey != sourceKey {
 		if st.SourceKey != "" {
 			st.FeedETag, st.FeedLastModified, st.FeedNewestSeen = "", nil, nil
 			st.Layout = ""
+			st.Failures, st.LastError, st.ErrorKind, st.HTTPStatus = 0, "", "", 0
 			if st.BulkState != "" {
 				r.restartImport(st.BulkForce)
 			}
@@ -233,7 +240,11 @@ func (r *run) work(ctx context.Context) (string, error) {
 	if needsImport(r.st) {
 		return r.importStep(ctx)
 	}
-	if r.forceFull || fullCheckDue(r.st, r.now()) {
+	full := r.forceFull || fullCheckDue(r.st, r.now())
+	switch {
+	case r.st.Layout == layoutArchiveOnly:
+		return r.archiveOnlyCheck(ctx, full)
+	case full:
 		return r.fullCheck(ctx)
 	}
 	return r.headCheck(ctx)
@@ -314,21 +325,14 @@ func (r *run) headCheck(ctx context.Context) (string, error) {
 	}
 	r.progress.set(phaseFeed, 0, 0)
 	result, err := r.readFeed(ctx, feedHead)
-	now := r.now()
 	var layout *layoutError
 	if errors.As(err, &layout) {
-		st.Layout = layoutArchiveOnly
-		st.FeedETag, st.FeedLastModified = "", nil
-		if r.archiveValidator != "" {
-			// The archive this run just imported is current.
-			st.FeedETag, st.CheckedAt = r.archiveValidator, &now
-			return outcomeNotModified, nil
-		}
-		return r.archiveCheck(ctx)
+		return r.feedMissing(ctx, err)
 	}
 	if err != nil {
 		return "", err
 	}
+	now := r.now()
 	if result.notModified {
 		st.CheckedAt = &now
 		return outcomeNotModified, nil
@@ -351,6 +355,39 @@ func (r *run) headCheck(ctx context.Context) (string, error) {
 		return outcomeUpdated, nil
 	}
 	return outcomeNotModified, nil
+}
+
+// feedMissing handles a change feed that answered 404. Until the source has
+// shown that it publishes no feed, the 404 fails the check, which the
+// failure backoff retries while the ecosystem keeps its data and its layout;
+// then the ecosystem is checked through its archive.
+func (r *run) feedMissing(ctx context.Context, err error) (string, error) {
+	st := &r.st
+	now := r.now()
+	if r.feedRead || !feedGone(*st, now) {
+		return "", err
+	}
+	st.Layout = layoutArchiveOnly
+	st.FeedETag, st.FeedLastModified = "", nil
+	if r.archiveValidator != "" {
+		// The archive this run just imported is current.
+		st.FeedETag, st.CheckedAt = r.archiveValidator, &now
+		return outcomeNotModified, nil
+	}
+	return r.archiveCheck(ctx)
+}
+
+// feedGone reports whether a source whose change feed just answered 404
+// publishes none: the previous check met a missing file too, at least
+// feedMissingChecks checks in a row failed, and no check read the feed for
+// feedMissingFor. The failure fields still hold the previous run's outcome.
+func feedGone(st db.BlocklistFeed, now time.Time) bool {
+	read := st.CheckedAt
+	if read == nil {
+		read = st.ImportedAt
+	}
+	return st.ErrorKind == kindMissingLayout && st.Failures+1 >= feedMissingChecks &&
+		read != nil && !now.Before(read.Add(feedMissingFor))
 }
 
 // noteFeedVersion remembers the newest feed version seen from the source.
@@ -484,33 +521,54 @@ func (r *run) archiveCheck(ctx context.Context) (string, error) {
 	return r.importStep(ctx)
 }
 
-// fullCheck reads the whole change feed: it applies every advisory newer
-// than the ledger and deletes advisories the feed no longer lists once their
-// record answers 404, at most max(deletionCapMin, deletionCapFraction of the
-// advisories with rows) per run unless an operator asked for the check. A
+// archiveOnlyCheck checks an ecosystem whose source answered 404 for its
+// change feed. It reads the feed first, which costs one ranged request while
+// the feed stays missing. Once a current copy lists the ecosystem's
+// advisories, the ecosystem returns to the feed with a full check, which also
+// applies the deletions the archive could not show. Otherwise the archive is
+// checked, and a full check is recorded when that succeeds.
+func (r *run) archiveOnlyCheck(ctx context.Context, full bool) (string, error) {
+	st := &r.st
+	r.progress.set(phaseFeed, 0, 0)
+	result, err := r.readFeed(ctx, feedFull)
+	var layout *layoutError
+	switch {
+	case ctx.Err() != nil:
+		return "", ctx.Err()
+	case err == nil && !result.stale:
+		ledgerIDs, err := r.ledgerIDs(ctx)
+		if err != nil {
+			return "", err
+		}
+		if len(result.malIDs) > 0 || len(ledgerIDs) == 0 {
+			st.Layout = layoutFull
+			st.FeedETag, st.FeedLastModified = "", nil
+			return r.reconcile(ctx, result, ledgerIDs)
+		}
+	case err != nil && !errors.As(err, &layout):
+		zap.L().Debug("blocklist: the change feed of an archive-only source failed; its archive is checked",
+			zap.String("ecosystem", r.eco), zap.Error(err))
+	}
+	now := r.now()
+	outcome, err := r.archiveCheck(ctx)
+	if err == nil && full {
+		st.LastFullAt = &now
+	}
+	return outcome, err
+}
+
+// fullCheck reads the whole change feed and reconciles the ledger with it. A
 // stale copy changes nothing.
 func (r *run) fullCheck(ctx context.Context) (string, error) {
-	st := &r.st
-	if st.Layout == layoutArchiveOnly {
-		now := r.now()
-		outcome, err := r.archiveCheck(ctx)
-		if err == nil {
-			st.LastFullAt = &now
-		}
-		return outcome, err
-	}
 	r.progress.set(phaseFeed, 0, 0)
 	result, err := r.readFeed(ctx, feedFull)
 	var layout *layoutError
 	if errors.As(err, &layout) {
-		st.Layout = layoutArchiveOnly
-		st.FeedETag, st.FeedLastModified = "", nil
-		return r.archiveCheck(ctx)
+		return r.feedMissing(ctx, err)
 	}
 	if err != nil {
 		return "", err
 	}
-	now := r.now()
 	if result.stale {
 		return outcomeStale, nil
 	}
@@ -521,6 +579,17 @@ func (r *run) fullCheck(ctx context.Context) (string, error) {
 	if len(result.malIDs) == 0 && len(ledgerIDs) > 0 {
 		return "", invalidData("%s lists no MAL advisory while %d are recorded", r.feedPath(), len(ledgerIDs))
 	}
+	return r.reconcile(ctx, result, ledgerIDs)
+}
+
+// reconcile applies a complete, current read of the change feed: every
+// advisory newer than the ledger, and the deletion of advisories the feed no
+// longer lists once their record answers 404, at most max(deletionCapMin,
+// deletionCapFraction of the advisories with rows) per run unless an
+// operator asked for the check.
+func (r *run) reconcile(ctx context.Context, result feedResult, ledgerIDs map[string]int) (string, error) {
+	st := &r.st
+	now := r.now()
 	r.noteFeedVersion(result)
 	if !r.restreamed && st.Layout != layoutRecordsOnly && st.BlockBytes > 0 &&
 		float64(int64(len(result.pending))*max(st.RecordBytes, defaultRecordBytes)) > archiveCostFactor*float64(st.BlockBytes+64<<10) {

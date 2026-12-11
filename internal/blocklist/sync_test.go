@@ -483,31 +483,188 @@ func TestAMissingArchiveImportsFromRecords(t *testing.T) {
 	}
 }
 
-func TestAMissingFeedChecksTheArchiveAndNeverDeletes(t *testing.T) {
-	fake := newFakeOSV(t)
-	fillArchive(fake, "npm", 5, 12)
+// missFeed makes the fake bucket answer 404 for osv's change feed while
+// missing is set, as a mirror without the feed or an outage does.
+func missFeed(fake *fakeOSV, osv string, missing bool) {
 	fake.mu.Lock()
-	fake.status["npm/modified_id.csv"] = 404
-	fake.mu.Unlock()
+	defer fake.mu.Unlock()
+	if missing {
+		fake.status[osv+"/modified_id.csv"] = http.StatusNotFound
+		return
+	}
+	delete(fake.status, osv+"/modified_id.csv")
+}
+
+// checkHourlyUntilArchiveOnly runs npm's due work every hour until npm is
+// archive_only, and returns how long that took.
+func checkHourlyUntilArchiveOnly(t *testing.T, s *Syncer, clock *testClock, store *Store) time.Duration {
+	t.Helper()
+	start := clock.Now()
+	for feedState(t, store, "npm").Layout != layoutArchiveOnly {
+		if clock.Now().Sub(start) > 3*feedMissingFor {
+			t.Fatalf("npm never switched to archive_only; state %+v", feedState(t, store, "npm"))
+		}
+		clock.advance(time.Hour)
+		drain(t, s, false)
+	}
+	return clock.Now().Sub(start)
+}
+
+// A change feed that answers 404 for less than a day, as one behind a mirror
+// being updated, a CDN or a proxy can, only fails those checks: the ecosystem
+// keeps its data and its feed, downloads nothing from the archive, and picks
+// up what changed meanwhile once the feed answers again.
+func TestAFeedOutageShorterThanADayKeepsTheFeed(t *testing.T) {
+	fake := newFakeOSV(t)
+	fillArchive(fake, "npm", 5, 10)
 	store := testStore(t)
 	s, clock := importNPM(t, store, fake)
-	if st := feedState(t, store, "npm"); st.Layout != layoutArchiveOnly || st.FeedETag == "" {
-		t.Fatalf("state = %+v, want archive_only with the archive's validator", st)
-	}
-	// An unchanged archive costs one conditional request a day.
+	missFeed(fake, "npm", true)
 	fake.resetCounters()
-	clock.advance(25 * time.Hour)
+	for hours := 1; hours < 24; hours++ {
+		clock.advance(time.Hour)
+		drain(t, s, false)
+		if st := feedState(t, store, "npm"); st.Layout != layoutFull || st.ErrorKind != kindMissingLayout || st.HTTPStatus != http.StatusNotFound {
+			t.Fatalf("after %d hours of 404s: layout %q, failure %q (HTTP %d); want the feed layout and a failed check", hours, st.Layout, st.ErrorKind, st.HTTPStatus)
+		}
+	}
+	if requests := fake.requestCount("npm/all.zip"); requests != 0 || !blocked(t, store, "npm", "evil-0001") {
+		t.Fatalf("the outage sent %d archive requests; want none, and the data kept blocking", requests)
+	}
+	fake.putMAL("npm", "MAL-2026-0100", "added-evil", time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC))
+	fake.publish("npm")
+	missFeed(fake, "npm", false)
+	clock.advance(time.Hour)
 	drain(t, s, false)
-	if log := fake.requestLog(); len(log) != 1 || !strings.HasPrefix(log[0], "HEAD npm/all.zip") {
-		t.Fatalf("archive check sent %v", log)
+	st := feedState(t, store, "npm")
+	if st.Layout != layoutFull || st.LastError != "" || !blocked(t, store, "npm", "added-evil") || fake.requestCount("npm/all.zip") != 0 {
+		t.Fatalf("after the feed answered again: %+v with %d archive requests; want the feed's change applied", st, fake.requestCount("npm/all.zip"))
+	}
+}
+
+// A source whose change feed answers 404 at every check for a day publishes
+// none: the ecosystem then checks its archive, at once and daily after that.
+func TestAFeedMissingForADaySwitchesToTheArchive(t *testing.T) {
+	fake := newFakeOSV(t)
+	fillArchive(fake, "npm", 5, 10)
+	store := testStore(t)
+	s, clock := importNPM(t, store, fake)
+	missFeed(fake, "npm", true)
+	// An advisory published meanwhile reaches only the archive.
+	fake.putMAL("npm", "MAL-2026-0100", "added-evil", time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC))
+	fake.publish("npm")
+	if took := checkHourlyUntilArchiveOnly(t, s, clock, store); took != feedMissingFor {
+		t.Fatalf("switched to archive_only after %s of 404s, want %s", took, feedMissingFor)
+	}
+	st := feedState(t, store, "npm")
+	if st.LastError != "" || st.NextCheckAt == nil || !st.NextCheckAt.Equal(clock.Now().Add(archiveOnlyCheckEvery)) || !blocked(t, store, "npm", "added-evil") {
+		t.Fatalf("state after the switch = %+v; want the archive's addition applied and the next check a day later", st)
+	}
+}
+
+// A run whose change feed answers shows no missing feed, even when a later
+// request of that run meets a 404: after most of a day of 404s the feed
+// answers with a mass re-stamp, the block is streamed again, and the feed
+// check after the stream fails without a switch.
+func TestAFeedThatAnswersInARunIsNotMissing(t *testing.T) {
+	fake := newFakeOSV(t)
+	fillArchive(fake, "npm", 5, 200)
+	store := testStore(t)
+	s, clock := importNPM(t, store, fake)
+	missFeed(fake, "npm", true)
+	for range 23 {
+		clock.advance(time.Hour)
+		drain(t, s, false)
+	}
+	restamped := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	for index := range 200 {
+		fake.putMAL("npm", fmt.Sprintf("MAL-2026-%04d", index), fmt.Sprintf("evil-%04d", index), restamped)
+	}
+	fake.publish("npm")
+	missFeed(fake, "npm", false)
+	fake.onRequest(func(r *http.Request) {
+		if r.URL.Path == "/npm/all.zip" {
+			missFeed(fake, "npm", true)
+		}
+	})
+	clock.advance(time.Hour)
+	drain(t, s, false)
+	if st := feedState(t, store, "npm"); st.Layout != layoutFull || st.ErrorKind != kindMissingLayout {
+		t.Fatalf("state = %+v; want the feed layout and a failed check", st)
+	}
+	if entry := ledgerOf(t, store, "npm")["MAL-2026-0199"]; entry.Modified != restamped.UnixNano() {
+		t.Fatalf("ledger = %+v; want the re-stamp streamed from the archive", entry)
+	}
+}
+
+// An archive_only ecosystem asks for its change feed at every check. Once the
+// feed answers, the ecosystem returns to it with a full check, which applies
+// the deletions the archive could not show; its later checks are conditional
+// feed requests again.
+func TestAnArchiveOnlyEcosystemReturnsToItsFeedOnceItAnswers(t *testing.T) {
+	fake := newFakeOSV(t)
+	fillArchive(fake, "npm", 5, 10)
+	store := testStore(t)
+	s, clock := importNPM(t, store, fake)
+	missFeed(fake, "npm", true)
+	checkHourlyUntilArchiveOnly(t, s, clock, store)
+	fake.remove("npm", "MAL-2026-0001")
+	fake.publish("npm")
+	clock.advance(archiveOnlyCheckEvery)
+	drain(t, s, false)
+	if st := feedState(t, store, "npm"); st.Layout != layoutArchiveOnly || st.LastError != "" || !blocked(t, store, "npm", "evil-0001") {
+		t.Fatalf("state = %+v; want archive_only, which deletes nothing", st)
+	}
+	missFeed(fake, "npm", false)
+	clock.advance(fullCheckEvery)
+	drain(t, s, false)
+	st := feedState(t, store, "npm")
+	if st.Layout != layoutFull || st.LastError != "" || st.LastFullAt == nil || !st.LastFullAt.Equal(clock.Now()) {
+		t.Fatalf("state after the feed answered = %+v; want the feed layout after a full check", st)
+	}
+	if blocked(t, store, "npm", "evil-0001") {
+		t.Fatal("the full check that returned to the feed kept an advisory whose record is gone")
+	}
+	fake.resetCounters()
+	clock.advance(time.Hour)
+	drain(t, s, false)
+	if log := fake.requestLog(); len(log) != 1 || !strings.HasPrefix(log[0], "GET npm/modified_id.csv") || fake.totalBytes() != 0 {
+		t.Fatalf("the next check sent %v (%d bytes); want one conditional feed request answered 304", log, fake.totalBytes())
+	}
+}
+
+// A mirror that copies only the archives imports from them, and its data
+// blocks while the missing feed fails the first day's checks. Then the
+// ecosystem is checked through its archive once a day, applying additions
+// and never deleting; an unchanged day costs a 404 for the feed and a 304
+// for the archive.
+func TestAnArchiveOnlyMirrorKeepsImportingFromItsArchive(t *testing.T) {
+	fake := newFakeOSV(t)
+	packages := fillArchive(fake, "npm", 5, 12)
+	missFeed(fake, "npm", true)
+	store := testStore(t)
+	s, clock := newTestSyncer(t, store, fake, "npm")
+	s.NoteUse("npm")
+	drain(t, s, true)
+	importedAll(t, store, packages)
+	if st := feedState(t, store, "npm"); st.ImportedAt == nil || st.Layout != layoutFull || st.ErrorKind != kindMissingLayout {
+		t.Fatalf("state after the import = %+v; want the data and a failed feed check", st)
+	}
+	checkHourlyUntilArchiveOnly(t, s, clock, store)
+	fake.resetCounters()
+	clock.advance(archiveOnlyCheckEvery)
+	drain(t, s, false)
+	log := fake.requestLog()
+	if len(log) != 2 || !strings.HasPrefix(log[0], "GET npm/modified_id.csv") || !strings.HasPrefix(log[1], "HEAD npm/all.zip") || fake.totalBytes() != 0 {
+		t.Fatalf("an unchanged day sent %v (%d bytes); want the feed and a conditional HEAD of the archive", log, fake.totalBytes())
 	}
 	fake.remove("npm", "MAL-2026-0001")
 	fake.putMAL("npm", "MAL-2026-0100", "added-evil", time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC))
 	fake.publish("npm")
-	clock.advance(8 * 24 * time.Hour)
+	clock.advance(fullCheckEvery)
 	drain(t, s, false)
-	if !blocked(t, store, "npm", "added-evil") || !blocked(t, store, "npm", "evil-0001") {
-		t.Fatal("archive_only should apply additions and never delete")
+	if st := feedState(t, store, "npm"); st.Layout != layoutArchiveOnly || st.LastError != "" || !blocked(t, store, "npm", "added-evil") || !blocked(t, store, "npm", "evil-0001") {
+		t.Fatalf("state = %+v; archive_only should apply additions and never delete", st)
 	}
 }
 
@@ -516,13 +673,12 @@ func TestAMissingFeedChecksTheArchiveAndNeverDeletes(t *testing.T) {
 func TestAnArchiveOnlyFullCheckIsRecordedOnlyWhenItSucceeds(t *testing.T) {
 	fake := newFakeOSV(t)
 	fillArchive(fake, "npm", 5, 12)
-	fake.mu.Lock()
-	fake.status["npm/modified_id.csv"] = http.StatusNotFound
-	fake.mu.Unlock()
 	store := testStore(t)
 	s, clock := importNPM(t, store, fake)
-	if st := feedState(t, store, "npm"); st.Layout != layoutArchiveOnly || st.LastFullAt != nil {
-		t.Fatalf("state after the import = %+v", st)
+	missFeed(fake, "npm", true)
+	checkHourlyUntilArchiveOnly(t, s, clock, store)
+	if st := feedState(t, store, "npm"); st.LastFullAt != nil {
+		t.Fatalf("state after the switch = %+v", st)
 	}
 	fake.mu.Lock()
 	fake.status["npm/all.zip"] = http.StatusServiceUnavailable
@@ -616,6 +772,32 @@ func TestASourceChangeResetsValidatorsAndKeepsRows(t *testing.T) {
 	}
 	if fake.requestCount("npm/modified_id.csv") == 0 || fake.requestCount("npm/all.zip") != 0 || !blocked(t, store, "npm", "evil-0001") {
 		t.Fatalf("a new source re-read the feed in full and kept the rows: %v", fake.requestLog())
+	}
+}
+
+// What one source answered never decides another's layout: after most of a
+// day of 404s from one source, the first 404 from a new source only fails its
+// check.
+func TestASourceChangeRestartsTheEvidenceOfAMissingFeed(t *testing.T) {
+	fake := newFakeOSV(t)
+	fillArchive(fake, "npm", 5, 10)
+	store := testStore(t)
+	s, clock := importNPM(t, store, fake)
+	missFeed(fake, "npm", true)
+	for range 23 {
+		clock.advance(time.Hour)
+		drain(t, s, false)
+	}
+	clock.advance(2 * time.Hour)
+	other := strings.Replace(fake.server.URL, "127.0.0.1", "localhost", 1)
+	moved, err := NewSyncer(store, Options{Source: other, Client: fake.server.Client(), Served: []string{"npm"}, Now: clock.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved.cfg = testTuning()
+	drain(t, moved, true)
+	if st := feedState(t, store, "npm"); st.Layout != layoutFull || st.ErrorKind != kindMissingLayout || st.Failures != 1 {
+		t.Fatalf("state after the new source's first 404 = %+v; want its first failed check, on the feed layout", st)
 	}
 }
 

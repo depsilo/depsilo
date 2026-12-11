@@ -561,3 +561,86 @@ func TestBlocklist_OverrideRejectsUnknownEcosystem(t *testing.T) {
 		t.Fatalf("unknown ecosystem = %d, want 400 (%s)", resp.StatusCode, raw)
 	}
 }
+
+// A change feed that answers 404 for a while, as one behind a mirror being
+// updated, a CDN or a proxy can, fails the checks that meet it: npm keeps
+// blocking with its data, downloads nothing from the archive and stays on its
+// feed, and the first check after the feed answers again is current.
+func TestBlocklist_FeedOutageKeepsTheFeed(t *testing.T) {
+	fetchBlocked(t)
+	bucket := mockServer.OSV()
+	token := loginAdmin(t)
+	archiveBytes := bucket.Bytes("npm/all.zip")
+	bucket.SetMissing("npm/modified_id.csv", true)
+	t.Cleanup(func() { bucket.SetMissing("npm/modified_id.csv", false) })
+	if err := requestBlocklistSync(depsiloURL, token, contract.BlocklistSyncRequest{Ecosystem: "npm"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitForBlocklist(depsiloURL, token, 15*time.Second, func(npm contract.BlocklistEcosystem) bool {
+		return npm.State == contract.BlocklistEcosystemStateFailing
+	}, "npm"); err != nil {
+		t.Fatal(err)
+	}
+	status, err := blocklistStatusAt(depsiloURL, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if npm, _ := blocklistEcosystemOf(status, "npm"); npm.Layout != contract.BlocklistSourceLayoutFull ||
+		npm.ErrorKind != contract.BlocklistErrorKindMissingLayout || npm.HTTPStatus != http.StatusNotFound || npm.ImportedAt == nil {
+		t.Errorf("npm during the outage = %+v, want a failed check on the feed layout with its data", npm)
+	}
+	fetchBlocked(t)
+
+	bucket.SetMissing("npm/modified_id.csv", false)
+	if err := requestBlocklistSync(depsiloURL, token, contract.BlocklistSyncRequest{Ecosystem: "npm"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitForBlocklist(depsiloURL, token, 15*time.Second, func(npm contract.BlocklistEcosystem) bool {
+		return npm.State == contract.BlocklistEcosystemStateCurrent && npm.Layout == contract.BlocklistSourceLayoutFull
+	}, "npm"); err != nil {
+		t.Fatal(err)
+	}
+	if read := bucket.Bytes("npm/all.zip"); read != archiveBytes {
+		t.Errorf("the outage downloaded %d archive bytes, want none", read-archiveBytes)
+	}
+}
+
+// A mirror without the change feed still delivers an ecosystem's data: NuGet
+// imports from its archive and blocks, while its feed checks fail and it
+// stays on the feed layout until the feed has been missing for a day.
+func TestBlocklist_ArchiveOnlyMirrorImportsFromTheArchive(t *testing.T) {
+	bucket := mockServer.OSV()
+	token := loginAdmin(t)
+	bucket.SetMissing("NuGet/modified_id.csv", true)
+	t.Cleanup(func() {
+		bucket.SetMissing("NuGet/modified_id.csv", false)
+		if err := requestBlocklistSync(depsiloURL, token, contract.BlocklistSyncRequest{Ecosystem: "nuget"}); err != nil {
+			t.Error(err)
+			return
+		}
+		if err := waitForBlocklist(depsiloURL, token, 15*time.Second, func(nuget contract.BlocklistEcosystem) bool {
+			return nuget.State == contract.BlocklistEcosystemStateCurrent
+		}, "nuget"); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := requestBlocklistSync(depsiloURL, token, contract.BlocklistSyncRequest{Ecosystem: "nuget"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitForBlocklist(depsiloURL, token, 15*time.Second, func(nuget contract.BlocklistEcosystem) bool {
+		return nuget.ImportedAt != nil && nuget.State == contract.BlocklistEcosystemStateFailing
+	}, "nuget"); err != nil {
+		t.Fatal(err)
+	}
+	status, err := blocklistStatusAt(depsiloURL, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nuget, _ := blocklistEcosystemOf(status, "nuget"); nuget.Entries != 1 || nuget.Layout != contract.BlocklistSourceLayoutFull ||
+		nuget.ErrorKind != contract.BlocklistErrorKindMissingLayout {
+		t.Errorf("nuget = %+v, want its archive's advisory and a failed feed check on the feed layout", nuget)
+	}
+	if bucket.Requests("NuGet/all.zip") == 0 {
+		t.Error("the import never read the archive")
+	}
+}

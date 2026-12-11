@@ -110,13 +110,20 @@ The source is `https://osv-vulnerabilities.storage.googleapis.com` unless
 layout: `{Ecosystem}/modified_id.csv`, `{Ecosystem}/{ID}.json` and
 `{Ecosystem}/all.zip`, where `{Ecosystem}` is OSV's directory name (`npm`,
 `PyPI`, `crates.io`, `RubyGems`, `Packagist`, `NuGet`, `Go`, `Maven`). A
-mirror without the change feed runs `archive_only`: each check sends a
-conditional `HEAD` for the archive and streams its `MAL-` block again when it
-changed, and advisories that disappear are never deleted. An `archive_only`
-ecosystem is checked every 24 hours, or every `sync_interval` when that is
-longer, and at once on **Sync now** or a restart. An ecosystem switches to
-`archive_only` the first time its `modified_id.csv` answers `404`, and stays
-there until the source changes. A mirror without
+mirror without the change feed runs `archive_only`: each check asks for
+`modified_id.csv`, which costs one small request while it answers `404`,
+then sends a conditional `HEAD` for the archive and streams its `MAL-` block
+again when it changed, about 197 MB for npm each time. Advisories that
+disappear are never deleted. An `archive_only` ecosystem is checked every 24
+hours, or every `sync_interval` when that is longer, and at once on
+**Sync now** or a restart. A `404` for `modified_id.csv` only fails the check:
+the ecosystem keeps its data and its feed and retries like any failure. It
+switches to `archive_only` only once no check has read the file for 24 hours,
+at least three checks in a row have failed and the last two were answered
+`404`, so a mirror being updated, or a CDN or proxy that answers `404` for a
+while, does not switch it. When the feed answers again, the ecosystem returns
+to it at its next check with a full check, which also applies the deletions
+the archive could not show. A mirror without
 the archive runs `records_only`: the import reads the feed and fetches every
 record. Credentials in `mirror_url` are never logged, stored or shown;
 plain `http` logs a warning at startup.

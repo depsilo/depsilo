@@ -74,6 +74,9 @@ type OSVBucket struct {
 	requests map[string]int
 	ranged   map[string]int
 	bytes    map[string]int64
+	// missing lists the paths that answer 404, as on a mirror that lacks
+	// them or during an outage.
+	missing map[string]bool
 }
 
 // newOSVBucket publishes the bucket's initial dataset: in every directory a
@@ -88,6 +91,7 @@ func newOSVBucket() *OSVBucket {
 		requests: make(map[string]int),
 		ranged:   make(map[string]int),
 		bytes:    make(map[string]int64),
+		missing:  make(map[string]bool),
 	}
 	modified := b.tick()
 	padding := incompressible(192 << 10)
@@ -204,6 +208,18 @@ func (b *OSVBucket) Withdraw(directory, id string) {
 	b.publish(directory)
 }
 
+// SetMissing makes path ("npm/modified_id.csv") answer 404 while missing is
+// set, and serve its object again once it is cleared.
+func (b *OSVBucket) SetMissing(path string, missing bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if missing {
+		b.missing[path] = true
+		return
+	}
+	delete(b.missing, path)
+}
+
 // ArchiveSize is the size of directory's current all.zip.
 func (b *OSVBucket) ArchiveSize(directory string) int {
 	b.mu.Lock()
@@ -243,8 +259,9 @@ func (b *OSVBucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		b.ranged[path]++
 	}
 	objects := b.objects[directory]
+	missing := b.missing[path]
 	b.mu.Unlock()
-	if objects == nil {
+	if objects == nil || missing {
 		http.NotFound(w, r)
 		return
 	}
