@@ -289,7 +289,7 @@ bundle for [release verification](release-verification.md):
 | Asset | Platform | Notes |
 | --- | --- | --- |
 | `depsilo-tray-linux-amd64.tar.gz` | Linux, amd64 | Needs a desktop with a system tray. |
-| `depsilo-tray-macos.zip` | macOS 11 or later, Apple Silicon | Contains `Depsilo.app`. The application is not code-signed, so macOS refuses the first launch. On macOS 15 or later, try to open it once, then choose **Open Anyway** under System Settings → Privacy & Security. On macOS 11 to 14, right-click the application and choose **Open**. It has no Dock icon. |
+| `depsilo-tray-macos.zip` | macOS 13 or later, Apple Silicon | Contains `Depsilo.app`. The application is not code-signed, so macOS refuses the first launch. On macOS 15 or later, try to open it once, then choose **Open Anyway** under System Settings → Privacy & Security. On macOS 13 and 14, right-click the application and choose **Open**. It has no Dock icon. |
 
 There is no tray bundle for Windows or for Linux on arm64.
 
