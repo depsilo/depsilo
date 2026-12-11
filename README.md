@@ -158,10 +158,6 @@ or usage caps. It collects no telemetry.
 
 ## Isolated networks
 
-> [!NOTE]
-> This workflow is on `master` and ships with the next release. Release 0.15.0
-> can export and import transfer bundles but cannot serve them yet.
-
 On a connected instance, `prepare` resolves a requirements file with pip inside
 a Linux/amd64 Python container, through that instance, and stages the wheels as
 a dependency set. `export` writes the set to a signed transfer bundle, which you

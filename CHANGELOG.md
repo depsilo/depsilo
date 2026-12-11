@@ -5,6 +5,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-11
+
+Depsilo 0.16.0 is the first release for general use and the last one that
+starts from a fresh state: from here on, upgrades keep your data and breaking
+changes are announced a release ahead. It needs no configuration: built-in
+upstream groups pair a mainland-China mirror with the official source for each
+of 13 ecosystems and keep whichever answers faster from where Depsilo runs.
+Python dependency sets can now be carried into networks without internet
+access as signed bundles.
+
 ### Upgrade notes
 - **There is no in-place upgrade from 0.15.0 or an earlier release.** Start
   this release on an empty state directory or volume: a new Docker volume

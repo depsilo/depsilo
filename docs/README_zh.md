@@ -129,10 +129,6 @@ depsilo serve
 
 ## 隔离网络
 
-> [!NOTE]
-> 这一流程目前位于 `master` 分支，将随下一个版本发布。0.15.0 版本可以导出和导入传输包，
-> 但还不能把其中的依赖提供给包管理器。
-
 在联网实例上，`prepare` 在 Linux/amd64 的 Python 容器中通过该实例用 pip 解析 requirements 文件，
 并把下载的 wheel 暂存为依赖集；`export` 把依赖集写成签名的传输包，再按组织认可的流程转移到隔离网络。
 隔离网络中的实例以 `[offline] enabled = true` 运行：校验签名、导入依赖集，
