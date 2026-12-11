@@ -424,8 +424,9 @@ built-ins the release introduced, and removes ones it retired (detaching instead
 deleting an ecosystem's last row). Updating a managed row's `proxy`, `via`, `probe_mode`
 or `probe_interval` keeps it managed; changing its `name`, `url`, `priority`, `repos` or
 `forward_credentials` turns it into an ordinary row (`builtin: false`) that releases no
-longer touch. Deleting a managed row records a tombstone in `control_plane_states`
-(`upstreams_builtin_removed_v1`) so no start adds it again.
+longer touch. Deleting or renaming a row that holds a built-in's name, managed or turned
+ordinary, records a tombstone for that name in `control_plane_states`
+(`upstreams_builtin_removed_v1`) so no start adds the built-in again.
 `POST /api/v1/admin/upstreams/restore-builtin` with `{"adapter_type": "<ecosystem>"}`
 clears that ecosystem's tombstones, adds the built-ins whose names no row holds, and
 returns the ecosystem's runtime resources; an ecosystem without built-ins fails with

@@ -223,6 +223,97 @@ func TestDeletedBuiltinsStayRemovedUntilRestored(t *testing.T) {
 	}
 }
 
+// Renaming a built-in, or deleting the row that holds a built-in's name
+// after an edit detached it, removes that built-in as deleting it does: no
+// start adds it again, under its old name, until the built-ins are restored.
+// Before, the next start re-added the mirror the operator had replaced, and
+// as a built-in it led its group again.
+func TestRenamedOrDetachedBuiltinsStayRemovedUntilRestored(t *testing.T) {
+	withBuiltinDefaults(t, map[string][]ecosystem.DefaultUpstream{"pypi": {
+		{Name: "tuna", URL: "https://tuna.example", Priority: 10},
+		{Name: "aliyun", URL: "https://aliyun.example", Priority: 10},
+		{Name: "official", URL: "https://pypi.example", Priority: 10, Official: true},
+	}})
+	database := bootstrapDB(t)
+	sources := []SeedSource{{Ecosystem: "pypi", Builtin: true}}
+	if _, err := ReconcileBootstrap(database, sources, nil); err != nil {
+		t.Fatal(err)
+	}
+	registry, err := NewRegistry(database, []string{"pypi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	stored := rows(t, database, "pypi")
+	edit := func(name, url string) MutationInput {
+		return MutationInput{AdapterType: "pypi", Name: name, URL: url, Priority: 10, ProbeMode: "active", ProbeInterval: "1h"}
+	}
+
+	// The operator replaces the tuna mirror by editing its row.
+	if _, err := registry.Update(ctx, stored["tuna"].ID, edit("corp", "https://corp.example")); err != nil {
+		t.Fatal(err)
+	}
+	// The aliyun mirror is detached by pointing it elsewhere, keeping its
+	// name, and then deleted.
+	if detached, err := registry.Update(ctx, stored["aliyun"].ID, edit("aliyun", "https://elsewhere.example")); err != nil || detached.Builtin {
+		t.Fatalf("detach = %+v, %v", detached, err)
+	}
+	if _, err := registry.Delete(ctx, stored["aliyun"].ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReconcileBootstrap(database, sources, nil); err != nil {
+		t.Fatal(err)
+	}
+	after := rows(t, database, "pypi")
+	if _, ok := after["tuna"]; ok {
+		t.Fatalf("a restart re-added the renamed built-in: %+v", after)
+	}
+	if _, ok := after["aliyun"]; ok {
+		t.Fatalf("a restart re-added the detached built-in the operator deleted: %+v", after)
+	}
+	if len(after) != 2 || after["corp"].Builtin || !after["official"].Builtin {
+		t.Fatalf("rows after restart = %+v, want corp and the official built-in", after)
+	}
+	var state dbmodel.ControlPlaneState
+	if err := database.First(&state, "key = ?", builtinRemovedKey).Error; err != nil || state.Value != `["pypi/aliyun","pypi/tuna"]` {
+		t.Fatalf("tombstones = %q, %v", state.Value, err)
+	}
+
+	// Restore brings both back and keeps the operator's row.
+	if _, err := registry.RestoreBuiltin(ctx, "pypi"); err != nil {
+		t.Fatal(err)
+	}
+	restored := rows(t, database, "pypi")
+	if len(restored) != 4 || !restored["tuna"].Builtin || !restored["aliyun"].Builtin || restored["corp"].Builtin || restored["corp"].URL != "https://corp.example" {
+		t.Fatalf("rows after restore = %+v", restored)
+	}
+
+	// A detached built-in deleted after a restore stays removed as well.
+	if _, err := registry.Update(ctx, restored["official"].ID, edit("official", "https://pypi.campus.example")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.RestoreBuiltin(ctx, "pypi"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.Delete(ctx, restored["official"].ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReconcileBootstrap(database, sources, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := rows(t, database, "pypi")["official"]; ok {
+		t.Fatal("a restart re-added a detached built-in deleted after a restore")
+	}
+
+	// Renaming an Upstream that never held a built-in's name records nothing.
+	if _, err := registry.Update(ctx, restored["corp"].ID, edit("campus", "https://corp.example")); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.First(&state, "key = ?", builtinRemovedKey).Error; err != nil || state.Value != `["pypi/official"]` {
+		t.Fatalf("tombstones after renaming an operator row = %q, %v", state.Value, err)
+	}
+}
+
 func TestRestoreBuiltinRefusesAnEcosystemWithoutBuiltins(t *testing.T) {
 	withBuiltinDefaults(t, map[string][]ecosystem.DefaultUpstream{})
 	_, registry := registryFixture(t, "helm", 1)

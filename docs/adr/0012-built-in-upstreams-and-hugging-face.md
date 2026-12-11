@@ -53,9 +53,10 @@ make 0.16.0 the last breaking reset, without compatibility shims.
    `builtin = true`, which every start brings in line with the running
    release. Editing a row's proxy, `via` or probe settings keeps it managed;
    editing its name, URL, priority, `repos` or `forward_credentials` detaches
-   it. A deleted built-in is tombstoned so that no start re-adds it, and
-   **Restore built-in upstreams** (`POST /api/v1/admin/upstreams/restore-builtin`)
-   brings back the ones whose names no row holds.
+   it. A deleted or renamed built-in is tombstoned so that no start re-adds
+   it, and **Restore built-in upstreams**
+   (`POST /api/v1/admin/upstreams/restore-builtin`) brings back the ones
+   whose names no row holds.
 5. **Hugging Face is served by default, public first.** hf-mirror.com and
    huggingface.co form its group. A request with a token is first answered
    without it, through the shared cache; only an answer a token could change

@@ -99,8 +99,9 @@ _Avoid_: Pool (the code's name for all of an Ecosystem's Upstreams), Failover gr
 
 **Built-in Upstream**:
 An Upstream that Depsilo ships and manages (`builtin_upstreams = true`): every start
-keeps it equal to the running release until an operator changes where it points or
-deletes it, which makes it an ordinary Upstream or keeps it removed until restored.
+keeps it equal to the running release until an operator changes where it points, which
+makes it an ordinary Upstream, or deletes it. A deleted built-in, and one renamed, stays
+removed under its name until restored.
 _Avoid_: Default upstream (the code's catalog type), Preset (that is an extra index family)
 
 **Credential-trusted Upstream**:

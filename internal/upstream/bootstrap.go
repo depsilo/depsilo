@@ -27,8 +27,9 @@ const (
 	seedOriginKey     = "upstreams_seed_origin_v1"
 	seedOriginBuiltIn = "builtin"
 	// builtinRemovedKey holds a JSON array of "<ecosystem>/<name>" for the
-	// built-in Upstreams an operator deleted, so no start adds them again.
-	// Restoring an ecosystem's built-ins clears its entries.
+	// built-in Upstreams an operator removed, by deleting or renaming the row
+	// that held the name, so no start adds them again. Restoring an
+	// ecosystem's built-ins clears its entries.
 	builtinRemovedKey = "upstreams_builtin_removed_v1"
 )
 

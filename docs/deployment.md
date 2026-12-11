@@ -1536,8 +1536,9 @@ updates its row, adds a new built-in, and removes a retired one. Changing a
 built-in's proxy, `via` or probe settings keeps it managed. Changing its name,
 URL, priority, repositories or credential trust makes it an ordinary Upstream
 that releases leave alone, and Admin asks before saving such a change. A
-deleted built-in stays deleted across restarts and releases until **Restore
-built-in upstreams** on the Upstreams page, or
+built-in you delete or rename, also after such a change, stays away across
+restarts and releases until **Restore built-in upstreams** on the Upstreams
+page, or
 `POST /api/v1/admin/upstreams/restore-builtin` with
 `{"adapter_type": "<ecosystem>"}`, adds back the built-ins whose names no
 Upstream holds.

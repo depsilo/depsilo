@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 
 	"depsilo/internal/config"
 	"depsilo/internal/db"
+	"depsilo/internal/ecosystem"
 )
 
 type MutationInput struct {
@@ -259,6 +261,11 @@ func (r *Registry) Update(ctx context.Context, id uint, input MutationInput) (Ru
 		builtin := record.Builtin && record.Name == input.Name && record.URL == input.URL &&
 			record.Priority == input.Priority && normalizedReposColumn(record.Repos) == repos &&
 			record.ForwardCredentials == input.forwardsCredentials()
+		if record.Name != input.Name {
+			if err := tombstoneBuiltinName(tx, record.AdapterType, record.Name); err != nil {
+				return 0, err
+			}
+		}
 		err := tx.Model(&record).Updates(map[string]any{
 			"name":                input.Name,
 			"url":                 input.URL,
@@ -324,17 +331,8 @@ func (r *Registry) Delete(ctx context.Context, id uint) (RuntimeUpstream, error)
 		if result.RowsAffected == 0 {
 			return 0, ErrNotFound
 		}
-		if record.Builtin {
-			// A deleted built-in stays removed: no later start or release
-			// adds it again until the operator restores the built-ins.
-			removed, err := loadBuiltinTombstones(tx)
-			if err != nil {
-				return 0, err
-			}
-			removed[tombstone(record.AdapterType, record.Name)] = true
-			if err := saveBuiltinTombstones(tx, removed); err != nil {
-				return 0, err
-			}
+		if err := tombstoneBuiltinName(tx, record.AdapterType, record.Name); err != nil {
+			return 0, err
 		}
 		return id, nil
 	})
@@ -345,6 +343,27 @@ func (r *Registry) Delete(ctx context.Context, id uint) (RuntimeUpstream, error)
 		return RuntimeUpstream{}, err
 	}
 	return current, nil
+}
+
+// tombstoneBuiltinName records that the operator removed the built-in that
+// a row deleted or renamed held the name of, so that no later start or
+// release adds it again until the operator restores the built-ins. A row
+// with a built-in's name is that built-in, managed or detached by an edit
+// (see insertBuiltinRows), so its name leaving the ecosystem removes the
+// built-in whatever the row's builtin flag says. Any other name records
+// nothing.
+func tombstoneBuiltinName(tx *gorm.DB, ecosystemName, name string) error {
+	if !slices.ContainsFunc(builtinDefaults(ecosystemName), func(builtIn ecosystem.DefaultUpstream) bool {
+		return builtIn.Name == name
+	}) {
+		return nil
+	}
+	removed, err := loadBuiltinTombstones(tx)
+	if err != nil {
+		return err
+	}
+	removed[tombstone(ecosystemName, name)] = true
+	return saveBuiltinTombstones(tx, removed)
 }
 
 // RestoreBuiltin re-adds the running release's built-in Upstreams that an
