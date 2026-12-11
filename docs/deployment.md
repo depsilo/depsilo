@@ -989,9 +989,10 @@ fragment or user information), one written as an escaped quoted string or in a
 flow list spanning several lines, a line over 64 KiB, and every URL of an index
 in JSON form. Helm has no built-in repository (see
 [Optional ecosystems](#optional-ecosystems)). Upstreams of one priority group
-should mirror the same repository: the group serves from whichever member
-measures fastest, so with different repositories the served index would change
-with the network. A pool may still join different repositories at different
+should mirror the same repository: the group keeps its first member unless
+another one's probe average is at most half of it and at least 50 ms lower
+(see [Upstream selection](#upstream-selection)), so with different
+repositories the served index would change with the network. A pool may still join different repositories at different
 priorities, as a failover; the cached index is then the one the member that
 last refreshed it serves, and a chart download that one member answers with
 404 is asked of the other members, so a chart listed by an index filled during
@@ -1555,7 +1556,8 @@ while no reachable Upstream receives client tokens.
 ## Built-in Upstreams
 
 Depsilo ships a group of Upstreams for every ecosystem except Helm and
-Docker, all at priority 10, the mirror first:
+Docker, all at priority 10, the mirror first; NuGet has only the official
+source:
 
 | Ecosystem | Built-in Upstreams |
 | --- | --- |

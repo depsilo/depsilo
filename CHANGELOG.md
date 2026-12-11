@@ -10,9 +10,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 Depsilo 0.16.0 is the first release for general use and the last one that
 starts from a fresh state: from here on, upgrades keep your data and breaking
 changes are announced a release ahead. It needs no configuration: built-in
-upstream groups pair a mainland-China mirror with the official source for each
-of 13 ecosystems and keep the mirror unless the official source answers at
-least twice as fast and 50 ms sooner from where Depsilo runs.
+upstream groups cover 13 ecosystems, pair a mainland-China mirror with the
+official source wherever one exists, and keep the mirror unless the official
+source answers at least twice as fast and 50 ms sooner from where Depsilo
+runs.
 Python dependency sets can now be carried into networks without internet
 access as signed bundles.
 
