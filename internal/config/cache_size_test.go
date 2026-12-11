@@ -20,6 +20,12 @@ func TestEffectiveCacheBytes(t *testing.T) {
 		{name: "one TiB ceiling", storage: "local", free: 10000 * gib, freeKnown: true, want: 1024 * gib, wantAutomatic: true},
 		{name: "s3", storage: "s3", freeKnown: false, want: 100 * gib, wantAutomatic: true},
 		{name: "unknown free space", storage: "local", freeKnown: false, want: 20 * gib, wantAutomatic: true},
+		// A full disk keeps a positive size, which cache retention needs:
+		// the cache then stores next to nothing instead of stopping startup.
+		{name: "full disk and empty cache", storage: "local", free: 0, cached: 0, freeKnown: true, want: 1, wantAutomatic: true},
+		{name: "full disk and one cached byte", storage: "local", free: 0, cached: 1, freeKnown: true, want: 1, wantAutomatic: true},
+		{name: "full disk reported negative", storage: "local", free: -1, freeKnown: true, want: 1, wantAutomatic: true},
+		{name: "a few free bytes", storage: "local", free: 100, freeKnown: true, want: 80, wantAutomatic: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			got, automatic := EffectiveCacheBytes(test.storage, test.maxSizeGB, test.free, test.cached, test.freeKnown)

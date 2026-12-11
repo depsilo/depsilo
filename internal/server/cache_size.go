@@ -26,6 +26,10 @@ type cacheSizing struct {
 // on the cache disk to be stored.
 const freeSpaceReserve = int64(1) << 30
 
+// cacheDiskSpace measures the filesystem of the cache path. Tests replace it
+// to stand for a full disk.
+var cacheDiskSpace = sysmetrics.DiskSpace
+
 // huggingFaceGuard reports whether a Hugging Face file of the announced size
 // may be stored: at most the share's target (so one file cannot flush the
 // share at once) and, on local storage, at most the current free space less
@@ -45,7 +49,7 @@ func (sizing cacheSizing) huggingFaceGuard(cfg *config.Config) func(size int64) 
 		if !local {
 			return true
 		}
-		_, free, err := sysmetrics.DiskSpace(path)
+		_, free, err := cacheDiskSpace(path)
 		return err != nil || size <= free-freeSpaceReserve
 	}
 }
@@ -59,7 +63,7 @@ func resolveCacheSizing(database *gorm.DB, cfg *config.Config) cacheSizing {
 	}
 	sizing := cacheSizing{}
 	if cfg.Storage.Type != "s3" {
-		if _, free, err := sysmetrics.DiskSpace(cfg.Storage.Path); err == nil {
+		if _, free, err := cacheDiskSpace(cfg.Storage.Path); err == nil {
 			sizing.free, sizing.freeKnown = free, true
 		} else if cfg.Cache.MaxSizeGB <= 0 {
 			zap.L().Warn("free space of the cache disk is unknown; the automatic cache size uses its fallback", zap.Error(err))

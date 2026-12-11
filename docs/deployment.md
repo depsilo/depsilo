@@ -1614,8 +1614,10 @@ cache disk plus what the cache already holds. When that half is under
 smaller, and it never exceeds 1 TiB. S3 storage gets 100 GiB, and a disk whose
 free space cannot be read 20 GiB. The startup log line `cache size` shows the
 result, and Admin's Settings page shows it with the shares below. A start
-with less than 1 GiB for the cache logs a warning. A positive `max_size_gb`
-is a fixed size in GiB.
+with less than 1 GiB for the cache logs a warning and goes on: on a disk
+without free space the cache keeps next to nothing (at least 1 byte), and
+packages are served from their Upstreams until space is freed. A positive
+`max_size_gb` is a fixed size in GiB.
 
 `[cache.ecosystem_share_percent]` caps an ecosystem at a share of that size.
 Hugging Face gets 60% by default, so model files cannot push every package

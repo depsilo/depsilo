@@ -1,13 +1,20 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"depsilo/internal/config"
 	"depsilo/internal/db"
@@ -38,6 +45,97 @@ func TestCacheSizingIsAutomaticUnlessFixed(t *testing.T) {
 	fixed := resolveCacheSizing(database, cfg)
 	if fixed.automatic || fixed.maxBytes != 7<<30 {
 		t.Fatalf("fixed sizing = %+v", fixed)
+	}
+}
+
+// A cache disk without free space, with nothing cached yet, logs that it is
+// nearly full and still starts: the automatic size stays positive, as cache
+// retention requires, so the cache stores next to nothing and packages are
+// served from their Upstreams. Before, the size was 0 bytes and startup
+// failed with "cache retention: max bytes must be positive".
+func TestServerStartsOnAFullCacheDisk(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	previous := cacheDiskSpace
+	cacheDiskSpace = func(string) (int64, int64, error) { return 16 << 20, 0, nil }
+	t.Cleanup(func() { cacheDiskSpace = previous })
+	core, logs := observer.New(zap.WarnLevel)
+	t.Cleanup(zap.ReplaceGlobals(zap.New(core)))
+
+	directory := t.TempDir()
+	configPath := filepath.Join(directory, "config.toml")
+	document := fmt.Sprintf(`
+[server]
+host = "127.0.0.1"
+port = 0
+log_level = "error"
+
+[database]
+driver = "sqlite"
+dsn = %q
+
+[storage]
+type = "local"
+path = %q
+
+[access_log]
+rollup_enabled = false
+backfill_on_start = false
+retention_days = 0
+rollup_retention_days = 0
+
+[upstream_updates]
+enabled = false
+
+[security]
+enabled = false
+
+[supply_chain.blocklist]
+enabled = false
+
+[supply_chain.tamper_detection]
+enabled = false
+
+[auth]
+jwt_secret = "integration-test-secret-with-sufficient-length"
+token_ttl = "1h"
+
+[extra_index_presets]
+enabled = false
+
+[pypi]
+builtin_upstreams = true
+`, filepath.Join(directory, "server.db"), filepath.Join(directory, "cache"))
+	if err := os.WriteFile(configPath, []byte(document), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"DEPSILO_DATABASE_DSN", "DEPSILO_STORAGE_PATH", "DEPSILO_CACHE_MAX_SIZE_GB"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("DEPSILO_CONFIG", configPath)
+	t.Setenv("DEPSILO_ADMIN_PASSWORD", "integration-Test-password-123")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	server, err := StartServer(ctx, zap.NewAtomicLevel())
+	if err != nil {
+		cancel()
+		t.Fatalf("a full cache disk stopped startup: %v", err)
+	}
+	t.Cleanup(func() {
+		cancel()
+		shutdownContext, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer shutdownCancel()
+		if err := Shutdown(shutdownContext, server); err != nil {
+			t.Errorf("shutdown server: %v", err)
+		}
+	})
+	if warnings := logs.FilterMessageSnippet("the cache disk is nearly full").All(); len(warnings) != 1 ||
+		warnings[0].ContextMap()["max_bytes"] != int64(1) {
+		t.Fatalf("nearly-full warnings = %+v", logs.All())
+	}
+	recorder := httptest.NewRecorder()
+	server.Handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "http://depsilo.internal/health", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("health = %d %s", recorder.Code, recorder.Body.String())
 	}
 }
 

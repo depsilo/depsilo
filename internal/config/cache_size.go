@@ -25,12 +25,14 @@ const (
 //   - local storage: half of the available space, which is the free space on
 //     the cache filesystem plus what the cache already holds; when that is
 //     under 10 GiB, 10 GiB or 80% of the available space, whichever is
-//     smaller; at most 1 TiB;
+//     smaller; at most 1 TiB, and at least 1 byte;
 //   - S3: 100 GiB;
 //   - free space unknown: 20 GiB.
 //
-// It is computed once per start, so a running download never sees the cache
-// shrink.
+// The size is always positive, as cache retention requires: a full disk with
+// an empty cache gets a cache that stores next to nothing, with the warning
+// of a small size, instead of stopping startup. It is computed once per
+// start, so a running download never sees the cache shrink.
 func EffectiveCacheBytes(storageType string, maxSizeGB int, free, cached int64, freeKnown bool) (bytes int64, automatic bool) {
 	if maxSizeGB > 0 {
 		return int64(maxSizeGB) * gibibyte, false
@@ -46,7 +48,7 @@ func EffectiveCacheBytes(storageType string, maxSizeGB int, free, cached int64, 
 	if size < automaticCacheFloor {
 		size = min(automaticCacheFloor, available*automaticCacheFloorPercent/100)
 	}
-	return min(size, automaticCacheCeiling), true
+	return max(min(size, automaticCacheCeiling), 1), true
 }
 
 // ShareBytes converts [cache.ecosystem_share_percent] into byte caps of the
