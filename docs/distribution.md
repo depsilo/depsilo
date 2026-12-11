@@ -269,8 +269,10 @@ Access log rows record these deliveries as hits from
 
 An operator who activates a set vouches for its contents, so the minimum
 release age does not apply to it. The known-malicious blocklist, snapshot-only
-mode and package rules still apply, using this instance's own data, and a
-refusal answers `451` as on other routes.
+mode and package rules still apply, using this instance's own data, and refuse
+as on other routes: the blocklist with `451 MALICIOUS_BLOCKED`, snapshot-only
+mode with `451 SNAPSHOT_BLOCKED`, and a package-rule deny with
+`403 PACKAGE_DENIED`.
 
 ### Isolated mode
 
