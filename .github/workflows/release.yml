@@ -211,6 +211,11 @@ jobs:
         run: npm ci
 
       - name: Build .app bundle
+        # Go 1.27 runs on macOS 13 or later; the cgo tray build and the
+        # bundle's LSMinimumSystemVersion state the same floor, so older
+        # systems refuse the app instead of launching one that cannot run.
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '13.0'
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           make app-macos VERSION="${VERSION}"
