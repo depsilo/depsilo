@@ -126,8 +126,9 @@ consequence.
   release age covers the ecosystem, and that message names only the
   release-age gate. Otherwise it is refused only with `MALICIOUS_BLOCKED` for a
   known-malicious reading of its filename or `SNAPSHOT_BLOCKED` when
-  snapshot-only mode excludes every reading; the `451` body's `package` and
-  `version` then name that reading.
+  snapshot-only mode is active and excludes every reading; the `451` body's
+  `package` and `version` then name that reading, and are empty for a
+  filename without one.
 - `GET /api/v1/integration-prompt` accepts in `url` only a bare `http` or
   `https` origin: a host, an optional port, and at most a trailing slash. A
   value with credentials, a path, a query, a fragment, whitespace, or control

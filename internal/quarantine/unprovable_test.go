@@ -36,6 +36,8 @@ type readingSnapshot struct {
 	err    error
 }
 
+func (readingSnapshot) Active() (bool, string) { return true, "golden" }
+
 func (s readingSnapshot) Check(_ context.Context, _, pkg, version string) (SnapshotMatch, error) {
 	if s.err != nil {
 		return SnapshotMatch{}, s.err
@@ -216,6 +218,34 @@ func TestCheckUnprovableSnapshotOnlyMode(t *testing.T) {
 				t.Fatalf("snapshot events = %+v, want one", events)
 			}
 		})
+	}
+}
+
+// inactiveSnapshot is the gate of a store with no active snapshot, as
+// production installs it whether or not snapshot-only mode is on: it allows
+// every coordinate.
+type inactiveSnapshot struct{}
+
+func (inactiveSnapshot) Active() (bool, string) { return false, "" }
+
+func (inactiveSnapshot) Check(context.Context, string, string, string) (SnapshotMatch, error) {
+	return SnapshotMatch{Allowed: true}, nil
+}
+
+// Without an active snapshot, a filename with no reading is served: there is
+// no explicit reason to refuse it, whether or not the blocklist is enabled.
+func TestCheckUnprovableServesAFilenameWithoutReadingsWithoutASnapshot(t *testing.T) {
+	c := newUnprovableChecker(t)
+	c.SetBlocklist(&readingBlocklist{})
+	c.SetSnapshotGate(inactiveSnapshot{})
+
+	for _, readings := range [][]Identity{nil, {{Package: "numpy"}}, unprovableReadings} {
+		if d := c.CheckUnprovable(context.Background(), "pypi", readings, "10.0.0.1"); !d.Allowed || d.Code != "" {
+			t.Fatalf("decision for %v = %+v, want served", readings, d)
+		}
+	}
+	if events := eventsWithAction(t, c.store, ActionSnapshotBlocked); len(events) != 0 {
+		t.Fatalf("snapshot events = %+v, want none", events)
 	}
 }
 

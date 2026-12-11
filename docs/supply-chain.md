@@ -149,7 +149,9 @@ identity:
   refused only when a reading is a known-malicious version that no override
   exempts (`451 MALICIOUS_BLOCKED`, or a warning in `warn` mode), or when
   snapshot-only mode is active and no reading is in the snapshot
-  (`451 SNAPSHOT_BLOCKED`). Otherwise it is served.
+  (`451 SNAPSHOT_BLOCKED`), which includes a filename without a reading,
+  such as a Windows installer's. Otherwise it is served; without a reading,
+  the blocklist has nothing to check.
 
 ### Mode and overrides
 

@@ -16,6 +16,8 @@ type fakeSnapshotGate struct {
 	err   error
 }
 
+func (g fakeSnapshotGate) Active() (bool, string) { return true, g.match.SnapshotName }
+
 func (g fakeSnapshotGate) Check(context.Context, string, string, string) (SnapshotMatch, error) {
 	return g.match, g.err
 }

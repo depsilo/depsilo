@@ -13,10 +13,14 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"gorm.io/gorm"
+
 	"depsilo/internal/adapter"
 	"depsilo/internal/adapter/adaptertest"
 	"depsilo/internal/config"
+	"depsilo/internal/db"
 	"depsilo/internal/quarantine"
+	"depsilo/internal/snapshot"
 	"depsilo/internal/upstream"
 )
 
@@ -245,9 +249,17 @@ func (dataset pypiDataset) Check(_ context.Context, ecosystem, pkg, version stri
 }
 
 // newUnreachableIndexHandler serves /pypi with the dataset covering PyPI, the
-// real checker with no release age, and an upstream whose package index is
-// down while its files still download.
+// real checker with no release age and, as in production, the snapshot
+// store's gate with no active snapshot, and an upstream whose package index
+// is down while its files still download.
 func newUnreachableIndexHandler(t *testing.T, dataset pypiDataset) (*Handler, http.Handler) {
+	handler, router, _, _ := newUnreachableIndexHandlerWithSnapshots(t, dataset)
+	return handler, router
+}
+
+// newUnreachableIndexHandlerWithSnapshots is newUnreachableIndexHandler that
+// also returns the snapshot store and its database.
+func newUnreachableIndexHandlerWithSnapshots(t *testing.T, dataset pypiDataset) (*Handler, http.Handler, *snapshot.Store, *gorm.DB) {
 	t.Helper()
 	upstreamServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/packages/") {
@@ -279,7 +291,9 @@ func newUnreachableIndexHandler(t *testing.T, dataset pypiDataset) (*Handler, ht
 		t.Fatal(err)
 	}
 	checker.SetBlocklist(dataset)
-	return handler, adapter.NewRequestScope(nil, nil, quarantine.Wrap(checker), nil).Wrap(router)
+	snapshots := snapshot.NewStore(database)
+	checker.SetSnapshotGate(snapshots.QuarantineBridge())
+	return handler, adapter.NewRequestScope(nil, nil, quarantine.Wrap(checker), nil).Wrap(router), snapshots, database
 }
 
 // A legacy archive whose package index is unreachable cannot prove its
@@ -314,6 +328,50 @@ func TestPypiUnprovableLegacyArtifact(t *testing.T) {
 		!strings.Contains(refused.Body.String(), `"code":"QUARANTINED"`) ||
 		!strings.Contains(refused.Body.String(), "minimum-release-age gate") {
 		t.Fatalf("release-age status=%d body=%s", refused.Code, refused.Body.String())
+	}
+}
+
+// Snapshot-only mode is off until an operator activates a snapshot, so a
+// file whose index cannot prove it and whose filename yields no reading,
+// such as a Windows installer, is served while the blocklist covers PyPI.
+// With a snapshot active nothing can show that it is in the snapshot, and
+// it is refused.
+func TestPypiUnreadableFilenameIsRefusedOnlyInSnapshotOnlyMode(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	files := []string{
+		"numpy-1.9.2.win32-py2.7.exe",
+		"lxml-3.4.4.win-amd64-py2.7.msi",
+		"pytz-2006p.tar.bz2",
+		"Twisted-Web-0.7.0-py2-none-any.whl",
+	}
+	_, router, snapshots, database := newUnreachableIndexHandlerWithSnapshots(t, pypiDataset{})
+	for _, filename := range files {
+		if response := requestPypiFile(t, router, "packages/ab/cd/"+filename); response.Code != http.StatusOK ||
+			response.Body.String() != "pypi-bytes:"+filename {
+			t.Fatalf("%s without a snapshot: status=%d body=%s", filename, response.Code, response.Body.String())
+		}
+	}
+
+	if err := database.Create(&db.TamperRecord{
+		Key: "pypi/files/pinned", Ecosystem: "pypi", Package: "pinned", Version: "1.0",
+		SHA256: strings.Repeat("a", 64), Size: 1,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	pinned, err := snapshots.CreateFromCache(context.Background(), "golden", "", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := snapshots.Activate(context.Background(), pinned.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, filename := range files {
+		response := requestPypiFile(t, router, "packages/ab/cd/"+filename)
+		if response.Code != http.StatusUnavailableForLegalReasons ||
+			!strings.Contains(response.Body.String(), `"code":"SNAPSHOT_BLOCKED"`) ||
+			!strings.Contains(response.Body.String(), "golden") {
+			t.Fatalf("%s in snapshot-only mode: status=%d body=%s", filename, response.Code, response.Body.String())
+		}
 	}
 }
 

@@ -124,8 +124,13 @@ type Blocklist interface {
 }
 
 // SnapshotGate is the freeze / golden-snapshot membership check consulted
-// after the malicious blocklist. A nil gate disables snapshot-only mode.
+// after the malicious blocklist. Snapshot-only mode is on while the gate has
+// an active snapshot; a nil gate has none.
 type SnapshotGate interface {
+	// Active reports whether a snapshot is active, and its name.
+	Active() (bool, string)
+	// Check reports whether a coordinate is in the active snapshot. With no
+	// active snapshot it allows every coordinate.
 	Check(ctx context.Context, ecosystem, pkg, version string) (SnapshotMatch, error)
 }
 
@@ -511,10 +516,12 @@ type Identity struct {
 //     does: refused in block mode, served with a warning in warn mode, with
 //     the same events and webhooks. An override records its bypass, and the
 //     next reading is looked up.
-//  2. With snapshot-only mode on, the artifact is served when a reading is in
-//     the active snapshot. Otherwise, including when no reading exists or no
-//     lookup succeeded, it is refused as step 0.5 refuses.
-//  3. Otherwise it is served.
+//  2. With snapshot-only mode on, that is with a snapshot active, the
+//     artifact is served when a reading is in the active snapshot.
+//     Otherwise, including when no reading exists or no lookup succeeded, it
+//     is refused as step 0.5 refuses.
+//  3. Otherwise it is served, with or without a reading: an installed gate
+//     without an active snapshot is no reason to refuse.
 //
 // A refusal names the reading it is about in Package and Version: the
 // known-malicious one, or the first reading for a snapshot refusal.
@@ -551,8 +558,11 @@ func (c *Checker) CheckUnprovable(ctx context.Context, ecosystem string, candida
 	if c.snapshot == nil {
 		return Decision{Allowed: true}
 	}
+	active, snapshotName := c.snapshot.Active()
+	if !active {
+		return Decision{Allowed: true}
+	}
 	var lookupErr error
-	snapshotName := ""
 	for _, reading := range readings {
 		match, err := c.snapshot.Check(ctx, ecosystem, reading.Package, reading.Version)
 		if err != nil {
@@ -571,7 +581,10 @@ func (c *Checker) CheckUnprovable(ctx context.Context, ecosystem string, candida
 			zap.String("ecosystem", ecosystem), zap.Error(lookupErr))
 		reason = "the artifact's identity could not be proven and its snapshot membership could not be verified; snapshot-only mode is enabled"
 	case len(readings) == 0:
-		reason = "the artifact's identity could not be proven and its filename names no package version to find in the active snapshot; snapshot-only mode is enabled"
+		reason = fmt.Sprintf(
+			"the artifact's identity could not be proven and its filename names no package version to find in the active snapshot %q; snapshot-only mode is enabled",
+			snapshotName,
+		)
 	default:
 		reason = fmt.Sprintf(
 			"the artifact's identity could not be proven and no reading of its filename is in the active snapshot %q; snapshot-only mode is enabled — update the snapshot or disable snapshot-only mode",
