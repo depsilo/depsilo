@@ -498,10 +498,13 @@ access as signed bundles.
   IPv4 address or an IPv6 /64) now tracks at most 32 usernames at a time,
   and a full table drops its oldest tuple that is not blocked; a blocked
   tuple is still never dropped.
-- The container image runs on Alpine 3.23.8 (was 3.23.5) and is built from
-  Node.js 22.23.5 and a rebuilt Go 1.27.4 image. `golang.org/x/net` 0.62.0 fixes
-  GO-2026-6866 and GO-2026-6860; Depsilo does not call the affected code, but
-  image and binary scanners reported the module version.
+- Release binaries and the container image are built with Go 1.27.5, which fixes
+  six standard-library vulnerabilities that Depsilo's code reaches
+  (GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051 and
+  GO-2026-7052), and with `golang.org/x/net` 0.64.0 (GO-2026-7051 in the Docker
+  egress path, plus GO-2026-6866 and GO-2026-6860) and `golang.org/x/crypto`
+  0.60.0 (GO-2026-5932). The container image runs on Alpine 3.23.8 (was 3.23.5),
+  and its frontend is built with Node.js 22.23.5.
 
 ### Removed
 - The Admin License page and the `/api/v1/admin/license/*` routes, the
