@@ -112,7 +112,8 @@ access as signed bundles.
   serves only active sets, other package routes answer
   `503 OFFLINE_NO_UPSTREAM`, and Upstream health checks, blocklist and
   advisory sync and metadata updates do not start. `/health` reports
-  `offline`, and `depsilo status` shows the mode.
+  `offline`, `/api/v1/stats` lists no extra index, and `depsilo status`
+  shows the mode.
 - `[audit] retention_days` (default `90`; `0` keeps rows forever) deletes the
   oldest audit rows hourly. Rows an enabled SIEM exporter has not delivered
   yet are never deleted. The hash chain
@@ -235,6 +236,10 @@ access as signed bundles.
   copying Upstream lists, and config.example.toml is English only.
 - The service status and `depsilo doctor` ignore unreachable standby
   Upstreams and fail only for an ecosystem without a healthy Upstream.
+  `GET /api/v1/now` degrades only for an Upstream in use, and the Overview,
+  the Portal's status band, Admin's Attention page and Connect a client do
+  not count a standby as failing; the band, the Attention page and Connect a
+  client show unreachable standbys apart, without a warning.
 - Admin Upstreams gain `repos`, `forward_credentials`, `builtin`, `official`
   and `in_use`; the setup status gains `cache_automatic_size_gb`, the
   settings `cache_runtime`, and the public stats and dashboard `in_use`.
@@ -252,8 +257,10 @@ access as signed bundles.
   measured the Upstream. The Portal's Quick Start marks ecosystems this
   instance does not serve as not enabled and says how an administrator
   enables them (Enable Docker Hub, a Hugging Face upstream, or an upstream in
-  config.toml) instead of showing commands that would fail; Conda is judged
-  by its own route.
+  config.toml) instead of showing commands or an AI setup prompt that would
+  fail; Conda is judged by its own route. The integration prompt names the
+  ecosystems the instance does not serve and tells the agent to leave them
+  alone.
 - The Portal and the integration prompt configure uv with `--default-index`
   and `UV_DEFAULT_INDEX`, which replace the deprecated `--index-url` and
   `UV_INDEX_URL`.
@@ -491,6 +498,15 @@ access as signed bundles.
   keeps, and the packuments and tarballs cached before setup stay in use.
   Setup used to import those Upstreams again as new rows: the URLs answered
   `404` and the packages were downloaded again.
+- Setup refuses an Upstream URL with a query or a fragment with
+  `400 INVALID_UPSTREAM` before it saves the administrator or writes
+  `config.toml`. It used to accept one; the restarted instance then refused
+  the URL and stopped, so it never came back from setup and a container
+  restarted in a loop. Setup, every start and Admin's Upstream edits now
+  apply one rule, which the setup page and Admin's Upstream form check before
+  sending. It also refuses a bare `?` or `#`, with which an Upstream requested
+  every package from the wrong path, and a URL with a port but no host name.
+  A start that refuses an Upstream in `config.toml` names it.
 
 ### Security
 - The embedded web interface uses react-router 8.5.3 and i18next 26.7.2,
