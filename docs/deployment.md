@@ -1216,11 +1216,14 @@ New named volumes inherit that ownership automatically.
 
 Use a bind mount when host-side tools must read or back up the state root
 directly. Name the host directory `state/` (rather than `data/`) because it
-contains `config.toml` as well as the nested `data/` directory. The bind source
-must be owned by the image's fixed service identity, `10001:10001`:
+contains `config.toml` as well as the nested `data/` directory. Keep it apart
+from the binary's directories, `~/.depsilo` and `~/.local/share/depsilo`, so
+that [uninstalling](#uninstall) one installation leaves the other's state
+alone. The bind source must be owned by the image's fixed service identity,
+`10001:10001`:
 
 ```bash
-state_dir="${DEPSILO_STATE_DIR:-$HOME/.local/share/depsilo/state}"
+state_dir="${DEPSILO_STATE_DIR:-$HOME/.local/share/depsilo-container/state}"
 mkdir -p "$state_dir"
 docker run --rm --user 0:0 \
   --entrypoint /bin/chown \
@@ -1232,7 +1235,7 @@ docker run --rm --user 0:0 \
 Start the bind deployment with the checked-in template:
 
 ```bash
-export DEPSILO_STATE_DIR="$HOME/.local/share/depsilo/state"
+export DEPSILO_STATE_DIR="$HOME/.local/share/depsilo-container/state"
 export DEPSILO_IMAGE=ghcr.io/depsilo/depsilo:X.Y.Z
 docker compose -f compose.bind.yaml up -d
 ```
@@ -2682,27 +2685,47 @@ Removing Depsilo has three parts: the service, its state, and the settings on
 client machines that point at it. Take a [backup](#back-up-and-restore) first
 if you may want the instance back.
 
-**Container.** Remove the container, then the volume. The volume holds the
-configuration, the database and the caches:
+**Container.** Remove the container, then the volume that holds its
+configuration, database and caches. For a container started as under
+[Docker](#docker), these are the container `depsilo` and the volume
+`depsilo-data`:
 
 ```bash
 docker rm -f depsilo
 docker volume rm depsilo-data
 ```
 
-With Compose, `docker compose down -v` removes the container, the network and
-the volume. For [bind-mounted state](#bind-mounted-state), delete the host
-directory instead of a volume.
+With [Docker Compose](#docker-compose), run `docker compose down -v` in the
+deployment directory: it removes the container, the network and the volume
+that `compose.yaml` declares. With [bind-mounted state](#bind-mounted-state),
+no volume holds the state. Remove the container with `docker rm -f depsilo`
+or `docker compose -f compose.bind.yaml down`, then delete the host directory
+that `DEPSILO_STATE_DIR` names.
 
 **Binary.**
 
 1. Stop it: `depsilo stop` for the daemon, Ctrl+C for `depsilo serve`.
-2. Delete the binary. The installer put it in `/usr/local/bin`, or in the
-   directory given as `DEPSILO_INSTALL_DIR`.
+2. Delete the `depsilo` binary. The installer put it in `/usr/local/bin`, or
+   in the directory given as `DEPSILO_INSTALL_DIR`.
 3. Delete the state root `~/.depsilo`, and any path you moved out of it with
-   the settings under [Overrides](#overrides).
-4. Delete `~/.local/share/depsilo`, which holds the daemon's `depsilo.pid`,
-   `depsilo.log` and `depsilo.lock`.
+   the settings under [Overrides](#overrides). The
+   [tray application](#tray-application) keeps its state in the same
+   `~/.depsilo`; keep it while you still use the tray application.
+4. If you used `depsilo start --daemon`, delete the daemon's record, log and
+   lock in `~/.local/share/depsilo`, then that directory:
+
+   ```bash
+   rm -f ~/.local/share/depsilo/depsilo.pid \
+     ~/.local/share/depsilo/depsilo.log \
+     ~/.local/share/depsilo/depsilo.lock
+   rmdir ~/.local/share/depsilo
+   ```
+
+   `rmdir` removes the directory only when it is empty. If it reports that
+   the directory is not empty, look at what is left before you delete
+   more: anything besides the daemon's files, such as the `state/`
+   directory of a container with bind-mounted state, belongs to another
+   installation; keep it.
 5. Delete `~/.config/depsilo/token` if you created it for the CLI.
 
 **Tray application.** On Linux, run the installer from the extracted release
@@ -2712,9 +2735,11 @@ archive:
 bash depsilo-tray/install-linux.sh uninstall
 ```
 
-It removes the binary, the launcher, the icon and the autostart entry. On
-macOS, quit the application and delete `Depsilo.app`. The state in
-`~/.depsilo` stays in both cases; delete it as for the binary.
+It removes `~/.local/bin/depsilo-tray`, the launcher, the icon and the
+autostart entry. On macOS, quit the application and delete `Depsilo.app`.
+The state in `~/.depsilo` stays in both cases. The binary keeps its state
+there too, so delete it, as step 3 for the binary describes, only when you
+use neither any more.
 
 **The block that `depsilo init-agent` wrote.** The command wrote one block
 into `AGENTS.md`, `CLAUDE.md` or `.cursorrules` of each project. Delete the
