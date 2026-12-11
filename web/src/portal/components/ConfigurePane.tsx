@@ -6,6 +6,7 @@ import EcosystemIcon from '@/components/EcosystemIcon'
 import Icon from '@/components/Icon'
 import { LANGUAGES, managerAdapter, managerHintKey, type ManagerConfig } from '@/lib/ecosystemData'
 import { renderManagerNotes, renderManagerTemplate, resolveServiceOrigin } from '@/lib/packageManagerConfig'
+import { languageNotServedReason, notServedReason, type NotServedReason } from '@/lib/servedEcosystems'
 import { AIIntegrationSteps } from '@/portal/components/AIIntegration'
 import PyTorchIndexNotice from '@/portal/components/PyTorchIndexNotice'
 import StepHeading from '@/portal/components/StepHeading'
@@ -20,8 +21,9 @@ interface Props {
   pytorchIndexPath?: string
   /**
    * The ecosystems this instance serves, by adapter name. A manager whose
-   * adapter is missing gets how to enable it instead of commands that would
-   * fail; undefined shows every guide.
+   * adapter is missing, and the AI setup of a language none of whose
+   * adapters is served, get how to enable it instead of commands or an agent
+   * prompt that would fail; undefined shows every guide.
    */
   served?: ReadonlySet<string>
   /** The instance runs in isolated mode and serves PyPI alone. */
@@ -31,8 +33,6 @@ interface Props {
    */
   flush?: boolean
 }
-
-type NotServedReason = 'isolated' | 'docker' | 'huggingface' | 'helm' | 'other'
 
 /** Says that this instance does not serve the ecosystem, and why or how to enable it. */
 function NotServedNotice({ name, reason }: { name: string; reason: NotServedReason }) {
@@ -261,15 +261,14 @@ export default function ConfigurePane({
 
   const fill = (source: string) => renderManagerTemplate(source, resolvedEndpoint)
   const notes = renderManagerNotes(manager.notes, resolvedEndpoint)
-  const adapter = managerAdapter(language, manager)
-  const notServedReason: NotServedReason | null =
-    served === undefined || served.has(adapter)
-      ? null
-      : isolated
-        ? 'isolated'
-        : adapter === 'docker' || adapter === 'huggingface' || adapter === 'helm'
-          ? adapter
-          : 'other'
+  // A manager tab needs its own route; AI setup, which hands every manager
+  // of the language to the agent, needs one of them. Without it the tab says
+  // how to enable the ecosystem instead of commands or an agent prompt for
+  // routes that answer 404 ECOSYSTEM_NOT_SERVED (503 in isolated mode).
+  const unservedReason: NotServedReason | null = showAI
+    ? languageNotServedReason(language, served, isolated)
+    : notServedReason(managerAdapter(language, manager), served, isolated)
+  const unservedName = showAI || !manager.adapter ? language.name : manager.name
 
   return (
     <div
@@ -324,13 +323,13 @@ export default function ConfigurePane({
           onChange={setManagerId}
         />
 
-        {showAI ? (
+        {unservedReason ? (
+          <div key={showAI ? AI_TAB : manager.id} className="manager-config-swap flex flex-col gap-7">
+            <NotServedNotice name={unservedName} reason={unservedReason} />
+          </div>
+        ) : showAI ? (
           <div key={AI_TAB} className="manager-config-swap flex flex-col gap-7">
             <AIIntegrationSteps scope={{ id: language.id, name: language.name }} />
-          </div>
-        ) : notServedReason ? (
-          <div key={manager.id} className="manager-config-swap flex flex-col gap-7">
-            <NotServedNotice name={manager.adapter ? manager.name : language.name} reason={notServedReason} />
           </div>
         ) : (
         <div key={manager.id} className="manager-config-swap flex flex-col gap-7">

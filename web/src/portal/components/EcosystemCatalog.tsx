@@ -6,7 +6,8 @@ import EcosystemIcon from '@/components/EcosystemIcon'
 import Icon, { type IconName } from '@/components/Icon'
 import { Input } from '@/components/ui/input'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
-import { LANGUAGES, ecosystemLabelKey, groupLabelKey, languageAdapters, type Language, type LanguageGroup } from '@/lib/ecosystemData'
+import { LANGUAGES, ecosystemLabelKey, groupLabelKey, type Language, type LanguageGroup } from '@/lib/ecosystemData'
+import { servesLanguage } from '@/lib/servedEcosystems'
 
 /** A catalog entry that is not a package ecosystem, e.g. AI setup. */
 export interface CatalogEntry {
@@ -202,7 +203,7 @@ export default function EcosystemCatalog({ selected, onSelect, leading = [], opt
   }
 
   function notServedLabel(language: Language): string | undefined {
-    if (!served || languageAdapters(language).some(adapter => served.has(adapter))) return undefined
+    if (servesLanguage(language, served)) return undefined
     return t('quickstart.catalog.notEnabled')
   }
 
