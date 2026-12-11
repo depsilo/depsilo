@@ -216,7 +216,7 @@ func TestRequestOriginTakesOnlyAnHTTPSchemeFromForwardedProto(t *testing.T) {
 	router := gin.New()
 	router.GET("/api/v1/discover", discover.Discover)
 	router.GET("/api/v1/agent-prompt", discover.AgentPrompt)
-	router.GET("/api/v1/integration-prompt", NewIntegrationPromptHandler().Get)
+	router.GET("/api/v1/integration-prompt", NewIntegrationPromptHandler([]string{"npm"}).Get)
 
 	for _, test := range []struct {
 		forwarded string

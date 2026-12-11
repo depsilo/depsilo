@@ -398,6 +398,102 @@ func TestIntegrationFor_RejectsUnknownEcosystem(t *testing.T) {
 	}
 }
 
+// defaultServed is what an instance serves before setup and after a default
+// setup, by adapter name: neither Helm nor Docker.
+var defaultServed = []string{"pypi", "apt", "npm", "go", "cargo", "maven", "rubygems", "composer", "nuget", "conda", "cran", "alpine", "huggingface"}
+
+// The route of an ecosystem the instance does not serve answers 404
+// ECOSYSTEM_NOT_SERVED. The unscoped prompt names those ecosystems before
+// any instruction, so an agent does not add `helm repo add` to CI on an
+// instance without Helm; one that serves every ecosystem gets the plain
+// prompt.
+func TestServedIntegrationFor_NamesWhatTheInstanceDoesNotServe(t *testing.T) {
+	out, ok := prompts.ServedIntegrationFor("http://example.local/", "", defaultServed)
+	if !ok {
+		t.Fatal("the unscoped prompt was not rendered")
+	}
+	section := strings.Index(out, "## Ecosystems this instance does not serve")
+	identification := strings.Index(out, "## Identification")
+	if section == -1 || identification == -1 || section > identification {
+		t.Fatalf("the not-served section must come before the instructions; section=%d identification=%d", section, identification)
+	}
+	text := strings.Join(strings.Fields(out[section:identification]), " ")
+	for _, expected := range []string{
+		"This instance does not serve Container (Docker, containerd, Podman) or Kubernetes (Helm): their routes answer 404 `ECOSYSTEM_NOT_SERVED`.",
+		"Leave their configuration exactly as it is, even where the sections below describe it",
+		"list them in your report",
+	} {
+		if !strings.Contains(text, expected) {
+			t.Errorf("the not-served section omits %q:\n%s", expected, text)
+		}
+	}
+	for _, served := range []string{"Python", "pip", "npm", "Hugging Face"} {
+		if strings.Contains(text, served) {
+			t.Errorf("the not-served section names %s, which the instance serves:\n%s", served, text)
+		}
+	}
+
+	everything := append(append([]string(nil), defaultServed...), "helm", "docker")
+	if out, _ := prompts.ServedIntegrationFor("http://example.local/", "", everything); out != prompts.Integration("http://example.local") {
+		t.Error("an instance that serves every ecosystem should get the plain prompt")
+	}
+}
+
+// A scope the instance does not serve at all hands the agent nothing to
+// wire; a scope it serves in part names the route it does not serve; a
+// served scope reads as before.
+func TestServedIntegrationFor_ScopesToWhatTheInstanceServes(t *testing.T) {
+	kubernetes, ok := prompts.ServedIntegrationFor("http://example.local/", "kubernetes", defaultServed)
+	if !ok {
+		t.Fatal("kubernetes should be a known ecosystem")
+	}
+	scope := strings.Index(kubernetes, "## Scope — Kubernetes only")
+	if scope == -1 || scope > strings.Index(kubernetes, "## Identification") {
+		t.Fatalf("the scope section must come before the instructions; scope=%d", scope)
+	}
+	opening := strings.Join(strings.Fields(kubernetes[scope:strings.Index(kubernetes, "## Identification")]), " ")
+	for _, expected := range []string{
+		"This run covers **Kubernetes** dependency installation only (Helm), and this instance does not serve Kubernetes: its routes answer 404 `ECOSYSTEM_NOT_SERVED`.",
+		"Change no file.",
+		"an administrator of this instance has to enable Kubernetes first, and stop",
+	} {
+		if !strings.Contains(opening, expected) {
+			t.Errorf("the Kubernetes scope omits %q:\n%s", expected, opening)
+		}
+	}
+	if strings.Contains(opening, "address is") {
+		t.Errorf("the Kubernetes scope gives an address the instance does not serve:\n%s", opening)
+	}
+
+	withoutConda := []string{"pypi", "npm"}
+	python, _ := prompts.ServedIntegrationFor("http://example.local/", "python", withoutConda)
+	pythonScope, _, _ := strings.Cut(python[strings.Index(python, "## Scope — Python only"):], "## Identification")
+	pythonScope = strings.Join(strings.Fields(pythonScope), " ")
+	for _, expected := range []string{
+		"This run covers **Python** dependency installation only (pip, uv, Poetry, Pipenv, PDM). This service's Python address is `http://example.local/pypi/simple/`.",
+		"This instance does not serve Conda: its route answers 404 `ECOSYSTEM_NOT_SERVED`. Leave the Conda configuration as it is and name it in your report.",
+		"Leave every other ecosystem's configuration exactly as it is",
+	} {
+		if !strings.Contains(pythonScope, expected) {
+			t.Errorf("the Python scope without Conda omits %q:\n%s", expected, pythonScope)
+		}
+	}
+	if strings.Contains(pythonScope, "/conda/") {
+		t.Errorf("the Python scope without Conda still gives the Conda address:\n%s", pythonScope)
+	}
+
+	for _, ecosystem := range []string{"node", "python"} {
+		served, _ := prompts.ServedIntegrationFor("http://example.local/", ecosystem, defaultServed)
+		unknown, _ := prompts.IntegrationFor("http://example.local/", ecosystem)
+		if served != unknown {
+			t.Errorf("%s: a served scope should read as the prompt that does not know the instance", ecosystem)
+		}
+	}
+	if _, ok := prompts.ServedIntegrationFor("http://example.local", "cobol", defaultServed); ok {
+		t.Fatal("unknown ecosystem should be rejected")
+	}
+}
+
 func TestIntegrationFor_EveryEcosystemRenders(t *testing.T) {
 	for _, id := range prompts.Ecosystems() {
 		out, ok := prompts.IntegrationFor("http://example.local", id)

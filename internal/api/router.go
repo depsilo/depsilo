@@ -172,8 +172,9 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	// Transparent project-integration prompt: users paste this into their
 	// coding LLM and review Dockerfile/CI/build-script edits that name Depsilo
 	// and its URL. Different audience from agent-prompt, which configures a
-	// developer's local machine.
-	integrationPromptHandler := public.NewIntegrationPromptHandler()
+	// developer's local machine. Like the agent prompt, it tells the agent to
+	// leave alone the ecosystems this instance does not serve.
+	integrationPromptHandler := public.NewIntegrationPromptHandler(deps.ServedEcosystems)
 	integrationPromptHandler.SetIsolated(offline)
 	apiV1.GET("/integration-prompt", integrationPromptHandler.Get)
 

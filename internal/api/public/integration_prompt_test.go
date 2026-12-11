@@ -12,11 +12,15 @@ import (
 	"depsilo/internal/prompts"
 )
 
+// defaultServed is what an instance serves before setup and after a default
+// setup, by adapter name: neither Helm nor Docker.
+var defaultServed = []string{"pypi", "apt", "npm", "go", "cargo", "maven", "rubygems", "composer", "nuget", "conda", "cran", "alpine", "huggingface"}
+
 func servePrompt(t *testing.T, target string) *httptest.ResponseRecorder {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	router.GET("/api/v1/integration-prompt", NewIntegrationPromptHandler().Get)
+	router.GET("/api/v1/integration-prompt", NewIntegrationPromptHandler(defaultServed).Get)
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, target, nil))
 	return recorder
@@ -44,11 +48,11 @@ func TestIntegrationPromptWithoutEcosystemIsUnscoped(t *testing.T) {
 // clients, scoped or not; a connected one never mentions isolated mode.
 func TestIntegrationPromptOfAnIsolatedInstance(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	isolated := NewIntegrationPromptHandler()
+	isolated := NewIntegrationPromptHandler([]string{"pypi"})
 	isolated.SetIsolated(true)
 	router := gin.New()
 	router.GET("/isolated", isolated.Get)
-	router.GET("/connected", NewIntegrationPromptHandler().Get)
+	router.GET("/connected", NewIntegrationPromptHandler(defaultServed).Get)
 
 	for _, query := range []string{"", "?ecosystem=python", "?ecosystem=node"} {
 		recorder := httptest.NewRecorder()
@@ -63,6 +67,33 @@ func TestIntegrationPromptOfAnIsolatedInstance(t *testing.T) {
 		if recorder.Code != http.StatusOK || strings.Contains(recorder.Body.String(), "isolated mode") {
 			t.Errorf("connected %q: status = %d, mentions isolated mode = %v", query, recorder.Code, strings.Contains(recorder.Body.String(), "isolated mode"))
 		}
+	}
+}
+
+// The route of an ecosystem the instance does not serve answers 404
+// ECOSYSTEM_NOT_SERVED. The Portal's AI setup hands an agent this prompt, so
+// it must not wire such a route: Helm's guide on a default instance changes
+// nothing, and the unscoped guide names Helm and Docker as not served.
+func TestIntegrationPromptLeavesWhatTheInstanceDoesNotServeAlone(t *testing.T) {
+	kubernetes := servePrompt(t, "http://depsilo.example/api/v1/integration-prompt?ecosystem=kubernetes")
+	if kubernetes.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %.300s", kubernetes.Code, kubernetes.Body.String())
+	}
+	if want, _ := prompts.ServedIntegrationFor("http://depsilo.example", "kubernetes", defaultServed); kubernetes.Body.String() != want {
+		t.Errorf("the Kubernetes prompt is not the one for the served ecosystems: %.600s", kubernetes.Body.String())
+	}
+	if body := kubernetes.Body.String(); !strings.Contains(body, "this instance does not serve Kubernetes") || strings.Contains(body, "This service's Kubernetes address") {
+		t.Errorf("the Kubernetes prompt still wires the Helm route: %.600s", body)
+	}
+
+	unscoped := servePrompt(t, "http://depsilo.example/api/v1/integration-prompt").Body.String()
+	if !strings.Contains(unscoped, "This instance does not serve Container (Docker, containerd, Podman) or Kubernetes (Helm)") {
+		t.Errorf("the unscoped prompt does not name what the instance does not serve: %.900s", unscoped)
+	}
+
+	node := servePrompt(t, "http://depsilo.example/api/v1/integration-prompt?ecosystem=node").Body.String()
+	if strings.Contains(node, "does not serve") {
+		t.Errorf("the Node.js prompt of an instance that serves npm talks about what it does not serve")
 	}
 }
 

@@ -215,3 +215,18 @@ func TestAgentSurfacesFollowIsolatedMode(t *testing.T) {
 		}
 	}
 }
+
+// router.go hands the served ecosystems to the integration prompt, as to
+// discovery and the stats: on an instance that serves PyPI alone, the
+// Kubernetes guide wires nothing and the unscoped guide names what it does
+// not serve.
+func TestIntegrationPromptFollowsTheServedEcosystems(t *testing.T) {
+	router, _ := newWiredRouter(t, &config.Config{}, "pypi")
+	kubernetes := serveWired(router, http.MethodGet, "/api/v1/integration-prompt?ecosystem=kubernetes", "", "")
+	if kubernetes.Code != http.StatusOK || !strings.Contains(kubernetes.Body.String(), "this instance does not serve Kubernetes") {
+		t.Errorf("Kubernetes guide = %d %.600s", kubernetes.Code, kubernetes.Body.String())
+	}
+	if unscoped := serveWired(router, http.MethodGet, "/api/v1/integration-prompt", "", "").Body.String(); !strings.Contains(unscoped, "## Ecosystems this instance does not serve") {
+		t.Errorf("the unscoped guide does not name what the instance does not serve: %.600s", unscoped)
+	}
+}

@@ -19,11 +19,16 @@ import (
 // deliberately names Depsilo and the URL in generated edits so reviewers can
 // trace why package-install traffic changed.
 type IntegrationPromptHandler struct {
+	served   []string
 	isolated bool
 }
 
-func NewIntegrationPromptHandler() *IntegrationPromptHandler {
-	return &IntegrationPromptHandler{}
+// NewIntegrationPromptHandler serves the prompt of an instance that serves
+// the given ecosystems, by adapter name, as /api/v1/discover reports them.
+// The routes of the others answer 404 ECOSYSTEM_NOT_SERVED, and the prompt
+// tells the agent to leave them alone.
+func NewIntegrationPromptHandler(served []string) *IntegrationPromptHandler {
+	return &IntegrationPromptHandler{served: append([]string(nil), served...)}
 }
 
 // SetIsolated records that the instance runs in isolated mode. The prompt then
@@ -61,11 +66,13 @@ func (h *IntegrationPromptHandler) Get(c *gin.Context) {
 	}
 
 	ecosystem := c.Query("ecosystem")
-	render := prompts.IntegrationFor
+	var prompt string
+	var ok bool
 	if h.isolated {
-		render = prompts.IsolatedIntegrationFor
+		prompt, ok = prompts.IsolatedIntegrationFor(base, ecosystem)
+	} else {
+		prompt, ok = prompts.ServedIntegrationFor(base, ecosystem, h.served)
 	}
-	prompt, ok := render(base, ecosystem)
 	c.Header("Content-Type", "text/plain; charset=utf-8")
 	if !ok {
 		c.String(http.StatusBadRequest, "unknown ecosystem %q; use one of: %s\n", ecosystem, strings.Join(prompts.Ecosystems(), ", "))
