@@ -47,9 +47,12 @@ func sqliteConnectionDSN(dsn string) string {
 	return dsn + separator + strings.Join(options, "&")
 }
 
-// validateSQLiteTransactionLock refuses a DSN that chooses another transaction
-// lock mode: the driver uses the first _txlock, and the database layer relies
-// on write transactions beginning IMMEDIATE.
+// validateSQLiteTransactionLock refuses a DSN that keeps write transactions
+// from beginning IMMEDIATE, which the database layer relies on: one that
+// chooses another lock mode (the driver uses the first _txlock), or one with
+// _time_format, after which the driver reads no further option, _txlock
+// included, wherever it stands. The driver's only _time_format, sqlite, is
+// its default, so removing the option changes nothing else.
 func validateSQLiteTransactionLock(dsn string) error {
 	queryStart := strings.IndexByte(dsn, '?')
 	if queryStart < 0 {
@@ -63,6 +66,9 @@ func validateSQLiteTransactionLock(dsn string) error {
 		if !strings.EqualFold(mode, "immediate") {
 			return fmt.Errorf("database DSN sets _txlock=%s; Depsilo begins every write transaction IMMEDIATE, so remove the option", mode)
 		}
+	}
+	if query.Has("_time_format") {
+		return errors.New("database DSN sets _time_format, which makes the SQLite driver ignore _txlock; Depsilo begins every write transaction IMMEDIATE, so remove the option (its sqlite format is the default)")
 	}
 	return nil
 }

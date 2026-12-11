@@ -1224,7 +1224,10 @@ Advanced deployments can move each component independently:
 - `DEPSILO_CONFIG` selects a custom configuration file.
 - `DEPSILO_SERVER_HOST` and `DEPSILO_SERVER_PORT` select the listen address;
   an IPv6 host may be written with or without square brackets.
-- `DEPSILO_DATABASE_DSN` selects a custom SQLite path.
+- `DEPSILO_DATABASE_DSN` selects a custom SQLite path. Options after a `?`
+  go to the SQLite driver, but write transactions must begin `IMMEDIATE`, so
+  startup refuses `_txlock` with another mode and `_time_format`, which makes
+  the driver ignore `_txlock`. The same holds for `dsn` in `config.toml`.
 - `DEPSILO_STORAGE_PATH` selects a custom local package-cache path.
 - `DEPSILO_COMPILE_CACHE_STORAGE_PATH` selects a custom compiler-cache path.
   A relative path in these variables resolves against the state root, like

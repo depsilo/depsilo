@@ -191,3 +191,19 @@ func TestOpenRefusesAnotherTransactionLockMode(t *testing.T) {
 		_ = sqlDB.Close()
 	}
 }
+
+// The driver stops reading options at _time_format, before _txlock, so with
+// it every write transaction would begin deferred again, wherever
+// _txlock=immediate stands.
+func TestOpenRefusesAnOptionThatTurnsOffImmediateTransactions(t *testing.T) {
+	for _, query := range []string{
+		"?_time_format=sqlite",
+		"?_txlock=immediate&_time_format=sqlite",
+		"?_pragma=foreign_keys(1)&_time_format=sqlite",
+	} {
+		path := filepath.Join(t.TempDir(), "depsilo.db") + query
+		if _, err := Open("sqlite", path); err == nil || !strings.Contains(err.Error(), "_time_format") {
+			t.Errorf("Open with %s error = %v, want a refusal naming _time_format", query, err)
+		}
+	}
+}
