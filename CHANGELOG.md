@@ -36,7 +36,7 @@ access as signed bundles.
   (`/pypi-torch/`) or through `/pypi/` with a minimum release age. Regenerate
   them, as [Node lockfiles](docs/package-rules.md#node-lockfiles) describes
   for npm.
-- With S3 storage, use a new bucket or prefix for the new instance.
+- With S3 storage, use a new bucket for the new instance.
 - A state directory created by an unreleased development build before 0.16.0
   is refused the same way: its database records an earlier baseline whose
   tables differ. Start such an instance on an empty state directory too.

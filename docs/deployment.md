@@ -2629,7 +2629,7 @@ and complete first-run setup again:
   service and under `volumes:`), then `docker compose up -d`.
 - **Binary**: stop Depsilo and move the state aside with
   `mv ~/.depsilo ~/.depsilo-0.15` before starting the new binary.
-- **S3 storage**: give the new instance a new bucket or prefix.
+- **S3 storage**: give the new instance a new bucket.
 
 Then create the administrator, users and API tokens again and add back the
 OIDC or LDAP sources, changed Upstreams, package rules and projects you need.
