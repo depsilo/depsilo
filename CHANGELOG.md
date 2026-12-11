@@ -75,9 +75,10 @@ access as signed bundles.
   (`ubuntu-ports`), each serving only the repositories in its new `repos`
   field.
 - Built-in Upstreams are managed by Depsilo (`builtin_upstreams = true`) and
-  follow each release until an operator changes one. Admin's Restore
-  built-in upstreams action and `POST /api/v1/admin/upstreams/restore-builtin`
-  bring back deleted built-ins.
+  follow each release until an operator changes one. A built-in an operator
+  deletes or renames stays away across restarts until Admin's Restore
+  built-in upstreams action or `POST /api/v1/admin/upstreams/restore-builtin`
+  brings it back.
 - The package cache sizes itself from the free space on its disk
   (`[cache] max_size_gb = 0`, the new default: half of the free space).
   `[cache.ecosystem_share_percent]` caps each ecosystem's share; Hugging Face
@@ -86,7 +87,8 @@ access as signed bundles.
 - Setup offers an automatic or fixed cache size and one optional outbound
   proxy, which writes `[egress] upstream_proxy`.
 - A package route of an ecosystem the instance does not serve answers
-  `404 ECOSYSTEM_NOT_SERVED`, and an APT repository no Upstream serves answers
+  `404 ECOSYSTEM_NOT_SERVED`, Docker's `/v2/` in the registry's error format
+  as well, and an APT repository no Upstream serves answers
   `404 APT_REPOSITORY_NOT_SERVED`.
 - Activated dependency sets are served to pip on `/pypi/simple/`.
   `depsilo distribution activate <set-id>` verifies a set, checks that every
@@ -130,10 +132,12 @@ access as signed bundles.
 - Package purge: `depsilo flush <ecosystem> <package>`, `POST
   /api/v1/admin/cache/packages/purge` and a confirmed "Purge package" action on
   the Admin cache page remove every cached object recorded under one package.
-  Indexes the cache records without a package name, such as Maven
-  `maven-metadata.xml` and Cargo index files, are not purged; they revalidate
-  within `cache.metadata_ttl`. A cascade child then asks its parent to
-  revalidate the purged files for a day.
+  An extra index is the ecosystem `extra:<name>`, such as `extra:pytorch`, and
+  a purge of an ecosystem the instance does not serve is refused with the
+  list of those it serves. Indexes the cache records without a package name,
+  such as Maven `maven-metadata.xml` and Cargo index files, are not purged;
+  they revalidate within `cache.metadata_ttl`. A cascade child then asks its
+  parent to revalidate the purged files for a day.
 - Background upstream traffic (index refreshes, including manual ones from
   Admin, warmup, and downloads finished after a client left) is counted:
   Overview `background_upstream_*` and `saved_bytes` fields, rollup columns, and
@@ -176,8 +180,9 @@ access as signed bundles.
 
 ### Changed
 - SQLite connections begin write transactions with `BEGIN IMMEDIATE`
-  (`_txlock=immediate`). A `database.dsn` that sets another `_txlock` is
-  refused at startup.
+  (`_txlock=immediate`). A `database.dsn` that sets another `_txlock`, or
+  `_time_format`, which makes the SQLite driver ignore `_txlock`, is refused
+  at startup.
 - The discover document's `endpoints.public_packages` and
   `endpoint_authentication.public_packages` are now `packages`.
 - A configuration file without `config_version` is read as the current
@@ -270,10 +275,13 @@ access as signed bundles.
 - Expired metadata is revalidated with a conditional request (`If-None-Match` /
   `If-Modified-Since`) after `cache.metadata_ttl` (5 minutes by default), so an
   unchanged index costs one `304` whichever member of a measured group answers.
-  Files that change in place are now revalidated as metadata instead of being
-  frozen: APT Translation, Contents and dep11 indexes, `maven-metadata.xml`
-  checksum sidecars, Maven `.meta`/`.index` files, Go branch and revision
-  queries, and Alpine release files.
+  An npm packument, whose tarball links name the Upstream that served it, is
+  revalidated only with that Upstream: another member, or the same Upstream
+  after a rename or a new URL or proxy, answers in full and the packument is
+  prepared again for it. Files that change in place are now revalidated as
+  metadata instead of being frozen: APT Translation, Contents and dep11 indexes,
+  `maven-metadata.xml` checksum sidecars, Maven `.meta`/`.index` files, Go branch
+  and revision queries, and Alpine release files.
 - Cache cleanup is LRU-only. Every pass first applies
   `[cache.ecosystem_share_percent]`: an ecosystem that reaches the
   `cache.lru_threshold` percentage of its share gives up its own least recently
@@ -322,9 +330,10 @@ access as signed bundles.
   security.proxy), then [egress] upstream_proxy (whose no_proxy and loopback
   answers are final), then HTTPS_PROXY, HTTP_PROXY and NO_PROXY only while
   upstream_proxy is unset, then a direct connection. An unusable environment
-  value is logged and ignored. supply_chain.blocklist.proxy, security.proxy,
-  mirror_url, osv_api_url and sync_interval are validated at startup, and a
-  proxy written without http:// gets the http:// form suggested.
+  value is ignored with a warning that names the variable and never shows the
+  value. supply_chain.blocklist.proxy, security.proxy, mirror_url,
+  osv_api_url and sync_interval are validated at startup, and a proxy written
+  without http:// gets the http:// form suggested.
 - The Admin Malware blocklist view shows each dataset ecosystem's state,
   download progress, data time, last and next check, bytes, held deletions, and
   a fix for its failure. It offers Sync now, per-ecosystem Download now and
@@ -473,6 +482,15 @@ access as signed bundles.
   user, and pass the token with `docker exec -e DEPSILO_TOKEN`. A copy made with
   `docker cp` keeps the export's `0600` mode under another owner, and the import
   cannot open it.
+- After an npm Upstream is renamed, given another URL or proxy, or deleted,
+  its cached packuments are downloaded again before they are served, so the
+  tarball URLs they carry resolve at once. Until `cache.metadata_ttl` (5
+  minutes by default) ran out, those tarballs answered `404`.
+- npm tarball URLs that Depsilo signed before first-run setup, such as those in
+  lockfiles, still resolve after setup for the built-in Upstreams that setup
+  keeps, and the packuments and tarballs cached before setup stay in use.
+  Setup used to import those Upstreams again as new rows: the URLs answered
+  `404` and the packages were downloaded again.
 
 ### Security
 - The embedded web interface uses react-router 8.5.3 and i18next 26.7.2,
@@ -492,12 +510,19 @@ access as signed bundles.
   curl or wget with a JSON body on the server, the setup page at `127.0.0.1`
   or `localhost`, and an SSH tunnel to it still need no token.
 
-- One client could lock every user out of password sign-in by sending
-  logins with many different usernames, which filled the limiter's table so
-  that every new sign-in answered `429 RATE_LIMITED`. A client network (an
-  IPv4 address or an IPv6 /64) now tracks at most 32 usernames at a time,
-  and a full table drops its oldest tuple that is not blocked; a blocked
-  tuple is still never dropped.
+- One client could lock every user out of sign-in by filling a limiter's
+  table: password logins under many user names, or OIDC and LDAP sign-in
+  requests from many addresses of one IPv6 /64, made every new sign-in answer
+  `429 RATE_LIMITED`. A full table now drops its oldest entry that is not
+  blocked, and never a blocked one. One client network, an IPv4 address or
+  an IPv6 /64, may make 160 password sign-in attempts a minute across all
+  user names, and the addresses of one IPv6 /64 may make 160 OIDC and LDAP
+  sign-in requests a minute together. Five attempts a minute for a user name
+  from one address, five OIDC and LDAP requests a minute from one address and
+  five password checks a minute for one account still apply. The clients
+  behind one shared address, such as a reverse proxy without
+  `trusted_proxies`, share its limits: one of them refuses the others'
+  password sign-in only after 160 failed attempts in a minute.
 - Release binaries and the container image are built with Go 1.27.5, which fixes
   six standard-library vulnerabilities that Depsilo's code reaches
   (GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051 and
@@ -505,6 +530,11 @@ access as signed bundles.
   egress path, plus GO-2026-6866 and GO-2026-6860) and `golang.org/x/crypto`
   0.60.0 (GO-2026-5932). The container image runs on Alpine 3.23.8 (was 3.23.5),
   and its frontend is built with Node.js 22.23.5.
+- A proxy URL whose password holds an unencoded `/`, `#` or `?` after
+  digits, which URL parsing reads as a user name and a port, no longer shows
+  that user name and those digits as the proxy's host: the Upstream and Docker
+  registry log lines and Admin's Upstream view for users without credential
+  access show such a proxy as `***`.
 
 ### Removed
 - The Admin License page and the `/api/v1/admin/license/*` routes, the
