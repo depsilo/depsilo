@@ -163,11 +163,14 @@ func TestDiscoveryFollowsFirstRunSetupState(t *testing.T) {
 }
 
 // router.go hands isolated mode to every agent-facing surface: discovery,
-// its agent prompt, the integration prompt and the MCP discover resource.
+// its agent prompt, the integration prompt, the stats and the MCP discover
+// and stats resources. An isolated instance answers its extra indexes with
+// 503, so neither stats surface offers the PyTorch index.
 func TestAgentSurfacesFollowIsolatedMode(t *testing.T) {
 	for _, isolated := range []bool{true, false} {
 		cfg := &config.Config{}
 		cfg.Offline.Enabled = isolated
+		cfg.ExtraIndexes = []config.ExtraIndexConfig{{Name: "pytorch", Kind: "pytorch", Path: "pypi-torch"}}
 		router, token := newWiredRouter(t, cfg, "pypi")
 
 		var catalog struct {
@@ -192,6 +195,23 @@ func TestAgentSurfacesFollowIsolatedMode(t *testing.T) {
 		resource := serveWired(router, http.MethodPost, "/mcp", token, `{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"depsilo://discover"}}`)
 		if want := `\"offline\":` + map[bool]string{true: "true", false: "false"}[isolated]; !strings.Contains(resource.Body.String(), want) {
 			t.Errorf("isolated = %t: MCP discover resource = %q", isolated, resource.Body.String())
+		}
+
+		var stats struct {
+			ExtraIndexes []struct {
+				Path string `json:"path"`
+			} `json:"extra_indexes"`
+		}
+		statsResponse := serveWired(router, http.MethodGet, "/api/v1/stats", "", "")
+		if err := json.Unmarshal(statsResponse.Body.Bytes(), &stats); err != nil || statsResponse.Code != http.StatusOK {
+			t.Fatalf("isolated = %t: stats status = %d, err = %v", isolated, statsResponse.Code, err)
+		}
+		if offered := len(stats.ExtraIndexes) > 0; offered == isolated {
+			t.Errorf("isolated = %t: stats extra_indexes = %+v", isolated, stats.ExtraIndexes)
+		}
+		statsResource := serveWired(router, http.MethodPost, "/mcp", token, `{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"depsilo://stats"}}`)
+		if statsResource.Code != http.StatusOK || strings.Contains(statsResource.Body.String(), "pypi-torch") == isolated {
+			t.Errorf("isolated = %t: MCP stats resource = %d %.400s", isolated, statsResource.Code, statsResource.Body.String())
 		}
 	}
 }

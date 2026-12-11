@@ -52,7 +52,8 @@ func (h *StatsHandler) StartTime() time.Time { return h.startTime }
 // SetIsolated records that the instance runs in isolated mode. Its health
 // workers never start and no request reaches an Upstream, so the snapshot
 // reports every Upstream as not checked and derives the service status
-// without them.
+// without them. Its extra-index routes all answer 503, so the snapshot
+// reports no extra index.
 func (h *StatsHandler) SetIsolated(isolated bool) { h.isolated = isolated }
 
 // SetServedEcosystems records the ecosystems whose package routes answer
@@ -363,10 +364,14 @@ func (h *StatsHandler) snapshot(now time.Time) contract.StatsResponse {
 		}
 	}
 
-	// Extra indexes
+	// Extra indexes. An isolated instance answers every extra-index route
+	// with 503 OFFLINE_NO_UPSTREAM, so it reports none, and neither the
+	// Portal nor an MCP client offers an install command that would fail.
 	extraIdxs := make([]contract.StatsExtraIndex, 0, len(h.extraIndexes))
-	for _, idx := range h.extraIndexes {
-		extraIdxs = append(extraIdxs, contract.StatsExtraIndex{Name: idx.Name, Kind: idx.Kind, Path: idx.Path})
+	if !h.isolated {
+		for _, idx := range h.extraIndexes {
+			extraIdxs = append(extraIdxs, contract.StatsExtraIndex{Name: idx.Name, Kind: idx.Kind, Path: idx.Path})
+		}
 	}
 
 	return contract.StatsResponse{

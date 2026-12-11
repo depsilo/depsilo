@@ -153,7 +153,9 @@ type StatsUpstream struct {
 	InUse bool `json:"in_use"`
 }
 
-// StatsExtraIndex is one configured extra package index route.
+// StatsExtraIndex is one configured extra package index route, such as the
+// PyTorch index. An isolated instance answers them with 503 and reports
+// none.
 type StatsExtraIndex struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`

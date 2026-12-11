@@ -2014,7 +2014,9 @@ export interface StatsUpstream {
   in_use: boolean;
 }
 /**
- * StatsExtraIndex is one configured extra package index route.
+ * StatsExtraIndex is one configured extra package index route, such as the
+ * PyTorch index. An isolated instance answers them with 503 and reports
+ * none.
  */
 export interface StatsExtraIndex {
   name: string;

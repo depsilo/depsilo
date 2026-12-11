@@ -432,7 +432,10 @@ export default function ConfigurePane({
             </section>
           )}
 
-          {language.id === 'python' && pytorchClient && pytorchIndexPath && (
+          {/* An isolated instance answers the PyTorch index with 503
+              OFFLINE_NO_UPSTREAM; its stats report no extra index, and this
+              guard covers a server that still does. */}
+          {language.id === 'python' && pytorchClient && pytorchIndexPath && !isolated && (
             <PyTorchIndexNotice
               endpoint={resolvedEndpoint}
               path={pytorchIndexPath}

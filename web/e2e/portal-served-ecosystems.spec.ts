@@ -94,6 +94,10 @@ test('an isolated instance shows its mode and offers only Python', async ({ page
       service: { ...baseStats.service, offline: true },
       ecosystems: ['pypi'],
       upstreams: [{ ...baseStats.upstreams[0], has_observations: false }],
+      // The PyTorch index stays configured in isolated mode, where its route
+      // answers 503. The server then reports no extra index, and the Portal
+      // leaves out one that a server still reports.
+      extra_indexes: [{ name: 'pytorch', kind: 'pytorch', path: 'pypi-torch' }],
     },
   })
   await page.goto('/')
@@ -109,6 +113,15 @@ test('an isolated instance shows its mode and offers only Python', async ({ page
   const node = primary.locator('[data-quickstart-pane="node"]')
   await node.getByRole('button', { name: 'npm', exact: true }).click()
   await expect(node.locator('[data-quickstart-not-served="isolated"]')).toContainText('isolated mode')
+
+  // Python keeps its guides, without the PyTorch index command.
+  await primary.locator('[data-catalog-entry="python"]').click()
+  const python = primary.locator('[data-quickstart-pane="python"]')
+  for (const manager of ['pip', 'uv', 'venv']) {
+    await python.getByRole('button', { name: manager, exact: true }).click()
+    await expect(python.locator('pre').first()).toContainText('/pypi/simple/')
+    await expect(python.locator('[data-pytorch-index]')).toHaveCount(0)
+  }
 })
 
 test('a server that does not report its ecosystems labels nothing', async ({ page }) => {

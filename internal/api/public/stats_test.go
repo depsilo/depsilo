@@ -15,6 +15,7 @@ import (
 	"gorm.io/gorm/logger"
 
 	"depsilo/internal/api/contract"
+	"depsilo/internal/config"
 	"depsilo/internal/db"
 	"depsilo/internal/upstream"
 )
@@ -219,7 +220,9 @@ func TestStatsServiceStatusReflectsUpstreamHealth(t *testing.T) {
 // An Upstream nothing has measured is reported as not checked rather than as
 // healthy, and an isolated instance, which contacts no Upstream, reports all
 // of them so and says it is isolated. Upstream health then does not touch the
-// service status.
+// service status. An isolated instance reports no extra index either: every
+// extra-index route answers 503 OFFLINE_NO_UPSTREAM there, so the Portal and
+// the MCP stats resource must not offer one.
 func TestStatsReportsUncheckedUpstreamsAndIsolatedMode(t *testing.T) {
 	checkedAt := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
 	pool, err := upstream.NewPoolFromRecords([]db.UpstreamRecord{
@@ -234,7 +237,11 @@ func TestStatsReportsUncheckedUpstreamsAndIsolatedMode(t *testing.T) {
 	if err := database.AutoMigrate(&db.AccessLog{}, &db.CacheEntry{}); err != nil {
 		t.Fatal(err)
 	}
-	handler := NewStatsHandler(database, nil, map[string]*upstream.Pool{"pypi": pool}, []string{"pypi"}, nil, false)
+	pytorch := config.ExtraIndexConfig{
+		Name: "pytorch", Kind: "pytorch", Path: "pypi-torch",
+		Upstreams: []config.UpstreamConfig{{Name: "official", URL: "https://download.pytorch.org/whl", Priority: 10}},
+	}
+	handler := NewStatsHandler(database, nil, map[string]*upstream.Pool{"pypi": pool}, []string{"pypi"}, []config.ExtraIndexConfig{pytorch}, false)
 	observations := func(snapshot contract.StatsResponse) map[string]bool {
 		got := map[string]bool{}
 		for _, item := range snapshot.Upstreams {
@@ -258,6 +265,9 @@ func TestStatsReportsUncheckedUpstreamsAndIsolatedMode(t *testing.T) {
 	if want := map[string]bool{"probed": true, "new": false, "failing": false}; fmt.Sprint(inUse) != fmt.Sprint(want) {
 		t.Errorf("connected in_use = %v, want %v", inUse, want)
 	}
+	if want := []contract.StatsExtraIndex{{Name: "pytorch", Kind: "pytorch", Path: "pypi-torch"}}; fmt.Sprint(connected.ExtraIndexes) != fmt.Sprint(want) {
+		t.Errorf("connected extra_indexes = %+v, want %+v", connected.ExtraIndexes, want)
+	}
 
 	handler.SetIsolated(true)
 	isolated := handler.snapshot(time.Now())
@@ -270,6 +280,11 @@ func TestStatsReportsUncheckedUpstreamsAndIsolatedMode(t *testing.T) {
 	// The configured Upstreams stay listed, credentials removed as always.
 	if len(isolated.Upstreams) != 3 || isolated.Upstreams[0].URL != "https://one.example" {
 		t.Errorf("isolated upstreams = %+v", isolated.Upstreams)
+	}
+	// The PyTorch index is still configured, but its route answers 503, so
+	// it is not offered; the list stays [] rather than null.
+	if isolated.ExtraIndexes == nil || len(isolated.ExtraIndexes) != 0 {
+		t.Errorf("isolated extra_indexes = %#v, want an empty list", isolated.ExtraIndexes)
 	}
 }
 
