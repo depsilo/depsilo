@@ -335,9 +335,9 @@ token_ttl  = "168h"         # 7 days
 # its probes. The first-declared member (the built-ins first, in release
 # order) serves while it is healthy, and another member takes over only when
 # its probe average is at most half of the serving member's and at least
-# 50 ms lower. A group therefore serves from the fastest source on each
-# network: the mirror in mainland China, the official source elsewhere. A
-# lower priority number is always tried first; the built-ins use 10.
+# 50 ms lower. Built-in groups therefore serve from the mirror in mainland
+# China and from the official source elsewhere. A lower priority number is
+# always tried first; the built-ins use 10.
 #
 # Upstreams listed under [[<ecosystem>.upstreams]] add to the built-ins, or
 # replace them without builtin_upstreams. On the first start Depsilo imports
