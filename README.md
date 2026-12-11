@@ -70,12 +70,13 @@ Depsilo on one machine only, use `-p 127.0.0.1:23333:23333`.
 
 Open **<http://127.0.0.1:23333>**. Downloads already work through the built-in
 upstreams, which pair a mainland-China mirror with the official source of each
-ecosystem; APT includes the official Debian and Ubuntu archives. Depsilo
-measures both from where it runs and keeps the mirror unless the official
-source answers at least twice as fast, so the same defaults work in mainland
-China and elsewhere. The cache sizes itself from the free disk space. Choose
-your package manager and apply the lines it shows on each machine that
-installs dependencies, or choose **AI setup** to hand that to a coding agent.
+ecosystem (NuGet has only the official source); APT includes the official
+Debian and Ubuntu archives. Depsilo measures both from where it runs and keeps
+the mirror unless the official source answers at least twice as fast, so the
+same defaults work in mainland China and elsewhere. The cache sizes itself from
+the free disk space. Choose your package manager and apply the lines it shows
+on each machine that installs dependencies, or choose **AI setup** to hand that
+to a coding agent.
 
 The commands use the address in your browser. For clients on other machines,
 open Depsilo at the server's network address, such as

@@ -64,12 +64,13 @@ access as signed bundles.
   users too and a token never reaches hf-mirror.com.
 - Built-in Upstreams work on any network without a region choice. Each
   ecosystem's built-ins form one group at priority 10, pairing a mainland
-  China mirror with the official source. A group keeps its first member
-  unless another one's probe average is at most half of it and at least
-  50 ms lower, so an instance in mainland China stays on the mirrors and one
-  elsewhere moves to the official registries within seconds. Probes are HEAD
-  requests for a protocol file, with a three-sample warm-up. Admin, the
-  Monitor and `depsilo status` mark each Upstream in use or standby.
+  China mirror with the official source (NuGet has only the official source).
+  A group keeps its first member unless another one's probe average is at
+  most half of it and at least 50 ms lower, so an instance in mainland China
+  stays on the mirrors and one elsewhere moves to the official registries
+  within seconds. Probes are HEAD requests for a protocol file, with a
+  three-sample warm-up. Admin, the Monitor and `depsilo status` mark each
+  Upstream in use or standby.
 - Official APT sources are built in: deb.debian.org (`debian`,
   `debian-security`), archive.ubuntu.com (`ubuntu`) and ports.ubuntu.com
   (`ubuntu-ports`), each serving only the repositories in its new `repos`
