@@ -203,9 +203,10 @@ consequence.
   only, an ecosystem over its share first; the cleanup preview lists those
   entries first, and its items carry no reason.
   `POST /api/v1/admin/cache/packages/purge` answers `400 BAD_REQUEST`
-  for an ecosystem the instance does not serve or a package name its
-  ecosystem rejects, and reports a purge that left an object readable with
-  `safe_to_restore: false` rather than as an error.
+  for an ecosystem the instance does not serve, with a message that lists
+  the ecosystems it serves, or for a package name its ecosystem rejects, and
+  reports a purge that left an object readable with `safe_to_restore: false`
+  rather than as an error.
 - `GET /api/v1/admin/audit-logs` and `GET /api/v1/admin/audit-logs/export`
   answer `400` with code `BAD_REQUEST` when `start` or `end` is not an RFC
   3339 time or `end` is before `start`.

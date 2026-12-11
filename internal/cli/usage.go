@@ -102,13 +102,15 @@ artifacts never expire; this and LRU cleanup are what remove them.
 
 With an ecosystem and a package, purges every cached file of that package so
 the next request fetches it again; cascade parents revalidate their copies.
+An extra index is the ecosystem extra:<name>, such as extra:pytorch for the
+built-in PyTorch index.
 
 Flags:
 ` + jsonFlagUsage + `
 Examples:
     depsilo flush
     depsilo flush pypi requests
-    depsilo flush extra:torch torch
+    depsilo flush extra:pytorch torch
 ` + serverAddressUsage + `The request needs an administrator token: DEPSILO_TOKEN, or the file
 ~/.config/depsilo/token.
 `

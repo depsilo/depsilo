@@ -2,7 +2,9 @@ package admin
 
 import (
 	"context"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -53,7 +55,10 @@ func (h *CacheHandler) PurgePackage(c *gin.Context) {
 	ecosystem := strings.TrimSpace(request.Ecosystem)
 	pkg := strings.TrimSpace(request.Package)
 	if !h.purgeable[ecosystem] {
-		c.JSON(http.StatusBadRequest, gin.H{"code": "BAD_REQUEST", "message": "ecosystem is not served by this instance"})
+		// Name the ecosystems it can purge: an extra index is extra:<name>,
+		// which a caller cannot guess from the index's route.
+		served := slices.Sorted(maps.Keys(h.purgeable))
+		c.JSON(http.StatusBadRequest, gin.H{"code": "BAD_REQUEST", "message": "ecosystem is not served by this instance; it serves " + strings.Join(served, ", ")})
 		return
 	}
 	if !validPurgePackageName(ecosystem, pkg) {

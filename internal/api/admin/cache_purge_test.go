@@ -41,7 +41,7 @@ func newPurgeTestRouter(t *testing.T, purger *fakePurger) (*gin.Engine, *CacheHa
 		t.Fatal(err)
 	}
 	handler := NewCacheHandler(database, nil, 20<<30, 90)
-	handler.SetPackagePurger(purger, []string{"pypi", "extra:torch"})
+	handler.SetPackagePurger(purger, []string{"pypi", "extra:pytorch"})
 	router := gin.New()
 	router.POST("/cache/packages/purge", handler.PurgePackage)
 	return router, handler
@@ -59,10 +59,10 @@ func postPurge(router http.Handler, body string) *httptest.ResponseRecorder {
 // and is audited.
 func TestCachePurgeRemovesThePackageMarksParentsAndAudits(t *testing.T) {
 	purger := &fakePurger{result: cache.PackageInvalidationResult{
-		Entries: 2, SafeToRestore: true, Keys: []string{"extra:torch/simple/torch/index.html", "extra:torch/files/x"},
+		Entries: 2, SafeToRestore: true, Keys: []string{"extra:pytorch/simple/torch/index.html", "extra:pytorch/files/x"},
 	}}
 	router, handler := newPurgeTestRouter(t, purger)
-	recorder := postPurge(router, `{"ecosystem":"extra:torch","package":"torch"}`)
+	recorder := postPurge(router, `{"ecosystem":"extra:pytorch","package":"torch"}`)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -70,7 +70,7 @@ func TestCachePurgeRemovesThePackageMarksParentsAndAudits(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
-	if response.Entries != 2 || !response.SafeToRestore || purger.ecosystem != "extra:torch" || purger.pkg != "torch" {
+	if response.Entries != 2 || !response.SafeToRestore || purger.ecosystem != "extra:pytorch" || purger.pkg != "torch" {
 		t.Fatalf("response = %+v, purged %s/%s", response, purger.ecosystem, purger.pkg)
 	}
 	if len(purger.marked) != 2 {
@@ -80,7 +80,7 @@ func TestCachePurgeRemovesThePackageMarksParentsAndAudits(t *testing.T) {
 	if err := handler.db.Where("action = ?", "cache_purge").First(&audit).Error; err != nil {
 		t.Fatalf("purge was not audited: %v", err)
 	}
-	if audit.Ecosystem != "extra:torch" || audit.PackageName != "torch" || audit.StatusCode != http.StatusOK {
+	if audit.Ecosystem != "extra:pytorch" || audit.PackageName != "torch" || audit.StatusCode != http.StatusOK {
 		t.Fatalf("audit = %+v", audit)
 	}
 }
@@ -101,6 +101,17 @@ func TestCachePurgeRejectsUnservedEcosystemsAndBadNames(t *testing.T) {
 	}
 	if purger.pkg != "" {
 		t.Fatalf("a rejected request reached the cache: %q", purger.pkg)
+	}
+	// The refusal of an ecosystem names the ones this instance can purge, so
+	// "depsilo flush extra:torch torch" says that the index is extra:pytorch.
+	var refusal struct{ Code, Message string }
+	recorder := postPurge(router, `{"ecosystem":"extra:torch","package":"torch"}`)
+	if err := json.Unmarshal(recorder.Body.Bytes(), &refusal); err != nil {
+		t.Fatal(err)
+	}
+	if recorder.Code != http.StatusBadRequest || refusal.Code != "BAD_REQUEST" ||
+		refusal.Message != "ecosystem is not served by this instance; it serves extra:pytorch, pypi" {
+		t.Fatalf("unserved ecosystem = %d %+v", recorder.Code, refusal)
 	}
 }
 
