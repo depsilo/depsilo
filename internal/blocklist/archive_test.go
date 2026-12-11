@@ -9,8 +9,11 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"gorm.io/gorm"
 
 	"depsilo/internal/db"
 )
@@ -451,6 +454,63 @@ func TestAnInterruptedBlockSearchSearchesAgain(t *testing.T) {
 		fake.onRequest(nil)
 		restarted, _ := newTestSyncer(t, store, fake, "npm")
 		drain(t, restarted, true)
+		importedAll(t, store, packages)
+	})
+}
+
+// A batch that is not written, because the service stops or the database
+// fails, leaves the resume point after the last batch that is: the import
+// resumes there and skips no member.
+func TestAnUnwrittenBatchKeepsTheResumePoint(t *testing.T) {
+	setup := func(t *testing.T) (*fakeOSV, *Store, map[string]string) {
+		fake := newFakeOSV(t)
+		fake.style = zipSized
+		return fake, testStore(t), fillArchive(fake, "npm", 50, 300)
+	}
+
+	t.Run("the service stops", func(t *testing.T) {
+		fake, store, packages := setup(t)
+		start, end := malBlock(t, fake.version("npm").archive)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		var ranges atomic.Int32
+		fake.onRequest(func(r *http.Request) {
+			// The third range of the block: the members of the first two are
+			// read, and no batch is full yet.
+			if from, ok := rangeStart(r); ok && r.URL.Path == "/npm/all.zip" && from >= start && from < end && ranges.Add(1) == 3 {
+				cancel()
+			}
+		})
+		s, _ := newTestSyncer(t, store, fake, "npm")
+		s.NoteUse("npm")
+		s.pass(ctx, true)
+		if st := feedState(t, store, "npm"); st.ImportedAt != nil || ranges.Load() < 3 {
+			t.Fatalf("state after the interrupted stream = %+v (%d block ranges)", st, ranges.Load())
+		}
+		fake.onRequest(nil)
+		restarted, _ := newTestSyncer(t, store, fake, "npm")
+		drain(t, restarted, true)
+		importedAll(t, store, packages)
+	})
+
+	t.Run("the database fails", func(t *testing.T) {
+		fake, store, packages := setup(t)
+		var failed atomic.Bool
+		if err := store.db.Callback().Create().Before("gorm:create").Register("test:fail_once", func(tx *gorm.DB) {
+			if tx.Statement.Table == "malicious_package" && failed.CompareAndSwap(false, true) {
+				tx.AddError(errors.New("database or disk is full"))
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		s, clock := newTestSyncer(t, store, fake, "npm")
+		s.NoteUse("npm")
+		drain(t, s, true)
+		if st := feedState(t, store, "npm"); st.ErrorKind != kindStore || st.ImportedAt != nil {
+			t.Fatalf("state after the failed batch = %+v, want a failing import", st)
+		}
+		clock.advance(time.Minute)
+		drain(t, s, false)
 		importedAll(t, store, packages)
 	})
 }

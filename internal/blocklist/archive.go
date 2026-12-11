@@ -577,16 +577,21 @@ func (r *run) stream(ctx context.Context, deadline time.Time) error {
 	var batch []advisory
 	batchRows := 0
 	lastName, nextOffset, committed := st.BulkLastName, st.BulkOffset, st.BulkOffset
+	// commit writes the batch together with the resume point after it. Until
+	// the write succeeds, the state keeps the resume point it had: a failed
+	// write, including the one a shutdown makes, is saved later without
+	// moving the import past members it did not write.
 	commit := func() error {
-		resumable := st.BulkState != bulkWhole
-		if resumable {
-			if nextOffset > st.BulkOffset {
-				r.progressed = true
-			}
+		writtenOffset, writtenName := st.BulkOffset, st.BulkLastName
+		if st.BulkState != bulkWhole {
 			st.BulkOffset, st.BulkLastName = nextOffset, lastName
 		}
 		if _, err := r.apply(ctx, batch, st.BulkForce); err != nil {
+			st.BulkOffset, st.BulkLastName = writtenOffset, writtenName
 			return err
+		}
+		if st.BulkOffset > writtenOffset {
+			r.progressed = true
 		}
 		batch, batchRows, committed = nil, 0, nextOffset
 		return nil
@@ -619,7 +624,8 @@ func (r *run) stream(ctx context.Context, deadline time.Time) error {
 	if errors.As(err, &store) || errors.Is(err, errSliceDone) {
 		return err
 	}
-	// Whatever ended the stream, the members read before it are valid.
+	// Whatever ended the stream, the members read before it are valid. After
+	// a shutdown they cannot be written, and the import reads them again.
 	if commitErr := commit(); commitErr != nil {
 		return commitErr
 	}
