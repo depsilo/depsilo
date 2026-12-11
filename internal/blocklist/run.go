@@ -493,8 +493,11 @@ func (r *run) fullCheck(ctx context.Context) (string, error) {
 	st := &r.st
 	if st.Layout == layoutArchiveOnly {
 		now := r.now()
-		st.LastFullAt = &now
-		return r.archiveCheck(ctx)
+		outcome, err := r.archiveCheck(ctx)
+		if err == nil {
+			st.LastFullAt = &now
+		}
+		return outcome, err
 	}
 	r.progress.set(phaseFeed, 0, 0)
 	result, err := r.readFeed(ctx, feedFull)

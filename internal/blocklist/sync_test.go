@@ -511,6 +511,42 @@ func TestAMissingFeedChecksTheArchiveAndNeverDeletes(t *testing.T) {
 	}
 }
 
+// A full check of a source without a change feed is its archive check, and
+// it is recorded only when that check succeeds.
+func TestAnArchiveOnlyFullCheckIsRecordedOnlyWhenItSucceeds(t *testing.T) {
+	fake := newFakeOSV(t)
+	fillArchive(fake, "npm", 5, 12)
+	fake.mu.Lock()
+	fake.status["npm/modified_id.csv"] = http.StatusNotFound
+	fake.mu.Unlock()
+	store := testStore(t)
+	s, clock := importNPM(t, store, fake)
+	if st := feedState(t, store, "npm"); st.Layout != layoutArchiveOnly || st.LastFullAt != nil {
+		t.Fatalf("state after the import = %+v", st)
+	}
+	fake.mu.Lock()
+	fake.status["npm/all.zip"] = http.StatusServiceUnavailable
+	fake.mu.Unlock()
+	if err := s.Trigger("npm", true); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, s, false)
+	if st := feedState(t, store, "npm"); st.HTTPStatus != http.StatusServiceUnavailable || st.LastFullAt != nil {
+		t.Fatalf("state after a failed full check = %+v, want the failure and no full check recorded", st)
+	}
+	fake.mu.Lock()
+	delete(fake.status, "npm/all.zip")
+	fake.mu.Unlock()
+	clock.advance(time.Minute)
+	if err := s.Trigger("npm", true); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, s, false)
+	if st := feedState(t, store, "npm"); st.LastError != "" || st.LastFullAt == nil || !st.LastFullAt.Equal(clock.Now()) {
+		t.Fatalf("state after a full check = %+v", st)
+	}
+}
+
 func TestAnArchiveThatKeepsFailingItsChecksImportsFromRecords(t *testing.T) {
 	fake := newFakeOSV(t)
 	fake.style = zipStored
