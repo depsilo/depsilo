@@ -48,10 +48,12 @@ An activated ecosystem's first import streams only the `MAL-` members of OSV's
 `all.zip`. Range requests locate them through the archive's central directory,
 and they are applied in short transactions that also record where to resume,
 so a restart, the restart after setup, or an archive that changes mid-import
-continues from the last applied member instead of starting over. An archive
-that is not sorted by member name is streamed whole and its other members
-skipped. First-import sizes measured on 2026-12-10, probes and the first
-change check included:
+continues from the last applied member instead of starting over. The
+members' location is recorded only once the search has found them: a search
+that fails or is interrupted starts over, so the import completes only once
+every member is stored. An archive that is not sorted by member name is
+streamed whole and its other members skipped. First-import sizes measured on
+2026-12-10, probes and the first change check included:
 
 | Ecosystem | First import |
 | --- | --- |

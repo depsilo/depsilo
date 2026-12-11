@@ -5,7 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -266,14 +269,14 @@ func TestImportRelocatesByNameWhenTheArchiveChanges(t *testing.T) {
 	store := testStore(t)
 	store.replaceBatch = 30
 	changed := false
-	fake.before = func(path string) {
-		if path == "npm/all.zip" && !changed && fake.bytesOf(path) > 40<<10 {
+	fake.onRequest(func(r *http.Request) {
+		if path := strings.TrimPrefix(r.URL.Path, "/"); path == "npm/all.zip" && !changed && fake.bytesOf(path) > 40<<10 {
 			changed = true
 			fake.putMAL("npm", "MAL-2026-0150", "evil-0150-renamed", time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC))
 			fake.putMAL("npm", "MAL-2026-9999", "brand-new", time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC))
 			fake.publish("npm")
 		}
-	}
+	})
 	r := newTestRun(t, store, fake, "npm")
 	done, err := r.importBlock(context.Background(), time.Now().Add(time.Minute))
 	if err != nil || !done || !changed {
@@ -351,4 +354,103 @@ func TestReadFeedRejectsAnUnreadableLine(t *testing.T) {
 	if !errors.As(err, &data) {
 		t.Fatalf("error = %v, want invalid data", err)
 	}
+}
+
+// importedAll fails unless the ledger holds every advisory of packages and
+// each one blocks its package.
+func importedAll(t *testing.T, store *Store, packages map[string]string) {
+	t.Helper()
+	ledger := ledgerOf(t, store, "npm")
+	var missing []string
+	for id, pkg := range packages {
+		if _, recorded := ledger[id]; !recorded || !blocked(t, store, "npm", pkg) {
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) > 0 {
+		sort.Strings(missing)
+		t.Fatalf("%d of %d advisories are missing (first %s); state %+v", len(missing), len(packages), missing[0], feedState(t, store, "npm"))
+	}
+}
+
+// A search for the MAL- block that fails, meets a new archive version or is
+// interrupted records no block, so the next attempt searches again: the
+// import completes only after its members are written.
+func TestAnInterruptedBlockSearchSearchesAgain(t *testing.T) {
+	setup := func(t *testing.T) (*fakeOSV, *Store, map[string]string, func(*http.Request) bool) {
+		fake := newFakeOSV(t)
+		fake.style = zipSized
+		packages := fillArchive(fake, "npm", 200, 300)
+		_, end := malBlock(t, fake.version("npm").archive)
+		// The probes of the central directory ask for ranges after the block;
+		// the tail probe asks for a suffix.
+		searching := func(r *http.Request) bool {
+			from, ok := rangeStart(r)
+			return r.URL.Path == "/npm/all.zip" && ok && from >= end
+		}
+		return fake, testStore(t), packages, searching
+	}
+
+	t.Run("the source fails", func(t *testing.T) {
+		fake, store, packages, searching := setup(t)
+		fake.onRequest(func(r *http.Request) {
+			if searching(r) {
+				fake.mu.Lock()
+				fake.status["npm/all.zip"] = http.StatusServiceUnavailable
+				fake.mu.Unlock()
+			}
+		})
+		s, clock := newTestSyncer(t, store, fake, "npm")
+		s.NoteUse("npm")
+		drain(t, s, true)
+		if st := feedState(t, store, "npm"); st.ImportedAt != nil || st.HTTPStatus != http.StatusServiceUnavailable {
+			t.Fatalf("state after the failed search = %+v, want a failing import", st)
+		}
+		fake.onRequest(nil)
+		fake.mu.Lock()
+		delete(fake.status, "npm/all.zip")
+		fake.mu.Unlock()
+		clock.advance(time.Minute)
+		drain(t, s, false)
+		importedAll(t, store, packages)
+	})
+
+	t.Run("the archive changes", func(t *testing.T) {
+		fake, store, packages, searching := setup(t)
+		var republish sync.Once
+		fake.onRequest(func(r *http.Request) {
+			if searching(r) {
+				republish.Do(func() {
+					fake.putMAL("npm", "MAL-2026-9999", "brand-new", time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC))
+					fake.publish("npm")
+				})
+			}
+		})
+		s, _ := newTestSyncer(t, store, fake, "npm")
+		s.NoteUse("npm")
+		drain(t, s, true)
+		packages["MAL-2026-9999"] = "brand-new"
+		importedAll(t, store, packages)
+	})
+
+	t.Run("the service stops", func(t *testing.T) {
+		fake, store, packages, searching := setup(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		fake.onRequest(func(r *http.Request) {
+			if searching(r) {
+				cancel()
+			}
+		})
+		s, _ := newTestSyncer(t, store, fake, "npm")
+		s.NoteUse("npm")
+		s.pass(ctx, true)
+		if st := feedState(t, store, "npm"); st.ActivatedAt == nil || st.ImportedAt != nil {
+			t.Fatalf("state after the interrupted search = %+v", st)
+		}
+		fake.onRequest(nil)
+		restarted, _ := newTestSyncer(t, store, fake, "npm")
+		drain(t, restarted, true)
+		importedAll(t, store, packages)
+	})
 }

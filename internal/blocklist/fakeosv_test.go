@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"hash/crc32"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"sort"
@@ -75,7 +76,7 @@ type fakeOSV struct {
 	flap        map[string]bool  // ecosystem -> alternate current and previous
 	flapCount   map[string]int   // ecosystem -> requests served while flapping
 	headerDelay func(int64) time.Duration
-	before      func(path string) // runs before each request is served
+	before      func(r *http.Request) // runs before each request is served
 }
 
 func newFakeOSV(t *testing.T) *fakeOSV {
@@ -282,7 +283,7 @@ func (f *fakeOSV) serve(w http.ResponseWriter, r *http.Request) {
 	before := f.before
 	f.mu.Unlock()
 	if before != nil {
-		before(path)
+		before(r)
 	}
 	f.mu.Lock()
 	f.requests[path]++
@@ -365,6 +366,21 @@ func requestedRange(header string, size int64) (int64, int64, bool) {
 		fmt.Sscan(last, &to)
 	}
 	return from, min(to, size-1) + 1, true
+}
+
+// onRequest sets the hook that runs before each request is served; nil
+// removes it.
+func (f *fakeOSV) onRequest(hook func(r *http.Request)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.before = hook
+}
+
+// rangeStart returns where a request's "bytes=a-b" range starts; false for
+// a request without one, or a suffix range such as the archive's tail probe.
+func rangeStart(r *http.Request) (int64, bool) {
+	from, _, ok := requestedRange(r.Header.Get("Range"), math.MaxInt64)
+	return from, ok
 }
 
 func (f *fakeOSV) requestCount(path string) int {

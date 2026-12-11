@@ -415,10 +415,13 @@ func (r *run) entryAfter(ctx context.Context, tail archiveTail, pos, cdEnd int64
 	return cdEntry{}, false, nil
 }
 
-// locate reads the archive's tail and, while streaming the MAL- block,
-// locates the block to stream next: from the first member after the last
-// one applied (or the first MAL- member) up to the first member after the
-// MAL- names. It records the archive version and saves the state.
+// locate reads the archive's tail and finds the members to stream next: for
+// the MAL- block, from the first member after the last one applied (or the
+// first MAL- member) up to the first member after the MAL- names; for an
+// unsorted archive, every member. Only then does it record them, together
+// with the archive version they belong to, and save the state. A failure
+// records nothing, so the next attempt searches again instead of streaming
+// an empty or a stale block.
 func (r *run) locate(ctx context.Context) error {
 	st := &r.st
 	var tail archiveTail
@@ -435,6 +438,15 @@ func (r *run) locate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	start, end := int64(0), tail.cdOffset
+	if st.BulkState != bulkUnsorted {
+		if start, end, err = r.findBlock(ctx, tail); err != nil {
+			return err
+		}
+		if st.BulkLastName == "" {
+			st.BlockBytes = end - start
+		}
+	}
 	if st.BulkVersionAt == nil {
 		versionAt := tail.lastModified
 		if versionAt.IsZero() {
@@ -442,45 +454,48 @@ func (r *run) locate(ctx context.Context) error {
 		}
 		st.BulkVersionAt = &versionAt
 	}
-	st.BulkETag = tail.validator
+	st.BulkETag, st.BulkStart, st.BulkEnd, st.BulkOffset = tail.validator, start, end, start
 	r.cdOffset = tail.cdOffset
-	if st.BulkState == bulkUnsorted {
-		st.BulkStart, st.BulkEnd, st.BulkOffset = 0, tail.cdOffset, 0
-		return r.save(ctx)
-	}
+	return r.save(ctx)
+}
+
+// findBlock searches the central directory of the archive version tail
+// names for the MAL- members still to stream, and returns where they start
+// and end.
+func (r *run) findBlock(ctx context.Context, tail archiveTail) (start, end int64, err error) {
 	key := "MAL-"
-	if st.BulkLastName != "" {
-		key = st.BulkLastName + "\x00"
+	if r.st.BulkLastName != "" {
+		key = r.st.BulkLastName + "\x00"
 	}
 	first, found, err := r.firstEntryAtOrAfter(ctx, tail, key, tail.cdOffset)
 	if err != nil {
-		return err
+		return 0, 0, err
 	}
 	start, end, endFrom := tail.cdOffset, tail.cdOffset, tail.cdOffset+tail.cdSize
 	if found {
 		start, endFrom = first.local, first.pos
 	}
-	if after, found, err := r.firstEntryAtOrAfter(ctx, tail, "MAL.", min(endFrom, tail.cdOffset+tail.cdSize)); err != nil {
-		return err
-	} else if found {
+	after, found, err := r.firstEntryAtOrAfter(ctx, tail, "MAL.", min(endFrom, tail.cdOffset+tail.cdSize))
+	if err != nil {
+		return 0, 0, err
+	}
+	if found {
 		end = after.local
 	}
 	if end < start || end > tail.cdOffset {
-		return errUnsorted
+		return 0, 0, errUnsorted
 	}
-	st.BulkStart, st.BulkEnd, st.BulkOffset = start, end, start
-	if st.BulkLastName == "" {
-		st.BlockBytes = end - start
-	}
-	return r.save(ctx)
+	return start, end, nil
 }
 
 // importBlock imports the archive's MAL- members, or resumes an import,
 // until the import completes, the slice deadline passes or it fails. Every
 // committed batch saves its resume point, so a restart, the setup re-exec or
 // an idle timeout continue at a member boundary; when the archive changes,
-// the import continues after the last member applied. done reports a
-// completed import.
+// the import continues after the last member applied. A block is streamed
+// only once it is located in the archive version BulkETag names: without a
+// validator, it is located again in every call. done reports a completed
+// import.
 func (r *run) importBlock(ctx context.Context, deadline time.Time) (done bool, err error) {
 	st := &r.st
 	if st.BulkState == "" {
@@ -495,7 +510,7 @@ func (r *run) importBlock(ctx context.Context, deadline time.Time) (done bool, e
 			case errors.Is(err, errSourceChanged):
 				continue
 			case errors.Is(err, errUnsorted):
-				st.BulkState, st.BulkETag = bulkUnsorted, ""
+				st.BulkState = bulkUnsorted
 				continue
 			case err != nil:
 				return false, err
