@@ -510,6 +510,10 @@ access as signed bundles.
   sending. It also refuses a bare `?` or `#`, with which an Upstream requested
   every package from the wrong path, and a URL with a port but no host name.
   A start that refuses an Upstream in `config.toml` names it.
+- The macOS tray app declares and documents macOS 13 or later, the oldest macOS
+  the Go release it is built with supports. 0.15.0 said macOS 11; on macOS 11
+  and 12 the app launched and could not run, and those systems now refuse it
+  with a clear message.
 
 ### Security
 - The embedded web interface uses react-router 8.5.3 and i18next 26.7.2,
