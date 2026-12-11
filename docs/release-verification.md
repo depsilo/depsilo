@@ -186,7 +186,7 @@ refreshing a pin. For an annotated tag, use the peeled `^{}` commit.
 | Stage | Official image tag | Multi-platform digest |
 |---|---|---|
 | Frontend | `node:22.23.5-alpine3.23` | `sha256:6868d4695b947ee120bffaa463fecd68cde370d7bfec92955e7c8ac576b4f475` |
-| Backend | `golang:1.27.4-alpine3.23` | `sha256:f70850ef6ce341e8b6427f677049145d63c0b7ce002d4d7e3d464828b1b96dcd` |
+| Backend | `golang:1.27.5-alpine3.24` | `sha256:b06f2e2c1335c73a9a528db388690cf5190e2d93d1352bfe962ddd2cfc21b968` |
 | Runtime | `alpine:3.23.8` | `sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2` |
 
 Resolve replacements from Docker Hub's official-image manifests:
@@ -194,7 +194,7 @@ Resolve replacements from Docker Hub's official-image manifests:
 ```bash
 docker buildx imagetools inspect node:22.23.5-alpine3.23 \
   --format '{{json .Manifest}}'
-docker buildx imagetools inspect golang:1.27.4-alpine3.23 \
+docker buildx imagetools inspect golang:1.27.5-alpine3.24 \
   --format '{{json .Manifest}}'
 docker buildx imagetools inspect alpine:3.23.8 \
   --format '{{json .Manifest}}'
