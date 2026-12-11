@@ -455,16 +455,24 @@ succeeds; it is re-probed after 30 seconds and then at doubling delays of up to 
 instead of its regular interval. A passive Upstream rejoins when a half-open request
 succeeds; it receives one per cooldown even while a lower-priority Upstream serves its
 traffic. Failures that return at once do not count.
-When the selected Upstream cannot serve a PyPI artifact or a file of the APT, Alpine,
-Conda, CRAN, Go, Helm, Maven or RubyGems proxies, because the connection fails or it
-answers 5xx or 429, each remaining Upstream of the ecosystem is asked once before the
-request fails. For PyPI, APT, Alpine, Conda, Go, Maven, RubyGems and CRAN an immutable
-package that a member answers with 404 moves on as well: a mirror can lack PEP 658 core metadata or a release
-it has not synchronized yet, and those clients verify packages against hashes in their
-signed or checksum-bound metadata. Index and metadata files never move on a 404, so one
-request never mixes snapshots of different mirrors, and a file every member reports
-missing is answered with 404. A 404 does not mark an Upstream unhealthy. npm tarballs and
-signed external artifact references stay bound to the source whose metadata named them.
+When the selected Upstream cannot serve a PyPI index page or artifact, an npm packument, a
+Cargo index file, `config.json` or crate, Composer metadata, any NuGet path (a `.nupkg`
+included) or a file of the APT, Alpine, Conda, CRAN, Go, Helm, Maven or RubyGems proxies,
+because the connection fails or it answers 5xx or 429, each remaining Upstream of the
+ecosystem is asked once before the request fails. For PyPI, APT, Alpine, Cargo, Conda, Go,
+Maven, RubyGems and CRAN an immutable package that a member answers with 404 moves on as
+well: a mirror can lack PEP 658 core metadata or a release it has not synchronized yet, and
+those clients verify packages against hashes in their signed or checksum-bound metadata. A
+Helm chart that a member answers with 404 is asked of the other members too: the served
+index names charts relative to Depsilo, and a pool may join different repositories, so a
+chart can be listed by an index another member served. Go checksum-database requests, which
+a member may not relay, move on after a 404 or 410 as well. Other index and metadata files
+never move on a 404, so one request never mixes snapshots of different mirrors, and a file
+every member reports missing is answered with 404. No NuGet path moves on a 404, a `.nupkg`
+included. A 404 does not mark an Upstream unhealthy. npm tarballs and signed external
+artifact references stay bound to the source whose metadata named them, and a Composer
+dist archive is fetched only through the selected Upstream, from the URL its metadata
+names.
 A cached npm packument sends its validators only to the Upstream it is bound to, and an
 Update that renames that Upstream or changes its URL or proxy, or a Delete, makes the next
 request download the packument again before answering, so the tarball URLs it issues
