@@ -441,7 +441,7 @@ server itself, or over a network you trust.
 administrator can sign in, Depsilo reopens setup. This happens when you start
 a hand-written `config.toml` on an empty database, or when the database was
 lost or replaced. The startup summary then says `Setup reopened:` instead of
-`First-time setup:`, and the setup page shows a notice that the instance
+`No administrator yet:`, and the setup page shows a notice that the instance
 already has a configuration file.
 
 Finishing a reopened setup replaces `config.toml` with a generated file. The
