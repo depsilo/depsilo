@@ -5,7 +5,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
-## [0.16.0] - 2026-12-11
+## [0.16.0] - 2026-12-12
 
 Depsilo 0.16.0 is the first release for general use and the last one that
 starts from a fresh state: from here on, upgrades keep your data and breaking
