@@ -142,12 +142,6 @@ export function originCoverageNote(
   return { partial, since: coverage.since, measured: true }
 }
 
-/** Percentage with one decimal; null renders as an em dash. */
-export function formatPercentRatio(ratio: number | null, fractionDigits = 1): string {
-  if (ratio === null || !Number.isFinite(ratio)) return '—'
-  return `${(ratio * 100).toFixed(fractionDigits)}%`
-}
-
 /**
  * Relative change between the selected period and the same-length preceding
  * period. Returns null when the comparison is not complete (no baseline).
@@ -493,25 +487,6 @@ export function rangeLabelKey(range: DashboardRange): string {
     case 'all': return 'overview.rangeAll'
     default: return 'overview.range24h'
   }
-}
-
-/** Whether the selected range's origin bytes cover the whole window. */
-export function coverageDetail(
-  coverage: OriginCoverage | undefined,
-  rangeStart: string | undefined,
-  t: TFunction,
-  locale?: string,
-): string {
-  const note = originCoverageNote(coverage, rangeStart)
-  if (!note.measured) return t('overview.originNotCollected')
-  if (!note.partial) return ''
-  return note.since
-    ? t('overview.originPartialSince', {
-      time: new Date(note.since).toLocaleString(locale, {
-        year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-      }),
-    })
-    : t('overview.originPartial')
 }
 
 export function formatUptimeSeconds(seconds: number, t: TFunction): string {

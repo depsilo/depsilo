@@ -54,7 +54,7 @@ export interface PackageRow {
 /**
  * R-MOD-19 to R-MOD-21: server order (total bytes), 8 rows, no aggregate.
  * The split rank bar only with two or more rows (sparse: one row, no bar).
- * Replaces the row shaping in BreakdownCards.tsx (PACKAGE_ROWS).
+ * Rendered by overview/TopPackagesPanel.tsx (B7).
  */
 export function buildPackageRows(packages: readonly DashboardBreakdownPackage[] | undefined, locale = 'en'): PackageRow[] {
   const rows = (packages ?? []).slice(0, ROW_CAPS.packages)
@@ -94,8 +94,8 @@ export interface EcosystemTable {
 
 /**
  * R-MOD-30 to R-MOD-32: rows by hit + fetched bytes, cap 8 with the
- * aggregate, a split bar only with two or more ecosystems. Replaces
- * ECOSYSTEM_ROWS and the `moreEcosystems` note in BreakdownCards.tsx.
+ * aggregate, a split bar only with two or more ecosystems. Rendered
+ * by overview/EcosystemsPanel.tsx (B7).
  */
 export function buildEcosystemTable(ecosystems: readonly DashboardBreakdownEcosystem[] | undefined, locale = 'en'): EcosystemTable {
   const bytes = (row: DashboardBreakdownEcosystem) => row.hit_bytes + row.miss_bytes
@@ -147,7 +147,7 @@ export interface CompositionRow {
 
 /**
  * R-MOD-33: Storage composition by used bytes, cap 7 with the aggregate.
- * Replaces TYPE_ROWS in StorageCard.tsx.
+ * Rendered by overview/StoragePanel.tsx (B8).
  */
 export function buildCompositionRows(types: readonly CacheTypeBreakdown[] | undefined, locale = 'en'): CompositionRow[] {
   const sorted = (types ?? []).toSorted((a, b) => b.size - a.size || a.type.localeCompare(b.type))

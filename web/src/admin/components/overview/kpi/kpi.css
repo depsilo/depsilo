@@ -1,0 +1,195 @@
+/* B4 KPI band (spec dir-b §6 "KPI band and tile", §7, R-VIS-13, R-KPI-2).
+   One Card without a header bar: 8 tiles on the page's 24 tracks and 12px gap,
+   so every tile edge lands on a page track. Vertical rules are centred in the
+   gaps and inset 12px; at M and S the row rules are background gradients
+   centred in the row gaps. Tiles are 96px at every width. */
+.kpi-band {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  column-gap: var(--ui-gap);
+  row-gap: var(--ui-gap);
+  background-repeat: no-repeat;
+}
+
+.kpi-tile {
+  grid-column: span 3;
+  position: relative;
+  height: 96px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.kpi-tile:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--ui-gap) / -2 - 0.5px);
+  top: 12px;
+  bottom: 12px;
+  width: 1px;
+  background: var(--divider);
+}
+
+/* R-KPI-6: a toned tile (failures, cache usage) gets a 2px rule along its top. */
+.kpi-tile[data-tone]::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--warn);
+}
+.kpi-tile[data-tone='danger']::after { background: var(--danger); }
+
+/* Row 1: label button + delta. */
+.kpi-r1 { height: 18px; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.kpi-label {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  cursor: pointer;
+  text-decoration: underline dotted var(--muted-foreground) 1px;
+  text-underline-offset: 3px;
+  border-radius: var(--ui-radius-sm);
+}
+.kpi-label:hover, .kpi-label[data-popup-open] { color: var(--foreground); text-decoration-color: var(--foreground); }
+.kpi-label:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.kpi-tone-icon { width: 14px; height: 14px; flex: none; color: var(--warn-text); }
+.kpi-tile[data-tone='danger'] .kpi-tone-icon { color: var(--danger-text); }
+
+.kpi-delta {
+  margin-left: auto;
+  flex: none;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--foreground-2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.kpi-delta[data-tone='good'] { color: var(--ok-text); }
+.kpi-delta[data-tone='bad'] { color: var(--danger-text); }
+.kpi-delta[data-tone='flat'] { color: var(--muted-foreground); }
+/* Yielded: out of flow and invisible, still measurable; the sentence stays for screen readers. */
+.kpi-delta[data-yield] .kpi-delta-text { position: absolute; visibility: hidden; }
+
+/* Row 2: value + 44x20 mark. The value never shrinks; the mark yields first. */
+.kpi-r2 { height: 28px; display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+.kpi-value {
+  flex: none;
+  font-size: 24px;
+  line-height: 28px;
+  font-weight: 600;
+  color: var(--foreground);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.kpi-value[data-empty] { font-weight: 400; color: var(--muted-foreground); }
+.kpi-unit { font-size: 13px; line-height: 20px; font-weight: 500; color: var(--muted-foreground); }
+/* Estimates: `≈` at the figure's size, muted 500 (spec §6). */
+.kpi-prefix[data-prefix='≈'] { font-weight: 500; color: var(--muted-foreground); margin-right: 1px; }
+.kpi-mark {
+  margin-left: auto;
+  width: 44px;
+  height: 20px;
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+.kpi-mark[data-yield] { position: absolute; visibility: hidden; }
+.kpi-mark > * { width: 44px; }
+
+/* Row 3: one context line, 12/18 --foreground-2; ellipsizes rather than wraps. */
+.kpi-r3 {
+  margin: 0;
+  height: 18px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--foreground-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Marks: spark bars in the series colour (latest at full strength), the hit
+   share on its track, the cache meter (primitive) with the LRU tick. */
+.kpi-spark { display: block; }
+.kpi-spark rect { fill: var(--viz-hit); }
+.kpi-spark[data-series='fetched'] rect { fill: var(--viz-fetched); }
+.kpi-share { display: block; height: 6px; }
+.kpi-share-track { fill: var(--viz-track); }
+.kpi-share-hit { fill: var(--viz-hit); }
+.kpi-spark, .kpi-share, .kpi-meter { forced-color-adjust: none; }
+
+/* Definition popover: 13/20 body, the delta sentence and baseline, one link. */
+.kpi-help { width: 340px; }
+.kpi-help-body { display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 20px; color: var(--foreground-2); }
+.kpi-help-body p { margin: 0; }
+.kpi-help-delta { color: var(--foreground); font-variant-numeric: tabular-nums; }
+.kpi-help-basis { color: var(--muted-foreground); font-size: 12px; line-height: 18px; }
+.kpi-help-samples { display: grid; gap: 2px; margin: 0; font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.kpi-help-samples > div { display: flex; justify-content: space-between; gap: 12px; }
+.kpi-help-samples dt { color: var(--muted-foreground); }
+.kpi-help-samples dd { margin: 0; color: var(--foreground); }
+.kpi-help-link { align-self: flex-start; }
+
+/* Loading: skeleton bars at the loaded rows (R-STATE-5). */
+.kpi-skel { height: 12px; border-radius: var(--ui-radius-sm); }
+.kpi-r1 .kpi-skel-label { width: 56px; }
+.kpi-r2 .kpi-skel-value { width: 72px; height: 20px; }
+.kpi-r3 .kpi-skel-context { width: 88px; margin-top: 3px; }
+
+/* Initial statistics failure: one 98px row in place of the tiles (R-KPI-8). */
+.kpi-band.kpi-error { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-height: 98px; padding: 12px; }
+.kpi-error-impact { margin: 0; font-size: 12px; line-height: 18px; color: var(--muted-foreground); }
+
+/* Class M (Overview 701-1143): 4 tiles a row; the first of each row has no
+   vertical rule; one row rule centred in the 12px row gap (96 + 6 - 0.5). */
+@container overview (max-width: 1143px) {
+  .kpi-tile { grid-column: span 6; }
+  .kpi-tile:nth-child(4n + 1)::before { display: none; }
+  .kpi-band:not(.kpi-error) {
+    background-image: linear-gradient(var(--divider), var(--divider));
+    background-size: calc(100% - 24px) 1px;
+    background-position: 12px 101.5px;
+  }
+}
+
+/* Class S (≤700): 2 tiles a row, 4 rows, three row rules. */
+@container overview (max-width: 700px) {
+  .kpi-tile { grid-column: span 12; }
+  .kpi-tile:nth-child(4n + 1)::before { display: block; }
+  .kpi-tile:nth-child(odd)::before { display: none; }
+  .kpi-band:not(.kpi-error) {
+    background-image:
+      linear-gradient(var(--divider), var(--divider)),
+      linear-gradient(var(--divider), var(--divider)),
+      linear-gradient(var(--divider), var(--divider));
+    background-size: calc(100% - 24px) 1px;
+    background-position: 12px 101.5px, 12px 209.5px, 12px 317.5px;
+  }
+}
+
+/* Touch and phones: the label button reaches a 40px target without moving. */
+@media (pointer: coarse), (max-width: 700px) {
+  .kpi-label::after { content: ''; position: absolute; inset: -11px -4px; }
+}
+
+@media (forced-colors: active) {
+  .kpi-tile:not(:first-child)::before, .kpi-tile[data-tone]::after { background: CanvasText; }
+}

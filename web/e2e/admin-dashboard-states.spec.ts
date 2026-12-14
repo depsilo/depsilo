@@ -101,19 +101,16 @@ const populatedPoints: DashboardTrendPoint[] = [8, 12, 6, 19, 30, 15, 28].map((r
 }))
 
 /**
- * A tile renders its figure and unit in separate spans ("640.0" + "MB"), so
- * textContent reads "640.0MB". Read them back as the operator sees them.
- * Returns null while the tile is still a skeleton.
+ * A tile's value as the operator sees it ("637 MB", "92.0%"); a dash keeps
+ * its reason for screen readers, so read only the visible dash. Returns null
+ * while the tile is still a skeleton.
  */
 function tileValue(tile: Locator) {
   return tile.locator('[data-tile-value]').evaluateAll(elements => {
     const element = elements[0]
     if (!element) return null
-    const text = element.textContent ?? ''
-    const unit = element.querySelector('.dash-tile-unit')?.textContent ?? ''
-    const figure = text.slice(0, text.length - unit.length)
-    // "92.0%" reads without a gap; byte and duration units take one.
-    return !unit ? figure : unit === '%' ? `${figure}%` : `${figure} ${unit}`
+    const visible = element.querySelector('[aria-hidden="true"]') ?? element
+    return (visible.textContent ?? '').replace(/\s+/g, ' ').trim()
   })
 }
 
@@ -124,29 +121,27 @@ async function expectTileValue(tile: Locator, expected: string) {
 async function reviewViewport(page: Page, scenario: string, width: number, height: number) {
   await page.setViewportSize({ width, height })
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
-  const cache = page.getByTestId('resource-cache')
-  await expect(cache).toBeVisible()
-  // The tile label is a single ellipsizing line; at every width it must stay
-  // whole rather than collapse into "缓存…" or wrap into a tall column.
-  const cacheLabel = cache.locator('.dash-tile-label').getByText('缓存占用', { exact: true })
-  const labelGeometry = await cacheLabel.evaluate(element => ({
-    height: element.getBoundingClientRect().height,
-    lineHeight: Number.parseFloat(getComputedStyle(element).lineHeight),
-    clipped: element.scrollWidth > element.clientWidth + 1,
-  }))
-  expect(labelGeometry.height).toBeLessThanOrEqual(labelGeometry.lineHeight * 2 + 1)
-  expect(labelGeometry.clipped).toBe(false)
-  expect((await cache.boundingBox())!.height).toBeLessThan(240)
+  await expect(page.locator('[data-dashboard-storage]')).toBeVisible()
+  const cache = page.locator('[data-dashboard-kpis] [data-tile="cache-usage"]')
+  if (await cache.count() > 0) {
+    // Every tile is 96px at every width and its label stays whole on one
+    // line rather than collapsing into "缓存…" (R-KPI-2, R-TEST-5).
+    const label = cache.locator('.kpi-label > span')
+    const labelGeometry = await label.evaluate(element => ({
+      height: element.getBoundingClientRect().height,
+      clipped: element.scrollWidth > element.clientWidth + 1,
+    }))
+    expect(labelGeometry.height).toBeLessThanOrEqual(18.5)
+    expect(labelGeometry.clipped).toBe(false)
+    expect(Math.round((await cache.boundingBox())!.height)).toBe(96)
+  }
   // Phone widths get 40px targets even under a fine pointer (WCAG 2.5.5 is
-  // the bar the Overview holds itself to on touch-sized layouts).
-  // The button's transition-all animates min-height after a resize, so poll
-  // for the settled box rather than sampling mid-transition.
+  // the bar the Overview holds itself to on touch-sized layouts): the status
+  // capsule and the range buttons.
   if (width < 700) {
-    const help = cache.getByRole('button', { name: /缓存占用/ })
-    await expect.poll(async () => {
-      const box = (await help.boundingBox())!
-      return Math.min(box.width, box.height)
-    }).toBeGreaterThanOrEqual(40)
+    for (const control of [page.locator('[data-dashboard-status]'), page.getByRole('group', { name: '统计周期' }).getByRole('button').first()]) {
+      await expect.poll(async () => Math.round((await control.boundingBox())!.height)).toBeGreaterThanOrEqual(40)
+    }
   }
   if (process.env.DASHBOARD_REVIEW_SCREENSHOTS === '1') {
     const directory = process.env.DASHBOARD_REVIEW_DIR ?? 'test-results/dashboard-review'
@@ -155,6 +150,8 @@ async function reviewViewport(page: Page, scenario: string, width: number, heigh
   }
 }
 
+// Fresh (R-STATE-2, OWNER Q4): with no request evidence the connection guide
+// replaces the KPI band and Traffic; nothing below claims a measured figure.
 test('Overview with no usage evidence offers a real connection flow without inventing first use', async ({ page }) => {
   await mockAdminApi(page, {
     'GET /api/v1/now': measuredIdle,
@@ -167,38 +164,32 @@ test('Overview with no usage evidence offers a real connection flow without inve
   const onboarding = page.locator('[data-dashboard-onboarding]')
   await expect(onboarding.getByRole('heading')).toHaveText('当前暂无请求')
   await expect(onboarding).not.toContainText('历史记录不完整，无法确认是否首次使用')
-  await expect(page.locator('[data-dashboard-status]')).toContainText('服务正常')
+  // The steps state their progress in words, the first one is next.
+  await expect(onboarding.locator('.ov-step')).toHaveCount(3)
+  await expect(onboarding.locator('.ov-step[data-next]')).toHaveCount(1)
+  await expect(onboarding.locator('.ov-step').first()).toContainText('未完成')
+  await expect(page.locator('[data-dashboard-status]')).toHaveText('服务正常')
   const connect = onboarding.getByRole('link', { name: '接入客户端', exact: true })
   await expect(connect).toHaveAttribute('href', '/admin/connect')
   await expect(onboarding.getByRole('link', { name: '查看接入文档', exact: true })).toHaveAttribute('href', '/')
   expect((await connect.boundingBox())!.y).toBeLessThan(900)
 
-  // The inventory query succeeded with zero bytes: a measured empty cache is
-  // "0 B", not a dash, and an unset quota draws no track.
-  const cache = page.getByTestId('resource-cache')
-  await expectTileValue(cache, '0 B')
-  await expect(cache.locator('.dash-tile-sub')).toHaveText('未设置缓存配额')
-  await expect(cache.locator('[data-progress-ratio]')).toHaveCount(0)
-  // The period was measured and was empty: byte totals are a real zero, while
-  // ratios that need samples say there are none instead of printing 0% or n=0.
-  const benefits = page.locator('[data-dashboard-benefits]')
-  await expectTileValue(benefits.locator('[data-tile="cache"]'), '0 B')
-  await expectTileValue(page.getByTestId('traffic-served-total'), '0 B')
-  await expect(benefits.locator('[data-tile="hit-rate"] .dash-tile-sub')).toHaveText('暂无请求样本')
-  await expect(benefits.locator('[data-tile="cache"] .dash-tile-sub')).toHaveText('暂无请求样本')
-  await expect(benefits).not.toContainText('n=0')
+  // B3 replaces B4 and B5; the fleet spans the row and B8 still reports.
+  await expect(page.locator('[data-dashboard-kpis]')).toHaveCount(0)
+  await expect(page.locator('[data-dashboard-trends]')).toHaveCount(0)
+  await expect(page.locator('[data-dashboard-recent-requests]')).toHaveCount(0)
+  await expect(page.locator('[data-dashboard-origin-upstreams], [data-dashboard-packages], [data-dashboard-ecosystems]')).toHaveCount(0)
+  await expect(page.locator('[data-ov-slot="fleet"]')).toHaveAttribute('data-ov-alone', 'true')
+  // The inventory query succeeded with zero bytes: a measured empty cache.
+  const storage = page.locator('[data-dashboard-storage]')
+  await expect(storage.locator('[data-storage-empty]')).toHaveText('尚无缓存内容')
+  await expect(storage.locator('[data-cache-inventory]')).toContainText('0')
+  await expect(storage).not.toContainText('—')
+  await expect(page.locator('main')).not.toContainText('n=0')
 
   for (const viewport of [{ width: 1440, height: 900 }, { width: 1920, height: 1080 }, { width: 390, height: 844 }, { width: 320, height: 800 }]) {
     await reviewViewport(page, 'initialization-dark', viewport.width, viewport.height)
   }
-  // A known positive quota may show a neutral track, but zero usage has no
-  // colored fill. Unknown/unset quotas above do not draw a track at all.
-  await mockAdminApi(page, { 'GET /api/v1/admin/runtime': { ...emptyRuntime, cache: { ...emptyRuntime.cache, quota_bytes: 21_474_836_480 } } })
-  await page.getByRole('button', { name: '刷新', exact: true }).click()
-  const track = cache.locator('[data-progress-ratio="0"]')
-  await expect(track).toBeVisible()
-  await expect(track).toHaveRole('meter')
-  await expect(track.locator('[data-slot="meter-indicator"]')).toHaveCSS('width', '0px')
   await connect.click()
   await expect(page).toHaveURL(/\/admin\/connect$/)
   await expect(page.getByRole('main')).toContainText(`python3 -m pip config --user set global.index-url '${new URL(page.url()).origin}/pypi/simple/'`)
@@ -238,7 +229,8 @@ test('Overview first-use guidance follows durable history and never regresses af
   await expect(guide).not.toContainText('历史记录不完整，无法确认是否首次使用')
 
   // Successful metadata requests and latest-activity records are not completed
-  // artifact downloads. Complete lifecycle evidence keeps the download guide.
+  // artifact downloads. Complete lifecycle evidence keeps the download guide,
+  // which still stands in for the KPI band and Traffic (R-STATE-2).
   usage = { state: 'never-used', first_successful_request_at: null }
   requestWindow = {
     ...emptyPeriod,
@@ -248,8 +240,9 @@ test('Overview first-use guidance follows durable history and never regresses af
   }
   now = { ...measuredIdle, last_activity: { seconds_ago: 1, adapter_type: 'npm', hit: false, package_name: 'react' } }
   await page.getByRole('button', { name: '刷新', exact: true }).click()
-  await expect(page.getByTestId('traffic-served-total')).toContainText('2 次请求')
+  await expect(page.getByRole('button', { name: '刷新', exact: true })).not.toHaveAttribute('aria-busy', 'true')
   await expect(guide.getByRole('heading')).toHaveText('等待首次依赖下载')
+  await expect(page.locator('[data-dashboard-kpis]')).toHaveCount(0)
 
   // Retention can remove every visible request while the durable usage marker
   // still proves success; no current-period metric is needed to recover it.
@@ -258,7 +251,7 @@ test('Overview first-use guidance follows durable history and never regresses af
   now = measuredIdle
   await page.getByRole('button', { name: '刷新', exact: true }).click()
   await expect(guide).toHaveCount(0)
-  await expect(page.locator('[data-dashboard-empty-period]')).toContainText('该时段暂无请求')
+  await expect(page.locator('[data-dashboard-empty-period]')).toContainText('这段时间没有请求。')
 
   usage = { state: 'never-used', first_successful_request_at: null }
   const staleResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/admin/dashboard')
@@ -266,7 +259,7 @@ test('Overview first-use guidance follows durable history and never regresses af
   await staleResponse
   await expect(page.getByRole('button', { name: '刷新', exact: true })).not.toHaveAttribute('aria-busy', 'true')
   await expect(guide).toHaveCount(0)
-  await expect(page.locator('[data-dashboard-empty-period]')).toContainText('该时段暂无请求')
+  await expect(page.locator('[data-dashboard-empty-period]')).toContainText('这段时间没有请求。')
 })
 
 test('Overview keeps the normal dashboard for an empty range with positive historical evidence', async ({ page }) => {
@@ -280,13 +273,60 @@ test('Overview keeps the normal dashboard for an empty range with positive histo
     }),
     'GET /api/v1/admin/runtime': emptyRuntime,
   })
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/admin')
-  await expect(page.locator('[data-dashboard-empty-period]')).toContainText('该时段暂无请求')
+  // The empty period is said once, by B1, with the way out (R-STATE-3).
+  const notice = page.locator('[data-dashboard-empty-period]')
+  await expect(notice).toContainText('这段时间没有请求。')
+  // Tiles keep the reason for screen readers only (beside their dash).
+  await expect(page.getByText('这段时间没有请求。', { exact: true }).and(page.locator(':not(.sr-only)'))).toHaveCount(1)
   await expect(page.locator('[data-dashboard-onboarding]')).toHaveCount(0)
   await expect(page.locator('[data-dashboard-benefits]')).toBeVisible()
-  await page.locator('[data-dashboard-empty-period]').getByRole('button', { name: '查看最近 30 天' }).click()
+  await expect(page.locator('[data-ov-layout]')).toHaveAttribute('data-ov-layout', 'empty-period')
+
+  // The measured empty cache with no quota is "0 B" and draws no track.
+  const cache = page.locator('[data-dashboard-kpis] [data-tile="cache-usage"]')
+  await expectTileValue(cache, '0 B')
+  await expect(cache.locator('[data-tile-context]')).toHaveText('未设配额')
+  await expect(cache.getByRole('meter')).toHaveCount(0)
+
+  // Empty Activity and Live share B5 at L with equal edges (R-LAYOUT-4,
+  // R-TEST-8); they stack at M and S. Activity is compact with 无请求 in its
+  // plot, Live shows the idle line with the last request and fixed slots.
+  const chart = page.locator('[data-dashboard-trends]')
+  const recent = page.locator('[data-dashboard-recent-requests]')
+  await expect(chart.locator('[data-compact]').first()).toBeVisible()
+  await expect(chart).toContainText('无请求')
+  await expect(chart.locator('.act-col[data-requests]:not([data-requests="0"])')).toHaveCount(0)
+  await expect(recent.locator('[data-live-state="idle"]')).toContainText('最近一次 2 小时前')
+  await expect(recent).toHaveAttribute('data-dashboard-recent-empty', 'true')
+  await expect(recent.locator('[data-dashboard-recent-empty], .live-empty')).toHaveText('暂无可展示的请求记录')
+  await expect(recent).not.toContainText('首次')
+  const sideBySide = async () => {
+    const [a, b] = await Promise.all([chart.boundingBox(), recent.boundingBox()])
+    return { top: Math.abs(a!.y - b!.y), bottom: Math.abs(a!.y + a!.height - b!.y - b!.height), beside: b!.x >= a!.x + a!.width }
+  }
+  expect(await sideBySide()).toEqual({ top: 0, bottom: 0, beside: true })
+  for (const width of [1024, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(async () => {
+      const [a, b] = await Promise.all([chart.boundingBox(), recent.boundingBox()])
+      return b!.y >= a!.y + a!.height && Math.abs(a!.x - b!.x) < 1 && Math.abs(a!.width - b!.width) < 1
+    }).toBe(true)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+
+  // A known quota with an empty cache: a measured 0% beside a genuinely empty meter.
+  await mockAdminApi(page, { 'GET /api/v1/admin/runtime': { ...emptyRuntime, cache: { ...emptyRuntime.cache, quota_bytes: 21_474_836_480 } } })
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(cache.locator('[data-tile-context]')).toHaveText('0 B / 20.0 GB')
+  const meter = cache.getByRole('meter')
+  await expect(meter).toHaveAttribute('aria-valuenow', '0')
+  await expect(meter.locator('[data-slot="meter-indicator"]')).toHaveCSS('width', '0px')
+
+  await notice.getByRole('button', { name: '查看最近 30 天' }).click()
   await expect(page.getByRole('group', { name: '统计周期' }).getByRole('button', { name: '30 天' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('[data-dashboard-empty-period]')).toContainText('该时段暂无请求')
+  await expect(notice).toContainText('这段时间没有请求。')
   await expect(page.locator('[data-dashboard-onboarding]')).toHaveCount(0)
 })
 
@@ -300,16 +340,27 @@ test('Overview preserves a failed storage readiness check before connection guid
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/admin')
   await expect(page.locator('[data-dashboard-alerts]')).toHaveCount(0)
+  // The capsule says the verdict and the count (R-HDR-3); B2 names the
+  // failed check with its action, once.
   const status = page.locator('[data-dashboard-status]')
-  await expect(status).toContainText('下载服务未就绪')
+  await expect(status).toHaveText('服务需关注 · 1 项待处理')
+  await expect(status).toHaveAttribute('data-health', 'unavailable')
+  await expect(status).toHaveAttribute('data-tone', 'danger')
+  const attention = page.locator('[data-dashboard-attention]')
+  await expect(attention).toContainText('缓存存储健康检查失败')
+  await expect(attention.getByRole('link', { name: '查看实例设置' })).toHaveAttribute('href', '/admin/settings')
+  // The guide steps its primary action back and points to the status.
   const guide = page.locator('[data-dashboard-onboarding]')
-  await expect(guide.getByRole('alert')).toContainText('数据库或存储问题')
+  await expect(guide).toContainText('下载服务未就绪，请先处理数据库或存储问题。')
   await expect(guide.getByRole('link', { name: '接入客户端', exact: true })).toHaveAttribute('href', '/admin/connect')
   await reviewViewport(page, 'storage-unavailable-dark', 1440, 900)
-  await status.click()
+  await guide.getByRole('button', { name: '查看状态详情' }).click()
   const details = page.getByRole('dialog', { name: '服务状态详情' })
   await expect(details).toContainText('缓存存储健康检查失败')
-  await expect(details.getByRole('link', { name: '查看实例设置' })).toHaveAttribute('href', '/admin/settings')
+  await expect(details.locator('[data-check="storage"]')).toHaveAttribute('data-check-tone', 'danger')
+  await expect(details.locator('[data-check="database"]')).toHaveAttribute('data-check-tone', 'ok')
+  // Actions stay in B2; the dialog lists the problem without repeating them.
+  await expect(details.getByRole('link', { name: '查看实例设置' })).toHaveCount(0)
 })
 
 test('Overview statistics failure stays distinct from zero and can recover', async ({ page }) => {
@@ -322,19 +373,25 @@ test('Overview statistics failure stays distinct from zero and can recover', asy
   await page.goto('/admin')
   const statistics = page.locator('[data-dashboard-period]')
   await expect(statistics).toContainText('统计暂不可用')
+  await expect(statistics.locator('[data-dashboard-statistics-error]')).toBeVisible()
   await expect(page.locator('[data-dashboard-onboarding]')).toHaveCount(0)
-  await expect(page.locator('[data-dashboard-status]')).toContainText('状态未知')
-  // Tiles print figure and unit as separate spans, so match "0B" as well.
+  // Upstream health rides the same payload: it is unknown, not healthy, and
+  // B2 says so once.
+  const status = page.locator('[data-dashboard-status]')
+  await expect(status).toHaveAttribute('data-health', 'unknown')
+  await expect(status).not.toContainText('服务正常')
+  await expect(page.locator('[data-dashboard-attention]')).toContainText('上游健康状态暂不可用')
   await expect(statistics).not.toContainText(/\b0\s*B\b/)
   await expect(statistics.locator('[data-tile-value]')).toHaveCount(0)
   // The independent live and analytics regions stay mounted.
-  await expect(page.locator('[data-query-key="now"]')).toBeVisible()
+  await expect(page.locator('[data-dashboard-live]')).toBeVisible()
   await expect(page.locator('[data-dashboard-recent-requests]')).toBeVisible()
   await expect(page.locator('[data-query-key="dashboard-trends"]')).toBeVisible()
   unavailable = false
   await statistics.getByRole('button', { name: /重试/ }).click()
   await expect(page.locator('[data-dashboard-benefits]')).toContainText('92.0%')
   await expect(statistics).not.toContainText('统计暂不可用')
+  await expect(status).toHaveText('服务正常')
 })
 
 test('Overview failed range changes keep the old range and do not show onboarding', async ({ page }) => {
@@ -370,22 +427,24 @@ test('Overview populated benefits, download path and recent requests fit desktop
   await page.goto('/admin')
   const benefits = page.locator('[data-dashboard-benefits]')
   await expectTileValue(benefits.locator('[data-tile="hit-rate"]'), '92.0%')
-  await expect(benefits.locator('[data-tile="hit-rate"] .dash-tile-sub')).toContainText('1,104 / 1,200')
+  await expect(benefits.locator('[data-tile="hit-rate"] [data-tile-context]')).toHaveText('命中 1,104 次')
   // The download path as three byte totals: the upstream traffic the cache
   // saved, what came back from upstreams, and what clients received.
-  await expectTileValue(benefits.locator('[data-tile="cache"]'), '637.0 MB')
+  await expectTileValue(benefits.locator('[data-tile="cache"]'), '637 MB')
   await expectTileValue(page.getByTestId('traffic-origin-total'), '63.0 MB')
-  await expect(page.getByTestId('traffic-origin-total')).toContainText('104 次回源请求')
-  await expectTileValue(page.getByTestId('traffic-served-total'), '700.0 MB')
+  await expect(page.getByTestId('traffic-origin-total')).toContainText('104 次回源')
+  await expectTileValue(page.getByTestId('traffic-served-total'), '700 MB')
   // Time saved is derived from a latency difference; it must say so rather
-  // than read as a measured build speedup.
-  await expect(benefits.locator('[data-tile="time-saved"]')).toContainText('估算')
-  await expect(benefits.locator('[data-tile="time-saved"] .dash-tile-sub')).toHaveText('按耗时差估算')
+  // than read as a measured build speedup: an ≈ before the figure and the
+  // basis in its context line (R-ENC-7).
+  const timeSaved = benefits.locator('[data-tile="time-saved"]')
+  await expect(timeSaved.locator('[data-tile-value] [data-prefix="≈"]')).toBeVisible()
+  await expect(timeSaved.locator('[data-tile-context]')).toHaveText('每次快 202 ms')
   await expect(page.getByTestId('resource-memory')).toContainText('内存')
-  await expect(page.getByTestId('resource-memory').locator('dd')).toHaveText('180.0 MB')
+  await expect(page.getByTestId('resource-memory').locator('dd')).toHaveText('180 MB / 上限 1.0 GB')
   // Re-bucketing the trend points into display columns must not lose or
-  // invent requests: the bars sum to the API's 118.
-  const bars = page.locator('[data-dashboard-trends] .dash-chart-col')
+  // invent requests: the columns sum to the API's 118.
+  const bars = page.locator('[data-dashboard-trends] .act-col')
   await expect.poll(() => bars.evaluateAll(columns => columns.reduce((sum, column) => sum + Number(column.getAttribute('data-requests')), 0))).toBe(118)
   await expect(page.locator('[data-recent-request-id]')).toHaveCount(3)
   await expect(page.locator('[data-dashboard-onboarding]')).toHaveCount(0)
@@ -418,6 +477,8 @@ test('Overview separates uncollected data from a measured zero', async ({ page }
       upstreams: [],
       top_packages: {},
       origin_coverage: { measured: false, since: null, window_complete: false },
+      // A used instance, so the period figures show (not the fresh guide).
+      usage: { state: 'used', first_successful_request_at: '2026-09-01T00:00:00Z' },
     },
     'GET /api/v1/admin/dashboard/trends': { points: [] },
     'GET /api/v1/admin/logs': { items: [], total: 0, page: 1, page_size: 5 },
@@ -429,11 +490,11 @@ test('Overview separates uncollected data from a measured zero', async ({ page }
   // not zero. Client-facing bytes were measured, so a real zero stays a zero.
   const originTotal = page.getByTestId('traffic-origin-total')
   await expectTileValue(originTotal, '—')
-  await expect(originTotal.locator('.dash-tile-sub')).toHaveText('未采集')
+  await expect(originTotal.locator('[data-tile-value] .sr-only')).toHaveText('回源计量尚未启用')
   await expect(originTotal).not.toContainText(/\b0\s*B\b/)
   const servedTotal = page.getByTestId('traffic-served-total')
   await expectTileValue(servedTotal, '0 B')
-  await expect(servedTotal.locator('.dash-tile-sub')).toHaveText('0 次请求')
+  await expect(servedTotal).toHaveAttribute('data-availability', 'zero')
 
   // The live meter has not completed a window yet: one localized "not
   // collected", and no per-second figure or unit that would read as a zero.
@@ -441,18 +502,13 @@ test('Overview separates uncollected data from a measured zero', async ({ page }
   await expect(network).toContainText('未采集')
   await expect(network).not.toContainText('/s')
   await expect(network).not.toContainText('次/分')
-  await expect(network.getByTestId('traffic-service-flow')).toHaveCount(0)
-  await expect(network.getByTestId('traffic-origin-flow')).toHaveCount(0)
+  await expect(network.locator('[data-live]')).toHaveCount(0)
 
   // A failed first inventory query carries null counts and a zero fallback
   // byte field. It must remain unknown instead of claiming an empty cache.
-  const cache = page.getByTestId('resource-cache')
-  await expectTileValue(cache, '—')
-  await expect(cache.locator('.dash-tile-sub')).toHaveText('缓存库存尚未采集成功')
-  await expect(cache).not.toContainText(/\b0\s*B\b/)
-  await expect(cache.locator('[data-progress-ratio]')).toHaveCount(0)
   const storage = page.locator('[data-dashboard-storage]')
-  await expect(storage.locator('.dash-kv dd')).toHaveText(['—', '—'])
+  await expect(storage.locator('[data-cache-inventory]')).toContainText('缓存库存尚未采集成功')
+  await expect(storage.locator('[data-cache-inventory]')).not.toContainText(/\b0\b/)
 
   // An unsupported platform says so in the operator's language, with no
   // percent sign and without leaking the server's English reason.
@@ -462,7 +518,7 @@ test('Overview separates uncollected data from a measured zero', async ({ page }
   await expect(cpu).not.toContainText('cpu sampling is not available')
   // Without a process RSS sample the memory row falls back to the Go
   // runtime's own figure and labels it as such, not as process memory.
-  await expect(page.getByTestId('resource-memory').locator('dd')).toHaveText('4.0 MB · 运行时')
+  await expect(page.getByTestId('resource-memory').locator('dd')).toHaveText(/^4\.0\sMB\s*运行时$/)
   await expect(page.locator('[data-dashboard-resources]')).not.toContainText('not available')
 })
 
@@ -484,42 +540,25 @@ test('Overview opens grouped upstream checks in one click without repeating bann
   })
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/admin')
+  // The capsule carries the verdict and B2's count (R-HDR-3); the one item
+  // sits in B2, and no other banner repeats it.
   const status = page.locator('[data-dashboard-status]')
-  await expect(status).toHaveText('1 个上游需关注')
+  await expect(status).toHaveText('服务需关注 · 1 项待处理')
+  await expect(status).toHaveAttribute('data-tone', 'danger')
   await expect(page.locator('[data-admin-version]').first()).toHaveText('dev·bd6b480')
-  // The header carries the status once; no banner repeats it in the body.
-  await expect(page.locator('[data-admin-page-header]')).toContainText('1 个上游需关注')
+  await expect(page.locator('[data-admin-page-header]')).toContainText('服务需关注 · 1 项待处理')
   await expect(page.locator('[data-dashboard-alerts], [data-dashboard-status-strip]')).toHaveCount(0)
+  const attention = page.locator('[data-dashboard-attention]')
+  await expect(attention.locator('[data-attention-item]')).toHaveCount(1)
+  await expect(attention).toContainText('上游 official（npm）不可用')
   const guide = page.locator('[data-dashboard-onboarding]')
   await expect(guide).not.toContainText('历史记录不完整')
   await expect(guide.getByRole('alert')).toHaveCount(0)
   await expect(guide.getByRole('link', { name: '接入客户端', exact: true })).toBeVisible()
-
-  const chart = page.locator('[data-dashboard-trends]')
-  const recent = page.locator('[data-dashboard-recent-requests]')
-  await expect(chart.locator('[data-trend-chart]')).toContainText('这段时间没有请求')
-  await expect(chart.locator('.dash-chart-col[data-requests]:not([data-requests="0"])')).toHaveCount(0)
-  await expect(recent).toContainText('暂无可展示的请求记录')
-  // An empty list does not claim the instance has never been used.
-  await expect(recent).not.toContainText('首次')
-  await expect(recent.locator('[data-recent-request-id]')).toHaveCount(0)
-  await expect(recent).toHaveAttribute('data-dashboard-recent-empty', 'true')
-  const [chartBox, recentBox] = await Promise.all([chart.boundingBox(), recent.boundingBox()])
-  expect(chartBox!.height).toBeLessThan(240)
-  expect(recentBox!.height).toBeLessThan(240)
-  expect(Math.abs(chartBox!.width - recentBox!.width)).toBeLessThan(2)
-  expect(Math.abs(chartBox!.x - recentBox!.x)).toBeLessThan(2)
-  expect(recentBox!.y).toBeGreaterThanOrEqual(chartBox!.y + chartBox!.height)
-  // A known quota with an empty cache: the figure is a measured 0%, the
-  // meter sits beside it, and its fill is genuinely empty.
-  const capacity = page.getByTestId('resource-cache')
-  await expectTileValue(capacity, '0.0%')
-  await expect(capacity.locator('.dash-tile-sub')).toHaveText('0 B / 20.0 GB')
-  const amount = (await capacity.locator('[data-tile-value]').boundingBox())!
-  const bar = (await capacity.getByRole('meter').boundingBox())!
-  expect(bar.x - amount.x - amount.width).toBeLessThan(120)
-  await expect(capacity.getByRole('meter')).toHaveAttribute('aria-valuenow', '0')
-  await expect(capacity.getByRole('meter').locator('[data-slot="meter-indicator"]')).toHaveCSS('width', '0px')
+  // The fleet panel mirrors the item: the row is tinted danger, the chip
+  // says 不可用 (spec §8 trouble).
+  const fleet = page.locator('[data-dashboard-upstreams]')
+  await expect(fleet).toContainText('1 不可用')
   await reviewViewport(page, 'refined-overview-dark', 1440, 900)
   await reviewViewport(page, 'refined-overview-wide', 1920, 1080)
   await reviewViewport(page, 'refined-overview-mobile', 320, 800)
@@ -529,40 +568,37 @@ test('Overview opens grouped upstream checks in one click without repeating bann
   await page.keyboard.press('Enter')
   const details = page.getByRole('dialog', { name: '服务状态详情' })
   await expect(details).toBeVisible()
+  const upstreamCheck = details.locator('[data-check="upstreams"]')
+  // The check mirrors the B2 item: down with no member to fall back to is danger.
+  await expect(attention.locator('[data-attention-item]')).toHaveAttribute('data-attention-tone', 'danger')
+  await expect(upstreamCheck).toHaveAttribute('data-check-tone', 'danger')
+  await expect(upstreamCheck).toContainText('0 在用 · 1 不可用 · 0 备用')
   await expect(details.locator('[data-upstream-health-id]')).toHaveCount(1)
   const upstream = details.locator('[data-upstream-health-id="42"]')
   await expect(upstream).toContainText('official')
-  await expect(upstream).toContainText('npm · #42 · 2 项异常检查')
+  await expect(upstream).toContainText('npm · #42')
   await expect(upstream).toContainText('不可用')
-  await expect(upstream).toContainText('1,600 ms · 响应较慢')
+  await expect(upstream).toContainText('1,600 ms')
   await expect(details).toContainText('1 个上游需关注 · 2 项异常检查')
   await expect(details).toContainText('运行时移动平均')
-  await expect(details).toContainText('接口未提供检查时间')
   await expect(details).toContainText('状态数据获取于')
   await expect(details.getByRole('link', { name: '查看上游源' })).toHaveAttribute('href', '/admin/upstreams')
   const refreshes = requests.filter(request => request === 'GET /api/v1/admin/dashboard').length
   await details.getByRole('button', { name: '刷新状态', exact: true }).click()
   await expect.poll(() => requests.filter(request => request === 'GET /api/v1/admin/dashboard').length).toBeGreaterThan(refreshes)
   expect(requests.every(request => request.startsWith('GET '))).toBe(true)
-  if (process.env.DASHBOARD_REVIEW_SCREENSHOTS === '1') {
-    const directory = process.env.DASHBOARD_REVIEW_DIR ?? 'test-results/dashboard-review'
-    await page.screenshot({ path: `${directory}/refined-status-details-dark-1440x900-mock.png`, fullPage: false })
-    await page.setViewportSize({ width: 320, height: 800 })
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
-    await page.screenshot({ path: `${directory}/refined-status-details-mobile-320x800-mock.png`, fullPage: false })
-  }
   await page.keyboard.press('Escape')
   await expect(status).toBeFocused()
 
   await setUiPreferences(page, 'light', 'en')
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.reload()
-  await expect(status).toHaveText('1 upstream needs attention')
+  await expect(status).toHaveText('Needs attention · 1 open item')
   await expect(page.getByRole('link', { name: 'Connect a client', exact: true })).toBeVisible()
   await status.click()
   const englishDetails = page.getByRole('dialog', { name: 'Service status details' })
   await expect(englishDetails).toContainText('1 affected upstream · 2 failing checks')
-  await expect(englishDetails.locator('[data-upstream-health-id="42"]')).toContainText('1,600 ms · Slow response')
+  await expect(englishDetails.locator('[data-upstream-health-id="42"]')).toContainText('1,600 ms')
   await expect(englishDetails.getByRole('button', { name: 'Refresh status' })).toBeVisible()
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(1440)
 })
@@ -585,7 +621,8 @@ test('Overview preserves the latest upstream observation across cached range cha
   const status = page.locator('[data-dashboard-status]')
   await expect(status).toHaveText('服务正常')
   await page.getByRole('button', { name: '1 小时', exact: true }).click()
-  await expect(status).toHaveText('1 个上游需关注')
+  // A slow Upstream is one open item: the capsule says the verdict and the count (R-HDR-3).
+  await expect(status).toHaveText('服务需关注 · 1 项待处理')
   failWide = true
   await page.getByRole('button', { name: '30 天', exact: true }).click()
   await expect(status).not.toContainText('服务正常')
@@ -631,14 +668,15 @@ test('Overview keeps a failed health refresh stale across ranges until fresh suc
   await expect(page.locator('[data-dashboard-period]')).toHaveAttribute('data-period-range', '1h')
   fail = true
   await page.getByRole('button', { name: '刷新', exact: true }).click()
-  await expect(status).toHaveText('状态未知')
+  await expect(status).toHaveAttribute('data-health', 'unknown')
+  await expect(status).not.toContainText('服务正常')
 
   fail = false
   holdWide = true
   await page.getByRole('button', { name: '30 天', exact: true }).click()
   await wideStarted
   try {
-    await expect(status).toHaveText('状态未知')
+    await expect(status).toHaveAttribute('data-health', 'unknown')
     await status.click()
     const details = page.getByRole('dialog', { name: '服务状态详情' })
     await expect(details).toContainText('上游健康状态刷新失败')
@@ -653,7 +691,8 @@ test('Overview keeps a failed health refresh stale across ranges until fresh suc
   // query structural sharing, but it must still supersede the failed read.
   fail = true
   await page.getByRole('button', { name: '刷新', exact: true }).click()
-  await expect(status).toHaveText('状态未知')
+  await expect(status).toHaveAttribute('data-health', 'unknown')
+  await expect(status).not.toContainText('服务正常')
   fail = false
   await page.getByRole('button', { name: '刷新', exact: true }).click()
   await expect(status).toHaveText('服务正常')

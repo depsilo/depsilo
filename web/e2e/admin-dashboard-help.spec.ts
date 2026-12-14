@@ -29,14 +29,13 @@ test('metric explanations open by keyboard and return focus after Escape', async
 
 test('switching metric explanations keeps one popup and outside click dismisses it', async ({ page }) => {
   await page.goto('/admin')
-  // Open the origin tile's notes first: at the default width the tiles wrap
-  // into two rows, and a popover opened from the first column covers the
-  // latency tile directly below it, so an operator could not click it either.
+  // Open the origin tile's notes first; a popover opened from one tile may
+  // cover a neighbouring tile, so the second label must still be reachable.
   await page.getByRole('button', { name: /查看回源总量口径$/ }).click()
   await expect(page.getByRole('dialog', { name: '回源流量', exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: /查看响应耗时口径$/ }).click()
-  const explanation = page.getByRole('dialog', { name: '平均响应耗时', exact: true })
+  const explanation = page.getByRole('dialog', { name: '回源耗时', exact: true })
   await expect(explanation).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(1)
   await expect(explanation).toContainText('响应传输')
@@ -54,10 +53,17 @@ test.describe('touch metric explanations', () => {
   test('a tapped explanation stays readable within a narrow viewport and has a reachable close action', async ({ page }) => {
     await page.goto('/admin')
     const trigger = page.getByRole('button', { name: /查看缓存空间口径$/ })
-    // The cockpit sizes help triggers by --dash-target; on a coarse pointer and a
-    // phone width they must still be full touch targets.
-    await expect.poll(async () => (await trigger.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(40)
+    // The label button is the definition trigger (R-KPI-7): 18px tall in the
+    // tile row, it reaches a 40px target on a coarse pointer and a phone width
+    // through its hit area, without moving the row.
     await expect.poll(async () => (await trigger.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(40)
+    await expect.poll(() => trigger.evaluate((element) => {
+      const box = element.getBoundingClientRect()
+      const x = box.left + box.width / 2
+      const centre = box.top + box.height / 2
+      const hits = (y: number) => document.elementFromPoint(x, y)?.closest('.kpi-label') === element
+      return hits(centre - 19.5) && hits(centre + 19.5)
+    })).toBe(true)
     await trigger.tap()
     const explanation = page.getByRole('dialog', { name: '缓存占用', exact: true })
     await expect(explanation).toBeVisible()
@@ -85,11 +91,11 @@ test('English metric labels and light-theme explanations remain legible', async 
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/admin')
   const trigger = page.getByRole('button', { name: /View savings measurement basis$/ })
-  await expect(trigger).toContainText('Traffic saved')
-  // Tile labels ellipsize inside their trigger, so measure the label text itself:
-  // at desktop width no English tile label may be cut off.
+  await expect(trigger).toHaveText('Saved')
+  // Every tile label is its definition trigger (R-KPI-7); measure the label
+  // text itself: at desktop width no English tile label may be cut off.
   const labels = page.locator('[data-dashboard-kpis] [data-dashboard-metric] [aria-haspopup="dialog"] > span')
-  await expect(labels).toHaveCount(7)
+  await expect(labels).toHaveCount(8)
   expect(await labels.evaluateAll(elements => elements.filter(element => element.scrollWidth > element.clientWidth).map(element => element.textContent))).toEqual([])
   await trigger.click()
 

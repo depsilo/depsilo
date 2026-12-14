@@ -205,7 +205,7 @@ export default function SiemExportersSection() {
                     <TableCell className="px-2 py-3 text-right font-mono tabular-nums" style={{ color: 'var(--foreground)' }}>
                       {exporter.delivered_count.toLocaleString()}
                     </TableCell>
-                    <TableCell className="px-2 py-3 text-right font-mono tabular-nums" style={{ color: exporter.lag > 0 ? 'var(--dash-warn)' : 'var(--muted-foreground)' }}>
+                    <TableCell className="px-2 py-3 text-right font-mono tabular-nums" style={{ color: exporter.lag > 0 ? 'var(--warn-text)' : 'var(--muted-foreground)' }}>
                       {exporter.lag.toLocaleString()}
                     </TableCell>
                     <TableCell className="max-w-[220px] px-2 py-3">

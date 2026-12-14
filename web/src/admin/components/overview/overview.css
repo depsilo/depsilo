@@ -1,0 +1,97 @@
+/* Overview frame (spec §7, R-LAYOUT-2 to -4). The `overview` container is the
+   page's own content width; classes S ≤700, M 701-1143, L ≥1144 are container
+   queries on it, so the header band and every block read one width. One
+   24-track grid with 12px gaps; blocks keep their row and order at every width
+   (no JavaScript regrouping); panels in a row share top and bottom edges. */
+.ov { container: overview / inline-size; min-width: 0; }
+
+.ov-grid {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: var(--ui-gap, 12px);
+  align-items: stretch;
+  min-width: 0;
+}
+
+/* A block's slot carries its span; the panel inside fills it. */
+.ov-slot { grid-column: span 24; min-width: 0; display: flex; flex-direction: column; }
+.ov-slot > * { flex: 1 1 auto; min-width: 0; }
+.ov-slot:empty { display: none; }
+/* Loading: the context slot holds the remembered line height (shapeMemory). */
+.ov-slot[data-ov-reserve='24'] { display: flex; min-height: 24px; }
+.ov-slot[data-ov-reserve='28'] { display: flex; min-height: 28px; }
+
+/* Class L: B5 to B7 15 | 9 (5 tiles | 3 tiles), B8 9 | 9 | 6. */
+.ov-slot[data-ov-slot='activity'],
+.ov-slot[data-ov-slot='fleet'],
+.ov-slot[data-ov-slot='packages'] { grid-column: span 15; }
+.ov-slot[data-ov-slot='live'],
+.ov-slot[data-ov-slot='fetches'],
+.ov-slot[data-ov-slot='ecosystems'],
+.ov-slot[data-ov-slot='security'],
+.ov-slot[data-ov-slot='storage'] { grid-column: span 9; }
+.ov-slot[data-ov-slot='runtime'] { grid-column: span 6; }
+/* A panel whose partner is not rendered spans the row (fresh: Upstream health, R-IA-9). */
+.ov-slot[data-ov-slot='fleet'][data-ov-alone] { grid-column: span 24; }
+
+/* Class M: B5 stacked, other rows in halves, Runtime full width. */
+@container overview (max-width: 1143px) {
+  .ov-slot[data-ov-slot='activity'],
+  .ov-slot[data-ov-slot='live'],
+  .ov-slot[data-ov-slot='runtime'] { grid-column: span 24; }
+  .ov-slot[data-ov-slot='fleet'],
+  .ov-slot[data-ov-slot='fetches'],
+  .ov-slot[data-ov-slot='packages'],
+  .ov-slot[data-ov-slot='ecosystems'],
+  .ov-slot[data-ov-slot='security'],
+  .ov-slot[data-ov-slot='storage'] { grid-column: span 12; }
+}
+
+/* Narrow M: at 12 | 12 the fleet would be one tall column, so Upstream health
+   and Fetches each take the row (spec §7). */
+@container overview (max-width: 975px) {
+  .ov-slot[data-ov-slot='fleet'],
+  .ov-slot[data-ov-slot='fetches'] { grid-column: span 24; }
+}
+
+/* Class S: every block spans the row. */
+@container overview (max-width: 700px) {
+  .ov-slot[data-ov-slot] { grid-column: span 24; }
+}
+
+/* Shared panel parts (Panel.tsx). */
+.ov-panel { height: 100%; }
+.ov-panel-head .ov-chip { flex: none; }
+.ov-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: var(--ui-radius-sm, 4px);
+  color: var(--brand-text);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.ov-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.ov-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.ov-link .icon { width: 14px; height: 14px; }
+.ov-panel-error { padding: 4px 0; }
+.ov-skeleton-rows { display: flex; flex-direction: column; gap: 0; }
+.ov-skeleton-row { height: calc(var(--ui-row, 24px) - 8px); margin-block: 4px; }
+
+/* Text links (panel actions, notices, attention items, the status dialog)
+   get a 40px target on touch and phones without changing the line (spec
+   §12.1 systems 2): an 18px or 20px line plus an invisible hit area. */
+@media (pointer: coarse), (max-width: 700px) {
+  .ov-link, .ov-inline-action { position: relative; }
+  .ov-link::after, .ov-inline-action::after { content: ''; position: absolute; inset: -11px -4px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ov-attention { transition: height 150ms ease; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ov * { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+}

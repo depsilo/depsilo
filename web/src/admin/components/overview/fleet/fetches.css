@@ -1,0 +1,42 @@
+/* B6 Fetches by upstream (spec §6 "Fetches by upstream", "Compact table";
+   specimen css/components.css `.tbl`, css/panels.css `.bg-line`, `.f-rest`).
+   The table region is the `table` container the Table primitive's optional
+   columns read (under 400px the latency column and the bar cell drop). */
+
+.ov-fetches-tw { container: table / inline-size; width: 100%; }
+.ov-fetches-tw table { table-layout: auto; }
+
+/* The lead cell takes the slack and ellipsizes; numbers never do. */
+.ov-fetches-lead { width: 100%; max-width: 0; }
+.ov-fetches-name { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.ov-fetches-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-fetches-name > span:first-child { flex: 0 1 auto; }
+.ov-fetches-eco { flex: 0 100 auto; font-weight: 400; color: var(--muted-foreground); }
+.ov-fetches-bytes { color: var(--foreground); font-weight: 500; }
+tr[data-aggregate] > .ov-fetches-bytes { font-weight: 400; color: var(--muted-foreground); }
+
+/* Rank bar: its own cell after the number it draws, 30px under a 430px table, 72 above. */
+.ov-fetches-bar { width: 1px; padding-left: 6px; padding-right: 0; }
+.ov-rank { display: block; width: 30px; }
+.ov-rank-track { fill: var(--viz-track); }
+.ov-rank-fill { fill: var(--viz-fetched); }
+@container table (min-width: 430px) { .ov-rank { width: 72px; } }
+@container table (max-width: 400px) {
+  .ov-fetches-bar { width: 0; padding: 0; }
+  .ov-fetches-bar > * { display: none; }
+}
+
+.ov-fetches-tw td[data-empty] { color: var(--muted-foreground); }
+
+.ov-fetches-bg {
+  padding: 6px 12px 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.ov-fetches-skeleton { display: flex; flex-direction: column; padding: 0 12px; }
+.ov-fetches-skeleton-head { height: var(--ui-head, 28px); box-shadow: inset 0 -1px 0 var(--divider); }
+/* Loading: the background-fetch line's 24px when the last settled visit had one. */
+.ov-fetches-bg-reserve { height: 24px; }

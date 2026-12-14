@@ -145,7 +145,7 @@ async function settlePausedApp(page: Page, initialCalls: () => number) {
 // each bar with its exact request sum, so the bar sums identify which range's
 // payload is on screen without depending on chart geometry.
 function activityBarRequests(trends: Locator) {
-  return trends.locator('[data-trend-chart] .dash-chart-col')
+  return trends.locator('[data-trend-chart] .act-col')
     .evaluateAll(bars => bars.map(bar => Number(bar.getAttribute('data-requests'))))
 }
 
@@ -199,9 +199,9 @@ test('Overview keeps the previous trend and warns when an uncached range fails',
 
   // A failed range switch must neither blank the card into the first-load
   // error nor relabel the old bars as the new range: the previous period's
-  // bars stay, still tagged 30d, with a warning and a retry.
+  // bars stay, still tagged 30d, and B1 says it once with a retry (R-IA-10).
   response.resolve({ status: 500, body: { code: 'FAILED', message: 'fixture range failure' } })
-  const staleNote = trends.getByRole('status').filter({ hasText: '最新刷新失败，正在保留最近的数据。' })
+  const staleNote = page.locator('[data-ov-slot="context"]').getByRole('status').filter({ hasText: '最新刷新失败，正在显示上次成功加载的数据。' })
   await expect(staleNote).toBeVisible()
   await expect(staleNote.getByRole('button', { name: '重试' })).toBeVisible()
   await expect(trends).toHaveAttribute('data-trend-range', '30d')
@@ -292,7 +292,7 @@ test('Overview keeps cached measurements but does not claim health after its foc
   await expect.poll(() => calls).toBe(2)
   await page.waitForLoadState('networkidle')
   await page.clock.runFor(100)
-  await expect(now).toContainText('状态未知')
+  await expect(now).toHaveAttribute('data-health', 'unknown')
   await expect(now).not.toContainText('服务正常')
 })
 

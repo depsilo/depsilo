@@ -1,0 +1,44 @@
+/* B8 Storage, 缓存与磁盘 (spec §6 "Storage (B8)", §8 B8; specimen
+   js/resources.js `storage`, css/panels.css `.inv`, `.disk*`, `.stor-*`).
+   The composition table reuses the compact-table classes of lists/lists.css. */
+
+.rs-stor-body { display: flex; flex-direction: column; min-height: 0; }
+
+/* Neutral rank bar (R-MOD-33): 30px under a 430px table, 72 above, gone under 400. */
+.rs-rank { display: block; width: 30px; }
+.rs-rank-track { fill: var(--viz-track); }
+.rs-rank-fill { fill: var(--viz-neutral); }
+@container table (min-width: 430px) { .rs-rank { width: 72px; } }
+
+/* Empty cache: the centred 20px drive and 尚无缓存内容 fill the space the table would take. */
+.rs-stor-empty { padding: 8px 12px 0; }
+
+/* Foot: inventory pair and the disk line sit at the bottom; slack collects above. */
+.rs-stor-foot { margin-top: auto; padding: 4px 12px 4px; }
+/* Inventory: one 24px line, key muted, figure ink tabular, `·` between. */
+.rs-inv {
+  display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; min-height: var(--ui-row, 24px); margin: 0;
+  font-size: 12px; line-height: 18px; color: var(--muted-foreground); font-variant-numeric: tabular-nums;
+}
+.rs-inv-i { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.rs-inv-i dd { margin: 0; color: var(--foreground); }
+.rs-inv-sep { color: var(--muted-foreground); }
+.rs-inv .rs-skeleton-bar { width: 96px; }
+.rs-inv [data-empty] { color: var(--muted-foreground); }
+.rs-stor-note { padding: 2px 0; font-size: 12px; line-height: 18px; color: var(--muted-foreground); }
+
+.rs-disk { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.rs-disk-line {
+  display: flex; align-items: center; gap: 6px; min-width: 0;
+  font-size: 12px; line-height: 18px; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.rs-disk-used { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted-foreground); }
+.rs-disk-used b { font-weight: 400; color: var(--foreground); }
+.rs-disk-free { margin-left: auto; flex: none; color: var(--muted-foreground); }
+.rs-disk-glyph { width: 14px; height: 14px; }
+.rs-disk[data-tone='warning'] .rs-disk-glyph,
+.rs-disk[data-tone='warning'] .rs-disk-used b { color: var(--warn-text); font-weight: 600; }
+.rs-disk[data-tone='danger'] .rs-disk-glyph,
+.rs-disk[data-tone='danger'] .rs-disk-used b { color: var(--danger-text); font-weight: 600; }
+
+.rs-stor-skeleton { padding: 0 12px; }

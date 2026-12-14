@@ -1,0 +1,47 @@
+/* B8 Security (spec §6 "Security (B8)", "Section caption", §8 B8; specimen
+   js/resources.js `security`, css/panels.css `.sec-*`, `.sev*`, `.prot`). */
+
+.rs-sec-body { display: flex; flex-direction: column; min-height: 0; }
+
+/* Lead: 13/20, the vulnerability count (and the glyph) take the R-ENC-31 tone. */
+.rs-sec-lead {
+  display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 24px;
+  font-size: 13px; line-height: 20px; color: var(--foreground-2);
+}
+.rs-sec-lead > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rs-sec-lead b { font-weight: 600; color: var(--foreground); font-variant-numeric: tabular-nums; }
+.rs-sec-lead .rs-sec-glyph { width: 16px; height: 16px; color: var(--muted-foreground); }
+.rs-sec-lead[data-tone='danger'] .rs-sec-glyph,
+.rs-sec-lead[data-tone='danger'] b[data-slot='vulnerabilities'] { color: var(--danger-text); }
+.rs-sec-lead[data-tone='warning'] .rs-sec-glyph,
+.rs-sec-lead[data-tone='warning'] b[data-slot='vulnerabilities'] { color: var(--warn-text); }
+
+/* Severity bar: 8px, radius 4, segments in fixed order with 2px surface gaps. */
+.rs-sev { display: block; margin: 6px 0 8px; border-radius: 4px; overflow: hidden; }
+.rs-sev-gap { fill: var(--card); }
+.rs-sev-seg[data-sev='critical'], .rs-swatch[data-sev='critical'] { fill: var(--sev-critical); background: var(--sev-critical); }
+.rs-sev-seg[data-sev='high'], .rs-swatch[data-sev='high'] { fill: var(--sev-high); background: var(--sev-high); }
+.rs-sev-seg[data-sev='medium'], .rs-swatch[data-sev='medium'] { fill: var(--sev-medium); background: var(--sev-medium); }
+.rs-sev-seg[data-sev='low'], .rs-swatch[data-sev='low'] { fill: var(--sev-low); background: var(--sev-low); }
+.rs-sev-seg[data-sev='unknown'], .rs-swatch[data-sev='unknown'] { fill: var(--sev-unknown); background: var(--sev-unknown); }
+.rs-sev-legend {
+  display: flex; flex-wrap: wrap; gap: 0 14px; margin-bottom: 2px;
+  font-size: 12px; line-height: 18px; color: var(--muted-foreground);
+}
+.rs-sev-legend li { display: inline-flex; align-items: center; gap: 5px; }
+.rs-sev-legend b { color: var(--foreground); font-weight: 600; font-variant-numeric: tabular-nums; }
+.rs-swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; forced-color-adjust: none; }
+
+/* Centred states (not scanned, clean): flex 1, at least 72px. */
+.rs-sec-empty { padding: 4px 0 0; }
+
+/* Protection rows: name ink, mode and coverage ink-2, warning notes in warning
+   text. Nothing ellipsizes: when name and value do not fit one 24px row (en
+   at a narrow panel), the value wraps onto a second line, right-aligned. */
+.rs-prot .rs-kv { flex-wrap: wrap; height: auto; min-height: var(--ui-row, 24px); padding-block: 3px; row-gap: 0; }
+.rs-prot .rs-prot-name { flex: 0 1 auto; color: var(--foreground); white-space: normal; }
+.rs-prot .rs-prot-value { flex: 0 1 auto; color: var(--foreground-2); white-space: normal; overflow: visible; }
+.rs-prot-value[data-off] { color: var(--muted-foreground); }
+.rs-prot-note { color: var(--warn-text); }
+.rs-prot-error { padding: 4px 0 0; font-size: 12px; line-height: 18px; color: var(--muted-foreground); }
+

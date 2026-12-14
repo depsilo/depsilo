@@ -1,0 +1,106 @@
+/* B5 Activity (spec §6 "Activity chart", R-CHART-1 to -11, R-MOD-7 to -13).
+   Box = plot (≥148) + 12px failure lane + 18px x axis; it grows with the row
+   unless the range is compact, where it stays at 178. */
+.act-panel { container: activity / inline-size; }
+.act-body { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; }
+
+/* Legend in the header bar: 8px swatches, 12/18 text in --foreground-2. */
+.act-legend { display: flex; align-items: center; gap: 12px; min-width: 0; margin-left: auto; font-size: 12px; line-height: 18px; color: var(--foreground-2); white-space: nowrap; }
+.act-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.act-sw { width: 8px; height: 8px; flex: none; border-radius: 2px; forced-color-adjust: none; }
+.act-sw[data-series='hit'] { background: var(--viz-hit); }
+.act-sw[data-series='fetched'] { background: var(--viz-fetched); }
+.act-sw[data-series='failed'] { width: 6px; height: 6px; margin: 1px; border-radius: 0; background: var(--danger); transform: rotate(45deg); }
+
+.act-chart { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.act-chart[data-compact] { flex: none; }
+.act-box { position: relative; flex: 1 1 auto; min-height: 178px; border-radius: var(--ui-radius-sm, 4px); }
+.act-chart[data-compact] .act-box { flex: none; height: 178px; }
+.act-box:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.act-svg { position: absolute; inset: 0; overflow: visible; }
+
+.act-label { font-family: var(--font-sans); font-size: 12px; fill: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.act-rank { font-family: var(--font-sans); font-size: 12px; font-weight: 600; fill: var(--foreground-2); font-variant-numeric: tabular-nums; }
+.act-grid { stroke: var(--viz-grid); stroke-width: 1; }
+.act-base { stroke: var(--viz-axis); stroke-width: 1; }
+.act-hover { fill: var(--accent); }
+/* Each column's hover target: transparent, but painted so it takes the pointer. */
+.act-slot { fill: transparent; }
+.act-hit { fill: var(--viz-hit); }
+.act-fetched { fill: var(--viz-fetched); }
+/* R-CHART-11: the unfinished column mixed 45% toward the panel. */
+.act-col[data-unfinished] .act-hit { fill: color-mix(in oklab, var(--viz-hit) 55%, var(--card)); }
+.act-col[data-unfinished] .act-fetched { fill: color-mix(in oklab, var(--viz-fetched) 55%, var(--card)); }
+.act-fail { fill: var(--danger); }
+
+/* Empty range: 无请求 centred in the 148px plot, right of the axis gutter. */
+.act-empty {
+  position: absolute; left: 40px; right: 0; top: 0; height: 148px;
+  display: grid; place-items: center; margin: 0;
+  font-size: 13px; line-height: 20px; color: var(--muted-foreground);
+}
+
+/* The per-column readout: tooltip colours and size, beside the active column. */
+.act-tip {
+  position: absolute; top: 0; left: 0; z-index: 2; pointer-events: none;
+  min-width: 112px; max-width: var(--ui-tooltip-max, 280px);
+  padding: var(--ui-tooltip-py, 6px) var(--ui-tooltip-px, 8px);
+  border-radius: var(--ui-radius-md, 6px);
+  background: var(--tooltip-bg); color: var(--tooltip-ink);
+  box-shadow: var(--e2, var(--shadow-pop));
+  font-size: var(--ui-tooltip-text, 12px); line-height: var(--ui-tooltip-leading, 18px); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.act-tip p { margin: 0; }
+.act-tip [data-line='span'], .act-tip [data-line='progress'] { opacity: 0.72; }
+.act-tip [data-line='total'] { font-weight: 600; }
+
+/* The list under the chart: caption, three equal cells divided by 1px rules. */
+.act-peaks { flex: none; margin-top: 8px; }
+.act-peaks-cap { height: 18px; margin: 0 0 4px; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--muted-foreground); }
+.act-peaks-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 24px; margin: 0; padding: 0; list-style: none; }
+.act-peak { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.act-peak + .act-peak::before { content: ''; position: absolute; left: -12.5px; top: 2px; bottom: 2px; width: 1px; background: var(--divider); }
+.act-pk-l1, .act-pk-l2 {
+  display: flex; align-items: center; gap: 8px; height: 18px; min-width: 0;
+  font-size: 12px; line-height: 18px; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.act-pk-n {
+  display: grid; place-items: center; flex: none; width: 16px; height: 16px;
+  border-radius: var(--ui-radius-sm, 4px); background: var(--chip); color: var(--foreground-2); font-weight: 600;
+}
+.act-pk-span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--foreground); font-weight: 500; }
+.act-pk-cnt { margin-left: auto; flex: none; color: var(--foreground); font-weight: 600; }
+.act-pk-bar { flex: 1 1 auto; width: auto; min-width: 24px; }
+.act-pk-pct, .act-pk-byt { flex: none; color: var(--foreground-2); }
+.act-pk-fail { flex: none; color: var(--danger-text); }
+.act-note { margin: 8px 0 0; font-size: 12px; line-height: 18px; color: var(--muted-foreground); }
+
+/* Loading at the settled geometry: the box at the chart's 178 minimum, the
+   caption and three list cells (304 with the panel), growing with the row
+   Live sets (330 with readouts and strip: spec §8). Compact (remembered from
+   the last settled visit, shapeMemory) is the 178px box alone (234). */
+.act-skeleton { display: flex; flex: 1 1 auto; flex-direction: column; gap: 0; }
+.act-skeleton-box { flex: 1 1 auto; min-height: 178px; border-radius: var(--ui-radius-md, 6px); }
+.act-body[data-compact] .act-skeleton { flex: none; }
+.act-body[data-compact] .act-skeleton-box { flex: none; height: 178px; }
+.act-body[data-compact] .act-skeleton-cap,
+.act-body[data-compact] .act-skeleton-row { display: none; }
+.act-skeleton-cap { width: 96px; height: 12px; margin: 11px 0 7px; }
+.act-skeleton-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 24px; }
+.act-skeleton-cell { height: 40px; border-radius: var(--ui-radius-md, 6px); }
+
+/* Under a 700px panel the cells stack into rows; the bar hides under 400. */
+@container activity (max-width: 700px) {
+  .act-peaks-row { grid-template-columns: minmax(0, 1fr); row-gap: 9px; }
+  .act-peak + .act-peak::before { left: 0; right: 0; top: -5px; bottom: auto; width: auto; height: 1px; }
+  .act-skeleton-row { grid-template-columns: minmax(0, 1fr); row-gap: 9px; }
+}
+@container activity (max-width: 400px) {
+  .act-pk-bar { display: none; }
+}
+
+/* Class S: the legend takes its own line in the header bar (spec responsive S). */
+@container overview (max-width: 700px) {
+  .act-panel .ov-panel-head { height: auto; min-height: var(--ui-panel-head, 36px); flex-wrap: wrap; row-gap: 6px; padding-block: 9px; }
+  .act-legend { order: 5; flex-basis: 100%; margin-left: 0; }
+}

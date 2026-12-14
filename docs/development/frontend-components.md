@@ -27,8 +27,11 @@ Standard source includes these deliberate project adaptations:
   take precedence over generated labels; validation feedback keeps its ID.
 - NativeSelect remains available for native form semantics. Rich connection
   selectors use Select; both resolve popup colors through the same theme.
-- Tooltip and detailed metric Popover copy use an explicit 14px size so the
-  application's compact root font does not shrink help text.
+- Tooltip copy takes an explicit size from `--ui-tooltip-text` and
+  `--ui-tooltip-leading` (`web/src/index.css`), never the inherited root
+  font: 14px on the Portal and Setup, 12/18 under the Admin, whose type
+  scale has no role below 12px. Popover copy is 14/20 by default; the
+  Overview's metric definitions set the Admin body (13/20) with 12/18 notes.
 - Dialog and Sheet close controls are localized and have a 40px target.
   Callers retain pending-operation dismissal guards and focus destinations.
 - TableContainer is a named, focusable local scroll region. Table itself does

@@ -1,0 +1,51 @@
+/* B8 Runtime, 运行 (spec §6 "Runtime (B8)", §7 B8; specimen js/resources.js
+   `runtime`, css/panels.css `.rt*`, css/responsive.css `.rt`). Readouts fill
+   the band height with 1px rules: one column at L, 3 at M, 2 at S. */
+
+.rs-rt-body { display: flex; flex-direction: column; min-height: 0; }
+.rs-rt {
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr);
+  flex: 1 1 auto; column-gap: 24px;
+}
+.rs-rt-i {
+  display: flex; flex-direction: column; justify-content: center; min-width: 0; min-height: 40px;
+  padding-block: 4px;
+  box-shadow: inset 0 -1px 0 var(--divider);
+}
+.rs-rt-i:last-child { box-shadow: none; }
+.rs-rt-k { font-size: 12px; line-height: 18px; color: var(--muted-foreground); }
+.rs-rt-v {
+  display: block; min-width: 0;
+  font-size: 13px; line-height: 20px; color: var(--foreground);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
+}
+.rs-rt-v.rs-mono { font-family: var(--font-mono); font-size: 12px; }
+.rs-rt-u, .rs-rt-aux { color: var(--muted-foreground); font-weight: 400; }
+.rs-rt-none { color: var(--muted-foreground); }
+.rs-rt-badge { margin-left: 6px; vertical-align: 1px; }
+.rs-rt-glyph { width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; color: var(--warn-text); }
+.rs-rt-i[data-tone='warning'] .rs-rt-v { color: var(--warn-text); }
+.rs-rt-skeleton { display: block; width: 72px; height: 12px; margin-block: 4px; }
+
+/* Class L: one readout per row, key left and value right on one line, the
+   rows sharing the band height (spec §6 "Runtime (B8)", deviation 5). A key
+   stacked over its value left 1px between a value and the next key's rule. */
+@container overview (min-width: 1144px) {
+  .rs-rt-i { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
+  .rs-rt-k { flex: none; }
+  .rs-rt-v { flex: 0 1 auto; margin: 0; text-align: right; }
+}
+
+/* Class M: Runtime spans the row; the six readouts sit in 3 columns, 2 rows. */
+@container overview (max-width: 1143px) {
+  .rs-rt { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rs-rt-i:nth-last-child(-n + 3) { box-shadow: none; }
+}
+
+/* Class S: 2 columns, 3 rows; the CPU basis note gives way to the figures. */
+@container overview (max-width: 700px) {
+  .rs-rt { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rs-rt-i:nth-last-child(-n + 3) { box-shadow: inset 0 -1px 0 var(--divider); }
+  .rs-rt-i:nth-last-child(-n + 2) { box-shadow: none; }
+  .rs-rt-note { display: none; }
+}

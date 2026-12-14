@@ -155,7 +155,7 @@ export function previousRangeKey(range: DashboardRange): string {
  * Metering starts when the database is created, so no recorded request
  * predates `origin_coverage.since` and the period's totals are complete
  * whenever metering is measured, even for a period that starts earlier.
- * Replaces the `originCoverageNote` + `originComparable` pair of OverviewTiles.
+ * Read by the B1 context line and the KPI band.
  */
 export interface DataScope {
   /** `origin_coverage.measured`: the upstream totals and the saving are known. */
@@ -433,8 +433,8 @@ function cacheUsageTile(input: KpiBandInput, locale: string): KpiTile {
 
 /**
  * R-KPI-1 to R-KPI-8: the eight tiles in brief order from the dashboard
- * payloads. Replaces the inline value, context, delta and alert logic of
- * OverviewTiles.tsx. A missing `overview` makes every period tile a
+ * payloads. Rendered by
+ * overview/KpiBand.tsx. A missing `overview` makes every period tile a
  * placeholder with the statisticsUnavailable reason; the view shows its own
  * error row (R-KPI-8) and skeletons while loading.
  */

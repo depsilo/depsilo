@@ -1,0 +1,77 @@
+/* B7 Top packages and Ecosystems (spec §6 "Compact table", §8 B7; specimen
+   js/tables.js, css/components.css `.tbl`, css/responsive.css `tw`). The
+   table region is the `table` container the Table primitive's optional
+   columns read: under 400px the optional columns and the bar cell drop. */
+
+.ls-tw { container: table / inline-size; width: 100%; min-width: 0; }
+.ls-table { table-layout: auto; }
+
+/* The lead cell takes the slack and ellipsizes; numbers never do. */
+.ls-lead { width: 100%; max-width: 0; }
+.ls-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ls-name > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ls-eco-icon, .ls-eco-blank { flex: none; width: 14px; height: 14px; }
+.ls-eco-blank { display: inline-block; border-radius: 3px; background: var(--chip); }
+
+/* The primary figure (下载量): ink 500; muted 400 on the aggregate row. */
+.ls-primary { color: var(--foreground); font-weight: 500; }
+tr[data-aggregate] > .ls-primary { color: var(--muted-foreground); font-weight: 400; }
+.ls-tw td[data-empty] { color: var(--muted-foreground); }
+
+/* Hit and fetched latency: two right-aligned cells under one head, the
+   second led by a muted slash (R-MOD-30). */
+.ls-lat { padding-right: 0; }
+.ls-lat.ls-lat-fetched { padding-left: 4px; padding-right: 12px; }
+.ls-lat-fetched::before { content: '/'; padding-right: 4px; color: var(--muted-foreground); }
+
+/* Rank bar: its own cell after the figure it draws, 30px under a 430px table, 72 above. */
+.ls-bar { width: 1px; padding-left: 6px; padding-right: 0; }
+.ls-rank { display: block; width: 30px; }
+.ls-rank-track { fill: var(--viz-track); }
+.ls-rank-hit { fill: var(--viz-hit); }
+.ls-rank-fetched { fill: var(--viz-fetched); }
+.ls-rank-gap { fill: var(--card); }
+@container table (min-width: 430px) { .ls-rank { width: 72px; } }
+/* Ecosystems carries seven columns: its bar keeps 30px up to 480px so the
+   ecosystem name (Hugging Face) is not cut at 1280. */
+@container table (min-width: 430px) and (max-width: 479px) { .ls-tw[data-many-columns] .ls-rank { width: 30px; } }
+@container table (max-width: 400px) {
+  .ls-bar { width: 0; padding: 0; }
+  .ls-bar > * { display: none; }
+}
+
+/* Class S: optional columns drop instead of scrolling (specimen responsive.css). */
+@container overview (max-width: 700px) {
+  .ls-tw [data-optional] { display: none; }
+}
+
+/* Header legend: 缓存 / 回源 with 8px swatches, only while split bars draw. */
+.ls-legend {
+  display: inline-flex; align-items: center; gap: 12px; min-width: 0;
+  font-size: 12px; line-height: 18px; color: var(--muted-foreground); white-space: nowrap;
+}
+.ls-legend > span { display: inline-flex; align-items: center; gap: 5px; }
+.ls-swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; forced-color-adjust: none; }
+.ls-swatch[data-role='hit'] { background: var(--viz-hit); }
+.ls-swatch[data-role='fetched'] { background: var(--viz-fetched); }
+
+/* The legend keys the bars, so it leaves with them (a table under 400px). */
+@container overview (max-width: 400px) { .ls-legend { display: none; } }
+
+/* Loading: the ruled head and rows at the loaded geometry (R-STATE-5). */
+.ls-skeleton { padding: 0 12px; }
+.ls-skeleton-head { height: var(--ui-head, 28px); box-shadow: inset 0 -1px 0 var(--divider); }
+.ls-skeleton-row { height: var(--ui-row, 24px); display: flex; align-items: center; }
+.ls-skeleton-bar { width: 100%; height: 10px; }
+
+.ls-note-btn {
+  position: relative; display: inline-grid; place-items: center; flex: none;
+  width: 20px; height: 20px; margin-left: -4px; border-radius: 4px; color: var(--muted-foreground);
+}
+.ls-note-btn .icon { width: 14px; height: 14px; }
+.ls-note-btn:hover { color: var(--foreground-2); }
+.ls-note-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* Touch and phones: a 40px target without changing the header bar. */
+@media (pointer: coarse), (max-width: 700px) {
+  .ls-note-btn::after { content: ''; position: absolute; inset: -10px; }
+}

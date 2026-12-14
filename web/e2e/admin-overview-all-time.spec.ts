@@ -44,7 +44,7 @@ test.describe('all-time range', () => {
     await page.goto('/admin')
 
     const rangeGroup = page.getByRole('group', { name: '统计周期' })
-    await rangeGroup.getByRole('button', { name: '全部', exact: true }).click()
+    await rangeGroup.getByRole('button', { name: '全部时间', exact: true }).click()
     await expect(page.locator('[data-dashboard-period]')).toHaveAttribute('data-period-range', 'all')
     expect(requested).toContain('all')
     expect(await page.evaluate(() => localStorage.getItem('depsilo-dashboard-range'))).toBe('all')
@@ -53,15 +53,18 @@ test.describe('all-time range', () => {
     // Los Angeles test below would read 6/30 if it were formatted locally.
     const note = page.locator('[data-dashboard-all-time]')
     await expect(note).toContainText('全部统计自 2025/7/1（UTC）起')
-    await expect(note).toContainText('超过保留期的日期只保留汇总')
-    // No previous period, so no tile carries a change chip.
-    await expect(page.locator('.dash-tile-delta')).toHaveCount(0)
+    // The retention sentence belongs to the chart it explains (spec §3.4 B1).
+    await expect(note).not.toContainText('超过保留期')
+    await expect(page.locator('[data-dashboard-trends] .act-note')).toContainText('超过保留期的日期只保留汇总')
+    // No previous period, so no tile carries a change.
+    await expect(page.locator('[data-dashboard-kpis] [data-tile-value]').first()).toBeVisible()
+    await expect(page.locator('[data-tile-delta]')).toHaveCount(0)
 
     // Day-grained bars are UTC days: in Auckland (UTC+13) the first bar is
     // still 9/24, not shifted into the next local day.
     const trends = page.locator('[data-dashboard-trends]')
     await expect(trends).toHaveAttribute('data-trend-range', 'all')
-    await expect(trends.locator('.dash-chart-col')).toHaveCount(10)
+    await expect(trends.locator('.act-col')).toHaveCount(10)
     await trends.locator('[data-trend-chart]').focus()
     await page.keyboard.press('Home')
     await expect(trends.locator('[data-trend-tooltip] p').first()).toHaveText('9/24')
@@ -82,10 +85,10 @@ test.describe('all-time range west of UTC', () => {
     await page.goto('/admin')
     const note = page.locator('[data-dashboard-all-time]')
     await expect(note).toContainText('全部统计自 2025/7/1（UTC）起')
-    await expect(note).not.toContainText('超过保留期')
+    await expect(page.locator('main')).not.toContainText('超过保留期')
     // One day of history is one day-wide bar, not a one-minute one.
     const trends = page.locator('[data-dashboard-trends]')
     await expect(trends).toContainText('每格 1 天')
-    await expect(trends.locator('.dash-chart-col')).toHaveCount(1)
+    await expect(trends.locator('.act-col')).toHaveCount(1)
   })
 })

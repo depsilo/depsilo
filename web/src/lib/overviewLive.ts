@@ -37,9 +37,8 @@ export type LiveRow =
  * R-MOD-15: the live row. Idle when the process meter observed no request
  * in the last 60 s and a last activity is known; the spark is the last 30
  * one-minute buckets, all slots kept when they are zero. `failed` with a
- * sample still shown marks it stale (R-IA-10), as LiveStrip's 上次采样 does
- * today; without a sample it is the unavailable row. Replaces the state
- * branches of LiveStrip.tsx.
+ * sample still shown marks it stale (R-IA-10), with 上次采样; without
+ * a sample it is the unavailable row. Rendered by overview/LivePanel.tsx.
  */
 export function buildLiveRow(args: { now?: NowResponse; pending: boolean; failed: boolean; locale?: string; nowMs?: number }): LiveRow {
   const { now } = args

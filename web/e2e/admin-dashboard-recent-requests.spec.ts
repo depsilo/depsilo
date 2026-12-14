@@ -58,18 +58,20 @@ test('Overview lists the latest client requests independent of the statistics ra
 
   const table = page.locator('[data-dashboard-recent-requests]')
   await expect(table.getByRole('heading', { name: /最近请求/ })).toBeVisible()
-  // The card itself must say it is a live tail, otherwise operators read the
-  // rows as belonging to the selected statistics period.
-  await expect(table.getByRole('heading', { name: /最近请求/ })).toContainText('实时，不随周期变化')
+  // The panel itself must say it is a live tail, otherwise operators read the
+  // rows as belonging to the selected statistics period: its scope chip says
+  // 实时 where the range-scoped panels name their range (R-COPY-3).
+  await expect(table.locator('[data-slot="card-header"]')).toContainText('实时')
   await expect(table.locator('[data-recent-request-id]')).toHaveCount(2)
   const missRow = table.locator('[data-recent-request-id="1"]')
   await expect(missRow).toContainText('requests@2.32.4')
   // An upstream fetch names its outcome in text and the upstream it came from,
   // so the status is never carried by the dot colour alone.
-  await expect(missRow.locator('[data-outcome="miss"]')).toHaveText('回源')
+  await expect(missRow).toHaveAttribute('data-outcome', 'miss')
+  await expect(missRow.locator('.live-oc')).toHaveText('回源')
   await expect(missRow).toContainText('tuna · 240 ms')
   await expect(missRow).toContainText('4.0 MB')
-  await expect(table.locator('[data-recent-request-id="2"] [data-outcome="hit"]')).toHaveText('命中')
+  await expect(table.locator('[data-recent-request-id="2"][data-outcome="hit"] .live-oc')).toHaveText('命中')
   await expect(table.getByRole('link', { name: /全部日志/ })).toHaveAttribute('href', '/admin/logs')
 
   // Changing the statistics range must not scope or empty the live tail.
@@ -95,8 +97,10 @@ test('request rows open a centered detail dialog that closes with Escape', async
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/admin')
 
+  // The row is the button that opens the request's details.
   const row = page.locator('[data-recent-request-id="1"]')
-  await row.getByRole('button').click()
+  await expect(row).toHaveRole('button')
+  await row.click()
 
   const dialog = page.locator('[data-slot="dialog-content"]')
   await expect(dialog.getByText('请求详情')).toBeVisible()
@@ -114,5 +118,5 @@ test('request rows open a centered detail dialog that closes with Escape', async
 
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
-  await expect(row.getByRole('button').first()).toBeFocused()
+  await expect(row).toBeFocused()
 })

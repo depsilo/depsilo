@@ -1,0 +1,95 @@
+/* B0 header band of the Overview (spec §6 page header band, R-HDR-1 to -6).
+   AdminPage draws the band: `.admin-page-band-start` holds the title and the
+   status capsule, `.admin-page-band-actions` holds 更新于, refresh +
+   fullscreen and the range control. Narrowing reads the Overview container. */
+.ov .admin-page-band-actions { flex-wrap: nowrap; gap: 8px; }
+.ov-updated {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ov-tools { display: inline-flex; align-items: center; gap: 4px; }
+.ov-range { flex: none; }
+
+/* Status capsule: 28px, radius 6, padding 0 10, 13/20 500 ink, tone fill and
+   ring with a 16px tone icon; always tinted, also when healthy (R-VIS-10). */
+.ov-capsule {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 260px;
+  height: var(--ui-control-sm, 28px);
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--ui-radius-md, 6px);
+  background: var(--chip);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ov-capsule > .icon { width: 16px; height: 16px; flex: none; color: var(--muted-foreground); }
+.ov-capsule-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-capsule[data-tone='ok'] { background: var(--ok-fill); box-shadow: inset 0 0 0 1px var(--ok-border); }
+.ov-capsule[data-tone='ok'] > .icon { color: var(--ok-text); }
+.ov-capsule[data-tone='warning'] { background: var(--warn-fill); box-shadow: inset 0 0 0 1px var(--warn-border); }
+.ov-capsule[data-tone='warning'] > .icon { color: var(--warn-text); }
+.ov-capsule[data-tone='danger'] { background: var(--danger-fill); box-shadow: inset 0 0 0 1px var(--danger-border); }
+.ov-capsule[data-tone='danger'] > .icon { color: var(--danger-text); }
+.ov-capsule:hover { filter: brightness(0.97); }
+:root.dark .ov-capsule:hover { filter: brightness(1.15); }
+.ov-capsule:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (forced-colors: active) { .ov-capsule { border: 1px solid CanvasText; } }
+
+/* Narrowing (R-HDR-5): 更新于 hides under 810; under 690 two rows (title +
+   actions, then the range at full width); under 440 three rows (title +
+   actions, capsule, range) with 6px range items; under 340 label-sized
+   items. English needs about 760px in one row, so it breaks at 780. */
+@container overview (max-width: 809px) {
+  .ov .ov-updated { display: none; }
+}
+@container overview (max-width: 689px) {
+  .ov .admin-page-band {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'title acts' 'range range';
+    row-gap: 8px;
+    align-items: center;
+  }
+  .ov .admin-page-band-start { grid-area: title; }
+  .ov .admin-page-band-actions { display: contents; }
+  .ov .ov-tools { grid-area: acts; }
+  .ov .ov-range { grid-area: range; display: flex; width: 100%; }
+  .ov .ov-range > * { flex: 1 1 0; }
+}
+@container overview (min-width: 690px) and (max-width: 779px) {
+  .ov:lang(en) .admin-page-band {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'title acts' 'range range';
+    row-gap: 8px;
+    align-items: center;
+  }
+  .ov:lang(en) .admin-page-band-start { grid-area: title; }
+  .ov:lang(en) .admin-page-band-actions { display: contents; }
+  .ov:lang(en) .ov-tools { grid-area: acts; }
+  .ov:lang(en) .ov-range { grid-area: range; display: flex; width: 100%; }
+  .ov:lang(en) .ov-range > * { flex: 1 1 0; }
+}
+@container overview (max-width: 439px) {
+  .ov .admin-page-band { grid-template-areas: 'title acts' 'cap cap' 'range range'; }
+  .ov .admin-page-band-start { display: contents; }
+  .ov .admin-page-heading { grid-area: title; line-height: 44px; }
+  .ov .ov-capsule { grid-area: cap; max-width: none; justify-self: stretch; }
+  .ov .ov-range > * { padding-inline: 6px; }
+}
+@container overview (max-width: 339px) {
+  .ov .ov-range > * { flex: 1 1 auto; }
+}

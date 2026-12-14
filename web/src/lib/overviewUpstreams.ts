@@ -25,8 +25,7 @@ export interface FleetCounts {
 
 /**
  * R-MOD-26: chip counts by role, also the status dialog's 上游 13 在用 check.
- * Replaces the `usable/total` count of UpstreamsCard.tsx, which counted
- * standbys as usable.
+ * Standbys are not counted as usable (the old Upstreams card did).
  */
 export function fleetCounts(health: readonly Pick<UpstreamHealthStatus, 'state'>[]): FleetCounts {
   let inUse = 0
@@ -77,7 +76,7 @@ export interface FleetRow {
 /**
  * R-MOD-22 to R-MOD-25 from groupUpstreamFleet(): marks with the five states,
  * the probe number of the usable member answering for the ecosystem, and
- * the per-member title lines. Replaces the row shaping of UpstreamsCard.tsx.
+ * the per-member title lines. Rendered by overview/FleetPanel.tsx.
  */
 export function buildFleetRows(groups: readonly FleetGroup[], locale = 'en'): FleetRow[] {
   return groups.map(group => {
@@ -138,24 +137,32 @@ export interface FetchesTable {
   rows: FetchRow[]
   /** R-MOD-29: 其中后台 {{value}} 次 · {{bytes}}, the only home of background traffic. */
   background: TextRef | null
+  /**
+   * Spec §6: fewer rows than the cap holds, so one centred line says what the
+   * space means (其余 {{value}} 个上游这段时间无回源); only with `configured`.
+   */
+  rest?: TextRef
 }
 
 /**
  * R-MOD-27 to R-MOD-29: rows with upstream requests in server order (bytes),
- * cap 4 with the aggregate. Cells are never split into client and
- * background parts. Replaces UPSTREAM_ROWS and the row shaping in
- * BreakdownCards.tsx.
+ * `cap` (default ROW_CAPS.fetches; the page passes balance.fetchesCap) with
+ * the aggregate. `configured` (the configured Upstreams) adds the rest line. Cells are never split into client and
+ * background parts. Rendered by
+ * overview/FetchesPanel.tsx.
  */
 export function buildFetchesByUpstream(args: {
   rows?: readonly DashboardBreakdownUpstream[]
   period?: Pick<DashboardPeriod, 'background_upstream_requests' | 'background_upstream_bytes'>
   measured: boolean
   locale?: string
+  cap?: number
+  configured?: number
 }): FetchesTable {
   const locale = args.locale ?? 'en'
   if (!args.measured) return { state: 'not-collected', rows: [], background: null }
   const source = (args.rows ?? []).filter(row => row.upstream_requests > 0)
-  const { rows, rest } = capRows(source, ROW_CAPS.fetches)
+  const { rows, rest } = capRows(source, Math.max(1, args.cap ?? ROW_CAPS.fetches))
   const widest = Math.max(0, ...source.map(row => row.upstream_bytes))
   const bars = source.length >= 2 && widest > 0
   const shaped: FetchRow[] = rows.map(row => ({
@@ -188,5 +195,10 @@ export function buildFetchesByUpstream(args: {
       bytes: formatBytes(args.period?.background_upstream_bytes ?? 0, locale),
     } }
     : null
-  return { state: shaped.length === 0 ? 'empty' : 'rows', rows: shaped, background }
+  const table: FetchesTable = { state: shaped.length === 0 ? 'empty' : 'rows', rows: shaped, background }
+  const idle = (args.configured ?? 0) - source.length
+  if (shaped.length > 0 && shaped.length < (args.cap ?? ROW_CAPS.fetches) && idle > 0) {
+    table.rest = { key: 'overview.fetchesRest', params: { count: idle, value: formatCount(idle, locale) } }
+  }
+  return table
 }

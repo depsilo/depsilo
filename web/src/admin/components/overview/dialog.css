@@ -1,0 +1,72 @@
+/* The status dialog B0 opens (R-HDR-3): verdict, basic checks, service
+   problems and Upstream observations, 13/20 body text. */
+.ov-dialog { max-width: 640px; }
+.ov-dialog-body { display: flex; min-width: 0; flex-direction: column; gap: 16px; font-size: 13px; line-height: 20px; }
+.ov-dialog-status { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.ov-dialog-verdict { margin: 0; color: var(--foreground); font-size: 14px; line-height: 20px; font-weight: 600; }
+.ov-dialog-checks { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; padding: 0; list-style: none; }
+.ov-dialog-checks li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ov-dialog-checks b { font-weight: 500; }
+.ov-dialog-problems { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ov-dialog-problems li { position: relative; padding: 2px 0 2px 12px; }
+.ov-dialog-problems li::before { content: ''; position: absolute; top: 4px; bottom: 4px; left: 0; width: 2px; border-radius: 1px; background: var(--warn); }
+.ov-dialog-problems li[data-attention-tone='danger']::before { background: var(--danger); }
+.ov-dialog-h { margin: 0; color: var(--foreground); font-size: 13px; line-height: 20px; font-weight: 600; }
+.ov-dialog-note { margin: 0; color: var(--foreground-2); font-size: 12px; line-height: 18px; }
+.ov-dialog-section { display: flex; min-width: 0; flex-direction: column; gap: 8px; }
+.ov-dialog-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.ov-dialog-upstreams { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.ov-dialog-upstream {
+  display: flex;
+  min-height: var(--ui-row-default, 32px);
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 12px;
+  box-shadow: inset 0 -1px 0 var(--divider);
+}
+.ov-dialog-upstream:last-child { box-shadow: none; }
+.ov-dialog-upstream-name { display: inline-flex; min-width: 0; align-items: baseline; gap: 8px; color: var(--foreground); font-weight: 500; }
+.ov-dialog-upstream-state { color: var(--foreground-2); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.ov-dialog-upstream-state[data-state='unavailable'] { color: var(--danger-text); }
+.ov-dialog-upstream-state[data-state='slow'] { color: var(--warn-text); }
+
+/* The request details dialog (B5 Live rows): spec §4 roles. Label 12/18 500
+   muted over a 13/20 value; package names stay sans, versions, hosts, IPs and
+   keys use mono 12/18; the placeholder dash is 400 --muted-foreground. */
+.rq-dialog { max-width: 880px; }
+.rq-body { display: flex; min-width: 0; flex-direction: column; gap: 16px; font-size: 13px; line-height: 20px; }
+.rq-head { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rq-title { min-width: 0; overflow: hidden; color: var(--foreground); font-size: 16px; line-height: 24px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.rq-version { color: var(--muted-foreground); font-family: var(--font-mono); font-size: 13px; font-weight: 400; }
+.rq-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px 24px; margin: 0; }
+@media (min-width: 40rem) { .rq-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.rq-field { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+.rq-label { color: var(--muted-foreground); font-size: 12px; line-height: 18px; font-weight: 500; }
+.rq-value { min-width: 0; margin: 0; overflow-wrap: anywhere; color: var(--foreground); font-size: 13px; line-height: 20px; }
+.rq-copy { display: flex; align-items: center; gap: 6px; }
+.rq-mono { font-family: var(--font-mono); font-size: 12px; line-height: 18px; color: var(--foreground-2); }
+.rq-break { min-width: 0; word-break: break-all; }
+.rq-none { color: var(--muted-foreground); font-weight: 400; }
+.rq-eco { display: inline-flex; align-items: center; gap: 6px; }
+.rq-chain { display: flex; flex-direction: column; gap: 16px; }
+.rq-note { margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 18px; }
+.rq-chain .rq-note { padding: 8px 12px; border-radius: var(--ui-radius-md); background: var(--muted); }
+.rq-skeleton { height: 160px; border-radius: var(--ui-radius-md); }
+.rq-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.rq-link {
+  display: inline-flex;
+  min-height: var(--ui-control-md);
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--ui-radius-md);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.rq-link:hover { background: var(--accent); }
+.rq-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

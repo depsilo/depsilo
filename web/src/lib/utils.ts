@@ -17,15 +17,6 @@ export function formatBytes(bytes: number): string {
 }
 
 /**
- * Format a byte-rate as e.g. "1.2 MB/s". Used by the Now strip's
- * ingress / egress display.
- */
-export function formatBps(bytesPerSecond: number): string {
-  if (!bytesPerSecond || bytesPerSecond <= 0) return '0 B/s'
-  return `${formatBytes(bytesPerSecond)}/s`
-}
-
-/**
  * Renders a request latency with the unit that keeps it readable: ms below a
  * second, seconds below a minute, minutes beyond. The Overview request table
  * uses this because one stalled upstream can push a row far past the typical

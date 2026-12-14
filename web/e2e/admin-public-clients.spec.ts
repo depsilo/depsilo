@@ -43,7 +43,8 @@ test('the Overview names the public networks and acknowledges them after a confi
   const attention = page.locator('[data-dashboard-attention]')
   const item = attention.locator('[data-attention-item="public-clients"]')
   await expect(item).toContainText('Clients from public networks reached this instance')
-  await expect(item).toContainText('at your bandwidth cost')
+  // Title, the networks, one fact line and the actions (brief §3.4 B2, R-COPY-3).
+  await expect(item).toContainText('203.0.113.0/24 and 5+ more · 1,295 requests · last 00:40:05')
   await expect(item).toHaveAttribute('data-attention-tone', 'warning')
   const networks = item.getByRole('list', { name: 'Public networks seen since the service started' })
   await expect(networks.getByRole('listitem')).toHaveCount(3)

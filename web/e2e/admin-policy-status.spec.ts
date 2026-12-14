@@ -29,10 +29,12 @@ test('a policy engine awaiting its first evaluation is informative, not an activ
   await page.keyboard.press('Escape')
   await expect(status).toBeFocused()
 
-  // A failed status refresh is unknown, not the idle state above.
+  // A failed status refresh is unknown, not the idle state above: the
+  // capsule leaves 服务正常 and counts the open item (R-HDR-3).
   fail = true
   await page.getByRole('button', { name: '刷新', exact: true }).click()
-  await expect(status).toHaveText('状态未知')
+  await expect(status).toHaveAttribute('data-health', 'unknown')
+  await expect(status).toHaveText('服务需关注 · 1 项待处理')
   await status.click()
   await expect(details).toContainText('包规则健康状态刷新失败')
   await expect(details).not.toContainText('包规则状态暂时不可用')
@@ -114,7 +116,10 @@ test('Admin does not present an unavailable policy probe as healthy', async ({ p
   await expect(details).toHaveCount(1)
   await expect(details).toContainText('Policy status is temporarily unavailable')
   await expect(details).not.toContainText('Policy rules are using a stale snapshot')
-  await expect(details.getByRole('link', { name: 'Review rules' })).toHaveAttribute('href', '/admin/rules')
+  // The action lives on the B2 item; the dialog lists the problem only.
+  await expect(details.getByRole('link', { name: 'Review rules' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('[data-dashboard-attention]').getByRole('link', { name: 'Review rules' })).toHaveAttribute('href', '/admin/rules')
   await expect(page.locator('[data-admin-policy-idle]')).toHaveCount(0)
 })
 
@@ -130,7 +135,7 @@ test('a failed policy status request remains actionable', async ({ page }) => {
   await page.goto('/admin')
 
   const status = page.locator('[data-dashboard-status]')
-  await expect(status).toHaveText('状态未知')
+  await expect(status).toHaveText('服务需关注 · 1 项待处理')
   await expect(status).toHaveAttribute('data-health', 'unknown')
   await status.click()
   const details = page.getByRole('dialog', { name: '服务状态详情' })
@@ -178,10 +183,12 @@ test('policy status belongs to Overview and Governance, including client-side na
   await status.click()
   const problemDialog = page.getByRole('dialog', { name: 'Service status details' })
   await expect(problemDialog).toHaveCount(1)
-  await expect(problemDialog).toContainText('using a stale snapshot')
-  await expect(problemDialog.getByRole('link', { name: 'Review rules' })).toHaveAttribute('href', '/admin/rules')
+  await expect(problemDialog).toContainText('Package rule snapshot is stale (12 min old)')
+  await expect(problemDialog).toContainText('the rules loaded at')
   await page.keyboard.press('Escape')
   await expect(problemDialog).toHaveCount(0)
+  // The action lives on the B2 item (actions stay in B2).
+  await expect(page.locator('[data-dashboard-attention]').getByRole('link', { name: 'Review rules' })).toHaveAttribute('href', '/admin/rules')
   await expect(banner).toHaveCount(0)
 
   await page.locator('[data-admin-topbar] [data-admin-instance-link]').click()

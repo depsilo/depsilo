@@ -72,7 +72,7 @@ export interface LastScan {
   title: string | null
 }
 
-/** R-MOD-39, R-ENC-15. Replaces the `formatTime(last_scan_at)` cell of SecurityCard.tsx. */
+/** R-MOD-39, R-ENC-15. The B8 Security panel's last-scan line. */
 export function lastScan(security: SecurityDashboard | undefined, nowMs?: number): LastScan | null {
   if (!security) return null
   if (security.scan_in_progress) return { text: { key: 'overview.scanRunning' }, title: null }
@@ -80,7 +80,7 @@ export function lastScan(security: SecurityDashboard | undefined, nowMs?: number
   return { text: formatAgo(security.last_scan_at, nowMs), title: formatAnchor(security.last_scan_at, nowMs) }
 }
 
-/** The protection mode words SecurityCard.tsx uses today. */
+/** The protection mode words of the B8 Security panel. */
 export const PROTECTION_MODE_KEYS: Record<string, string> = {
   block: 'security.capabilityBlock',
   warn: 'security.capabilityWarn',
@@ -125,8 +125,8 @@ function newest(instants: readonly (string | undefined)[]): string | null {
  * for an ecosystem that served traffic is a warning (missingWithTraffic); not
  * downloaded and unused, or a first download still running or queued, stays
  * neutral; manual package rules carry no data note. Coverage states the mode
- * (拦截 / 仅提醒), so a warn-mode blocklist never reads as blocking. Replaces
- * the row shaping of SecurityCard.tsx.
+ * (拦截 / 仅提醒), so a warn-mode blocklist never reads as blocking. Rendered by
+ * overview/SecurityPanel.tsx.
  */
 export function buildProtectionRows(
   facts: readonly CapabilityFact[] | undefined,
@@ -295,8 +295,8 @@ export interface RuntimeFigures {
 }
 
 /**
- * R-MOD-41 to R-MOD-43: the six Runtime rows. Replaces the value logic of
- * RuntimeCard.tsx (and `formatUptimeSeconds`).
+ * R-MOD-41 to R-MOD-43: the six Runtime rows. Rendered by
+ * overview/RuntimePanel.tsx.
  */
 export function buildRuntimeFigures(
   runtime: Pick<RuntimeResponse, 'process' | 'go_runtime' | 'host'> | undefined,

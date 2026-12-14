@@ -16,6 +16,7 @@ import {
 import { formatAnchor, formatCount, formatUtcDate } from './numberFormat'
 import type { AttentionTone } from './overviewCockpit'
 import { dataScope } from './overviewKpis'
+import { upstreamIssueTone, usableSiblingCount } from './overviewThresholds'
 import { fleetCounts } from './overviewUpstreams'
 import type { TextRef } from './textRef'
 
@@ -249,8 +250,8 @@ export interface StatusCapsule {
 /**
  * Tone = the worst of health and items: danger if health is unavailable or an
  * item is danger; warning if health is partial or unknown or an item is
- * warning; info items alone keep the ok tone. Replaces the capsule logic of
- * DashboardServiceStatus (statusUnavailable and the upstream-only label go).
+ * warning; info items alone keep the ok tone. Rendered by
+ * overview/StatusCapsule.tsx (B0).
  */
 export function buildStatusCapsule(args: {
   health?: ServiceHealth
@@ -300,15 +301,25 @@ const CHECK_STATE_KEYS: Record<StatusCheckTone, string> = {
 
 const CHECK_RANK: Record<StatusCheckTone, number> = { danger: 0, warning: 1, unknown: 2, ok: 3 }
 
+/** The upstream check mirrors the B2 upstream items: their worst tone, ok without one. */
+function upstreamsTone(status: ServiceStatusModel): StatusCheckTone {
+  if (status.upstreamIssues.length === 0) return 'ok'
+  const danger = status.upstreamIssues.some(issue => upstreamIssueTone(
+    issue.checks.includes('unavailable'), usableSiblingCount(issue, status.upstreams),
+  ) === 'danger')
+  return danger ? 'danger' : 'warning'
+}
+
 /**
  * R-HDR-3, OWNER Q11: the four basic checks move from the Attention card
  * into the status dialog. Database and storage read the readiness checks;
- * upstreams warn on any check of an Upstream in use and carry the fleet
- * counts (fleetCounts); package rules warn when the snapshot needs
+ * upstreams take the worst tone of their B2 items (R-ENC-29: danger for an
+ * unavailable member with no usable sibling, else warning) and carry the
+ * fleet counts (fleetCounts); package rules warn when the snapshot needs
  * attention. A signal never read is unknown; a stale one keeps its last
  * reading, marked `previous`. Ordered worst first (R-STATE-4 (1)), then
- * database, storage, upstreams, package rules. Replaces the `checks` list of
- * AttentionCard.tsx.
+ * database, storage, upstreams, package rules. Rendered by
+ * overview/StatusDialog.tsx.
  */
 export function buildStatusChecks(args: {
   status: ServiceStatusModel
@@ -329,7 +340,7 @@ export function buildStatusChecks(args: {
     check('storage', 'overview.healthChecks.storage', readinessTone(args.readiness?.checks.storage), has('readiness-stale')),
     check(
       'upstreams', 'overview.checkUpstreams',
-      !args.upstreamsAvailable ? 'unknown' : status.upstreamIssues.length > 0 ? 'warning' : 'ok',
+      !args.upstreamsAvailable ? 'unknown' : upstreamsTone(status),
       has('upstream-status-stale'),
       args.upstreamsAvailable ? fleetCounts(status.upstreams).label : null,
     ),

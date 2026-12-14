@@ -276,8 +276,8 @@ export type OverviewAttentionItem = AttentionItem | DiskAttentionItem | Protecti
  * R-STATE-4: the redesigned B2 list. Same items as buildAttentionItems plus
  * the disk and protection items, ordered danger, warning, info and within a
  * tone: service problems (database, storage, signals, package rules, cache,
- * disk), upstreams, public clients, protection, security last. Replaces
- * buildAttentionItems once AttentionCard renders the new kinds.
+ * disk), upstreams, public clients, protection, security last. Rendered by
+ * overview/AttentionPanel.tsx (B2).
  */
 export function buildOverviewAttention(args: AttentionArgs & {
   disk?: Pick<DiskAttentionItem, 'tone' | 'usedRatio' | 'percent' | 'freeBytes' | 'totalBytes'> | null

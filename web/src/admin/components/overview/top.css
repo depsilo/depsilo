@@ -1,0 +1,152 @@
+/* T0 blocks under the header band (spec §6): the context line (B1 notice or the
+   B2 info line, left; the delta baseline, right), the B2 attention panel and
+   the B3 connection guide. */
+
+/* Context line: 24px minimum, directly above the KPI band; wraps at S. */
+.ov-ctx { display: flex; min-width: 0; min-height: 24px; align-items: center; gap: 16px; }
+.ov-ctx-base {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.ov-notice, .ov-att-line {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.ov-notice { min-height: 24px; color: var(--foreground-2); }
+.ov-att-line { min-height: 28px; gap: 8px; color: var(--foreground); }
+.ov-notice > .icon, .ov-att-line > .icon { width: 16px; height: 16px; flex: none; color: var(--brand-text); }
+.ov-notice[data-tone='warning'] > .icon { color: var(--warn-text); }
+.ov-notice-scope { flex: none; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.ov-notice-msg, .ov-att-line-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ov-sep { flex: none; color: var(--muted-foreground); }
+.ov-muted { flex: none; color: var(--muted-foreground); }
+.ov-ctx .ov-link, .ov-inline-action { flex: none; font-size: 13px; line-height: 20px; }
+.ov-inline-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-sm, 4px);
+  background: none;
+  color: var(--brand-text);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ov-inline-action:hover { text-decoration: underline; text-underline-offset: 3px; }
+.ov-inline-action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.ov-att-unconfirmed { min-height: 24px; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
+
+/* B2 panel: unboxed cells with a 2px tone rule, 3 / 2 / 1 columns, at most two
+   grid rows, then one 28px overflow line. */
+.ov-att-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 24px; }
+.ov-att-grid[data-cols='2'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ov-att-grid[data-cols='1'] { grid-template-columns: minmax(0, 1fr); }
+.ov-att-item { position: relative; display: flex; min-width: 0; max-height: 76px; flex-direction: column; gap: 2px; padding: 6px 0 6px 12px; }
+.ov-att-item::before { content: ''; position: absolute; top: 6px; bottom: 6px; left: 0; width: 2px; border-radius: 1px; background: var(--warn); }
+.ov-att-item[data-attention-tone='danger']::before { background: var(--danger); }
+.ov-att-item[data-attention-tone='info']::before { background: var(--brand); }
+.ov-att-head { display: flex; min-width: 0; height: 24px; align-items: center; gap: 6px; }
+.ov-att-head > .icon { width: 16px; height: 16px; flex: none; color: var(--warn-text); }
+.ov-att-item[data-attention-tone='danger'] .ov-att-head > .icon { color: var(--danger-text); }
+.ov-att-item[data-attention-tone='info'] .ov-att-head > .icon { color: var(--brand-text); }
+.ov-att-title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ov-att-acts { display: flex; flex: none; align-items: center; gap: 12px; margin-left: auto; }
+.ov-att-detail {
+  display: -webkit-box;
+  margin: 0;
+  padding-left: 22px;
+  overflow: hidden;
+  color: var(--foreground-2);
+  font-size: 12px;
+  line-height: 18px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.ov-att-more {
+  display: flex;
+  min-width: 0;
+  height: 28px;
+  box-sizing: content-box;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  box-shadow: inset 0 1px 0 var(--divider);
+  color: var(--foreground-2);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.ov-att-more-titles { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* B3 connection guide (fresh): copy on 9 tracks, three steps on 15. */
+.ov-guide { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); column-gap: 12px; padding: 20px 12px; }
+.ov-guide-copy { grid-column: span 9; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-right: 12px; }
+.ov-guide-title { margin: 0; color: var(--foreground); font-size: 16px; line-height: 24px; font-weight: 600; }
+.ov-guide-text { max-width: 46ch; margin: 0; color: var(--foreground-2); font-size: 13px; line-height: 20px; }
+.ov-guide-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.ov-guide-blocked { margin: 0; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
+.ov-steps { grid-column: span 15; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-self: start; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.ov-step { position: relative; display: flex; min-height: 116px; flex-direction: column; gap: 4px; padding: 12px; border-radius: var(--ui-radius-md, 6px); background: var(--muted); }
+.ov-step-n {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  margin-bottom: 4px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--foreground-2);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ov-step[data-next] .ov-step-n { box-shadow: inset 0 0 0 1.5px var(--brand); color: var(--brand-text); }
+.ov-step-t { padding-right: 72px; color: var(--foreground); font-size: 13px; line-height: 20px; font-weight: 600; }
+.ov-step-h { color: var(--muted-foreground); font-size: 12px; line-height: 18px; }
+.ov-step-state { position: absolute; top: 15px; right: 12px; display: inline-flex; align-items: center; gap: 6px; color: var(--muted-foreground); font-size: 12px; line-height: 18px; }
+.ov-step[data-next] .ov-step-state { color: var(--brand-text); font-weight: 500; }
+.ov-step[data-next] .ov-step-mark-next { box-shadow: inset 0 0 0 1.5px var(--brand); }
+
+@container overview (max-width: 1143px) {
+  .ov-guide-copy, .ov-steps { grid-column: span 24; }
+  .ov-steps { margin-top: 16px; }
+}
+@container overview (max-width: 700px) {
+  .ov-ctx { flex-wrap: wrap; row-gap: 0; }
+  .ov-notice, .ov-att-line { flex-wrap: wrap; white-space: normal; }
+  .ov-steps { grid-template-columns: minmax(0, 1fr); }
+  /* B2 at S: nothing is cut (touch has no title tooltip). The title wraps,
+     the detail is unclamped, and the actions take their own line under the
+     detail: icon in a 16px column, everything else on the text edge. */
+  .ov-att-item { display: grid; max-height: none; grid-template-columns: 16px minmax(0, 1fr); column-gap: 6px; row-gap: 2px; }
+  .ov-att-head { display: contents; }
+  .ov-att-head > .icon { grid-column: 1; grid-row: 1; margin-top: 2px; }
+  .ov-att-title { grid-column: 2; grid-row: 1; overflow: visible; white-space: normal; }
+  .ov-att-detail { display: block; grid-column: 2; grid-row: 2; padding-left: 0; overflow: visible; }
+  .ov-att-acts { grid-column: 2; grid-row: 3; flex-wrap: wrap; margin-left: 0; }
+}

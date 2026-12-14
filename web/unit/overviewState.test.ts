@@ -258,6 +258,15 @@ describe('buildStatusChecks (R-HDR-3, OWNER Q11)', () => {
     })
   })
 
+  it('gives the upstream check the tone of its B2 items (R-ENC-29)', () => {
+    const tone = (upstreams: DashboardUpstream[]) => buildStatusChecks({ status: status({ upstreams }), readiness: ready, upstreamsAvailable: true })
+      .find(check => check.key === 'upstreams')?.tone
+    // Down with a healthy standby to fall back to: warning, as its B2 item.
+    expect(tone([member(1, { healthy: false }), member(2, { in_use: false })])).toBe('warning')
+    // Down with no usable sibling: danger, as its B2 item.
+    expect(tone([member(1, { healthy: false }), member(2, { in_use: false, healthy: false })])).toBe('danger')
+  })
+
   it('says unknown for a signal never read, and keeps the last reading of a stale one', () => {
     const unread = status({ readiness: undefined, upstreams: [], upstreamsAvailable: false, policyAvailable: false })
     expect(view(buildStatusChecks({ status: unread, upstreamsAvailable: false }))).toEqual([

@@ -84,7 +84,7 @@ function activityCard(page: import('@playwright/test').Page) {
   return {
     card,
     chart: card.locator('[data-trend-chart]'),
-    columns: card.locator('.dash-chart-col'),
+    columns: card.locator('.act-col'),
     tooltip: card.locator('[data-trend-tooltip]'),
     tooltipLines: card.locator('[data-trend-tooltip] p'),
     readout: card.locator('[data-trend-chart] [aria-live]'),
@@ -109,13 +109,19 @@ test('activity chart is one keyboard stop and stays mounted while a new range lo
       if (range === '24h') await gate
       return { points: trendSeries(range) }
     },
+    // The period payload names the requested range; the new range waits with the trends.
+    'GET /api/v1/admin/dashboard': async (request: import('@playwright/test').Request) => {
+      if (new URL(request.url()).searchParams.get('range') === '24h') await gate
+      const dashboard = adminApiDefaults['GET /api/v1/admin/dashboard'] as { range: Record<string, string> }
+      return { ...dashboard, range: { ...dashboard.range, key: new URL(request.url()).searchParams.get('range') } }
+    },
   })
   await page.goto('/admin')
 
   const { card, chart, columns, tooltip } = activityCard(page)
   await expect(chart).toHaveAccessibleName('1 小时的请求活动，每格 1 分钟。按左右方向键查看各时间段。')
   await expect(columns).toHaveCount(60)
-  await expect(card.locator('.dash-chart-col[tabindex], .dash-chart-col button')).toHaveCount(0)
+  await expect(card.locator('.act-col[tabindex], .act-col button')).toHaveCount(0)
 
   await chart.focus()
   await expect(columns.last()).toHaveAttribute('data-active', 'true')
@@ -137,7 +143,7 @@ test('activity chart is one keyboard stop and stays mounted while a new range lo
   await expect(card).toHaveAttribute('data-trend-range', '1h')
   await expect(card).toHaveAttribute('data-trend-pending', 'true')
   await expect(card).toHaveAttribute('aria-busy', 'true')
-  await expect(card.getByRole('status').filter({ hasText: '正在切换统计周期，当前仍显示上一周期的数据。' })).toBeVisible()
+  await expect(page.locator('[data-ov-slot="context"]').getByRole('status').filter({ hasText: '正在切换统计周期，当前仍显示上一周期的数据。' })).toBeVisible()
   // Still the 1h bars, still named as 1h: the previous data never claims the new range.
   await expect(chart).toHaveAccessibleName(/^1 小时的请求活动/)
   await expect(columns).toHaveCount(60)
@@ -166,7 +172,7 @@ test('activity chart exposes its range and bar span to assistive technology', as
   const { card, chart } = activityCard(page)
   await expect(chart).toHaveRole('application')
   await expect(chart).toHaveAccessibleName('Request activity over 1h, 1 min per bar. Use the left and right arrow keys to read each bar.')
-  await expect(card.locator('.dash-chip')).toHaveText('1 min per bar')
+  await expect(card.locator('.ov-chip')).toHaveText('Requests · 1 min per bar')
 
   for (const [range, label, span] of [
     ['24h', '24h', '30 min'],
@@ -176,7 +182,7 @@ test('activity chart exposes its range and bar span to assistive technology', as
     await page.getByRole('group', { name: 'Statistics range' }).getByRole('button', { name: label, exact: true }).click()
     await expect(card).toHaveAttribute('data-trend-range', range)
     await expect(chart).toHaveAccessibleName(`Request activity over ${label}, ${span} per bar. Use the left and right arrow keys to read each bar.`)
-    await expect(card.locator('.dash-chip')).toHaveText(`${span} per bar`)
+    await expect(card.locator('.ov-chip')).toHaveText(`Requests · ${span} per bar`)
   }
 })
 
@@ -193,20 +199,20 @@ test('activity columns count each client request once and span the card', async 
   const { card, chart, columns } = activityCard(page)
   // Five-minute API buckets stay five-minute bars: four columns, one per bucket.
   await expect(columns).toHaveCount(4)
-  await expect(card.locator('.dash-chip')).toHaveText('每格 5 分钟')
+  await expect(card.locator('.ov-chip')).toHaveText('请求 · 每格 5 分钟')
   expect(await columnRequests(columns)).toEqual([12, 13, 14, 15])
 
-  const plotHeight = (await chart.boundingBox())!.height
-  // The axis tops out at 15, so the tallest bar fills the plot and the others
-  // are their exact share of it.
-  for (const [index, requests] of [[0, 12], [3, 15]] as const) {
+  // Column heights are in proportion to requests (12 against 15), and hits and
+  // fetched split each column in proportion.
+  const heights: number[] = []
+  for (const index of [0, 3]) {
     const column = columns.nth(index)
-    const stack = (await column.locator('.dash-chart-stack').boundingBox())!
-    expect(stack.height / plotHeight).toBeCloseTo(requests / 15, 1)
-    const hit = (await column.locator('.is-hit').boundingBox())!.height
-    const miss = (await column.locator('.is-miss').boundingBox())!.height
+    const hit = (await column.locator('.act-hit').boundingBox())!.height
+    const miss = (await column.locator('.act-fetched').boundingBox())!.height
+    heights.push(hit + miss)
     expect(hit / miss).toBeCloseTo(points[index].hits / points[index].misses, 0)
   }
+  expect(heights[0] / heights[1]).toBeCloseTo(12 / 15, 1)
 
   const chartBox = (await chart.boundingBox())!
   const cardBox = (await card.boundingBox())!
@@ -214,26 +220,18 @@ test('activity columns count each client request once and span the card', async 
   expect(cardBox.width - chartBox.width).toBeLessThan(72)
 })
 
-// Measurement notes sit behind the card title, not in the card body, and say
-// what a bar aggregates and that the last span is still open.
-test('activity measurement notes state the bar aggregation and the open final span', async ({ page }) => {
+// The bar aggregation is stated in the header chip and the chart's name, which
+// also says how to read each bar; a table view carries the same values.
+test('activity states the bar aggregation and how to read each bar', async ({ page }) => {
   await mockAdminApi(page, {
     'GET /api/v1/admin/dashboard/trends': { points: populatedTrendPoints },
   })
   await page.goto('/admin')
 
-  const { card } = activityCard(page)
-  await expect(card.locator('.dash-chip')).toHaveText('每格 5 分钟')
-  await expect(card).not.toContainText('最后一根柱子所在的时间段尚未结束')
-  await card.getByRole('button', { name: '活动 · 统计说明', exact: true }).click()
-  const notes = page.locator('[data-dashboard-metric-help]')
-  await expect(notes).toContainText('每根柱子是一个时间段内的请求数')
-  await expect(notes).toContainText('绿色部分由缓存直接响应，蓝色部分回源后响应')
-  await expect(notes).toContainText('最后一根柱子所在的时间段尚未结束。')
-  await expect(notes).toContainText('左右方向键')
-  await expect(notes).toHaveCSS('font-size', '14px')
-  await notes.getByRole('button', { name: '关闭', exact: true }).click()
-  await expect(notes).toHaveCount(0)
+  const { card, chart } = activityCard(page)
+  await expect(card.locator('.ov-chip')).toHaveText('请求 · 每格 5 分钟')
+  await expect(chart).toHaveAccessibleName(/每格 5 分钟。按左右方向键查看各时间段。$/)
+  await expect(card.locator('[data-activity-table] tbody tr')).toHaveCount(4)
 })
 
 // A bar that merges several API buckets shows their sums, not an average of
@@ -252,19 +250,19 @@ test('activity bars sum merged buckets and keep error counts distinct from perce
   const { chart, columns, tooltipLines, readout } = activityCard(page)
   await expect(columns).toHaveCount(1)
   expect(await columnRequests(columns)).toEqual([10])
-  await expect(columns.first().locator('.dash-chart-error')).toHaveCount(1)
+  await expect(columns.first().locator('.act-fail')).toHaveCount(1)
 
   await chart.focus()
   await expect(tooltipLines.nth(1)).toHaveText('10 次请求')
-  await expect(tooltipLines.nth(2)).toHaveText('9缓存命中 · 90%')
-  await expect(tooltipLines.nth(3)).toHaveText('1回源')
-  await expect(tooltipLines.nth(4)).toHaveText('1失败')
-  await expect(readout).toContainText('10 次请求, 缓存命中 9, 回源 1, 失败 1')
+  await expect(tooltipLines.nth(2)).toHaveText('缓存命中 9 · 90%')
+  await expect(tooltipLines.nth(3)).toHaveText('回源 1')
+  await expect(tooltipLines.nth(4)).toHaveText('失败 1 · 10.0%')
+  await expect(readout).toContainText('10 次请求, 缓存命中 9 · 90%, 回源 1, 失败 1 · 10.0%')
 
   // The period tile keeps the same split: a count as the value, the rate beside it.
   const errors = page.locator('[data-tile="errors"]')
   await expect(errors.locator('[data-tile-value]')).toHaveText('2')
-  await expect(errors.locator('.dash-tile-sub')).toContainText('失败率 0.2%')
+  await expect(errors.locator('[data-tile-context]')).toContainText('失败率 0.2%')
 })
 
 // An origin fetch with no client request is a measured zero for client
@@ -288,21 +286,19 @@ test('origin-only activity keeps true zero totals and no-sample rates distinct',
   const { card, chart, columns, tooltipLines } = activityCard(page)
   await expect(columns).toHaveCount(1)
   expect(await columnRequests(columns)).toEqual([0])
-  await expect(columns.first().locator('.dash-chart-stack')).toHaveCount(0)
-  await expect(card.locator('.dash-chart-empty')).toHaveText('这段时间没有请求')
+  await expect(columns.first().locator('.act-hit, .act-fetched')).toHaveCount(0)
+  await expect(card.locator('.act-empty')).toHaveText('无请求')
   await expect(card.locator('[data-activity-bursts]')).toHaveCount(0)
   await chart.focus()
   await expect(tooltipLines.nth(1)).toHaveText('0 次请求')
-  await expect(tooltipLines.nth(2)).toHaveText('0缓存命中')
+  await expect(tooltipLines.nth(2)).toHaveText('缓存命中 0 · —')
 
   const tile = (id: string) => page.locator(`[data-tile="${id}"]`)
   await expect(tile('errors').locator('[data-tile-value]')).toHaveText('0')
-  // The count is measured (and may still differ from the previous period);
-  // only the rate has no denominator.
-  await expect(tile('errors').locator('.dash-tile-sub > span').first()).toHaveText('暂无请求样本')
+  // The count is a measured zero; the rate has no denominator, so it is not
+  // shown, and the hit rate cannot be computed.
   await expect(tile('errors')).not.toContainText('%')
-  await expect(tile('hit-rate').locator('[data-tile-value]')).toHaveText('—')
-  await expect(tile('hit-rate').locator('.dash-tile-sub > span').first()).toHaveText('暂无请求样本')
+  await expect(tile('hit-rate').locator('[data-tile-value]')).toHaveText(/^—/)
 })
 
 // Empty API buckets are measured zeros and keep their own bar slot, so later
@@ -318,25 +314,22 @@ test('empty trend buckets keep zero bars without inventing a hit share', async (
   const { card, chart, columns, tooltipLines } = activityCard(page)
   await expect(columns).toHaveCount(5)
   expect(await columnRequests(columns)).toEqual([0, 1, 0, 2, 0])
-  for (const index of [0, 2, 4]) await expect(columns.nth(index).locator('.dash-chart-stack')).toHaveCount(0)
-  for (const index of [1, 3]) await expect(columns.nth(index).locator('.dash-chart-stack')).toHaveCount(1)
+  for (const index of [0, 2, 4]) await expect(columns.nth(index).locator('.act-hit, .act-fetched')).toHaveCount(0)
+  for (const index of [1, 3]) await expect(columns.nth(index).locator('.act-hit, .act-fetched').first()).toBeAttached()
 
   await chart.focus()
   await page.keyboard.press('Home')
   await expect(tooltipLines.nth(1)).toHaveText('0 次请求')
-  await expect(tooltipLines.nth(2)).toHaveText('0缓存命中')
+  await expect(tooltipLines.nth(2)).toHaveText('缓存命中 0 · —')
   await page.keyboard.press('ArrowRight')
   await expect(tooltipLines.nth(1)).toHaveText('1 次请求')
-  await expect(tooltipLines.nth(2)).toHaveText('1缓存命中 · 100%')
+  await expect(tooltipLines.nth(2)).toHaveText('缓存命中 1 · 100%')
   await page.keyboard.press('ArrowRight')
   await expect(tooltipLines.nth(1)).toHaveText('0 次请求')
-  await expect(tooltipLines.nth(2)).toHaveText('0缓存命中')
+  await expect(tooltipLines.nth(2)).toHaveText('缓存命中 0 · —')
 
-  // One quiet bucket does not split a burst: 1 + 2 requests read as one run.
-  const bursts = card.locator('[data-activity-bursts] li')
-  await expect(bursts).toHaveCount(1)
-  await expect(bursts.first()).toContainText('3 次')
-  await expect(bursts.first()).toContainText('命中 100%')
+  // Three requests keep the plot compact: no list under it (spec §8 sparse).
+  await expect(card.locator('[data-activity-bursts]')).toHaveCount(0)
 })
 
 // Bars are cut on the viewer's local clock, not UTC, and their labels use the
@@ -454,8 +447,8 @@ test.describe('activity bars across a daylight-saving change', () => {
 })
 
 // Even a full-width chart leaves little room on a phone. Its tooltip must stay
-// inside the viewport and at the 14px tooltip size for pointer and keyboard
-// inspection (docs/development/frontend-components.md).
+// inside the viewport and at the Admin tooltip size (12/18, spec §6) for
+// pointer and keyboard inspection.
 test('activity tooltip stays readable and contained on a phone', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('depsilo-dashboard-range', '1h'))
   await page.setViewportSize({ width: 320, height: 900 })
@@ -465,7 +458,9 @@ test('activity tooltip stays readable and contained on a phone', async ({ page }
   await page.goto('/admin')
 
   const { chart, columns, tooltip } = activityCard(page)
-  await expect(columns).toHaveCount(60)
+  // A phone-width plot merges buckets into fewer, wider bars.
+  await expect(columns.first()).toBeAttached()
+  const middle = Math.floor((await columns.count()) / 2)
   await chart.scrollIntoViewIfNeeded()
   const fontSizes: number[] = []
   const expectContainedTooltip = async () => {
@@ -477,7 +472,7 @@ test('activity tooltip stays readable and contained on a phone', async ({ page }
   }
   await columns.first().hover()
   await expectContainedTooltip()
-  await columns.nth(30).hover()
+  await columns.nth(middle).hover()
   await expectContainedTooltip()
   await page.mouse.move(0, 0)
   await chart.focus()
@@ -485,7 +480,7 @@ test('activity tooltip stays readable and contained on a phone', async ({ page }
   await expectContainedTooltip()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
   // Checked last so a size regression does not hide a containment one.
-  for (const size of fontSizes) expect(size).toBeGreaterThanOrEqual(14)
+  for (const size of fontSizes) expect(size).toBeGreaterThanOrEqual(12)
 })
 
 test('primary command uses the semantic primary color without a filter', async ({ page }) => {

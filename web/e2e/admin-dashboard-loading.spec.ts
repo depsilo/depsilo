@@ -2,7 +2,8 @@ import AxeBuilder from '@axe-core/playwright'
 import type { Locator } from '@playwright/test'
 
 import { adminApiDefaults, expect, mockAdminApi, setUiPreferences, test } from './fixtures/admin-api'
-import type { AccessLog, DashboardTrendPoint } from '../src/lib/adminApi.types'
+import { OVERVIEW_NOW, overviewScenario } from './fixtures/overview-scenarios'
+import type { AccessLog, DashboardTrendPoint, NowResponse } from '../src/lib/adminApi.types'
 
 /** Rows the Overview's live request tail shows (Dashboard RECENT_REQUESTS). */
 const RECENT_ROWS = 8
@@ -57,6 +58,16 @@ function trendPoints(): DashboardTrendPoint[] {
   })
 }
 
+function busyNow(): NowResponse {
+  const now = adminApiDefaults['GET /api/v1/now'] as NowResponse
+  const minute = Math.floor(now.now_unix / 60) * 60
+  return {
+    ...now,
+    rate: { ...now.rate, requests_per_min: 40, has_data: true, service_requests_per_sec: 0.7, service_bytes_per_sec: 2_400_000 },
+    sparkline: Array.from({ length: 30 }, (_, index) => ({ t: minute - index * 60, requests: 20 + (index % 7) * 5, hits: 18 })),
+  }
+}
+
 async function height(locator: Locator): Promise<number> {
   const box = await locator.boundingBox()
   expect(box).not.toBeNull()
@@ -75,7 +86,9 @@ test('Overview first-load skeletons cover the settled layout', async ({ page }) 
   }
   await mockAdminApi(page, {
     'GET /ready': afterRelease('GET /ready'),
-    'GET /api/v1/now': afterRelease('GET /api/v1/now'),
+    // A busy instance: the Live readouts and the 30-minute strip, the band
+    // geometry the skeletons reserve (spec §8: B5 skeleton at 330).
+    'GET /api/v1/now': afterRelease('GET /api/v1/now', busyNow()),
     'GET /api/v1/admin/runtime': afterRelease('GET /api/v1/admin/runtime'),
     'GET /api/v1/admin/dashboard': afterRelease('GET /api/v1/admin/dashboard'),
     'GET /api/v1/admin/dashboard/trends': afterRelease('GET /api/v1/admin/dashboard/trends', { points: trendPoints() }),
@@ -103,7 +116,7 @@ test('Overview first-load skeletons cover the settled layout', async ({ page }) 
   // Loading: the recent-request card reserves one slot per row of the tail.
   const recent = page.locator('[data-dashboard-recent-requests]')
   await expect(recent).toHaveAttribute('aria-busy', 'true')
-  const skeletonRows = recent.locator('[data-recent-skeleton] > *')
+  const skeletonRows = recent.locator('.ov-skeleton-rows > *')
   await expect(skeletonRows).toHaveCount(RECENT_ROWS)
   const recentLoadingHeight = await height(recent)
 
@@ -117,7 +130,7 @@ test('Overview first-load skeletons cover the settled layout', async ({ page }) 
   await expect(tiles.locator('[data-tile="latency"]')).not.toContainText('ms')
 
   // Loading: the cache tile must not claim a missing quota before the sample.
-  const cache = page.locator('[data-testid="resource-cache"]')
+  const cache = tiles.locator('[data-tile="cache-usage"]')
   await expect(cache).toHaveAttribute('aria-busy', 'true')
   await expect(cache).not.toContainText('未设置缓存配额')
   await expect(cache).not.toContainText('0 B')
@@ -140,19 +153,19 @@ test('Overview first-load skeletons cover the settled layout', async ({ page }) 
   release()
   await expect(recent).not.toHaveAttribute('aria-busy', 'true')
   await expect(recent.locator('[data-recent-request-id]')).toHaveCount(RECENT_ROWS)
-  await expect(recent.locator('[data-recent-skeleton]')).toHaveCount(0)
+  await expect(recent.locator('.ov-skeleton-rows')).toHaveCount(0)
 
   const served = page.locator('[data-testid="traffic-served-total"]')
   await expect(served).not.toHaveAttribute('aria-busy', 'true')
-  await expect(served.locator('[data-tile-value]')).toHaveText(/^700\.0\s*MB$/)
+  await expect(served.locator('[data-tile-value]')).toHaveText(/^700\s*MB$/)
   await expect(served).toContainText('1,200 次请求')
-  await expect(cache.locator('[data-tile-value]')).toHaveText('2.5%')
-  await expect(cache).toContainText('512.0 MB / 20.0 GB')
+  await expect(cache.locator('[data-tile-value]')).toHaveText('3%')
+  await expect(cache).toContainText('512 MB / 20.0 GB')
 
   await expect(trends).not.toHaveAttribute('aria-busy', 'true')
   await expect(trends.locator('[data-trend-chart]')).toBeVisible()
-  await expect(trends.locator('.dash-chart-col[data-requests="400"]')).toHaveCount(3)
-  await expect(trends.locator('[data-activity-bursts] > li')).toHaveCount(3)
+  await expect(trends.locator('.act-col[data-requests="400"]')).toHaveCount(3)
+  await expect(trends.locator('[data-activity-bursts] li')).toHaveCount(3)
   await expect(status).toHaveText('服务正常')
 
   // Comparable height: the reserved footprint keeps the cards below from
@@ -160,4 +173,44 @@ test('Overview first-load skeletons cover the settled layout', async ({ page }) 
   // first load. A few pixels of row-metric difference are tolerated.
   expect(Math.abs(await height(recent) - recentLoadingHeight)).toBeLessThanOrEqual(12)
   expect(Math.abs(await height(trends) - trendsLoadingHeight)).toBeLessThanOrEqual(12)
+})
+
+// A returning operator on a nearly idle instance (the owner's): the skeletons
+// take the shape the page last settled at (shapeMemory), so the blocks keep
+// their places when the data lands instead of collapsing from the busy shape.
+test('a cold reload of a sparse Overview keeps every block where it settles', async ({ page }) => {
+  await page.clock.setFixedTime(OVERVIEW_NOW)
+  await setUiPreferences(page, 'light', 'zh')
+  await mockAdminApi(page, overviewScenario('sparse'))
+  await page.setViewportSize({ width: 1616, height: 827 })
+  await page.goto('/admin')
+  const busy = page.locator('main [aria-busy="true"]')
+  const grid = page.locator('[data-dashboard-root]')
+  await expect(busy).toHaveCount(0)
+  await expect(grid).toHaveAttribute('data-ov-layout', 'sparse')
+
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await page.route(/\/api\/v1\/(admin\/(dashboard|logs|runtime|upstreams|security|cache|blocklist|capabilities)|now|stats)/, async route => {
+    await pending
+    await route.fallback()
+  })
+  await page.reload()
+  await expect(grid).toHaveAttribute('data-ov-layout', 'loading')
+  await expect(page.locator('[data-dashboard-trends]').getByRole('status', { name: '正在加载统计' })).toBeVisible()
+  const slots = ['kpis', 'activity', 'live', 'fleet', 'packages', 'security']
+  const tops = () => page.evaluate(names => Object.fromEntries(names.map(name => {
+    const slot = document.querySelector(`[data-ov-slot="${name}"]`)
+    return [name, slot ? Math.round(slot.getBoundingClientRect().y) : -1]
+  })), slots)
+  const loading = await tops()
+
+  release()
+  await expect(grid).toHaveAttribute('data-ov-layout', 'sparse')
+  await expect(busy).toHaveCount(0)
+  const settled = await tops()
+  for (const name of slots) {
+    expect(loading[name], `${name} while loading`).toBeGreaterThan(0)
+    expect(Math.abs(settled[name] - loading[name]), `${name} top`).toBeLessThanOrEqual(4)
+  }
 })

@@ -499,7 +499,9 @@ test('failed now request never displays healthy', async ({ page }) => {
   })
   await page.goto('/admin')
   const fullStatus = page.locator('main [data-query-key="now"]')
-  await expect(fullStatus.getByText(/状态未知|状态不可用/)).toBeVisible()
+  // The capsule names the verdict and count (R-HDR-3); its health is never healthy.
+  await expect(fullStatus).toHaveAttribute('data-health', /^(unknown|unavailable)$/)
+  await expect(fullStatus).toContainText('服务需关注')
   await expect(fullStatus.getByText(/服务正常|已就绪/)).toHaveCount(0)
 })
 
@@ -516,7 +518,8 @@ test('stale cached status opens an accessible refresh action on mobile', async (
   })
   await page.goto('/admin')
   const fullStatus = page.locator('[data-dashboard-status]')
-  await expect(fullStatus).toHaveText('状态未知', { timeout: 10_000 })
+  await expect(fullStatus).toHaveAttribute('data-health', 'unknown', { timeout: 10_000 })
+  await expect(fullStatus).not.toContainText('服务正常')
   await expect(fullStatus).toBeInViewport()
   await fullStatus.click()
   const details = page.getByRole('dialog', { name: '服务状态详情' })

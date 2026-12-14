@@ -1,0 +1,73 @@
+/* B5 Live (spec §6 "Live instrument", §12.1 designer 2/7, systems 1, §12.6):
+   readouts 42 (or one 24px line), 8px, the 24px neutral strip, 8px, the slots. */
+.live-panel { container: live / inline-size; }
+.live-body { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+.live-chip-dot { display: inline-flex; align-items: center; gap: 6px; }
+
+.live-rds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 12px; height: 42px; }
+.live-rd { display: flex; flex-direction: column; min-width: 0; }
+.live-rd-k { overflow: hidden; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--muted-foreground); white-space: nowrap; text-overflow: ellipsis; }
+.live-rd-v { overflow: hidden; font-size: 16px; line-height: 24px; font-weight: 600; color: var(--foreground); white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.live-rd-u { font-size: 12px; line-height: 18px; font-weight: 500; color: var(--muted-foreground); }
+
+.live-line { display: flex; align-items: center; height: 24px; min-width: 0; font-size: 12px; line-height: 18px; color: var(--foreground-2); font-variant-numeric: tabular-nums; }
+.live-line-text { overflow: hidden; min-width: 0; white-space: nowrap; text-overflow: ellipsis; }
+.live-line-skeleton { width: 60%; height: 12px; }
+/* Loading: the top reserves the remembered settled height (shapeMemory). */
+.live-line[data-reserve='42'] { height: 42px; }
+.live-line[data-reserve='74'] { height: 74px; }
+
+.live-strip { display: flex; align-items: center; gap: 8px; height: 24px; margin-top: 8px; }
+.live-strip-k { flex: none; font-size: 12px; line-height: 18px; color: var(--muted-foreground); white-space: nowrap; }
+.live-chart { position: relative; flex: 1 1 auto; min-width: 0; height: 24px; }
+.live-chart svg { position: absolute; inset: 0; }
+.live-base { stroke: var(--viz-axis); stroke-width: 1; }
+.live-col { fill: var(--viz-neutral); }
+.live-col[data-current] { fill: color-mix(in oklab, var(--viz-neutral) 55%, var(--card)); }
+
+/* Slots: 24px (40 touch); grid 68 14 1fr auto 48 56, gap 6; time 76 when it carries a date. */
+.live-reqs { display: flex; flex-direction: column; margin: 8px 0 0; padding: 0; list-style: none; }
+.live-slot { height: var(--ui-target, 24px); min-width: 0; box-shadow: inset 0 -1px 0 var(--divider); }
+.live-slot:last-child { box-shadow: none; }
+.live-req {
+  display: grid; grid-template-columns: 68px 14px minmax(0, 1fr) auto 48px 56px; align-items: center; column-gap: 6px;
+  width: 100%; height: 100%; padding: 0; border: 0; border-radius: var(--ui-radius-sm, 4px); background: transparent;
+  font: inherit; font-size: 12px; line-height: 18px; color: var(--foreground-2); text-align: left; cursor: pointer;
+}
+.live-req:hover { background: var(--accent); }
+.live-req:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.live-reqs[data-wide-time] .live-req { grid-template-columns: 68px 14px minmax(0, 1fr) auto 48px 76px; }
+/* en `Failed 504` measures 75px. */
+:lang(en) .live-req { grid-template-columns: 76px 14px minmax(0, 1fr) auto 48px 56px; }
+:lang(en) .live-reqs[data-wide-time] .live-req { grid-template-columns: 76px 14px minmax(0, 1fr) auto 48px 76px; }
+.live-oc { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.live-code { margin-left: -2px; }
+.live-eco { display: flex; align-items: center; justify-content: center; width: 14px; }
+.live-pkg { overflow: hidden; min-width: 0; color: var(--foreground); font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
+.live-pkv { font-family: var(--font-mono); font-weight: 400; color: var(--muted-foreground); }
+.live-via, .live-sz, .live-tm { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.live-via { display: flex; justify-content: flex-end; overflow: hidden; min-width: 0; max-width: 132px; }
+.live-via-up { overflow: hidden; min-width: 0; text-overflow: ellipsis; }
+.live-via-sep, .live-via-ms { flex: none; white-space: pre; }
+.live-tm { color: var(--muted-foreground); }
+.live-blank { display: flex; align-items: center; box-shadow: none; }
+.live-earlier { padding-left: 94px; }
+:lang(en) .live-earlier { padding-left: 102px; }
+.live-empty { font-size: 12px; line-height: 18px; color: var(--muted-foreground); }
+.live-error { margin-top: 8px; }
+
+/* The strip key goes first on a narrow panel; under 340 the upstream name and its separator hide. */
+@container live (max-width: 419px) { .live-strip-k { display: none; } }
+@container live (max-width: 339px) { .live-via-up, .live-via-sep { display: none; } }
+
+/* Class S: no strip, the idle line wraps, no time column, upstream · latency capped at 96. */
+@container overview (max-width: 700px) {
+  .live-strip { display: none; }
+  .live-line[data-reserve='74'] { height: 42px; }
+  .live-line { height: auto; min-height: 24px; }
+  .live-line-text { white-space: normal; }
+  .live-req, .live-reqs[data-wide-time] .live-req { grid-template-columns: 68px 14px minmax(0, 1fr) auto 52px; }
+  :lang(en) .live-req, :lang(en) .live-reqs[data-wide-time] .live-req { grid-template-columns: 76px 14px minmax(0, 1fr) auto 52px; }
+  .live-tm { display: none; }
+  .live-via { max-width: 96px; }
+}

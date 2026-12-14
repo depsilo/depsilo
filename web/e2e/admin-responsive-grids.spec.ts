@@ -62,8 +62,8 @@ function populatedDashboard(overrides: Record<string, unknown> = {}) {
 // value is a wrong number, not a cosmetic issue.
 function tileGeometry(grid: Locator) {
   return grid.evaluate(element => [...element.children].map(tile => {
-    // The latency tile shows a pair of figures instead of one headline value.
-    const values = [...tile.querySelectorAll('[data-tile-value], .dash-tile-pair dd')]
+    // Every tile, latency included, has one headline value (Q13).
+    const values = [...tile.querySelectorAll('[data-tile-value]')]
     const style = getComputedStyle(tile)
     const rect = tile.getBoundingClientRect()
     const contentRight = rect.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth)
@@ -79,8 +79,13 @@ function tileGeometry(grid: Locator) {
   }))
 }
 
+// Tiles per row: the band lays its tiles on the page's 24 tracks (span 3 /
+// 6 / 12 by width class, R-LAYOUT-3), so count the tiles on the first row.
 function columnCount(grid: Locator) {
-  return grid.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(/\s+/).length)
+  return grid.evaluate(element => {
+    const tops = [...element.children].map(tile => Math.round(tile.getBoundingClientRect().top))
+    return tops.filter(top => top === tops[0]).length
+  })
 }
 
 test('Overview resource metrics stay readable and never overflow on mobile', async ({ page }) => {
@@ -94,7 +99,7 @@ test('Overview resource metrics stay readable and never overflow on mobile', asy
   const grid = page.locator('[data-dashboard-kpis]')
   await expect(grid).toBeVisible()
   await expect(grid.locator(':scope > [data-tile]')).toHaveCount(8)
-  await expect(grid.locator('[data-tile="served"] [data-tile-value]')).toHaveText('700.0MB')
+  await expect(grid.locator('[data-tile="served"] [data-tile-value]')).toHaveText('700 MB')
   expect(await columnCount(grid)).toBe(2)
   const narrow = await tileGeometry(grid)
   expect(narrow.every(tile => tile.fits && tile.font >= 14), JSON.stringify(narrow)).toBe(true)
@@ -103,7 +108,7 @@ test('Overview resource metrics stay readable and never overflow on mobile', asy
   // Process resources stay on a phone too, below the traffic they serve.
   const runtime = page.locator('[data-dashboard-resources]')
   await expect(runtime.locator('[data-testid="resource-cpu"]')).toContainText('3.2%')
-  await expect(runtime.locator('[data-testid="resource-memory"]')).toContainText('180.0 MB')
+  await expect(runtime.locator('[data-testid="resource-memory"]')).toContainText('180 MB')
   await expect(runtime).not.toContainText(/NaN|undefined/)
   await expect(page.locator('[data-query-key="now"]')).not.toContainText(/NaN|undefined/)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
@@ -126,7 +131,7 @@ test('Overview resource metrics stay readable and never overflow on mobile', asy
 function tileMetrics(locator: Locator) {
   return locator.evaluate(card => {
     const value = card.querySelector('[data-tile-value]')
-    const sub = card.querySelector('.dash-tile-sub > span')
+    const sub = card.querySelector('[data-tile-context]')
     const style = getComputedStyle(card)
     const contentRight = card.getBoundingClientRect().right -
       parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth)
@@ -155,7 +160,7 @@ test('Overview cache summary keeps a long capacity value readable at every width
   await page.goto('/admin')
   const cell = page.locator('[data-testid="resource-cache"]')
   await expect(cell.locator('[data-tile-value]')).toHaveText('50%')
-  await expect(cell).toContainText('1023.9 GB / 2.0 TB')
+  await expect(cell).toContainText('1.0 TB / 2.0 TB')
   const compact = await tileMetrics(cell)
   expect(compact.valueFont).toBeGreaterThanOrEqual(16)
   expect(compact.slack).toBeGreaterThan(0)
@@ -198,25 +203,26 @@ test('Overview mobile priorities and touch targets remain usable', async ({ page
   await page.goto('/admin')
 
   // The status entry comes before any statistic, so a phone shows whether the
-  // service needs attention before it shows how much traffic it served.
+  // service needs attention before it shows how much traffic it served; B2
+  // sits above the tiles on a phone too (R-IA-4).
   const issues = page.locator('[data-dashboard-status]')
   const tiles = page.locator('[data-dashboard-benefits]')
   await expect(issues).toBeVisible()
-  await expect(issues).toContainText('服务状态 · 需关注')
+  await expect(issues).toHaveText('服务需关注 · 1 项待处理')
   await expect(issues).toHaveAttribute('aria-haspopup', 'dialog')
   await expect(tiles).toBeVisible()
   expect((await issues.boundingBox())!.y).toBeLessThan((await tiles.boundingBox())!.y)
   expect((await issues.boundingBox())!.height).toBeGreaterThanOrEqual(40)
 
-  // In the single column the cards read in order of urgency: what needs an
+  // In the single column the blocks read in order of urgency: what needs an
   // operator, then traffic, then upstreams, then the process itself.
   const attention = page.locator('[data-dashboard-attention]')
   await expect(attention.locator('[data-attention-item]')).toHaveCount(1)
-  await expect(attention.locator('[data-attention-item="problem"]')).toContainText('包规则正在使用旧快照')
-  await expect(attention.locator('[data-check="policy"]')).toHaveAttribute('data-check-tone', 'warning')
+  await expect(attention.locator('[data-attention-item="problem"]')).toContainText('包规则快照已过期（12 分钟未更新）')
   const recent = page.locator('[data-dashboard-recent-requests]')
   const order = [
     attention,
+    tiles,
     page.locator('[data-dashboard-trends]'),
     recent,
     page.locator('[data-dashboard-upstreams]'),
@@ -225,25 +231,33 @@ test('Overview mobile priorities and touch targets remain usable', async ({ page
   const tops: number[] = []
   for (const card of order) tops.push((await card.boundingBox())!.y)
   expect(tops, JSON.stringify(tops)).toEqual([...tops].sort((a, b) => a - b))
-  expect(tops[0]).toBeGreaterThan((await tiles.boundingBox())!.y)
 
+  // The checks row lives in the status dialog (R-HDR-3).
   await issues.click()
   await expect(page.getByRole('dialog')).toContainText('服务状态详情')
-  await expect(page.locator('[data-dashboard-info-dialog]')).toContainText('包规则')
+  await expect(page.locator('[data-dashboard-info-dialog] [data-check="policy"]')).toHaveAttribute('data-check-tone', 'warning')
   await page.keyboard.press('Escape')
   await expect(issues).toBeFocused()
 
   // Every control on the page, header included, is a 40px touch target on a
-  // phone; the dense desktop sizing must not leak into coarse layouts.
-  const targets = await page.locator('.dashboard-surface').locator('button, a[href], [role="button"]').evaluateAll(controls =>
-    controls.filter(control => control.getClientRects().length > 0 && !control.closest('.sr-only')).map(control => ({
-      label: control.getAttribute('aria-label') ?? control.textContent?.trim(),
-      width: control.getBoundingClientRect().width,
-      height: control.getBoundingClientRect().height,
-    })),
+  // phone; the dense desktop sizing must not leak into coarse layouts. A text
+  // link or a tile label keeps its line and reaches 40px through an invisible
+  // ::after hit area, so measure the box with it.
+  const targets = await page.locator('main').locator('button, a[href], [role="button"], [role="application"]').evaluateAll(controls =>
+    controls.filter(control => control.getClientRects().length > 0 && !control.closest('.sr-only')).map((control) => {
+      const box = control.getBoundingClientRect()
+      const after = getComputedStyle(control, '::after')
+      const hit = after.content !== 'none' && after.position === 'absolute'
+      const inset = (value: string) => (hit ? Math.min(0, parseFloat(value) || 0) : 0)
+      return {
+        label: control.getAttribute('aria-label') ?? control.textContent?.trim(),
+        width: box.width - inset(after.left) - inset(after.right),
+        height: box.height - inset(after.top) - inset(after.bottom),
+      }
+    }),
   )
   expect(targets.length).toBeGreaterThan(10)
-  expect(targets.every(target => target.width >= 40 && target.height >= 40), JSON.stringify(targets)).toBe(true)
+  expect(targets.filter(target => target.width < 40 || target.height < 40), JSON.stringify(targets)).toEqual([])
   const ranges = await page.getByRole('group', { name: '统计周期' }).getByRole('button').evaluateAll(buttons =>
     buttons.map(button => button.getBoundingClientRect().height),
   )
@@ -256,17 +270,17 @@ test('Overview keeps the transfer tiles readable at 1024 and the empty analytics
   await page.setViewportSize({ width: 1024, height: 900 })
   await page.goto('/admin')
 
-  // The byte tiles read in download order: the upstream traffic the cache
-  // saved, what came back from an upstream, then what clients received. Each
-  // figure stays on one line instead of wrapping its unit under the number.
+  // The band leads with the outcome, then the flow (R-KPI-1): saved, hit
+  // rate, to clients, from upstream. Each figure stays on one line instead of
+  // wrapping its unit under the number.
   const grid = page.locator('[data-dashboard-kpis]')
   await expect.poll(() => columnCount(grid)).toBe(4)
-  await expect(grid.locator(':scope > [data-tile]').evaluateAll(tiles => tiles.slice(0, 3).map(tile => tile.getAttribute('data-tile'))))
-    .resolves.toEqual(['cache', 'origin', 'served'])
+  await expect(grid.locator(':scope > [data-tile]').evaluateAll(tiles => tiles.slice(0, 4).map(tile => tile.getAttribute('data-tile'))))
+    .resolves.toEqual(['cache', 'hit-rate', 'served', 'origin'])
   const expected: [string, string][] = [
-    ['[data-tile="cache"]', '637.0MB'],
-    ['[data-testid="traffic-origin-total"]', '63.0MB'],
-    ['[data-testid="traffic-served-total"]', '700.0MB'],
+    ['[data-tile="cache"]', '637 MB'],
+    ['[data-testid="traffic-origin-total"]', '63.0 MB'],
+    ['[data-testid="traffic-served-total"]', '700 MB'],
   ]
   for (const [selector, text] of expected) {
     const value = grid.locator(selector).locator('[data-tile-value]')
@@ -274,32 +288,33 @@ test('Overview keeps the transfer tiles readable at 1024 and the empty analytics
     const lineHeight = await value.evaluate(node => parseFloat(getComputedStyle(node).lineHeight) || parseFloat(getComputedStyle(node).fontSize))
     expect((await value.boundingBox())!.height).toBeLessThanOrEqual(lineHeight + 1)
   }
-  await expect(grid.locator('[data-testid="traffic-origin-total"]')).toContainText('104 次回源请求')
+  await expect(grid.locator('[data-testid="traffic-origin-total"]')).toContainText('104 次回源')
   await expect(grid.locator('[data-testid="traffic-served-total"]')).toContainText('1,200 次请求')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1024)
 
-  // With no trend buckets and no recent requests, the two cards collapse to
-  // their empty notes and stack in the traffic column instead of reserving
-  // chart-sized blank space.
-  await page.setViewportSize({ width: 1440, height: 900 })
+  // With no trend buckets and no recent requests, Activity keeps its compact
+  // plot with 无请求 and Live its fixed slots: stacked at M, side by side
+  // with equal edges in B5 at L (R-LAYOUT-4, R-TEST-8).
   const chart = page.locator('[data-dashboard-trends]')
   const recent = page.locator('[data-dashboard-recent-requests]')
   await expect(recent).toHaveAttribute('data-dashboard-recent-empty', 'true')
-  await expect(chart.locator('[data-trend-chart]')).toContainText('这段时间没有请求')
-  await expect(chart.locator('.dash-chart-col[data-requests]:not([data-requests="0"])')).toHaveCount(0)
-  const chartRect = (await chart.boundingBox())!
-  const recentRect = (await recent.boundingBox())!
-  expect(chartRect.height).toBeLessThan(240)
-  expect(recentRect.height).toBeLessThan(240)
-  expect(Math.abs(chartRect.width - recentRect.width)).toBeLessThan(2)
-  expect(Math.abs(chartRect.x - recentRect.x)).toBeLessThan(2)
+  await expect(chart.locator('[data-trend-chart]')).toContainText('无请求')
+  await expect(chart.locator('.act-col[data-requests]:not([data-requests="0"])')).toHaveCount(0)
+  let [chartRect, recentRect] = [(await chart.boundingBox())!, (await recent.boundingBox())!]
+  expect(Math.abs(chartRect.width - recentRect.width)).toBeLessThan(1)
+  expect(Math.abs(chartRect.x - recentRect.x)).toBeLessThan(1)
   expect(recentRect.y).toBeGreaterThanOrEqual(chartRect.y + chartRect.height)
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect.poll(async () => Math.round((await recent.boundingBox())!.y - (await chart.boundingBox())!.y)).toBe(0)
+  ;[chartRect, recentRect] = [(await chart.boundingBox())!, (await recent.boundingBox())!]
+  expect(Math.abs(chartRect.height - recentRect.height)).toBeLessThan(0.5)
+  expect(recentRect.x).toBeGreaterThanOrEqual(chartRect.x + chartRect.width)
+  // Compact: no chart-sized blank space (148px plot, R-MOD-13).
+  expect(chartRect.height).toBeLessThan(300)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1440)
 })
 
-// 1024–1279px keeps four columns from squeezing the status labels and the
-// request table from clipping its time column; both were visible regressions
-// when the strip used the lg breakpoint and the table demanded 680px.
 test('Overview status entry, its details and recent table stay readable at 1024 and 1440', async ({ page }) => {
   await mockAdminApi(page, {
     'GET /api/v1/now': {
@@ -343,7 +358,7 @@ test('Overview status entry, its details and recent table stay readable at 1024 
   await page.goto('/admin')
 
   const status = page.locator('[data-dashboard-status]')
-  await expect(status).toContainText('1 个上游需关注')
+  await expect(status).toHaveText('服务需关注 · 1 项待处理')
   expect(await status.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
   await status.click()
   const details = page.getByRole('dialog')
@@ -353,32 +368,35 @@ test('Overview status entry, its details and recent table stay readable at 1024 
   await page.keyboard.press('Escape')
   await expect(status).toBeFocused()
 
-  // The request tail keeps every column, latency and time included, inside its
-  // card even when one stalled upstream pushes a row into seconds.
+  // The request tail keeps every field, latency and time included, inside its
+  // panel even when one stalled upstream pushes a row into seconds.
   await page.setViewportSize({ width: 1440, height: 900 })
   const recent = page.locator('[data-dashboard-recent-requests]')
   const row = recent.locator('[data-recent-request-id="1"]')
   await expect(row).toContainText('nokogiri@1.18.4')
   // A 500 is a failure, named in words beside its mark, not a cache miss.
-  await expect(row.locator('.dash-outcome[data-outcome="failed"]')).toHaveText('失败')
+  await expect(row).toHaveAttribute('data-outcome', 'failed')
+  await expect(row.locator('.live-oc')).toHaveText(/^失败\s*500$/)
   await expect(row).toContainText('30.1 s')
   await expect(row.locator('time')).toHaveAttribute('datetime', '2026-10-06T10:00:00Z')
   const fit = await recent.evaluate(card => {
-    const table = card.querySelector('table')!
+    const list = card.querySelector('.live-reqs')!
     const cardRect = card.getBoundingClientRect()
-    const cells = [...table.querySelectorAll('tbody :is(td, th)')].filter(cell => cell.getClientRects().length > 0)
+    const request = list.querySelector('[data-recent-request-id]')!
+    const fields = [...request.children].filter(field => field.getClientRects().length > 0 && field.getBoundingClientRect().width > 0)
     return {
-      tableFits: table.getBoundingClientRect().right <= cardRect.right + 1 && table.scrollWidth <= card.clientWidth + 1,
-      cellsInside: cells.every(cell => cell.getBoundingClientRect().right <= cardRect.right + 1),
-      visibleCells: cells.length,
+      listFits: list.getBoundingClientRect().right <= cardRect.right + 1 && list.scrollWidth <= list.clientWidth + 1,
+      fieldsInside: fields.every(field => field.getBoundingClientRect().right <= cardRect.right + 1),
+      visibleFields: fields.length,
     }
   })
-  expect(fit).toEqual({ tableFits: true, cellsInside: true, visibleCells: 6 })
+  expect(fit).toEqual({ listFits: true, fieldsInside: true, visibleFields: 6 })
 
-  // The live strip names each direction with its own last-60-second rate.
-  await expect(page.locator('[data-testid="traffic-service-flow"]')).toHaveText('交付 3.2 MB/s')
-  await expect(page.locator('[data-testid="traffic-origin-flow"]')).toHaveText('回源 371.1 KB/s')
-  await expect(page.locator('[data-dashboard-live] [data-live="requests"]')).toHaveText('744 次/分')
+  // The Live readouts name each direction with its own last-60-second rate (R-MOD-15).
+  const live = page.locator('[data-dashboard-live]')
+  await expect(live.locator('[data-live="downloads"] .live-rd-v')).toHaveText('3.2 MB/s')
+  await expect(live.locator('[data-live="upstream"] .live-rd-v')).toHaveText('371 KB/s')
+  await expect(live.locator('[data-live="requests"] .live-rd-v')).toHaveText('744 次/分')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1440)
 })
 
@@ -392,7 +410,11 @@ test('Overview idle health summary keeps its evidence and uptime readable', asyn
   await expect(status).toContainText('服务正常')
   await status.click()
   const details = page.getByRole('dialog')
-  await expect(details).toContainText('数据库与存储就绪')
+  // The checks row (R-HDR-3): every basic check named with its state.
+  for (const check of ['database', 'storage', 'upstreams', 'policy']) {
+    await expect(details.locator(`[data-check="${check}"]`)).toHaveAttribute('data-check-tone', 'ok')
+  }
+  await expect(details.locator('[data-check="database"]')).toContainText('就绪')
   await expect(details).toContainText('已运行时间')
   await expect(details.getByText('数据库', { exact: true })).toBeVisible()
   await expect(details.getByText('缓存存储', { exact: true })).toBeVisible()
@@ -435,7 +457,7 @@ test('Overview surfaces a degraded upstream as an actionable centered dialog', a
   const problemsButton = page.locator('[data-dashboard-status]')
   // The entry counts distinct affected upstream IDs; the dialog keeps the
   // underlying checks visible without counting them as additional upstreams.
-  await expect(problemsButton).toContainText('1 个上游需关注')
+  await expect(problemsButton).toHaveText('服务需关注 · 1 项待处理')
   await expect(problemsButton).toBeVisible()
   await expect(problemsButton).toHaveAttribute('aria-haspopup', 'dialog')
   // The Attention card lists the affected upstream once, with what it means
@@ -448,7 +470,6 @@ test('Overview surfaces a degraded upstream as an actionable centered dialog', a
   await expect(item).toContainText('上游 npmjs（npm）不可用')
   await expect(item).toContainText('npm 没有其他可用上游')
   await expect(item.getByRole('link', { name: '查看上游' })).toHaveAttribute('href', '/admin/upstreams?status=attention')
-  await expect(attention.locator('[data-check="upstreams"]')).toContainText('1/2')
   const benefits = page.locator('[data-dashboard-benefits]')
   expect((await problemsButton.boundingBox())!.height).toBeLessThan(80)
   expect((await problemsButton.boundingBox())!.y).toBeLessThan((await benefits.boundingBox())!.y)
@@ -460,6 +481,8 @@ test('Overview surfaces a degraded upstream as an actionable centered dialog', a
   await expect(dialog.getByText(/npmjs/)).toBeVisible()
   await expect(dialog).toContainText('1 个上游需关注 · 1 项异常检查')
   await expect(dialog.locator('[data-upstream-health-id="1"]')).toContainText('npm · #1')
+  // The checks row counts the fleet the item mirrors.
+  await expect(dialog.locator('[data-check="upstreams"]')).toContainText('1 在用 · 1 不可用')
   await expect(dialog.getByRole('link', { name: '查看上游' })).toHaveAttribute('href', '/admin/upstreams')
   await expect(page.locator('[data-slot="sheet-content"]')).toHaveCount(0)
 

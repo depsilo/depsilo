@@ -59,8 +59,10 @@ test('origin fetches list measured upstream bytes per ecosystem-qualified upstre
   await expect(pypi).toContainText('45.0 MB')
   await expect(pypi).toContainText('58')
   await expect(apt).toContainText('18.0 MB')
-  // A latency over a second reads in seconds rather than as a four-digit ms figure.
-  await expect(apt).toContainText('1.86 s')
+  // Latency columns are integer milliseconds under a ms head, a second
+  // included (OWNER Q6, R-ENC-11).
+  await expect(apt.getByRole('cell').last()).toHaveText('1,858')
+  await expect(origin.getByRole('columnheader').last()).toContainText('ms')
   await expect(origin).not.toContainText('40.0 MB')
 
   const ecosystems = page.locator('[data-dashboard-ecosystems]')

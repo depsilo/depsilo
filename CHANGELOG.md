@@ -22,6 +22,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   workspaces as tabs, then the Developer Portal link, language, theme, instance
   management and an account menu. Narrow windows move the tabs into a menu
   sheet. The rail's collapse preference is gone.
+- The Admin Overview is rebuilt around key data first: the service status
+  and range sit in the header band, open problems lead the page, then eight
+  KPI tiles, request activity beside the live readouts and recent requests,
+  upstream health beside fetches by upstream, top packages and ecosystems,
+  and security, storage and runtime last. Panels sharing a row end level, a
+  nearly idle instance gets compact panels instead of empty space, and a
+  reload keeps every block where it settles. Each upstream-health row opens
+  the Upstreams page for its ecosystem.
 
 ## [0.16.0] - 2026-12-12
 
