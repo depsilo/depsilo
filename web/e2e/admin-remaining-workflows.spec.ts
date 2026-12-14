@@ -83,7 +83,8 @@ for (const width of [1440, 320]) test(`standard form controls retain readable fo
   await page.getByRole('button', { name: '创建项目', exact: true }).click()
   const name = page.getByRole('dialog').getByLabel('项目名称', { exact: true })
   await expect(name).toHaveCSS('font-size', width === 320 ? '16px' : '14px')
-  await expect.poll(async () => (await name.boundingBox())!.height).toBeGreaterThanOrEqual(40)
+  // Inputs are md controls: 32 at a fine pointer, 40 on phones and touch (R-VIS-17).
+  await expect.poll(async () => (await name.boundingBox())!.height).toBeGreaterThanOrEqual(width <= 700 ? 40 : 32)
   await name.fill('keyboard-project')
   await page.keyboard.press('Tab')
   await expect(page.getByRole('dialog').getByLabel('描述', { exact: true })).toBeFocused()

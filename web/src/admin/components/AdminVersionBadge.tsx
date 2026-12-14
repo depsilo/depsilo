@@ -1,4 +1,3 @@
-import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -6,7 +5,12 @@ import { useTranslation } from 'react-i18next'
 import { adminApi } from '@/lib/api'
 import { buildVersionLabel, providedBuildValue } from '@/lib/buildVersion'
 
-export default function SidebarVersion({ version }: { version?: string }) {
+/**
+ * The build badge beside the wordmark in the Admin top bar. The visible badge
+ * is 18px tall; the button around it is 40px, so the bar keeps its height while
+ * the target stays reachable. Its tooltip names version, commit and build date.
+ */
+export default function AdminVersionBadge({ version }: { version?: string }) {
   const { t } = useTranslation()
   const query = useQuery({
     queryKey: ['admin', 'capabilities', 'summary'],
@@ -17,10 +21,6 @@ export default function SidebarVersion({ version }: { version?: string }) {
   const build = query.data?.data ?? { version }
   const pending = query.isPending && !version
   const label = pending ? '…' : buildVersionLabel(build)
-  // A development label wraps only after its separator, never inside the
-  // commit ID; font metrics differ enough across platforms that one line is
-  // not guaranteed in the narrow sidebar header.
-  const separator = label.indexOf('·') + 1
   const fields = [
     [t('nav.version'), build.version],
     [t('nav.commit'), 'commit' in build ? build.commit : undefined],
@@ -29,22 +29,17 @@ export default function SidebarVersion({ version }: { version?: string }) {
 
   return (
     <Tooltip>
-      <TooltipTrigger render={<Button variant="ghost"
-        type="button"
-        data-admin-version
-        aria-label={`${t('nav.versionDetails')}: ${label}`}
-        aria-busy={pending || undefined}
-        className="ml-auto min-h-[40px] min-w-[40px] max-w-[100px] whitespace-normal px-0"
-      >
-        {/* Release identifiers stay complete and wrap only when they cannot
-            fit; the tight metrics usually keep "dev·<7-hex>" on one line. */}
-        <span
-          className="block min-w-0 rounded-sm border px-1 py-1 font-mono text-[12px] leading-tight tabular-nums [overflow-wrap:anywhere]"
-          style={{ background: 'var(--accent)', color: 'var(--muted-foreground)', borderColor: 'var(--border)' }}
+      <TooltipTrigger render={(
+        <button
+          type="button"
+          data-admin-version
+          aria-label={`${t('nav.versionDetails')}: ${label}`}
+          aria-busy={pending || undefined}
+          className="admin-version"
         >
-          {separator > 0 ? <>{label.slice(0, separator)}<wbr />{label.slice(separator)}</> : label}
-        </span>
-      </Button>} />
+          <span className="admin-version-label">{label}</span>
+        </button>
+      )} />
       <TooltipContent>{(
         <span className="block max-w-[260px] space-y-1 break-all leading-relaxed">
           {pending ? t('loading') : fields.map(([name, value]) => (

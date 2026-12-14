@@ -1,6 +1,6 @@
 import { test, expect, mockAdminApi, setUiPreferences } from './fixtures/admin-api'
 
-test('dialog names its 40px close action and shows its tooltip on hover', async ({ page }) => {
+test('dialog names its close action and shows its tooltip on hover', async ({ page }) => {
   await page.goto('/admin/users')
   await page.getByRole('button', { name: /添加用户/ }).click()
 
@@ -10,8 +10,10 @@ test('dialog names its 40px close action and shows its tooltip on hover', async 
   await expect(closeButton).toHaveCount(1)
   await expect(closeButton).toHaveAttribute('aria-label', /关闭/)
   // The dialog zooms in on open, so measure once the entrance has settled.
-  await expect.poll(async () => (await closeButton.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(40)
-  await expect.poll(async () => (await closeButton.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(40)
+  // The close action is an md icon button: 32 at this fine pointer, 40 on
+  // touch and phones (R-VIS-17).
+  await expect.poll(async () => (await closeButton.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(32)
+  await expect.poll(async () => (await closeButton.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(32)
 
   // Hover from a clean state: initial focus is on the first field, so the
   // tooltip has never opened. When a tooltip closes after the pointer has

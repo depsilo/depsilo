@@ -4,7 +4,8 @@ import { useResolvedTheme } from '@/lib/theme'
 
 // shadcn/ui Toaster (Sonner). Reads Depsilo's resolved theme instead of
 // shadcn's own theme hook and points the surface variables at the shadcn
-// popover tokens.
+// popover tokens. Admin only (Toast): the panel surface at radius 8 with
+// 13/20 text; the toast's shadow is set to E2 in Toast's classNames.
 function Toaster({ ...props }: ToasterProps) {
   const theme = useResolvedTheme()
 
@@ -30,10 +31,11 @@ function Toaster({ ...props }: ToasterProps) {
           '--normal-bg': 'var(--popover)',
           '--normal-border': 'var(--border)',
           '--normal-text': 'var(--popover-foreground)',
-          '--border-radius': 'var(--radius)',
+          '--border-radius': 'var(--ui-radius-lg)',
           '--width': 'min(380px, calc(100vw - 32px))',
           fontFamily: 'var(--font-sans)',
-          fontSize: '0.875rem',
+          fontSize: '13px',
+          lineHeight: '20px',
         } as React.CSSProperties
       }
       {...props}

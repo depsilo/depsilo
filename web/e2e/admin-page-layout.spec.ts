@@ -7,14 +7,14 @@ test('AdminPage renders the route title once and wraps its actions on mobile', a
 
   await expect(page.locator('[data-admin-page-title]')).toHaveText('包规则')
   await expect(page.getByRole('heading', { level: 1, name: '包规则', exact: true })).toHaveCount(1)
-  await expect(page.locator('[data-admin-topbar]')).toHaveCount(0)
+  await expect(page.locator('[data-admin-topbar]')).toHaveCount(1)
   const actions = page.locator('[data-admin-page-actions]')
   await expect(actions.getByRole('button', { name: /测试规则/ })).toBeVisible()
   await expect(actions.getByRole('button', { name: /添加规则/ })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })
 
-test('tab workspaces keep their own commands below the rail', async ({ page }) => {
+test('tab workspaces put their commands on the header band and the description under it', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto('/admin/cache')
 
@@ -22,20 +22,29 @@ test('tab workspaces keep their own commands below the rail', async ({ page }) =
   const actions = page.locator('[data-admin-page-actions]')
   await expect(actions.getByRole('button', { name: '预热索引', exact: true })).toBeVisible()
   await expect(actions.getByRole('button', { name: /清理缓存/ })).toBeVisible()
+  await expect(description).toBeVisible()
 
-  // The rail owns the header band; the selected tab's copy and commands sit one
-  // level below it instead of sharing the workspace navigation row.
+  // One 44px row: the sub-page tabs on the left, the selected page's commands
+  // on the right, centred on the same line; the description follows 4px under it.
   const geometry = await page.evaluate(() => {
     const box = (selector: string) => {
       const element = document.querySelector<HTMLElement>(selector)
       if (!element) throw new Error(`missing ${selector}`)
       const rect = element.getBoundingClientRect()
-      return { top: rect.top, bottom: rect.bottom }
+      return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right, middle: (rect.top + rect.bottom) / 2 }
     }
-    return { rail: box('[data-admin-page-navigation="cache"]'), actions: box('[data-admin-page-actions]') }
+    return {
+      band: box('[data-admin-page-band]'),
+      tabs: box('[data-admin-page-navigation="cache"]'),
+      actions: box('[data-admin-page-actions]'),
+      description: box('[data-admin-page-description]'),
+    }
   })
-  expect(geometry.actions.top).toBeGreaterThanOrEqual(geometry.rail.bottom)
-  await expect(description).toBeVisible()
+  expect(geometry.band.bottom - geometry.band.top).toBe(44)
+  expect(geometry.tabs.bottom).toBe(geometry.band.bottom)
+  expect(Math.abs(geometry.actions.middle - geometry.band.middle)).toBeLessThanOrEqual(1)
+  expect(geometry.actions.left).toBeGreaterThan(geometry.tabs.right)
+  expect(geometry.description.top - geometry.band.bottom).toBe(4)
 })
 
 test('cache capacity uses its real quota and omits the meter when the quota is unknown', async ({ page }) => {
@@ -138,7 +147,7 @@ test('single pages and tabbed workspaces share one header band', async ({ page }
   await page.setViewportSize({ width: 1440, height: 900 })
   const band = async (path: string) => {
     await page.goto(path)
-    const title = page.locator('[data-admin-page-header] .admin-page-navigation')
+    const title = page.locator('[data-admin-page-header] [data-admin-page-band]')
     await expect(title).toBeVisible()
     return title.evaluate(element => {
       const box = element.getBoundingClientRect()

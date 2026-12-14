@@ -52,9 +52,11 @@ export default function AdminPagination({
     <nav
       data-admin-pagination
       aria-label={t('pagination.label')}
-      className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+      // The 44px list footer (spec §9.2): the range summary on the left, the
+      // pager on the right, 12/18 tabular figures in the muted text role.
+      className="flex flex-col gap-3 sm:min-h-11 sm:flex-row sm:items-center sm:justify-between"
     >
-      <p className="text-[12px]" style={{ color: 'var(--muted-foreground)' }}>
+      <p className="text-[12px] leading-[18px] tabular-nums text-muted-foreground">
         {t('pagination.summary', { from, to, total: safeTotal })}
       </p>
       <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
@@ -69,8 +71,7 @@ export default function AdminPagination({
         </Button>
         <span
           aria-live="polite"
-          className="px-1 text-[12px] font-mono tabular-nums"
-          style={{ color: 'var(--muted-foreground)' }}
+          className="px-1 text-[12px] leading-[18px] tabular-nums text-muted-foreground"
         >
           {t('pagination.page', { page: currentPage, totalPages })}
         </span>

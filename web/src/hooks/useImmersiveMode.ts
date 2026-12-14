@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 
-/** Set on <html> while a page is immersive; the Admin shell hides its rail for it. */
+/** Set on <html> while a page is immersive; the Admin shell hides its top bar for it. */
 const IMMERSIVE_ATTRIBUTE = 'data-admin-immersive'
 
 /**
  * Immersive mode gives one page the whole screen. The Admin shell hides its
- * navigation rail, and the browser is asked for real fullscreen as an
+ * top navigation bar, and the browser is asked for real fullscreen as an
  * enhancement. The mode is the page's own state, so it still works where the
  * Fullscreen API is missing or refused, and it ends when the page unmounts,
  * which keeps a page without navigation from outliving its exit control.

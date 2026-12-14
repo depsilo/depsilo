@@ -154,7 +154,7 @@ export default function BlocklistEcosystems({ ecosystems, canSync, pending, onSy
                   const failureNote = failure(ecosystem)
                   return (
                     <Fragment key={ecosystem.ecosystem}>
-                      <TableRow data-blocklist-ecosystem={ecosystem.ecosystem} style={{ borderTop: '1px solid var(--border)' }}>
+                      <TableRow data-blocklist-ecosystem={ecosystem.ecosystem}>
                         <TableCell rowHeader className="px-3 py-2 align-top">{identity(ecosystem, 14)}</TableCell>
                         <TableCell className="px-3 py-2 align-top">{stateBadge(ecosystem)}</TableCell>
                         <TableCell className="px-3 py-2 align-top">

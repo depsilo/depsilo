@@ -22,13 +22,15 @@ const populatedTrendPoints = [0, 1, 2, 3].map(index => {
   }
 })
 
-test('light theme admin chrome has no color-contrast violations', async ({ page }) => {
-  await setUiPreferences(page, 'light', 'zh')
-  await page.goto('/admin')
-  await expectResolvedUiPreferences(page, 'light', 'zh')
-  const results = await new AxeBuilder({ page }).withTags(['wcag2aa']).analyze()
-  expect(results.violations.filter(v => v.id === 'color-contrast')).toEqual([])
-})
+for (const theme of ['light', 'dark'] as const) {
+  test(`${theme} theme admin chrome has no color-contrast violations`, async ({ page }) => {
+    await setUiPreferences(page, theme, 'zh')
+    await page.goto('/admin')
+    await expectResolvedUiPreferences(page, theme, 'zh')
+    const results = await new AxeBuilder({ page }).withTags(['wcag2aa']).analyze()
+    expect(results.violations.filter(v => v.id === 'color-contrast')).toEqual([])
+  })
+}
 
 test('trend range exposes its selected state', async ({ page }) => {
   await page.goto('/admin')
@@ -501,7 +503,8 @@ test('primary command uses the semantic primary color without a filter', async (
   const restingBackground = await button.evaluate(el => getComputedStyle(el).backgroundColor)
   expect(restingBackground).toBe(tokenColor)
   await button.hover()
-  const hoveredBackground = await button.evaluate(el => getComputedStyle(el).backgroundColor)
-  expect(hoveredBackground).not.toBe(restingBackground)
+  // The background eases over 150ms; poll so the read does not land on the
+  // transition's first frame, which still reports the resting colour.
+  await expect.poll(() => button.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(restingBackground)
   expect(await button.evaluate(el => getComputedStyle(el).filter)).toBe('none')
 })

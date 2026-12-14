@@ -140,12 +140,12 @@ test('client navigation to Upstreams does not load the simple-icons barrel', asy
   })
   await page.goto('/admin/users')
   await expect(page.locator('[data-admin-page-title]')).toHaveText('用户管理')
-  await expect(page.locator('[data-admin-topbar]')).toHaveCount(0)
+  await expect(page.locator('[data-admin-topbar]')).toHaveCount(1)
 
   page.on('request', request => {
     if (request.resourceType() === 'script') loadedScripts.push(request.url())
   })
-  const navigation = page.locator('[data-admin-nav-surface="sidebar"]')
+  const navigation = page.locator('[data-admin-nav-surface="topbar"]')
   await navigation.locator('a[href="/admin/upstreams"]').click()
   await expect(page.getByText('source-1', { exact: true })).toBeVisible()
 

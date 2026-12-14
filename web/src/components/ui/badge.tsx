@@ -6,14 +6,22 @@ import { cn } from '@/lib/utils'
 // shadcn/ui Badge shape (h-5, rounded-md, text-xs) with Depsilo's semantic
 // variants kept, because hit / success / warning / failure are product states
 // rather than decoration.
+//
+// Padding, leading and the neutral fills read the --ui-badge-* tokens
+// (index.css). Their :root values are the badge as the Portal and Setup draw
+// it; the Admin scope re-points them to the spec's chip (§6): 20px, padding
+// 0 6, 12/18 500 (tabular through the Admin body), and no ring, with the
+// neutral variants (default, neutral, secondary) on `--chip` in
+// `--foreground-2`. The tones (success, warning, destructive) keep their soft
+// fill and text colour; outline keeps its ring as the one bordered chip.
 const badgeVariants = cva(
-  'group/badge inline-flex h-5 w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 [&>svg]:pointer-events-none [&>svg]:size-3!',
+  'group/badge inline-flex h-5 w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-md border px-[var(--ui-badge-px)] py-[var(--ui-badge-py)] text-xs leading-[var(--ui-badge-leading)] font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 [&>svg]:pointer-events-none [&>svg]:size-3!',
   {
     variants: {
       variant: {
-        default: 'border-border bg-secondary text-secondary-foreground',
-        neutral: 'border-transparent bg-muted text-muted-foreground',
-        secondary: 'border-transparent bg-secondary text-secondary-foreground',
+        default: 'border-[color:var(--ui-badge-border)] bg-[var(--ui-badge-bg)] text-[color:var(--ui-badge-fg)]',
+        neutral: 'border-transparent bg-[var(--ui-badge-neutral-bg)] text-[color:var(--ui-badge-neutral-fg)]',
+        secondary: 'border-transparent bg-[var(--ui-badge-bg)] text-[color:var(--ui-badge-fg)]',
         success: 'border-transparent bg-[var(--ok-fill)] text-[var(--ok-text)]',
         warning: 'border-transparent bg-[var(--warn-fill)] text-[var(--warn-text)]',
         destructive:

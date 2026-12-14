@@ -830,14 +830,55 @@ test('Portal and Admin share the brand accent; only the Portal tints its hover s
   expect(await tokens()).toEqual({ brand: '#2b5fda', accent: '#e2ebfd' })
 
   // Admin keeps the same Deep Blue interaction accent but neutral hovers, and
-  // the Portal surface marker must be gone as soon as the Portal unmounts.
+  // the Portal surface marker gives way to the Admin's as soon as the Portal
+  // unmounts.
   await page.goto('/admin/upstreams')
   await expect.poll(() => page.evaluate(() => (
     document.documentElement.getAttribute('data-surface')
-  ))).toBeNull()
+  ))).toBe('admin')
   const admin = await tokens()
   expect(admin.brand).toBe('#2b5fda')
   expect(admin.accent).not.toBe('#e2ebfd')
+})
+
+test('in-app navigation leaves the surface of the mounted app on the document', async ({ page }) => {
+  await setUiPreferences(page, 'light', 'en')
+  await mockAdminApi(page, {
+    'GET /api/v1/stats': populatedStats,
+    'GET /api/v1/latency-series': latencySeries,
+  })
+  const surface = () => page.evaluate(() => document.documentElement.getAttribute('data-surface'))
+
+  // Sign-in is part of the Admin surface.
+  await page.goto('/admin/login')
+  await expect.poll(surface).toBe('admin')
+
+  // Router navigation, not a reload: the Admin unmounts, the Portal mounts.
+  await page.getByRole('link', { name: 'Back to Portal' }).click()
+  await expect(page).toHaveURL('/')
+  await expect(page.locator('.portal-admin-link')).toBeVisible()
+  await expect.poll(surface).toBe('portal')
+
+  // History traversal hands it back and forth again without a reload.
+  await page.goBack()
+  await expect(page).toHaveURL('/admin/login')
+  await expect.poll(surface).toBe('admin')
+  await page.goForward()
+  await expect(page.locator('.portal-admin-link')).toBeVisible()
+  await expect.poll(surface).toBe('portal')
+})
+
+test('first-run Setup under /admin keeps the default surface', async ({ page }) => {
+  await setUiPreferences(page, 'light', 'en')
+  await mockAdminApi(page, {
+    'GET /api/v1/setup/status': { needs_setup: true, token_required: false, listen_port: 23333, token_command: 'depsilo setup token', config_exists: false },
+  })
+
+  await page.goto('/admin')
+  await expect(page.locator('form').first()).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.getAttribute('data-surface'))).toBeNull()
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--background').trim()))
+    .toBe('oklch(1 0 0)')
 })
 
 test('Portal header stays pinned while the page scrolls', async ({ page }) => {

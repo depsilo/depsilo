@@ -320,25 +320,21 @@ export default function CompileCache() {
                     <Metric
                       label={t('compileCache.capacityUsed')}
                       value={formatBytes(status.stats.size_bytes)}
-                      size={24}
                       align="start"
                     />
                     <Metric
                       label={t('compileCache.entries')}
                       value={`${numberFormatter.format(status.stats.entries)} / ${numberFormatter.format(status.stats.max_entries)}`}
-                      size={24}
                       align="start"
                     />
                     <Metric
                       label={t('compileCache.hits')}
                       value={numberFormatter.format(status.stats.hits)}
-                      size={24}
                       align="start"
                     />
                     <Metric
                       label={t('compileCache.namespaces')}
                       value={numberFormatter.format(status.stats.namespace_count)}
-                      size={24}
                       align="start"
                     />
                   </div>
@@ -356,7 +352,7 @@ export default function CompileCache() {
                       max={status.stats.max_bytes}
                       aria-valuetext={`${formatBytes(status.stats.size_bytes)} / ${formatBytes(status.stats.max_bytes)}`}
                     >
-                      <MeterTrack className="h-2"><MeterIndicator /></MeterTrack>
+                      <MeterTrack><MeterIndicator /></MeterTrack>
                     </Meter>}
                   </div>
 

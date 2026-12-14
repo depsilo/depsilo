@@ -185,7 +185,7 @@ export default function SiemExportersSection() {
               </TableHeader>
               <TableBody>
                 {exporters.map(exporter => (
-                  <TableRow key={exporter.id} style={{ borderTop: '1px solid var(--border)' }}>
+                  <TableRow key={exporter.id}>
                     <TableCell rowHeader className="px-2 py-3">
                       <div className="flex min-w-0 flex-col">
                         <span className="min-w-0 truncate" style={{ color: 'var(--foreground)' }}>{exporter.name}</span>

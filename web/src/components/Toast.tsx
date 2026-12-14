@@ -39,8 +39,9 @@ function AppToastController({ children }: { children: ReactNode }) {
       <Toaster
         toastOptions={{
           // Sonner styles the toast surface with an attribute selector, so the
-          // Instrument tone borders need `!` to win the cascade.
+          // tone borders and the E2 shadow need `!` to win the cascade.
           classNames: {
+            toast: 'shadow-[var(--shadow-pop)]!',
             success: 'border-[var(--ok-border)]!',
             error: 'border-[var(--danger-border)]!',
             warning: 'border-[var(--warn-border)]!',

@@ -24,10 +24,20 @@ async function assertAxe(page: Page) {
 
 async function assertAccessibleDocument(page: Page, width: number) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
-  expect(await page.locator('button:visible').evaluateAll(buttons => buttons.filter(button => {
-    const rect = button.getBoundingClientRect()
-    return button.dataset.iconButton === '' && (rect.width < 40 || rect.height < 40)
-  }).length)).toBe(0)
+  // Icon-only controls (React writes the bare data-icon-button prop as "true",
+  // so match the attribute's presence) and every control in the bar's right
+  // cluster: 40x40 on a coarse pointer or at 700px and narrower, else >=24x24.
+  const undersized = await page.locator('[data-icon-button]:visible, .admin-topbar-end > :visible').evaluateAll(controls => {
+    const minimum = window.matchMedia('(pointer: coarse), (max-width: 700px)').matches ? 40 : 24
+    return controls.flatMap(control => {
+      const rect = control.getBoundingClientRect()
+      if (rect.width >= minimum && rect.height >= minimum) return []
+      const name = control.getAttribute('aria-label') ?? control.textContent?.trim() ?? control.tagName
+      return [`${name}: ${Math.round(rect.width)}x${Math.round(rect.height)} < ${minimum}`]
+    })
+  })
+  expect(undersized).toEqual([])
+  expect(await page.locator('[data-icon-button]:visible, .admin-topbar-end > :visible').count()).toBeGreaterThan(0)
   expect(await page.locator('#root *:visible').evaluateAll(elements => elements.filter(element => {
     const spacing = getComputedStyle(element).letterSpacing
     return spacing !== 'normal' && Math.abs(Number.parseFloat(spacing)) > 0.01

@@ -290,8 +290,9 @@ export default function Dashboard() {
 
   const lastUpdatedLabel = lastUpdated > 0 ? formatTime(new Date(lastUpdated).toISOString(), 'time') : '—'
   const fullscreenLabel = t(immersive.active ? 'overview.fullscreenExit' : 'overview.fullscreenEnter')
-  // Where the Fullscreen API is missing, the mode only hides the navigation
-  // rail, so the control is offered where that rail is on screen.
+  // Where the Fullscreen API is missing, the mode only hides the top bar, so
+  // the control is offered only at desktop widths, where the bar holds the
+  // workspace tabs.
   const fullscreenSupported = typeof document !== 'undefined' && document.fullscreenEnabled
   // A tile spark sits under the selected period's totals, so it is drawn only
   // when the trend payload describes that same period.

@@ -76,13 +76,23 @@ changed to match a visual example. The chart is keyboard-readable, and the
 "recent bursts" list beneath it is its table view.
 
 Interactive rows on the Overview size from `--dash-target`: 24px for a fine
-pointer, 40px on touch devices and below the 700px container width, where the
-rest of Admin's 40px target rule applies.
+pointer, 40px on touch devices and below the 700px container width. That is
+the Admin's target rule (`web/AGENTS.md`): icon-only controls reach 40px on a
+coarse pointer and at 700px or narrower, while on a fine pointer the dense
+controls may draw at 24px (the `--ui-control-*` scale in `web/src/index.css`).
 
-The Admin shell's rail collapses to icons, and the choice persists per browser
-(`depsilo-admin-rail`). A page can take the whole screen with
-`useImmersiveMode`, which hides the rail and requests browser fullscreen as an
-enhancement; the Overview offers it from its header.
+The Admin shell is a 48px top bar (`MainLayout.tsx`, `admin-shell.css`): the
+brand and version, the workspace tabs, then the portal link, instance
+management, the language and theme controls and the account menu. When the
+row does not fit, `useTopBarFit` steps through fit levels, each hiding one
+more thing (tab icons, the portal label, then the tabs, the links, the
+wordmark and the preferences), and writes the level to `data-fit`. Under
+1024px the tabs always move into the navigation Sheet
+(`AdminNavigationSheet.tsx`), which carries everything the bar hides. A page's
+sub-pages are the tabs in its header band (`AdminLocalNav.tsx`). A page can
+take the whole screen with `useImmersiveMode`, which hides the bar and
+requests browser fullscreen as an enhancement; the Overview offers it from its
+header.
 
 ## Updating components
 

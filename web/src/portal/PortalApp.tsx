@@ -13,6 +13,7 @@ import Icon from '@/components/Icon'
 import { lazyRoute } from '@/routing/lazyRoute'
 import RouteNotFound from '@/routing/RouteNotFound'
 import { useTransientState } from '@/hooks/useTransientFlag'
+import { claimDocumentSurface } from '@/hooks/useDocumentSurface'
 import { resolveServiceOrigin } from '@/lib/packageManagerConfig'
 import { serviceHealth, usePortalStats } from '@/portal/portalStats'
 
@@ -155,14 +156,12 @@ function NavTab({ to, label, compactLabel }: NavTabProps) {
 export default function PortalApp() {
   const { t } = useTranslation()
 
-  // Marks the document as the brand surface for index.css. Base UI dialogs and
-  // tooltips render into <body>, so a wrapper class on this subtree would leave
-  // them on the neutral palette.
-  useEffect(() => {
-    const root = document.documentElement
-    root.setAttribute('data-surface', 'portal')
-    return () => root.removeAttribute('data-surface')
-  }, [])
+  // Marks the document as the brand surface for index.css (see
+  // useDocumentSurface for why the mark lives on <html>). A passive effect,
+  // not the Admin's layout effect: the Portal's first paint stays exactly as
+  // it has always been, and the claim's release cannot erase the Admin mark
+  // when the two hand over.
+  useEffect(() => claimDocumentSurface(document.documentElement, 'portal'), [])
 
   const { data, isPending, isError, refetch } = usePortalStats()
 

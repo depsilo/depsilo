@@ -14,6 +14,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   period is still left out while that period began before the database.
   `GET /api/v1/admin/dashboard` reports `offline: true` in isolated mode, and
   its `origin_coverage.window_complete` now equals `measured`.
+- The Admin, its sign-in page included, uses a new visual language: a grey
+  canvas under white panels (near-black under dark panels in the dark
+  theme), Inter for every heading, neutral tracking, tabular numerals, and
+  4/6/8/12px radii. The Portal and first-run Setup look exactly as before.
+- The Admin navigation moved from the left rail to a 48px top bar: the six
+  workspaces as tabs, then the Developer Portal link, language, theme, instance
+  management and an account menu. Narrow windows move the tabs into a menu
+  sheet. The rail's collapse preference is gone.
 
 ## [0.16.0] - 2026-12-12
 

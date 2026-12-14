@@ -76,7 +76,7 @@ test('Admin shows when policy decisions use a stale snapshot and can refresh it'
   await expect(banner).toBeVisible()
   await expect(banner).toContainText('Policy rules are using a stale snapshot.')
   await expect(banner).toContainText('Last successful refresh: 12 minutes ago')
-  await expect(page.locator('[data-admin-topbar]')).toHaveCount(0)
+  await expect(page.locator('[data-admin-topbar]')).toHaveCount(1)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 
   await banner.getByRole('button', { name: 'Refresh policy status' }).click()
@@ -169,7 +169,7 @@ test('policy status belongs to Overview and Governance, including client-side na
   await expect(banner).toHaveCount(0)
   expect(calls).toBe(0)
 
-  const navigation = page.locator('[data-admin-nav-surface="sidebar"]')
+  const navigation = page.locator('[data-admin-nav-surface="topbar"]')
   await navigation.locator('a[href="/admin"]').click()
   // Overview surfaces policy status from the permanent status button, without a
   // separate panel ahead of the traffic and benefit sections.
@@ -184,7 +184,7 @@ test('policy status belongs to Overview and Governance, including client-side na
   await expect(problemDialog).toHaveCount(0)
   await expect(banner).toHaveCount(0)
 
-  await page.locator('aside [data-admin-sidebar-footer] a[href="/admin/users"]').click()
+  await page.locator('[data-admin-topbar] [data-admin-instance-link]').click()
   await expect(page).toHaveURL(/\/admin\/users$/)
   await expect(banner).toHaveCount(0)
 

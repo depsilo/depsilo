@@ -16,6 +16,8 @@ interface ThemeToggleProps {
   variant?: 'default' | 'portal' | 'admin'
 }
 
+// The admin variant follows the Admin control scale through the Button size
+// tokens (icon: 32 fine, 40 on touch); the other variants keep their 40px.
 export default function ThemeToggle({ labeled = false, variant = 'default' }: ThemeToggleProps) {
   const { t } = useTranslation()
   const [theme, setTheme] = useThemePreference()
@@ -58,7 +60,9 @@ export default function ThemeToggle({ labeled = false, variant = 'default' }: Th
         aria-label={visibleLabel}
         title={label}
         onClick={cycle}
-        className="h-[40px] min-w-[40px] gap-1.5 px-2.5 text-muted-foreground"
+        className={variant === 'admin'
+          ? 'h-[var(--ui-btn-md)] min-w-[var(--ui-btn-icon)] gap-1.5 px-2.5 text-muted-foreground'
+          : 'h-[40px] min-w-[40px] gap-1.5 px-2.5 text-muted-foreground'}
       >
         <Icon name={ICONS[theme]} size="sm" />
         <span className="text-[12px] font-[600] sm:hidden">{LABELS[theme]}</span>

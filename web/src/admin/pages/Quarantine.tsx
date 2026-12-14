@@ -320,7 +320,7 @@ function EventsTab(props: {
             </TableHeader>
             <TableBody>
               {items.map((ev) => (
-                <TableRow key={ev.id} style={{ borderTop: '1px solid var(--border)' }}>
+                <TableRow key={ev.id}>
                   <Td rowHeader>
                     <span className="text-[12px] font-mono whitespace-nowrap" style={{ color: 'var(--muted-foreground)' }}>
                       {formatTime(ev.created_at)}
@@ -504,7 +504,7 @@ function ApprovalsTab(props: {
         </TableHeader>
         <TableBody>
           {items.map((row) => (
-            <TableRow key={row.id} style={{ borderTop: '1px solid var(--border)' }}>
+            <TableRow key={row.id}>
               <Td>
                 <span className="text-[12px] font-mono whitespace-nowrap" style={{ color: 'var(--muted-foreground)' }}>
                   {formatTime(row.created_at)}
@@ -827,7 +827,7 @@ function BlocklistTab() {
                   const msLeft = new Date(row.expires_at).getTime() - now
                   const expired = msLeft <= 0
                   return (
-                    <TableRow key={row.id} style={{ borderTop: '1px solid var(--border)', opacity: expired ? 0.55 : 1 }}>
+                    <TableRow key={row.id} style={{ opacity: expired ? 0.55 : 1 }}>
                       <Td>
                         <div className="flex items-center gap-1.5">
                           {isAdminEcosystem(row.ecosystem) && <EcosystemIcon type={row.ecosystem} size={14} />}

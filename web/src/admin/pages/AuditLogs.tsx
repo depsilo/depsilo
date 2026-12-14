@@ -297,9 +297,9 @@ export default function AuditLogs() {
             <TableContainer label={t('audit.table')} minWidth={720}>
           <Table className="w-full text-[13px]">
             <TableHeader>
-              <TableRow style={{ borderBottom: '1px solid var(--border)' }}>
+              <TableRow>
                 {headers.map(h => (
-                  <TableHead key={h} scope="col" className="text-left py-2 px-3 first:pl-0">
+                  <TableHead key={h} scope="col" className="text-left py-2 px-3">
                     {h}
                   </TableHead>
                 ))}
@@ -312,7 +312,7 @@ export default function AuditLogs() {
                   className="transition-colors duration-75 hover:bg-[var(--muted)]"
                   style={{ borderBottom: '1px solid var(--border, var(--border))' }}
                 >
-                  <TableCell rowHeader className="py-2 px-3 pl-0 whitespace-nowrap">
+                  <TableCell rowHeader className="py-2 px-3 whitespace-nowrap">
                     <span className="font-mono tabular-nums" style={{ color: 'var(--muted-foreground)' }}>{formatTime(row.created_at)}</span>
                   </TableCell>
                   <TableCell className="py-2 px-3 max-w-[260px]">

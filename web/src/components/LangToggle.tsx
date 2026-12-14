@@ -24,7 +24,11 @@ export default function LangToggle({ variant = 'default' }: LangToggleProps) {
       data-language-toggle={portal ? 'portal' : admin ? 'admin' : 'default'}
       className={portal
         ? 'portal-header-control portal-language-control'
-        : 'min-h-[40px] min-w-[40px] px-2 font-mono text-[12px] font-medium text-muted-foreground'}
+        : admin
+          // Admin: an md icon-sized control (32 fine, 40 on touch) showing
+          // EN / 中 in Inter 12/600 rather than a mono square.
+          ? 'min-h-[var(--ui-btn-icon)] min-w-[var(--ui-btn-icon)] px-2 text-[12px] leading-[18px] font-semibold text-muted-foreground'
+          : 'min-h-[40px] min-w-[40px] px-2 font-mono text-[12px] font-medium text-muted-foreground'}
       aria-label={t(isZh ? 'language.switchToEnglish' : 'language.switchToChinese')}
       title={t(isZh ? 'language.switchToEnglish' : 'language.switchToChinese')}
 

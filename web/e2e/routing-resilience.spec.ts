@@ -175,7 +175,7 @@ test('authenticated Admin unknown paths render 404 inside the shell without dash
   await page.goto('/admin/does-not-exist?source=404#missing')
 
   await expect(page.locator('[data-admin-shell]')).toBeVisible()
-  await expect(page.locator('[data-admin-topbar]')).toHaveCount(0)
+  await expect(page.locator('[data-admin-topbar]')).toHaveCount(1)
   const notFound = page.locator('[data-route-state="not-found"]')
   await expect(notFound.getByRole('heading', { name: '页面不存在' })).toBeVisible()
   await expect(notFound).toBeFocused()

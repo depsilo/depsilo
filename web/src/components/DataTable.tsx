@@ -5,6 +5,10 @@ interface Column<T> {
   key: string
   label: string
   render?: (value: unknown, row: T, index: number) => ReactNode
+  /** Right-aligned tabular figures, head included. */
+  numeric?: boolean
+  /** Dropped when the table's region is under 400px wide. */
+  optional?: boolean
 }
 
 interface DataTableProps<T> {
@@ -17,6 +21,8 @@ interface DataTableProps<T> {
   rowHeader?: string
 }
 
+// A default-density Admin table (spec §6 "Default table") inside its named,
+// focusable scroll region.
 export default function DataTable<T extends Record<string, unknown>>({
   columns,
   data,
@@ -31,7 +37,7 @@ export default function DataTable<T extends Record<string, unknown>>({
         <TableHeader>
           <TableRow>
             {columns.map((col) => (
-              <TableHead key={col.key}>{col.label}</TableHead>
+              <TableHead key={col.key} numeric={col.numeric} data-optional={col.optional || undefined}>{col.label}</TableHead>
             ))}
           </TableRow>
         </TableHeader>
@@ -39,7 +45,7 @@ export default function DataTable<T extends Record<string, unknown>>({
           {data.map((row, rowIndex) => (
             <TableRow key={rowKey(row, rowIndex)}>
               {columns.map((col) => (
-                <TableCell key={col.key} rowHeader={col.key === rowHeader}>
+                <TableCell key={col.key} rowHeader={col.key === rowHeader} numeric={col.numeric} data-optional={col.optional || undefined}>
                   {col.render
                     ? col.render(row[col.key], row, rowIndex)
                     : (row[col.key] as ReactNode)}

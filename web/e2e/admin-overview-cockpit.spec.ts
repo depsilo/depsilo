@@ -21,43 +21,7 @@ const breakdown: DashboardBreakdownResponse = {
   top_packages_grain: 'utc_day',
 }
 
-test.describe('collapsible navigation rail', () => {
-  test.use({ viewport: { width: 1440, height: 900 } })
-
-  test('collapses to named icons, keeps keyboard focus on its toggle, and remembers the choice', async ({ page }) => {
-    await setUiPreferences(page, 'light', 'zh')
-    await page.goto('/admin')
-    const rail = page.locator('#admin-rail-navigation')
-    const main = page.locator('[data-admin-main]')
-    const toggle = page.locator('[data-admin-rail-toggle]')
-    await expect(rail).toHaveCSS('width', '232px')
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
-
-    // Keyboard activation must not remount the focused control.
-    await toggle.focus()
-    await page.keyboard.press('Enter')
-    await expect(rail).toHaveCSS('width', '60px')
-    await expect(main).toHaveCSS('margin-left', '60px')
-    await expect(toggle).toBeFocused()
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    await expect(toggle).toHaveAccessibleName('展开菜单')
-
-    // Every workspace link keeps its name when only its icon shows.
-    const nav = page.getByRole('navigation', { name: '管理导航' })
-    await expect(nav.getByRole('link', { name: '总览', exact: true })).toBeVisible()
-    await expect(nav.getByRole('link', { name: '上游源', exact: true })).toBeVisible()
-
-    await page.reload()
-    await expect(rail).toHaveCSS('width', '60px')
-    await page.locator('[data-admin-rail-toggle]').focus()
-    await page.keyboard.press('Space')
-    await expect(rail).toHaveCSS('width', '232px')
-    await expect(page.locator('[data-admin-rail-toggle]')).toBeFocused()
-    expect(await page.evaluate(() => localStorage.getItem('depsilo-admin-rail'))).toBe('expanded')
-  })
-})
-
-test('full-screen mode hides the rail, survives a refused Fullscreen API, and leaves on Escape', async ({ page }) => {
+test('full-screen mode hides the top bar, survives a refused Fullscreen API, and leaves on Escape', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   // Headless Chromium may refuse fullscreen; the mode must not depend on it.
   await page.addInitScript(() => {
@@ -65,23 +29,22 @@ test('full-screen mode hides the rail, survives a refused Fullscreen API, and le
   })
   await setUiPreferences(page, 'light', 'zh')
   await page.goto('/admin')
-  const rail = page.locator('#admin-rail-navigation')
+  const bar = page.locator('[data-admin-topbar]')
   const button = page.locator('[data-dashboard-fullscreen]')
   await expect(button).toHaveAccessibleName('全屏显示')
   await button.click()
-  await expect(rail).toBeHidden()
-  await expect(page.locator('[data-admin-main]')).toHaveCSS('margin-left', '0px')
+  await expect(bar).toBeHidden()
   await expect(button).toHaveAccessibleName('退出全屏')
 
   await page.keyboard.press('Escape')
-  await expect(rail).toBeVisible()
+  await expect(bar).toBeVisible()
   await expect(button).toHaveAccessibleName('全屏显示')
 
   // Leaving the page ends the mode, so no other page loses its navigation.
   await button.click()
-  await expect(rail).toBeHidden()
+  await expect(bar).toBeHidden()
   await page.goto('/admin/upstreams')
-  await expect(rail).toBeVisible()
+  await expect(bar).toBeVisible()
 })
 
 test('origin fetches list measured upstream bytes per ecosystem-qualified upstream', async ({ page }) => {

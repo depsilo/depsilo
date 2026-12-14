@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next'
 import { adminApi } from '@/lib/api'
 import EcosystemIcon from '@/components/EcosystemIcon'
 import StatusDot from '@/components/StatusDot'
+import { HealthMark } from '@/components/StatusMark'
 import { isEcosystemType } from '@/lib/ecosystemTypes'
 import { ecosystemLabel } from '@/admin/operatorEcosystems'
 import type { UpstreamFailure, UpstreamProxySource } from '@/lib/adminApi.types'
@@ -304,12 +305,14 @@ function UpstreamRow({
   metadata,
   operational = false,
   historyReady = true,
+  shapeMarks = false,
 }: {
   upstream: UpstreamItem
   actions?: React.ReactNode
   metadata?: React.ReactNode
   operational?: boolean
   historyReady?: boolean
+  shapeMarks?: boolean
 }) {
   const { t } = useTranslation()
   const status = upstreamStatus(upstream)
@@ -326,7 +329,7 @@ function UpstreamRow({
       className="inline-flex shrink-0 items-center gap-1.5 text-[13px] font-medium"
       style={{ color: 'var(--muted-foreground)' }}
     >
-      <StatusDot status={status} />
+      {shapeMarks ? <HealthMark status={status} /> : <StatusDot status={status} />}
       {t(`monitor.${status}`)}
     </span>
   )
@@ -441,6 +444,8 @@ interface UpstreamGroupedPanelProps {
   variant?: 'plain' | 'cards'
   minColumnWidth?: number
   layout?: 'tiles' | 'adaptive'
+  /** The Admin's shape marks (StatusMark) instead of the Portal's dots. */
+  shapeMarks?: boolean
 }
 
 export function UpstreamGroupedPanel({
@@ -452,6 +457,7 @@ export function UpstreamGroupedPanel({
   variant = 'plain',
   minColumnWidth = 360,
   layout = 'tiles',
+  shapeMarks = false,
 }: UpstreamGroupedPanelProps) {
   const { t } = useTranslation()
   const groupHeadingBaseId = useId()
@@ -622,6 +628,7 @@ export function UpstreamGroupedPanel({
                         actions={renderActions?.(u)}
                         metadata={renderMetadata?.(u)}
                         operational={isOperational}
+                        shapeMarks={shapeMarks}
                         historyReady={u.id === undefined || upstreams.find(item => item.id === u.id)?.beats !== undefined || isLatencySuccess}
                       />
                     )),

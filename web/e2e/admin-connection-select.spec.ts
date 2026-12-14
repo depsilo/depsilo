@@ -23,7 +23,8 @@ for (const { theme, locale, width } of [
     expect(menuBox.height).toBeLessThanOrEqual(322)
     expect(menuBox.x).toBeGreaterThanOrEqual(0)
     expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(width)
-    expect((await page.getByRole('option', { name: 'Python', exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(40)
+    // Options are sm controls: 28 at a fine pointer, 40 on phones and touch (R-VIS-17).
+    expect((await page.getByRole('option', { name: 'Python', exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(width <= 700 ? 40 : 28)
     expect(await page.locator('[data-slot="select-content"]').evaluate(element => getComputedStyle(element).borderRadius)).not.toBe('0px')
     expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations).toEqual([])
     await mkdir('/tmp/depsilo-themed-select-shots', { recursive: true })

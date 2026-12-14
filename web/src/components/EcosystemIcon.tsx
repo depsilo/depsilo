@@ -82,6 +82,24 @@ const iconMap: Record<EcosystemType, IconData> = {
 // Icons whose brand color is too dark for dark mode
 const darkColorIcons = new Set(['cargo', 'crates', 'go', 'goproxy'])
 
+// ECO_TINT (spec §3.6): under the Admin scope a logo needs 3:1 on the panel
+// and on the row hover. Brand colours that miss are redrawn at the same OKLCH
+// hue and chroma with only the lightness moved; every other logo keeps its
+// brand colour, and Go keeps it in dark (6.75:1), unlike the fallback above.
+// A tinted logo's CSS `fill` reads its --eco-tint-* token (index.css) and
+// falls back to the colour the `fill` attribute already carries. Only the
+// Admin scope defines the tokens, so the Portal and Setup keep today's
+// colours. Cargo and crates stay `currentColor` in dark through the fallback.
+const ECO_TINT: Partial<Record<EcosystemType, string>> = {
+  go: '--eco-tint-go',
+  goproxy: '--eco-tint-go',
+  conda: '--eco-tint-conda',
+  huggingface: '--eco-tint-huggingface',
+  nuget: '--eco-tint-nuget',
+  alpine: '--eco-tint-alpine',
+  maven: '--eco-tint-maven',
+}
+
 export default function EcosystemIcon({
   type,
   size = 16,
@@ -106,6 +124,7 @@ export default function EcosystemIcon({
       height={size}
       fill={color}
       className={className}
+      style={useColor && ECO_TINT[type] ? { fill: `var(${ECO_TINT[type]}, ${color})` } : undefined}
       focusable="false"
       aria-hidden={decorative || undefined}
       aria-label={decorative ? undefined : (label ?? icon.title)}

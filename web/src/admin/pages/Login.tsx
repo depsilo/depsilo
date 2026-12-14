@@ -155,7 +155,7 @@ export default function Login() {
             className="stripe-focus-ring inline-flex min-h-[40px] items-center gap-2 rounded-md text-[var(--foreground)] no-underline transition-opacity duration-150 hover:opacity-75"
           >
             <Logo size={28} />
-            <span className="font-display text-[16px] font-[600]">Depsilo</span>
+            <span className="font-[family-name:var(--font-brand)] text-[16px] font-[600]">Depsilo</span>
           </Link>
           <Link
             to="/"

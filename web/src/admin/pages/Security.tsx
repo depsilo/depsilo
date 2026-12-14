@@ -228,9 +228,9 @@ function OverviewTab() {
           </div>
         )}
         <div className="grid grid-cols-1 divide-y divide-[var(--border)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-          <Link className="stripe-focus-ring px-5 py-4 no-underline hover:bg-muted" to={`${getAdminRouteHref('security')}?tab=vulnerabilities`}><Metric align="start" size={32} label={t('security.totalVulnerabilities')} value={String(dashboard?.total_vulnerabilities ?? 0)} /></Link>
-          <div className="px-5 py-4"><Metric align="start" size={32} label={t('security.affectedPackages')} value={String(dashboard?.affected_packages ?? 0)} /></div>
-          <Link className="stripe-focus-ring px-5 py-4 no-underline hover:bg-muted" to={`${getAdminRouteHref('security')}?tab=vulnerabilities&severity=critical`}><Metric align="start" size={32} label={t('security.criticalCount')} value={String(dashboard?.by_severity.critical ?? 0)} /></Link>
+          <Link className="stripe-focus-ring px-5 py-4 no-underline hover:bg-muted" to={`${getAdminRouteHref('security')}?tab=vulnerabilities`}><Metric align="start" label={t('security.totalVulnerabilities')} value={String(dashboard?.total_vulnerabilities ?? 0)} /></Link>
+          <div className="px-5 py-4"><Metric align="start" label={t('security.affectedPackages')} value={String(dashboard?.affected_packages ?? 0)} /></div>
+          <Link className="stripe-focus-ring px-5 py-4 no-underline hover:bg-muted" to={`${getAdminRouteHref('security')}?tab=vulnerabilities&severity=critical`}><Metric align="start" label={t('security.criticalCount')} value={String(dashboard?.by_severity.critical ?? 0)} /></Link>
         </div>
         <p className="border-t border-[var(--border)] px-5 py-3 text-[12px] leading-5 text-muted-foreground">{t('security.advisoryScope')}</p>
       </Card>

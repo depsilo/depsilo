@@ -8,6 +8,14 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 // shadcn/ui Dialog. Upstream centres the popup with fixed positioning; this
 // build keeps a scroll viewport and caps the popup height instead, so the tall
 // Admin forms stay reachable on short screens.
+//
+// Admin only, Control room anatomy (spec §6): the panel surface with radius
+// 12 and E3 (plus the edge ring that dark relies on) over the scrim, no blur;
+// a 56px header (title 16/24 600, the close icon button centred in it) and a
+// 56px footer with right-aligned actions, each ruled off by a --divider line;
+// 16px padding and 13/20 body text. DialogHeader, DialogFooter and a
+// DialogTitle placed directly in the popup bleed to the popup edge, so they
+// belong first and last in the popup (or the form that fills it).
 function Dialog(props: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
 }
@@ -29,7 +37,7 @@ function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) 
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
       className={cn(
-        'fixed inset-0 isolate z-50 bg-black/50 duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0',
+        'fixed inset-0 isolate z-50 bg-[var(--scrim)] duration-100 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0',
         className,
       )}
       {...props}
@@ -55,7 +63,7 @@ function DialogContent({
         <DialogPrimitive.Popup
           data-slot="dialog-content"
           className={cn(
-            'relative grid min-w-0 grid-cols-1 max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] gap-4 overflow-y-auto rounded-xl bg-popover p-6 text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-lg data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
+            'relative grid min-w-0 grid-cols-1 max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] gap-4 overflow-y-auto rounded-xl bg-popover p-4 text-[13px] leading-5 text-popover-foreground shadow-[var(--panel-edge),var(--shadow-dialog)] duration-100 outline-none sm:max-w-lg data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
             className,
           )}
           {...props}
@@ -69,7 +77,7 @@ function DialogContent({
                   data-icon-button
                   disabled={closeDisabled}
                   aria-label={t('common.close')}
-                  className="absolute top-3 right-3"
+                  className="absolute top-[calc((56px_-_var(--ui-btn-icon))/2)] right-3 text-foreground-2"
                   render={<Button variant="ghost" size="icon" />}
                 />
               }>
@@ -88,7 +96,7 @@ function DialogHeader({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="dialog-header"
-      className={cn('flex flex-col gap-2', className)}
+      className={cn('-mx-4 -mt-4 flex min-h-14 flex-col justify-center gap-0.5 px-4 py-3 pr-14 shadow-[inset_0_-1px_0_var(--divider)]', className)}
       {...props}
     />
   )
@@ -98,7 +106,7 @@ function DialogFooter({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="dialog-footer"
-      className={cn('flex flex-wrap justify-end gap-3', className)}
+      className={cn('-mx-4 -mb-4 flex min-h-14 flex-wrap items-center justify-end gap-2 px-4 py-3 shadow-[inset_0_1px_0_var(--divider)]', className)}
       {...props}
     />
   )
@@ -108,7 +116,14 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn('text-lg leading-none font-semibold', className)}
+      className={cn(
+        'text-[16px] leading-6 font-semibold',
+        // Every Admin dialog opens with its title as the popup's first child:
+        // that title becomes the 56px header band (a title inside
+        // DialogHeader leaves the band to the header).
+        '[[data-slot=dialog-content]>&:not(.sr-only)]:-mx-4 [[data-slot=dialog-content]>&:not(.sr-only)]:-mt-4 [[data-slot=dialog-content]>&:not(.sr-only)]:min-h-14 [[data-slot=dialog-content]>&:not(.sr-only)]:px-4 [[data-slot=dialog-content]>&:not(.sr-only)]:py-4 [[data-slot=dialog-content]>&:not(.sr-only)]:pr-14 [[data-slot=dialog-content]>&:not(.sr-only)]:shadow-[inset_0_-1px_0_var(--divider)]',
+        className,
+      )}
       {...props}
     />
   )
@@ -121,7 +136,7 @@ function DialogDescription({
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"
-      className={cn('text-sm text-muted-foreground', className)}
+      className={cn('text-[13px] leading-5 text-muted-foreground', className)}
       {...props}
     />
   )

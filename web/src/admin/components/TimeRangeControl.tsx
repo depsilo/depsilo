@@ -6,6 +6,7 @@ import Icon from '@/components/Icon'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverClose, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
+import { segmentedItemVariants, segmentedLabelClass, segmentedTrackVariants } from '@/components/ui/segmented'
 import { Toggle } from '@/components/ui/toggle'
 import { cn } from '@/lib/utils'
 
@@ -15,11 +16,9 @@ interface Props {
   className?: string
 }
 
-const segmentClass = cn(
-  'stripe-focus-ring min-h-10 shrink-0 rounded-sm px-2.5 text-[13px] font-[500] text-[var(--muted-foreground)] sm:min-h-8',
-  'hover:bg-[var(--accent)] hover:text-[var(--foreground)]',
-  'aria-pressed:bg-[var(--card)] aria-pressed:text-[var(--foreground)] aria-pressed:shadow-[var(--shadow-surface)]',
-)
+// A toolbar control: the sm segmented control (28 track, 24 items; 44 and
+// 40x40 on touch). The custom range is the last segment.
+const segmentClass = segmentedItemVariants({ size: 'sm' })
 
 /** `2026-11-16T10:30` in local time, the value a datetime-local input takes. */
 function toLocalInput(iso?: string): string {
@@ -78,7 +77,7 @@ export default function TimeRangeControl({ value, onChange, className }: Props) 
 
   return (
     <div role="group" aria-label={t('filters.timeRange')} data-time-range className={cn('flex min-w-0 items-center gap-1', className)}>
-      <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-md bg-[var(--muted)] p-0.5">
+      <div className={cn(segmentedTrackVariants({ size: 'sm' }), 'overflow-x-auto')}>
         {TIME_PRESETS.map(preset => (
           <Toggle
             key={preset}
@@ -87,23 +86,26 @@ export default function TimeRangeControl({ value, onChange, className }: Props) 
             onPressedChange={() => onChange({ preset })}
             className={segmentClass}
             data-time-preset={preset}
+            data-label={labels[preset]}
           >
-            {labels[preset]}
+            <span className={segmentedLabelClass}>{labels[preset]}</span>
           </Toggle>
         ))}
         <Popover open={open} onOpenChange={openChange}>
           <PopoverTrigger
             aria-pressed={Boolean(custom)}
             data-time-preset="custom"
-            render={<Button variant="ghost" className={cn(segmentClass, 'h-auto gap-1 tabular-nums')} />}
+            render={<button type="button" className={cn(segmentClass, 'tabular-nums')} />}
           >
-            <Icon name="calendar_month" size="sm" />
-            <span className="max-w-[18ch] truncate sm:max-w-none">{customSummary}</span>
+            <span className={segmentedLabelClass}>
+              <Icon name="calendar_month" size="sm" />
+              <span className="max-w-[18ch] truncate sm:max-w-none">{customSummary}</span>
+            </span>
           </PopoverTrigger>
           <PopoverContent align="end" className="w-[300px]" data-time-custom>
             <PopoverHeader>
               <PopoverTitle>{t('filters.timeCustomTitle')}</PopoverTitle>
-              <PopoverClose aria-label={t('common.close')} render={<Button variant="ghost" size="icon" className="-mt-2 -mr-2 -mb-2 text-muted-foreground" />}>
+              <PopoverClose aria-label={t('common.close')} render={<Button variant="ghost" size="icon-sm" className="-my-1 -mr-1 text-muted-foreground" />}>
                 <Icon name="close" size="sm" />
               </PopoverClose>
             </PopoverHeader>
@@ -111,15 +113,15 @@ export default function TimeRangeControl({ value, onChange, className }: Props) 
               className="flex flex-col gap-3"
               onSubmit={event => { event.preventDefault(); apply() }}
             >
-              <label className="flex flex-col gap-1 text-[12px] font-[500] text-[var(--muted-foreground)]">
+              <label className="flex flex-col gap-1 text-[12px] leading-[18px] font-[500] text-[var(--muted-foreground)]">
                 {t('filters.timeStart')}
                 <Input type="datetime-local" value={draftStart} max={draftEnd || undefined} onChange={event => setDraftStart(event.target.value)} />
               </label>
-              <label className="flex flex-col gap-1 text-[12px] font-[500] text-[var(--muted-foreground)]">
+              <label className="flex flex-col gap-1 text-[12px] leading-[18px] font-[500] text-[var(--muted-foreground)]">
                 {t('filters.timeEnd')}
                 <Input type="datetime-local" value={draftEnd} min={draftStart || undefined} onChange={event => setDraftEnd(event.target.value)} aria-invalid={invalid || undefined} />
               </label>
-              <p className="m-0 text-[12px] text-[var(--muted-foreground)]" role={invalid ? 'alert' : undefined}>
+              <p className="m-0 text-[12px] leading-[18px] text-[var(--muted-foreground)]" role={invalid ? 'alert' : undefined}>
                 {invalid ? t('filters.timeEndBeforeStart') : t('filters.timeCustomHint')}
               </p>
               <div className="flex justify-end gap-2">

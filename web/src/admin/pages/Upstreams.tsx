@@ -18,7 +18,7 @@ import { NativeSelect } from '@/components/ui/native-select'
 import Icon from '@/components/Icon'
 
 import QueryErrorState from '@/components/QueryErrorState'
-import StatusDot from '@/components/StatusDot'
+import { HealthMark } from '@/components/StatusMark'
 import { useAppToast } from '@/components/Toast'
 import { UpstreamGroupedPanel, type UpstreamItem } from '@/components/UpstreamCard'
 import AdminPage from '@/admin/components/AdminPage'
@@ -699,7 +699,7 @@ export default function Upstreams() {
                         }}
                         onPressedChange={() => setStatusFilter(option.value)}
                       >
-                        {option.dot && <StatusDot status={option.dot} />}
+                        {option.dot && <HealthMark status={option.dot} />}
                         <span>{option.label}</span>
                         <span className="font-mono tabular-nums" style={{ color: 'var(--foreground)' }}>
                           {option.count}
@@ -808,6 +808,7 @@ export default function Upstreams() {
               <UpstreamGroupedPanel
                 upstreams={visibleUpstreams}
                 layout="adaptive"
+                shapeMarks
                 groupByPriority
                 renderGroupActions={canWrite ? (adapter) => {
                   const missing = missingBuiltins(builtInNames.get(adapter) ?? [], upstreamItems.filter(item => item.adapter === adapter))

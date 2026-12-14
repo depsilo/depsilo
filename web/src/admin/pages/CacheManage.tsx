@@ -222,10 +222,10 @@ export default function CacheManage() {
                 <p className="font-mono text-2xl font-semibold tabular-nums">{formatBytes(distribution.total_size)}{distribution.max_size > 0 && <span className="ml-2 text-sm font-normal text-muted-foreground">/ {formatBytes(distribution.max_size)}</span>}</p>
               </div>
               {/* A share of one total: the meter shows use against capacity in
-                  the accent, and each ecosystem gets a thin bar of its share.
-                  One hue throughout, so no ecosystem colour can read as a
-                  health state (green, amber, red). */}
-              {distribution.max_size > 0 && <Meter className="w-full" value={distribution.total_size} max={distribution.max_size} aria-label={t('cache.storageOverview')} aria-valuetext={`${formatBytes(distribution.total_size)} / ${formatBytes(distribution.max_size)}`}><MeterTrack className="h-2"><MeterIndicator className="rounded-full bg-[var(--brand)]" /></MeterTrack></Meter>}
+                  the neutral fill, and each ecosystem gets a thin bar of its
+                  share. One hue throughout, so no ecosystem colour can read as
+                  a health state (green, amber, red). */}
+              {distribution.max_size > 0 && <Meter className="w-full" value={distribution.total_size} max={distribution.max_size} aria-label={t('cache.storageOverview')} aria-valuetext={`${formatBytes(distribution.total_size)} / ${formatBytes(distribution.max_size)}`}><MeterTrack><MeterIndicator /></MeterTrack></Meter>}
               {distribution.by_type.length > 0 && <ul data-cache-share className="grid gap-x-8 gap-y-3 text-[13px] sm:grid-cols-2 xl:grid-cols-4">{distribution.by_type.map(bt => {
                 const share = distribution.total_size > 0 ? bt.size / distribution.total_size : 0
                 return <li key={bt.type} className="flex min-w-0 flex-col gap-1.5">
@@ -271,9 +271,9 @@ export default function CacheManage() {
             <TableContainer label={t('cache.table')} minWidth={820}>
             <Table className="w-full text-[12px]">
             <TableHeader>
-              <TableRow style={{ borderBottom: '1px solid var(--border)' }}>
+              <TableRow>
                 {[t('cache.object'), t('type'), t('cache.size'), t('cache.freshness'), t('cache.hitCount'), t('cache.lastAccessed'), t('actions')].map(h => (
-                  <TableHead key={h} scope="col" className="text-left py-2 px-3 first:pl-0">{h}</TableHead>
+                  <TableHead key={h} scope="col" className="text-left py-2 px-3">{h}</TableHead>
                 ))}
               </TableRow>
             </TableHeader>
@@ -284,7 +284,7 @@ export default function CacheManage() {
                   className="transition-colors duration-75 hover:bg-[var(--muted)]"
                   style={{ borderBottom: '1px solid var(--border, var(--border))' }}
                 >
-                  <TableCell rowHeader className="py-2 px-3 pl-0 max-w-[260px]">
+                  <TableCell rowHeader className="py-2 px-3 max-w-[260px]">
                     <details className="min-w-0"><summary className="cursor-pointer break-all font-medium">{row.package_name || row.key.split('/').pop() || row.key}</summary><code className="mt-2 block break-all text-xs text-muted-foreground">{row.key}</code></details>
                     {row.cache_kind && <span className="text-xs text-muted-foreground">{t(row.cache_kind === 'metadata' ? 'cache.metadata' : 'cache.artifact')}</span>}
                   </TableCell>

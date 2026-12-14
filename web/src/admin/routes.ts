@@ -7,7 +7,7 @@ const navGroupDefinitions = [
   { id: 'logs', titleKey: 'nav.workspaces.logs', icon: 'receipt_long', landingRouteId: 'accessLogs' },
   { id: 'security', titleKey: 'nav.workspaces.security', icon: 'security', landingRouteId: 'security' },
   { id: 'projects', titleKey: 'nav.workspaces.projects', icon: 'folder_managed', landingRouteId: 'projects' },
-  { id: 'instance', titleKey: 'nav.instanceManagement', icon: 'settings', landingRouteId: 'users', hiddenFromSidebar: true },
+  { id: 'instance', titleKey: 'nav.instanceManagement', icon: 'settings', landingRouteId: 'users', hiddenFromTopBar: true },
 ] as const
 
 export type AdminNavGroup = (typeof navGroupDefinitions)[number]['id']
@@ -76,7 +76,7 @@ export interface AdminNavigationGroup {
   icon: IconName
   href: string
   routes: readonly AdminRoute[]
-  hiddenFromSidebar: boolean
+  hiddenFromTopBar: boolean
 }
 
 /** Ordered Operator task domains projected from the canonical route manifest. */
@@ -93,7 +93,7 @@ export const adminNavigationGroups: readonly AdminNavigationGroup[] = Object.fre
       routes: Object.freeze(adminRouteManifest.filter(route => (
         route.navGroup === group.id && !route.hiddenFromNavigation
       ))),
-      hiddenFromSidebar: 'hiddenFromSidebar' in group && group.hiddenFromSidebar === true,
+      hiddenFromTopBar: 'hiddenFromTopBar' in group && group.hiddenFromTopBar === true,
     })
   }),
 )
@@ -107,7 +107,7 @@ export function getAdminRouteHref(id: AdminRouteId): string {
 
 /**
  * Workspaces that own sibling destinations. These render their destinations as
- * the page header tabs, so the rail stands in for the page title. `connect` is
+ * the page header tabs, so the tabs stand in for the page title. `connect` is
  * an onboarding detour inside Overview, not a sibling of it.
  */
 export function resolveWorkspaceNavigation(pathname: string): AdminNavigationGroup | undefined {

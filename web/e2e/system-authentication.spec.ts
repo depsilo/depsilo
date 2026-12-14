@@ -489,14 +489,14 @@ test('pending removal can be restored without changing another source and failur
   expect(restores).toBe(2)
 })
 
-for (const destination of ['sidebar', 'browser Back'] as const) {
+for (const destination of ['top bar', 'browser Back'] as const) {
   test(`unsaved edits guard ${destination} navigation and discard requires an explicit decision`, async ({ page }) => {
     await mockAdminApi(page, { 'GET /api/v1/auth/me': localAdmin, 'GET /api/v1/admin/authentication/sources': { sources: [state], config_writable: true } })
     await page.goto('/admin/authentication')
     await page.getByRole('button', { name: '配置 Company login', exact: true }).click()
     await page.getByLabel('认证源名称').fill('Unsaved name')
     const leave = async () => {
-      if (destination === 'sidebar') await page.locator('aside').getByRole('link', { name: '总览', exact: true }).click()
+      if (destination === 'top bar') await page.locator('[data-admin-nav-surface="topbar"]').getByRole('link', { name: '总览', exact: true }).click()
       else await page.evaluate(() => history.back())
     }
     await leave()
@@ -507,7 +507,7 @@ for (const destination of ['sidebar', 'browser Back'] as const) {
     await expect(page.getByLabel('认证源名称')).toHaveValue('Unsaved name')
     await leave()
     await dialog.getByRole('button', { name: '放弃并离开', exact: true }).click()
-    await expect(page).toHaveURL(destination === 'sidebar' ? /\/admin$/ : /\/admin\/authentication$/)
+    await expect(page).toHaveURL(destination === 'top bar' ? /\/admin$/ : /\/admin\/authentication$/)
   })
 }
 

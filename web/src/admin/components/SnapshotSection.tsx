@@ -206,7 +206,7 @@ export default function SnapshotSection() {
               </TableHeader>
               <TableBody>
                 {snapshots.map((snapshot) => (
-                  <TableRow key={snapshot.id} style={{ borderTop: '1px solid var(--border)' }}>
+                  <TableRow key={snapshot.id}>
                     <TableCell rowHeader className="px-2 py-2">
                       <div className="flex min-w-0 items-center gap-2">
                         <span className="min-w-0 truncate" style={{ color: 'var(--foreground)' }}>{snapshot.name}</span>

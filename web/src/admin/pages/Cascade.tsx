@@ -27,8 +27,8 @@ import type { AdminUpstream, UpstreamMutationRequest } from '@/lib/adminApi.type
 import { ecosystemLabel } from '@/admin/operatorEcosystems'
 
 const navigateLinkClass = 'stripe-focus-ring inline-flex min-h-10 items-center rounded-sm px-2 text-[12px] font-[600] no-underline text-[var(--brand-text)] hover:bg-[var(--accent)]'
-const tableHeadClass = 'px-3 py-2 text-left first:pl-0'
-const tableCellClass = 'px-3 py-3 align-top first:pl-0'
+const tableHeadClass = 'px-3 py-2 text-left'
+const tableCellClass = 'px-3 py-3 align-top'
 
 function truncateMiddle(value: string, max = 48): string {
   const characters = Array.from(value)
@@ -246,7 +246,7 @@ export default function Cascade() {
               {upstreams.length > 0 && <TableContainer label={t('cascade.upstreamsTitle')} minWidth={680}>
                   <Table className="w-full text-[12px]">
                     <TableHeader>
-                      <TableRow style={{ borderBottom: '1px solid var(--border)' }}>
+                      <TableRow>
                         {[
                           t('cascade.upstreamEcosystem'),
                           t('cascade.upstreamName'),

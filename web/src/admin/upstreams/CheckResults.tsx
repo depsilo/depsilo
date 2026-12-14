@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
-import StatusDot from '@/components/StatusDot'
+import { HealthMark } from '@/components/StatusMark'
 import { upstreamStatus } from '@/lib/upstreamStatus'
 import type { AdminUpstream, CheckUpstreamResponse } from '@/lib/adminApi.types'
 import { FailureReason } from './FailureReason'
@@ -39,7 +39,7 @@ export function CheckResults({ open, onOpenChange, records }: {
                   <time dateTime={time} className="text-[12px] text-muted-foreground">{formatter.format(new Date(time))}</time>
                 </div>
                 <p className="flex items-center gap-2">
-                  <StatusDot status={probe ? probe.healthy ? 'healthy' : 'failed' : 'unknown'} />
+                  <HealthMark status={probe ? probe.healthy ? 'healthy' : 'failed' : 'unknown'} />
                   {probe ? t(probe.healthy ? 'upstreams.probePassed' : 'upstreams.probeFailed') : t('upstreams.checkRequestFailedShort')}
                   {probe?.healthy && <span className="font-mono tabular-nums text-muted-foreground">{probe.latency_ms} ms</span>}
                 </p>
@@ -57,7 +57,7 @@ export function CheckResults({ open, onOpenChange, records }: {
                   <p className="break-words text-[13px] text-muted-foreground">{record.requestError || probe?.error || t('upstreams.checkReasonUnavailable')}</p>
                 )}
                 <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
-                  <StatusDot status={status} />
+                  <HealthMark status={status} />
                   {t(record.result ? 'upstreams.runtimeStatusAtCheck' : 'upstreams.lastRetrievedRuntimeStatus', { status: t(`monitor.${status}`) })}
                 </p>
                 {probe?.healthy && status === 'failed' && <p className="text-[13px] text-muted-foreground">{t('upstreams.probePassedRuntimeFailed')}</p>}

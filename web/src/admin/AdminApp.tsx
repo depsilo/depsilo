@@ -2,9 +2,11 @@ import { useEffect, useReducer, useRef, type ReactElement } from 'react'
 import { Routes, Route, Navigate, Link, useLocation } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { usePrincipal } from '@/hooks/usePrincipal'
+import { useDocumentSurface } from '@/hooks/useDocumentSurface'
 import QueryErrorState from '@/components/QueryErrorState'
 import Icon from '@/components/Icon'
 import { Button } from '@/components/ui/button'
+import { TooltipTiming } from '@/components/ui/tooltip'
 import Logo from '@/components/Logo'
 import { useTranslation } from 'react-i18next'
 import { adminApi, AUTH_SESSION_EXPIRED_EVENT } from '@/lib/api'
@@ -81,7 +83,7 @@ function AdminAuthPending() {
           <Logo size={26} />
         </span>
         <span className="flex min-w-0 flex-col gap-0.5">
-          <span className="font-display text-[15px] font-[600] leading-5">Depsilo</span>
+          <span className="font-[family-name:var(--font-brand)] text-[15px] font-[600] leading-5">Depsilo</span>
           <span className="text-[12px] leading-4 text-[var(--muted-foreground)]">{t('auth.verifyingSession')}</span>
         </span>
         <Icon
@@ -152,22 +154,29 @@ function RequireAdministrator({ children }: { children: React.ReactNode }) {
 }
 
 export default function AdminApp() {
+  // Every Admin route, sign-in and auth completion included, renders in the
+  // Admin language (index.css). First-run Setup also lives under /admin/*,
+  // but SetupGate renders it instead of AdminApp, so it keeps :root.
+  useDocumentSurface('admin')
+
   return (
-    <Routes>
-      <Route path={adminAuthRoutes.login} element={<Login />} />
-      <Route path={adminAuthRoutes.complete} element={<AuthComplete />} />
-      <Route
-        element={
-          <RequireAuth>
-            <AdminShell />
-          </RequireAuth>
-        }
-      >
-        {adminRouteManifest.map(route => route.index
-          ? <Route key={route.id} index element={routeElements[route.id]} />
-          : <Route key={route.id} path={route.path} element={route.requiresAdmin ? <RequireAdministrator>{routeElements[route.id]}</RequireAdministrator> : routeElements[route.id]} />)}
-        <Route path="*" element={<RouteNotFound area="admin" />} />
-      </Route>
-    </Routes>
+    <TooltipTiming delay={300} sideOffset={4}>
+      <Routes>
+        <Route path={adminAuthRoutes.login} element={<Login />} />
+        <Route path={adminAuthRoutes.complete} element={<AuthComplete />} />
+        <Route
+          element={
+            <RequireAuth>
+              <AdminShell />
+            </RequireAuth>
+          }
+        >
+          {adminRouteManifest.map(route => route.index
+            ? <Route key={route.id} index element={routeElements[route.id]} />
+            : <Route key={route.id} path={route.path} element={route.requiresAdmin ? <RequireAdministrator>{routeElements[route.id]}</RequireAdministrator> : routeElements[route.id]} />)}
+          <Route path="*" element={<RouteNotFound area="admin" />} />
+        </Route>
+      </Routes>
+    </TooltipTiming>
   )
 }

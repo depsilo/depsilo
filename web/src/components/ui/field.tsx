@@ -3,7 +3,8 @@ import { cn } from '@/lib/utils'
 
 // Base UI owns the label, control and feedback relationships. Keep the
 // shadcn field composition and theme here instead of repeating ID wiring in
-// individual Input, Textarea and Select wrappers.
+// individual Input, Textarea and Select wrappers. Label, description and
+// error text read --ui-field-text: 14px on the Portal and Setup, 13 in the Admin.
 function Field({ className, orientation = 'vertical', ...props }: FieldPrimitive.Root.Props & {
   orientation?: 'vertical' | 'horizontal'
 }) {
@@ -24,7 +25,7 @@ function FieldLabel({ className, ...props }: FieldPrimitive.Label.Props) {
   return (
     <FieldPrimitive.Label
       data-slot="field-label"
-      className={cn('text-sm font-medium leading-5 data-disabled:opacity-50', className)}
+      className={cn('text-[length:var(--ui-field-text)] font-medium leading-5 data-disabled:opacity-50', className)}
       {...props}
     />
   )
@@ -34,7 +35,7 @@ function FieldDescription({ className, ...props }: FieldPrimitive.Description.Pr
   return (
     <FieldPrimitive.Description
       data-slot="field-description"
-      className={cn('text-sm leading-5 text-muted-foreground', className)}
+      className={cn('text-[length:var(--ui-field-text)] leading-5 text-muted-foreground', className)}
       {...props}
     />
   )
@@ -45,7 +46,7 @@ function FieldError({ className, ...props }: FieldPrimitive.Error.Props) {
     <FieldPrimitive.Error
       data-slot="field-error"
       role="alert"
-      className={cn('text-sm leading-5 text-destructive', className)}
+      className={cn('text-[length:var(--ui-field-text)] leading-5 text-destructive', className)}
       {...props}
     />
   )

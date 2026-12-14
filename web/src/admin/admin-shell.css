@@ -1,116 +1,396 @@
-/* Admin no longer paints its own palette. The BoardUI-inspired porcelain /
-   charcoal scoping was the Instrument world's way of separating Admin from
-   Portal; under shadcn/ui both surfaces share one neutral theme, so Admin
-   inherits the global tokens and this file keeps only Admin's layout. */
+/* Admin shell: the 48px top bar, the content column, and the page header band.
+   Colours, radii and control sizes come from the Admin tokens in index.css
+   (html[data-surface='admin']); this file keeps only layout and anatomy. */
 
-[data-admin-workspace-row] {
-  border: 1px solid transparent;
+[data-admin-shell] {
+  --admin-bar-height: 48px;
+  --admin-gutter: 24px;
+  --admin-content-max: 1600px;
+  --admin-bar-control: var(--ui-control-md, 32px);
+}
+@media (max-width: 639px) {
+  [data-admin-shell] { --admin-gutter: 16px; }
 }
 
-[data-admin-workspace-current="true"] {
-  border-color: var(--border-strong);
-}
+/* Anchors and focused fields scroll clear of the sticky bar. */
+html:has([data-admin-shell]) { scroll-padding-top: calc(var(--admin-bar-height, 48px) + 12px); }
 
-/* The workspace rail occupies the page header slot, so its destinations are
-   sized as page titles rather than as secondary navigation. */
-.admin-page-navigation {
+/* ── Skip link: off screen until it has focus ── */
+.admin-skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 60;
+  padding: 6px 12px;
+  border-radius: var(--ui-radius-md);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  text-decoration: none;
+  transform: translateY(calc(-100% - 16px));
+}
+.admin-skip-link:focus { box-shadow: var(--shadow-pop); transform: none; }
+
+/* ── Bar ── */
+.admin-topbar {
+  position: sticky;
+  top: 0;
+  /* Above page content, below dialogs, sheets, popovers, tooltips and toasts (z-50). */
+  z-index: 40;
+  height: var(--admin-bar-height);
+  background: var(--card);
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+.admin-topbar-row {
   display: flex;
-  min-width: 0;
-  align-items: stretch;
-  gap: 16px;
-  border-bottom: 1px solid var(--border);
-}
-
-.admin-page-destinations {
-  display: flex;
-  min-width: 0;
-  flex: 1;
+  height: 100%;
+  max-width: calc(var(--admin-content-max) + 2 * var(--admin-gutter));
+  align-items: center;
   gap: 24px;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
+  margin: 0 auto;
+  padding: 0 var(--admin-gutter);
+  /* The fit check (MainLayout) reads the row's overflow; nothing may leak sideways meanwhile. */
+  overflow: hidden;
 }
+.admin-topbar-row > * { flex-shrink: 0; }
 
-.admin-page-destination {
+/* ── Brand and version badge ── */
+.admin-brand { display: flex; min-width: 0; align-items: center; gap: 8px; }
+.admin-brand-link {
   display: inline-flex;
-  min-height: 40px;
-  flex-shrink: 0;
+  height: 40px;
   align-items: center;
   gap: 8px;
-  border-bottom: 2px solid transparent;
-  padding: 6px 2px 10px;
+  border-radius: var(--ui-radius-md);
+  color: var(--foreground);
+  text-decoration: none;
+}
+.admin-wordmark {
+  font-family: var(--font-brand);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.admin-version {
+  display: inline-flex;
+  height: 40px;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: none;
+  cursor: default;
+}
+.admin-version-label {
+  padding: 0 6px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--divider);
+  color: var(--foreground-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ── Workspace tabs ── */
+.admin-topnav { display: flex; height: 100%; align-items: stretch; gap: 2px; }
+.admin-topnav-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
   color: var(--muted-foreground);
-  font-size: 17px;
+  font-size: 13px;
+  line-height: 20px;
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
-  transition: color 150ms;
+  transition: color 120ms;
 }
-
-.admin-page-destination[aria-current="page"] {
-  color: var(--foreground);
+/* The neutral hover pill: 32px tall, behind the icon and label only. */
+.admin-topnav-link::before {
+  content: '';
+  position: absolute;
+  inset: 8px 0;
+  border-radius: var(--ui-radius-md);
+  background: transparent;
+  transition: background-color 120ms;
+}
+.admin-topnav-link > * { position: relative; }
+.admin-topnav-link .icon { font-size: 16px; }
+.admin-topnav-link:hover { color: var(--foreground); }
+.admin-topnav-link:hover::before { background: var(--accent); }
+.admin-topnav-link[aria-current] { color: var(--brand-text); font-weight: 600; }
+.admin-topnav-link[aria-current]:hover::before { background: transparent; }
+/* The current workspace's underline sits on the bar's bottom hairline. */
+.admin-topnav-link[aria-current]::after {
+  content: '';
+  position: absolute;
+  right: 10px;
+  bottom: 0;
+  left: 10px;
+  height: 2px;
+  border-radius: 1px 1px 0 0;
+  background: var(--brand);
+}
+.admin-topnav-link:focus-visible { outline-offset: -2px; }
+/* The label reserves its 600 width, so selecting a workspace or a sub-page
+   tab never shifts the row. */
+.admin-topnav-label,
+.admin-page-destination-label { display: inline-flex; flex-direction: column; }
+.admin-topnav-label::after,
+.admin-page-destination-label::after {
+  content: attr(data-label) / '';
+  height: 0;
+  overflow: hidden;
   font-weight: 600;
-  border-bottom-color: var(--brand);
+  visibility: hidden;
 }
 
-.admin-page-heading {
+/* ── Right cluster ── */
+.admin-topbar-end { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.admin-topbar-end > *,
+.admin-topbar-control {
+  position: relative;
+  height: var(--admin-bar-control);
+  min-height: var(--admin-bar-control);
+  min-width: var(--admin-bar-control);
+}
+/* Controls draw 32px on a fine pointer; the hit area still reaches 40px. */
+.admin-topbar-end > *::after,
+.admin-topbar-control::after {
+  content: '';
+  position: absolute;
+  inset: calc((var(--admin-bar-control) - 40px) / 2);
+  min-width: 40px;
+  min-height: 40px;
+}
+.admin-topbar-end [data-icon-button],
+.admin-topbar-end [data-language-toggle] { width: var(--admin-bar-control); padding: 0; }
+.admin-topbar-end .icon,
+.admin-topbar-control .icon { font-size: 16px; }
+.admin-portal-link {
   display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: var(--ui-radius-md);
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 120ms, background-color 120ms;
+}
+.admin-portal-link .icon { font-size: 14px; }
+.admin-portal-link:hover { background: var(--accent); color: var(--foreground); }
+.admin-instance-link {
+  display: inline-flex;
+  width: var(--admin-bar-control);
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--ui-radius-md);
+  color: var(--muted-foreground);
+  transition: color 120ms, background-color 120ms;
+}
+.admin-instance-link:hover { background: var(--accent); color: var(--foreground); }
+.admin-instance-link[aria-current] { background: var(--brand-soft); color: var(--brand-text); }
+.admin-avatar-button {
+  display: inline-flex;
+  width: var(--admin-bar-control);
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  cursor: pointer;
+}
+.admin-avatar {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--divider);
+  color: var(--foreground-2);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+}
+.admin-avatar-button:hover .admin-avatar,
+.admin-avatar-button[data-popup-open] .admin-avatar { box-shadow: inset 0 0 0 1px var(--border-strong); }
+.admin-menu-button { display: none; width: 40px; height: 40px; }
+
+/* ── Fit levels. MainLayout steps through them until the row fits; under
+      1024px it starts at "menu". Each level keeps everything the one before
+      hid: tab icons, then the portal label, then the tabs (into the Sheet),
+      then the portal and instance links (also in the Sheet), then the wordmark,
+      then the language and theme controls (also in the Sheet). ── */
+.admin-topbar[data-fit='no-icons'] .admin-topnav-link .icon,
+.admin-topbar[data-fit='no-label'] .admin-topnav-link .icon { display: none; }
+.admin-topbar[data-fit='no-label'] .admin-portal-label,
+.admin-topbar[data-fit='menu'] .admin-portal-label { display: none; }
+.admin-topbar:is([data-fit='no-label'], [data-fit='menu']) .admin-portal-link { width: var(--admin-bar-control); justify-content: center; padding: 0; }
+.admin-topbar:is([data-fit='menu'], [data-fit='compact'], [data-fit='tight'], [data-fit='minimal']) .admin-topnav { display: none; }
+.admin-topbar:is([data-fit='menu'], [data-fit='compact'], [data-fit='tight'], [data-fit='minimal']) .admin-menu-button { display: inline-flex; }
+.admin-topbar:is([data-fit='compact'], [data-fit='tight'], [data-fit='minimal']) :is(.admin-portal-link, .admin-instance-link) { display: none; }
+.admin-topbar:is([data-fit='tight'], [data-fit='minimal']) .admin-wordmark { display: none; }
+.admin-topbar[data-fit='minimal'] .admin-topbar-end > :is([data-language-toggle], [data-theme-toggle]) { display: none; }
+.admin-topbar:is([data-fit='menu'], [data-fit='compact'], [data-fit='tight'], [data-fit='minimal']) .admin-topbar-row { gap: 12px; }
+
+/* ── Navigation Sheet (narrow widths) ── */
+.admin-sheet-link {
+  display: flex;
   min-height: 40px;
   align-items: center;
-  border-bottom: 2px solid var(--brand);
-  margin: 0;
-  padding: 6px 2px 10px;
-  color: var(--foreground);
-  font-family: inherit;
-  font-size: 17px;
-  font-weight: 600;
-  /* Same line box as a tab destination, so both bands are one height. */
-  line-height: 1.5;
-  white-space: nowrap;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: var(--ui-radius-md);
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  text-decoration: none;
 }
+.admin-sheet-link .icon { font-size: 16px; }
+.admin-sheet-link:hover { background: var(--accent); color: var(--foreground); }
+.admin-sheet-link[aria-current] { background: var(--brand-soft); color: var(--brand-text); font-weight: 600; }
 
-/* The band also carries a single page's commands, so it wraps on phones. */
+/* ── Content column ── */
+.admin-main { min-width: 0; padding: 20px 0 24px; }
+.admin-content {
+  width: 100%;
+  max-width: calc(var(--admin-content-max) + 2 * var(--admin-gutter));
+  margin: 0 auto;
+  padding: 0 var(--admin-gutter);
+}
+/* ConnectProject's verification column stays clear of the sticky bar. */
+[data-admin-shell] .connection-verification { top: calc(var(--admin-bar-height) + 20px); }
+
+/* An immersive page (useImmersiveMode) takes the whole screen: no bar,
+   because the page carries its own exit control. */
+html[data-admin-immersive] .admin-topbar { display: none; }
+
+/* ── Page header band (AdminPage). A 44px row: the title or the sub-page
+      tabs, an optional status slot, then the page's actions on the right. ── */
+[data-admin-page-header] { container: admin-page-header / inline-size; margin-bottom: 12px; }
 .admin-page-band {
+  display: flex;
+  min-height: 44px;
   flex-wrap: wrap;
   align-items: center;
+  column-gap: 24px;
   row-gap: 8px;
 }
-
-.admin-page-destination:hover {
-  color: var(--brand-text);
+.admin-page-band-start { display: flex; min-width: 0; min-height: 44px; flex: 1 1 auto; align-items: center; gap: 12px; }
+.admin-page-band-actions { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; }
+.admin-page-heading {
+  margin: 0;
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.admin-page-description {
+  max-width: 72ch;
+  margin-top: 4px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 20px;
 }
 
-.admin-page-destination:focus-visible {
-  outline-offset: -3px;
+/* Tabs: 16/24, 20 apart; the current tab's 2px underline sits on the band's
+   full-width divider. The row never wraps while the band is wide. */
+.admin-page-band-tabs { flex-wrap: nowrap; box-shadow: inset 0 -1px 0 var(--divider); }
+.admin-page-band-tabs .admin-page-band-start { align-self: stretch; }
+.admin-page-navigation { display: flex; min-width: 0; height: 100%; align-self: stretch; }
+.admin-page-destinations {
+  display: flex;
+  min-width: 0;
+  gap: 20px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.admin-page-destination {
+  position: relative;
+  display: inline-flex;
+  min-height: 44px;
+  flex-shrink: 0;
+  align-items: center;
+  color: var(--muted-foreground);
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 120ms;
+}
+.admin-page-destination:hover { color: var(--foreground); }
+.admin-page-destination[aria-current='page'] { color: var(--foreground); font-weight: 600; }
+.admin-page-destination[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--brand);
+}
+.admin-page-destination:focus-visible { outline-offset: -2px; }
+
+/* A narrow band puts the tabs on their own ruled row and the actions under it. */
+@container admin-page-header (max-width: 767px) {
+  .admin-page-band-tabs { flex-wrap: wrap; box-shadow: none; }
+  .admin-page-band-tabs .admin-page-band-start { flex: 1 0 100%; box-shadow: inset 0 -1px 0 var(--divider); }
+  .admin-page-band-tabs .admin-page-band-actions { margin-left: 0; justify-content: flex-start; }
+}
+/* A phone-width band steps the tabs down to 14/20, 16 apart. */
+@container admin-page-header (max-width: 559px) {
+  .admin-page-destinations { gap: 16px; }
+  .admin-page-destination { font-size: 14px; line-height: 20px; }
+}
+/* Tabs that still overflow scroll sideways. AdminLocalNav marks each edge
+   that hides a tab, the edge fades out, and the current tab is scrolled into
+   view, so a later destination never looks missing. */
+.admin-page-destinations[data-overflow-end] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+}
+.admin-page-destinations[data-overflow-start] {
+  mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+}
+.admin-page-destinations[data-overflow-start][data-overflow-end] {
+  mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
 }
 
-@media (max-width: 639px) {
-  .admin-page-navigation {
-    gap: 12px;
+/* Forced colours (Windows High Contrast) drop box-shadows and repaint
+   backgrounds as Canvas, so the bar edge, the band divider and both current-tab
+   underlines would vanish. Draw them as borders and system colours instead. */
+@media (forced-colors: active) {
+  .admin-topbar { border-bottom: 1px solid CanvasText; }
+  .admin-page-band-tabs { border-bottom: 1px solid CanvasText; }
+  .admin-topnav-link[aria-current]::after,
+  .admin-page-destination[aria-current='page']::after {
+    background: Highlight;
+    forced-color-adjust: none;
   }
-
-  .admin-page-destinations {
-    gap: 14px;
-  }
-
-  .admin-page-destination {
-    font-size: 15px;
+}
+@container admin-page-header (max-width: 767px) {
+  @media (forced-colors: active) {
+    .admin-page-band-tabs { border-bottom: 0; }
+    .admin-page-band-tabs .admin-page-band-start { border-bottom: 1px solid CanvasText; }
   }
 }
-
-/* The workspace rail. Its width is one token, so the content margin follows
- * the collapsed state without either side knowing the other's number. The
- * change is deliberately not animated: a transition would re-lay out a dense
- * page on every frame, and it also replays whenever the 1024px breakpoint
- * toggles the rule. */
-[data-admin-shell] { --admin-rail-width: 232px; }
-[data-admin-shell][data-admin-rail="collapsed"] { --admin-rail-width: 60px; }
-.admin-rail { width: var(--admin-rail-width); }
-@media (min-width: 1024px) {
-  .admin-main { margin-left: var(--admin-rail-width); }
-}
-
-/* An immersive page (useImmersiveMode) takes the whole screen: no rail, and
- * no drawer trigger, because the page carries its own exit control. */
-html[data-admin-immersive] .admin-rail,
-html[data-admin-immersive] [data-admin-nav-trigger] { display: none; }
-html[data-admin-immersive] .admin-main { margin-left: 0; }
