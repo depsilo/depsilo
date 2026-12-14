@@ -255,9 +255,11 @@ describe('buildKpiBand: availability, tones and edges', () => {
       value: nb('244 GB'), context: { key: 'overview.noQuotaShort' }, mark: null, intent: 'snapshot',
     })
     expect(band({ runtime: runtime({ quota_bytes: 0, storage_type: 's3' }) })['cache-usage'].context).toEqual({ key: 'overview.s3NoQuotaShort' })
-    expect(band({ runtime: runtime({ packages: null }) })['cache-usage']).toMatchObject({
+    expect(band({ runtime: runtime({ entries: null, packages: null, logical_bytes: 0 }) })['cache-usage']).toMatchObject({
       value: PLACEHOLDER, reason: { key: 'overview.cacheInventoryUnavailable' },
     })
+    // A reconciled inventory knows its bytes before its package count.
+    expect(band({ runtime: runtime({ packages: null }) })['cache-usage']).toMatchObject({ value: '61%', availability: 'measured' })
     expect(band({ runtime: runtime({ logical_bytes: 500 * GB }) })['cache-usage'].mark).toMatchObject({ ratio: 1 })
   })
 

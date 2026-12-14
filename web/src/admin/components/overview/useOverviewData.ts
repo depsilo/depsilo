@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
 import { usePolicyStatus } from '@/admin/usePolicyStatus'
 import type { DashboardRange, DashboardResponse, DashboardTrendPoint } from '@/lib/adminApi.types'
 import { deriveUsageState } from '@/lib/dashboardOverview'
+import { reconcileCacheInventory } from '@/lib/overviewResources'
 
 import {
   COCKPIT_QUERY_KEY, useBlocklistStatus, useBreakdown, useCacheDistribution, useCapabilityFacts, useNow, useOverview,
@@ -83,6 +84,11 @@ export function useOverviewData(range: DashboardRange) {
   })
 
   const service = useServiceStatus({ overviewQuery, readiness, now, policy, overviewPending })
+  // Tile 8 and the Storage panel read this, never the raw sample, so they agree with the composition.
+  const runtimeView = useMemo(
+    () => reconcileCacheInventory(runtime.data, distribution.data?.by_type),
+    [runtime.data, distribution.data],
+  )
 
   const lastUpdated = Math.max(overviewQuery.dataUpdatedAt, now.dataUpdatedAt, runtime.dataUpdatedAt)
   const fetching = overviewQuery.isFetching || now.isFetching
@@ -110,6 +116,8 @@ export function useOverviewData(range: DashboardRange) {
     queries: { readiness, recent, now, overview: overviewQuery, runtime, trends, breakdown, upstreamList, suggestions, security, capabilities, distribution, blocklist },
     policy,
     overview,
+    /** GET /admin/runtime with its cache inventory reconciled to the composition (reconcileCacheInventory). */
+    runtime: runtimeView,
     overviewRange,
     overviewPending,
     overviewStale,

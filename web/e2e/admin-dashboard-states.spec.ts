@@ -80,6 +80,8 @@ const emptyRuntime: RuntimeResponse = {
   ...sampledRuntime,
   cache: { ...sampledRuntime.cache, logical_bytes: 0, entries: 0, packages: 0, quota_bytes: 0 },
 }
+/** The composition of an empty cache (GET /admin/cache/distribution). */
+const emptyDistribution = { total_size: 0, max_size: 21474836480, usage_percent: 0, lru_threshold_percent: 90, by_type: [], top_packages: [] }
 const measuredIdle: NowResponse = {
   ...unmeasuredNow,
   rate: { ...unmeasuredNow.rate, measured: true },
@@ -157,6 +159,7 @@ test('Overview with no usage evidence offers a real connection flow without inve
     'GET /api/v1/now': measuredIdle,
     'GET /api/v1/admin/dashboard': emptyDashboard,
     'GET /api/v1/admin/runtime': emptyRuntime,
+    'GET /api/v1/admin/cache/distribution': emptyDistribution,
   })
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/admin')
@@ -180,10 +183,10 @@ test('Overview with no usage evidence offers a real connection flow without inve
   await expect(page.locator('[data-dashboard-recent-requests]')).toHaveCount(0)
   await expect(page.locator('[data-dashboard-origin-upstreams], [data-dashboard-packages], [data-dashboard-ecosystems]')).toHaveCount(0)
   await expect(page.locator('[data-ov-slot="fleet"]')).toHaveAttribute('data-ov-alone', 'true')
-  // The inventory query succeeded with zero bytes: a measured empty cache.
+  // The composition has no rows: a measured empty cache, without inventory counts beside it.
   const storage = page.locator('[data-dashboard-storage]')
   await expect(storage.locator('[data-storage-empty]')).toHaveText('尚无缓存内容')
-  await expect(storage.locator('[data-cache-inventory]')).toContainText('0')
+  await expect(storage.locator('[data-cache-inventory]')).toHaveCount(0)
   await expect(storage).not.toContainText('—')
   await expect(page.locator('main')).not.toContainText('n=0')
 
@@ -271,7 +274,9 @@ test('Overview keeps the normal dashboard for an empty range with positive histo
       range: { ...emptyDashboard.range, key: new URL(request.url()).searchParams.get('range') },
       prev: populatedDashboard.window,
     }),
+    // An empty cache: the inventory and the composition agree.
     'GET /api/v1/admin/runtime': emptyRuntime,
+    'GET /api/v1/admin/cache/distribution': emptyDistribution,
   })
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/admin')
@@ -520,6 +525,49 @@ test('Overview separates uncollected data from a measured zero', async ({ page }
   // runtime's own figure and labels it as such, not as process memory.
   await expect(page.getByTestId('resource-memory').locator('dd')).toHaveText(/^4\.0\sMB\s*运行时$/)
   await expect(page.locator('[data-dashboard-resources]')).not.toContainText('not available')
+})
+
+// The composition (a live GROUP BY over every cache entry) is the truth; the
+// runtime inventory is memoized for 15 s. When the two disagree on whether the
+// cache holds anything, tile 8 and the Storage panel both follow the composition.
+test('Overview Storage and cache usage trust the composition over the memoized inventory', async ({ page }) => {
+  await mockAdminApi(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/admin')
+  const storage = page.locator('[data-dashboard-storage]')
+  const inventory = storage.locator('[data-cache-inventory]')
+  const usage = page.locator('[data-dashboard-kpis] [data-tile="cache-usage"]')
+  // The default fixture agrees with itself: rows beside 412 packages and 987 objects.
+  await expect(storage.locator('[data-storage-empty]')).toHaveCount(0)
+  await expect(storage).toContainText('PyPI')
+  await expect(inventory).toContainText('412')
+  await expect(inventory).toContainText('987')
+  await expect(usage).toContainText('512 MB')
+
+  // Just emptied: the composition has no rows while the memo still counts 987 objects.
+  await mockAdminApi(page, { 'GET /api/v1/admin/cache/distribution': emptyDistribution })
+  await page.reload()
+  await expect(storage.locator('[data-storage-empty]')).toHaveText('尚无缓存内容')
+  await expect(inventory).toHaveCount(0)
+  await expect(storage).not.toContainText('987')
+  await expect(storage).not.toContainText('412')
+  await expect(usage).toHaveAttribute('data-availability', 'zero')
+  await expect(usage).not.toContainText('512 MB')
+
+  // Just filled from empty: the memo still reads an empty cache beside the composition's rows.
+  // (Overrides accumulate per page, so the default composition is restored explicitly.)
+  const runtime = adminApiDefaults['GET /api/v1/admin/runtime'] as RuntimeResponse
+  await mockAdminApi(page, {
+    'GET /api/v1/admin/cache/distribution': adminApiDefaults['GET /api/v1/admin/cache/distribution'],
+    'GET /api/v1/admin/runtime': { ...runtime, cache: { ...runtime.cache, logical_bytes: 0, entries: 0, packages: 0 } },
+  })
+  await page.reload()
+  await expect(storage).toContainText('PyPI')
+  await expect(inventory).toContainText('987')
+  await expect(inventory).toContainText('缓存库存尚未采集成功')
+  await expect(inventory).not.toContainText(/(^|\D)0(\D|$)/)
+  await expect(usage).toHaveAttribute('data-availability', 'measured')
+  await expect(usage).toContainText('512 MB')
 })
 
 test('Overview opens grouped upstream checks in one click without repeating banners', async ({ page }) => {

@@ -8,8 +8,9 @@ import {
   buildRuntimeFigures,
   diskAttention,
   lastScan,
-  PROTECTION_NOTE_KEYS,
   protectionIssues,
+  protectionNoteKey,
+  reconcileCacheInventory,
   securityLead,
   severityBar,
   storageInventory,
@@ -116,6 +117,28 @@ describe('buildProtectionRows (R-MOD-40, R-ENC-32)', () => {
     expect(block.coverage.params?.mode).toEqual({ key: 'security.capabilityBlock' })
   })
 
+  it('marks an issue warn-only when every affected ecosystem warns (open point 19)', () => {
+    const traffic = blocklist([{ ecosystem: 'npm', activated: true, imported: true }, { ecosystem: 'pypi', activated: true, imported: false, state: 'failing' }])
+    const missing = (mode: string) => buildProtectionRows([
+      fact('malicious_blocklist', 'npm', { mode }), fact('malicious_blocklist', 'pypi', { mode, data_status: 'never_synced' }),
+    ], traffic)[0].issue
+    expect(missing('warn')).toMatchObject({ issue: 'missing', ecosystems: ['pypi'], warnOnly: true })
+    expect(missing('block')).toMatchObject({ issue: 'missing', ecosystems: ['pypi'], warnOnly: false })
+    // The blocklist status names its own mode: warn there is warn-only even
+    // when the facts hold no row for the missing ecosystem.
+    const warnStatus = { ...traffic, mode: 'warn' } as BlocklistStatusResponse
+    expect(buildProtectionRows([fact('malicious_blocklist', 'npm', { mode: 'block' })], warnStatus)[0].issue)
+      .toMatchObject({ issue: 'missing', ecosystems: ['pypi'], warnOnly: true })
+    expect(buildProtectionRows([fact('malicious_blocklist', 'npm', { mode: 'block' })], { ...traffic, mode: 'block' } as BlocklistStatusResponse)[0].issue)
+      .toMatchObject({ issue: 'missing', warnOnly: false })
+    const failed = (npm: string, pypi: string) => buildProtectionRows([
+      fact('malicious_blocklist', 'npm', { mode: npm, data_status: 'error' }), fact('malicious_blocklist', 'pypi', { mode: pypi, data_status: 'error' }),
+    ])[0].issue
+    expect(failed('warn', 'warn')).toMatchObject({ issue: 'error', warnOnly: true })
+    // One affected ecosystem still blocks, so the blocking text stays true for it.
+    expect(failed('warn', 'block')).toMatchObject({ issue: 'error', warnOnly: false })
+  })
+
   it('names failed ecosystems with the newest last success, and ignores data notes on manual rules', () => {
     const facts = [
       fact('malicious_blocklist', 'npm', { data_status: 'error', last_success_at: '2026-12-13T09:00:00Z' }),
@@ -146,8 +169,30 @@ describe('storage and disk (R-MOD-34, R-MOD-35, R-IA-12)', () => {
   it('shows inventory counts or a muted placeholder while unknown', () => {
     const cache = { logical_bytes: 1, entries: 12_345, packages: 678 } as RuntimeResponse['cache']
     expect(storageInventory(cache)).toEqual({ packages: '678', objects: '12,345', known: true })
-    expect(storageInventory({ ...cache, packages: null })).toEqual({ packages: PLACEHOLDER, objects: PLACEHOLDER, known: false })
+    expect(storageInventory({ ...cache, packages: null })).toEqual({ packages: PLACEHOLDER, objects: '12,345', known: false })
+    expect(storageInventory({ ...cache, packages: null, entries: null })).toEqual({ packages: PLACEHOLDER, objects: PLACEHOLDER, known: false })
     expect(storageInventory(undefined).known).toBe(false)
+  })
+
+  it('reconciles the memoized inventory to the composition only when they disagree on emptiness', () => {
+    const sample = (cache: Partial<RuntimeResponse['cache']>) => ({
+      cache: { logical_bytes: 386 * GB, entries: 184_203, packages: 21_877, ...cache } as RuntimeResponse['cache'],
+    })
+    const rows = [{ size: 3 * GB, file_count: 900 }, { size: 1 * GB, file_count: 87 }]
+    const busy = sample({})
+    // Agreeing reads stand as sampled, even when their totals differ.
+    expect(reconcileCacheInventory(busy, rows)).toBe(busy)
+    const empty = sample({ logical_bytes: 0, entries: 0, packages: 0 })
+    expect(reconcileCacheInventory(empty, [])).toBe(empty)
+    // Unknown on either side: nothing to reconcile.
+    expect(reconcileCacheInventory(busy, undefined)).toBe(busy)
+    const unsampled = sample({ entries: null, packages: null, logical_bytes: 0 })
+    expect(reconcileCacheInventory(unsampled, rows)).toBe(unsampled)
+    expect(reconcileCacheInventory(undefined, rows)).toBeUndefined()
+    // Just emptied: the composition has no rows, so nothing is cached.
+    expect(reconcileCacheInventory(busy, [])?.cache).toMatchObject({ logical_bytes: 0, entries: 0, packages: 0 })
+    // Just filled from empty: the composition's totals, and packages unknown until the sample catches up.
+    expect(reconcileCacheInventory(empty, rows)?.cache).toMatchObject({ logical_bytes: 4 * GB, entries: 987, packages: null })
   })
 
   it('states used over total, free muted, and the tone of the B2 item', () => {
@@ -224,12 +269,11 @@ describe('buildRuntimeFigures (R-MOD-41 to R-MOD-43, OWNER Q9, Q19)', () => {
   })
 })
 
-describe('PROTECTION_NOTE_KEYS', () => {
-  it('names one note key per protection issue', () => {
-    expect(PROTECTION_NOTE_KEYS).toEqual({
-      error: 'overview.protectionUpdateFailed',
-      stale: 'security.capabilityStale',
-      missing: 'overview.protectionBlocklistMissing',
-    })
+describe('protectionNoteKey', () => {
+  it('names one note key per protection issue, and a missing list alerts in warn mode instead of blocking', () => {
+    expect(protectionNoteKey({ issue: 'error', warnOnly: false })).toBe('overview.protectionUpdateFailed')
+    expect(protectionNoteKey({ issue: 'stale', warnOnly: true })).toBe('security.capabilityStale')
+    expect(protectionNoteKey({ issue: 'missing', warnOnly: false })).toBe('overview.protectionBlocklistMissing')
+    expect(protectionNoteKey({ issue: 'missing', warnOnly: true })).toBe('overview.protectionBlocklistMissingWarn')
   })
 })

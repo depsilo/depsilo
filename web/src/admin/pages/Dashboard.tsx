@@ -51,7 +51,7 @@ export default function Dashboard() {
     onOpenStatus: openStatus,
   })
   const baseline = useDeltaBaseline({
-    overview, runtime: queries.runtime.data, problems: service.status.problems, locale, enabled: blocks.kpis && !data.switching,
+    overview, runtime: data.runtime, problems: service.status.problems, locale, enabled: blocks.kpis && !data.switching,
   })
 
   function changeRange(next: DashboardRange) {
@@ -64,6 +64,10 @@ export default function Dashboard() {
     if (data.trendsStale) void queries.trends.refetch()
   }
   const panelForm = attention.form === 'panel'
+  // The delta baseline stands alone under the B2 panel; while the status
+  // loads, a page that last settled that way keeps the line's slot (it makes
+  // no claim), so B2 arriving pushes the blocks below by its own height only.
+  const baselineAlone = panelForm || page.baselineReserve > 0
   const attentionLine = attention.form === 'compact' || attention.form === 'unconfirmed'
     ? <AttentionLine layout={attention} view={view} /> : null
 
@@ -92,16 +96,16 @@ export default function Dashboard() {
         >
           {/* B1 (+ the B2 info line): above the B2 panel when there is one, whose delta baseline then stands alone below it. */}
           <div ref={contextRef} className="ov-slot" data-ov-slot="context" data-ov-reserve={page.contextReserve || undefined}>
-            <ContextLine line={page.notice} attention={attentionLine} baseline={panelForm ? null : baseline} onRange={changeRange} onRetry={retryOverview} />
+            <ContextLine line={page.notice} attention={attentionLine} baseline={baselineAlone ? null : baseline} onRange={changeRange} onRetry={retryOverview} />
           </div>
           {panelForm && (
             <div className="ov-slot" data-ov-slot="attention">
               <AttentionPanel layout={attention} view={view} columns={page.columns} locale={locale} />
             </div>
           )}
-          {panelForm && baseline && (
-            <div className="ov-slot" data-ov-slot="baseline">
-              <ContextLine line={NO_LINE} attention={null} baseline={baseline} onRange={changeRange} onRetry={retryOverview} />
+          {baselineAlone && (baseline || page.baselineReserve > 0) && (
+            <div className="ov-slot" data-ov-slot="baseline" data-ov-reserve={page.baselineReserve || undefined}>
+              {baseline && <ContextLine line={NO_LINE} attention={null} baseline={baseline} onRange={changeRange} onRetry={retryOverview} />}
             </div>
           )}
           {blocks.guide && (

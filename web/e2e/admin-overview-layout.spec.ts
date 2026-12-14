@@ -61,7 +61,7 @@ for (const name of ['busy', 'sparse', 'trouble'] as const) {
 // clipped KPI value or cut text that has no other way to be read.
 for (const locale of ['zh', 'en'] as const) {
   test(`${locale}: no horizontal scroll from 320 to 1920`, async ({ page }) => {
-    for (const name of ['busy', 'trouble'] as const) {
+    for (const name of ['busy', 'trouble', 'crowded'] as const) {
       await openOverview(page, name, { locale })
       for (const width of [320, 390, 768, 1024, 1280, 1440, 1616, 1920]) {
         await page.setViewportSize({ width, height: 900 })
@@ -69,12 +69,51 @@ for (const locale of ['zh', 'en'] as const) {
         const clipped = await page.locator('[data-dashboard-kpis] [data-tile-value]').evaluateAll(values =>
           values.filter(value => value.scrollWidth > value.clientWidth + 1).map(value => value.textContent))
         expect(clipped, `${name} ${width}`).toEqual([])
-        // Spec §10: protection rows never cut their text, nor (on touch-width
-        // pages, with no title tooltip) B2 titles and details.
-        const cut = await page.evaluate(narrow => [...document.querySelectorAll<HTMLElement>(
-          narrow ? '.ov-att-title, .ov-att-detail, .rs-prot-name, .rs-prot-value' : '.rs-prot-name, .rs-prot-value',
-        )].filter(node => node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1).map(node => node.textContent), width <= 700)
+        // Spec §10: protection rows and B2 item titles and details never cut
+        // their text (no ellipsis, no clamp), at any width.
+        const cut = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(
+          '.ov-att-title, .ov-att-detail, .ov-att-more, .ov-att-more-titles, .rs-prot-name, .rs-prot-value',
+        )].filter(node => {
+          const style = getComputedStyle(node)
+          const oneLineEllipsis = style.textOverflow === 'ellipsis' && style.whiteSpace === 'nowrap' && style.overflowX !== 'visible'
+          return node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1 || oneLineEllipsis || style.webkitLineClamp !== 'none'
+        }).map(node => node.textContent))
         expect(cut, `${name} ${width} cut text`).toEqual([])
+        // The B2 overflow line (crowded hides items at every width) wraps
+        // instead of being cut and ends with its 全部事项 link, inside the line.
+        if (name === 'crowded' && [390, 1024, 1280].includes(width)) {
+          const more = page.locator('[data-attention-overflow]')
+          await expect(more, `${name} ${width} overflow line`).toHaveCount(1)
+          const line = await more.evaluate(node => {
+            const outer = node.getBoundingClientRect()
+            const last = node.lastElementChild as HTMLElement
+            const link = last.getBoundingClientRect()
+            const nodes = [node, ...node.querySelectorAll<HTMLElement>('*')]
+            return {
+              // Scroll overflow on the line and its text (a link's touch-target
+              // ::after widens the link's own scroll box); no ellipsis or clamp anywhere.
+              cut: [node, ...node.querySelectorAll<HTMLElement>('.ov-att-more-titles')].some(text => text.scrollWidth > text.clientWidth + 1)
+                || nodes.some(child => getComputedStyle(child).textOverflow === 'ellipsis' || getComputedStyle(child).webkitLineClamp !== 'none'),
+              endsWithLink: last.matches('a[href$="/attention"]'),
+              linkInside: link.width > 0 && link.left >= outer.left - 0.5 && link.right <= outer.right + 0.5 && link.bottom <= outer.bottom + 0.5,
+            }
+          })
+          expect(line, `${name} ${width} overflow line`).toEqual({ cut: false, endsWithLink: true, linkInside: true })
+        }
+        // The items of one B2 grid row stay aligned: tops, title lines and bottoms are level.
+        const rows = await page.locator('.ov-att-item').evaluateAll(items => {
+          const byTop = new Map<number, { title: number; bottom: number }[]>()
+          for (const item of items) {
+            const box = item.getBoundingClientRect()
+            const title = Math.round(item.querySelector('.ov-att-title')!.getBoundingClientRect().top)
+            byTop.set(Math.round(box.top), [...(byTop.get(Math.round(box.top)) ?? []), { title, bottom: Math.round(box.bottom) }])
+          }
+          return [...byTop.values()]
+        })
+        for (const row of rows) {
+          expect(new Set(row.map(item => item.bottom)).size, `${name} ${width} B2 row bottoms`).toBe(1)
+          expect(new Set(row.map(item => item.title)).size, `${name} ${width} B2 title lines`).toBe(1)
+        }
       }
     }
   })

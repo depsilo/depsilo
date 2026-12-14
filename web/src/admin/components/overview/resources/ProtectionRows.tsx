@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 
 import StatusMark, { type StatusMarkKind } from '@/components/StatusMark'
-import { PROTECTION_NOTE_KEYS, type ProtectionMark, type ProtectionRow } from '@/lib/overviewResources'
+import { protectionNoteKey, type ProtectionMark, type ProtectionRow } from '@/lib/overviewResources'
 
 import { useResolveText } from '../format'
 import { protectionText } from './securityView'
@@ -27,7 +27,7 @@ export default function ProtectionRows({ rows, locale }: { rows: readonly Protec
   return (
     <ul className="rs-prot">
       {rows.map(row => {
-        const text = protectionText(row, row.issue ? PROTECTION_NOTE_KEYS[row.issue.issue] : null, locale)
+        const text = protectionText(row, row.issue ? protectionNoteKey(row.issue) : null, locale)
         const claim = text.claim ? resolve(text.claim) : null
         const note = text.note ? resolve(text.note) : null
         const title = [claim ?? resolve(row.coverage), note, row.noteTitle ? resolve(row.noteTitle) : null]

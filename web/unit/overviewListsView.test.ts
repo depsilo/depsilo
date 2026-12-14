@@ -4,7 +4,7 @@ import { listBody, rangeChipKey, skeletonRows } from '@/admin/components/overvie
 import {
   joinEcosystems, protectionText, securityBodyKind, splitSentence,
 } from '@/admin/components/overview/resources/securityView'
-import { compositionBody, compositionRestCount } from '@/admin/components/overview/resources/storageView'
+import { compositionBody, compositionRestCount, showInventoryCounts } from '@/admin/components/overview/resources/storageView'
 import type { CompositionRow } from '@/lib/overviewBreakdowns'
 import type { ProtectionRow } from '@/lib/overviewResources'
 
@@ -58,12 +58,12 @@ describe('overview security view', () => {
 
   it('keeps the claim alone without an issue, the mode before a stale note, and the note alone otherwise', () => {
     expect(protectionText(protection({}), null, 'en')).toEqual({ claim: protection({}).coverage, note: null })
-    const stale = protection({ mark: 'warning', issue: { capability: 'malicious_blocklist', issue: 'stale', ecosystems: ['npm'], lastSuccessAt: null } })
+    const stale = protection({ mark: 'warning', issue: { capability: 'malicious_blocklist', issue: 'stale', ecosystems: ['npm'], lastSuccessAt: null, warnOnly: false } })
     expect(protectionText(stale, 'security.capabilityStale', 'zh-CN')).toEqual({
       claim: { key: 'security.capabilityBlock' },
       note: { key: 'security.capabilityStale', params: { ecosystems: 'npm' } },
     })
-    const failed = protection({ mark: 'warning', issue: { capability: 'malicious_blocklist', issue: 'error', ecosystems: ['npm', 'pypi'], lastSuccessAt: null } })
+    const failed = protection({ mark: 'warning', issue: { capability: 'malicious_blocklist', issue: 'error', ecosystems: ['npm', 'pypi'], lastSuccessAt: null, warnOnly: false } })
     expect(protectionText(failed, 'overview.protectionUpdateFailed', 'zh-CN')).toEqual({
       claim: null,
       note: { key: 'overview.protectionUpdateFailed', params: { ecosystems: 'npm、PyPI' } },
@@ -89,6 +89,13 @@ describe('overview storage view', () => {
     expect(compositionBody({ hasData: false, pending: false }, 0)).toBe('error')
     expect(compositionBody({ hasData: true, pending: false }, 0)).toBe('empty')
     expect(compositionBody({ hasData: true, pending: false }, 2)).toBe('rows')
+  })
+
+  it('trusts the composition: no rows is an empty cache, shown without the (memoized) inventory counts', () => {
+    const empty = compositionBody({ hasData: true, pending: false }, 0)
+    expect(empty).toBe('empty')
+    expect(showInventoryCounts(empty)).toBe(false)
+    for (const body of ['rows', 'loading', 'error'] as const) expect(showInventoryCounts(body)).toBe(true)
   })
 
   it('counts configured ecosystems without cached content under a short composition only', () => {

@@ -29,7 +29,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   and security, storage and runtime last. Panels sharing a row end level, a
   nearly idle instance gets compact panels instead of empty space, and a
   reload keeps every block where it settles. Each upstream-health row opens
-  the Upstreams page for its ecosystem.
+  the Upstreams page for its ecosystem. Open-problem titles, details and the
+  line naming further problems wrap instead of being cut, and name at most
+  three ecosystems or problems before counting the rest. A malicious-package
+  list in warn mode is described as warning rather than blocking. The
+  cache-usage tile and the storage panel follow the live cache composition
+  when the sampled inventory, refreshed every 15 seconds, still says the
+  cache is empty or still counts a cache that was just emptied.
 
 ## [0.16.0] - 2026-12-12
 

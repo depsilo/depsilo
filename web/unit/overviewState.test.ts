@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { DashboardPeriod, DashboardResponse, DashboardUpstream } from '../src/lib/adminApi.types'
 import { deriveServiceStatus } from '../src/lib/dashboardOverview'
 import {
+  attentionCap,
   buildNoticeLine,
   buildStatusCapsule,
   buildStatusChecks,
@@ -208,8 +209,11 @@ describe('layoutAttention (B2)', () => {
     expect(panel.hidden.map(entry => entry.key)).toEqual(['public-clients', 'protection', 'security'])
     expect(panel.line).toBeNull()
     expect(layoutAttention(trouble, 2, confirmed).shown).toHaveLength(4)
-    // Two grid rows of one column (the 256px R-IA-14 budget); §3.4's "3 at S" is an open owner point.
-    expect(layoutAttention(trouble, 1, confirmed).shown).toHaveLength(2)
+    // S's one column holds three items (spec §7), the rest go to the overflow line.
+    const phone = layoutAttention(trouble, 1, confirmed)
+    expect(phone.shown.map(entry => entry.key)).toEqual(['nuget', 'policy', 'cache'])
+    expect(phone.hidden.map(entry => entry.key)).toEqual(['disk', 'tuna', 'official', 'public-clients', 'protection', 'security'])
+    expect([attentionCap(3), attentionCap(2), attentionCap(1)]).toEqual([6, 4, 3])
   })
 
   it('puts the single info item on the line when nothing else is hidden', () => {

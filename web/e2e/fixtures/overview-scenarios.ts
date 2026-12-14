@@ -89,12 +89,21 @@ function scenario(faults: FleetFaults, patch: { window?: Partial<DashboardRespon
   } satisfies AdminApiOverrides
 }
 
-export type OverviewScenario = 'busy' | 'sparse' | 'trouble'
+function troubleDistribution(total: number) {
+  const base = adminApiDefaults['GET /api/v1/admin/cache/distribution'] as { total_size: number; by_type: { type: string; size: number; file_count: number }[] }
+  const scale = total / base.total_size
+  const byType = base.by_type.map(row => ({ ...row, size: Math.round(row.size * scale) }))
+  byType[0].size += total - byType.reduce((sum, row) => sum + row.size, 0)
+  return { ...base, total_size: total, usage_percent: 96, by_type: byType }
+}
+
+export type OverviewScenario = 'busy' | 'sparse' | 'trouble' | 'crowded'
 
 /** Mock overrides for one Overview state of spec §8 (light on data, deterministic). */
 export function overviewScenario(name: OverviewScenario): AdminApiOverrides {
   // Busy is healthy: no failure in the period, so nothing on the page is toned.
   if (name === 'busy') return { ...scenario({}, { window: { errors: 0 } }), 'GET /api/v1/admin/dashboard/trends': { points: busyPoints() } }
+  if (name === 'crowded') return crowded()
   if (name === 'trouble') {
     const base = scenario({ 'npm/npmmirror': { healthy: false }, 'npm/official': { healthy: false }, 'pypi/tuna': { latencyMs: 2_400 } }, {
       window: { errors: 60 }, dashboard: { cache_usage_percent: 96, cache_lru_threshold_percent: 90 },
@@ -103,6 +112,8 @@ export function overviewScenario(name: OverviewScenario): AdminApiOverrides {
       ...base,
       'GET /api/v1/admin/dashboard/trends': { points: busyPoints(5) },
       'GET /api/v1/admin/runtime': { ...runtime, cache: { ...runtime.cache, logical_bytes: Math.round(0.96 * (runtime.cache.quota_bytes ?? 0)) } },
+      // The composition agrees with that inventory: the same objects, 96% of the quota.
+      'GET /api/v1/admin/cache/distribution': troubleDistribution(Math.round(0.96 * (runtime.cache.quota_bytes ?? 0))),
     }
   }
   const one = { total_requests: 1, hit_count: 0, miss_count: 1, hit_requests: 0, miss_requests: 1, hit_rate: 0, bytes_served: 2 * MB, hit_bytes: 0, miss_bytes: 2 * MB }
@@ -120,5 +131,45 @@ export function overviewScenario(name: OverviewScenario): AdminApiOverrides {
     },
     'GET /api/v1/now': now({ rate: { ...now().rate, requests_per_min: 0, has_data: false }, sparkline: [], last_activity: { seconds_ago: 7_000, adapter_type: 'pypi', hit: false, package_name: 'numpy' } }),
     'GET /api/v1/admin/logs': { items: [log(1, 7_000, { adapter_type: 'pypi', package_name: 'numpy', cache_result: 'miss', hit: false, upstream: 'tuna', latency_ms: 388 })], total: 1, page: 1, page_size: 8, ecosystems: null },
+  }
+}
+
+const WARN_ECOSYSTEMS = ['npm', 'pypi', 'go', 'maven', 'nuget']
+
+/**
+ * Trouble plus every other kind of open problem, so B2 hides items at every
+ * width: a stale rule snapshot, a nearly full disk, two public networks, open
+ * suggestions, and a warn-mode malicious-package list failing for five
+ * ecosystems (its ecosystem list is bounded: three names, then the count).
+ */
+function crowded(): AdminApiOverrides {
+  const base = overviewScenario('trouble')
+  const troubleDashboard = base['GET /api/v1/admin/dashboard'] as DashboardResponse
+  const troubleRuntime = base['GET /api/v1/admin/runtime'] as RuntimeResponse
+  const seen = new Date(OVERVIEW_NOW - 600_000).toISOString()
+  return {
+    ...base,
+    'GET /api/v1/admin/dashboard': {
+      ...troubleDashboard,
+      public_clients: {
+        networks: [
+          { network: '203.0.113.0/24', first_seen_at: seen, last_seen_at: seen, requests: 1_284, routes: ['package'] },
+          { network: '2001:db8:aa::/48', first_seen_at: seen, last_seen_at: seen, requests: 37, routes: ['package'] },
+        ],
+        other: null, acknowledgement: null,
+      },
+    },
+    'GET /api/v1/admin/runtime': { ...troubleRuntime, disk: { ...troubleRuntime.disk, total_bytes: 100 * 1024 ** 3, free_bytes: 6 * 1024 ** 3 } },
+    'GET /api/v1/admin/policy/status': {
+      status: 'degraded', degraded: true, using_stale_snapshot: true, snapshot_loaded_at: new Date(OVERVIEW_NOW - 3 * 3_600_000).toISOString(),
+      snapshot_age_seconds: 3 * 3_600, refresh_failures: 12, on_load_error: 'use_stale_then_allow',
+    },
+    'GET /api/v1/admin/security/suggestions': { items: [], total: 7, page: 1 },
+    'GET /api/v1/admin/capabilities/summary': {
+      version: 'dev', commit: 'unknown', build_date: 'unknown',
+      capabilities: WARN_ECOSYSTEMS.map(ecosystem => ({
+        name: 'malicious_blocklist', ecosystem, support: 'supported', mode: 'warn', data_status: 'error', last_success_at: seen,
+      })),
+    },
   }
 }

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { getAdminRouteHref } from '@/admin/routes'
 import Icon from '@/components/Icon'
 import { Empty, EmptyMedia, EmptyRest, EmptyTitle } from '@/components/ui/empty'
+import type { RuntimeCacheStorage } from '@/lib/adminApi.types'
 import { getApiError } from '@/lib/apiError'
 import { buildCompositionRows } from '@/lib/overviewBreakdowns'
 import { formatCount } from '@/lib/numberFormat'
@@ -13,7 +14,7 @@ import { Panel, PanelChip, PanelError, PanelLink } from './Panel'
 import { useUpstreamList, type useCacheDistribution, type useRuntime } from './queries'
 import CompositionTable from './resources/CompositionTable'
 import DiskLine from './resources/DiskLine'
-import { compositionBody, compositionRestCount } from './resources/storageView'
+import { compositionBody, compositionRestCount, showInventoryCounts } from './resources/storageView'
 import StorageInventory from './resources/StorageInventory'
 import type { PanelContext } from './types'
 import './lists/lists.css'
@@ -22,8 +23,10 @@ import './resources/storage.css'
 
 export interface StoragePanelProps {
   ctx: PanelContext
-  /** GET /admin/runtime: cache inventory (packages, entries, storage type, quota) and the disk line. */
+  /** GET /admin/runtime: its read state and the disk line. */
   runtime: ReturnType<typeof useRuntime>
+  /** The runtime cache inventory reconciled to the composition (reconcileCacheInventory), as tile 8 shows it. */
+  cache: RuntimeCacheStorage | undefined
   /** GET /admin/cache/distribution: the composition by type. */
   distribution: ReturnType<typeof useCacheDistribution>
 }
@@ -31,10 +34,12 @@ export interface StoragePanelProps {
 /**
  * B8 Storage, 缓存与磁盘 (9 at L, 12 at M, 24 at S): the composition table,
  * 其余 N 个生态尚无缓存内容 under a short one, the inventory pair and the disk
- * line at the bottom (R-MOD-33 to R-MOD-35). The disk line carries the tone of
- * its B2 item (buildDiskLine → diskAttention, one source).
+ * line at the bottom (R-MOD-33 to R-MOD-35). The composition is the truth: with
+ * no rows the panel says 尚无缓存内容 without inventory counts, and the counts
+ * beside rows are reconciled to it. The disk line carries the tone of its B2
+ * item (buildDiskLine → diskAttention, one source).
  */
-export default function StoragePanel({ ctx, runtime, distribution }: StoragePanelProps) {
+export default function StoragePanel({ ctx, runtime, cache, distribution }: StoragePanelProps) {
   const { t } = useTranslation()
   // The same query the fleet reads (no extra request): which ecosystems are configured.
   const upstreams = useUpstreamList()
@@ -42,7 +47,6 @@ export default function StoragePanel({ ctx, runtime, distribution }: StoragePane
   const state = compositionBody({ hasData: distribution.data !== undefined, pending: distribution.isPending }, rows.length)
   const configured = upstreams.data?.map(upstream => upstream.adapter_type)
   const rest = state === 'rows' ? compositionRestCount(rows, configured) : 0
-  const cache = runtime.data?.cache
   const disk = buildDiskLine(runtime.data?.disk, ctx.locale)
 
   let top
@@ -77,11 +81,13 @@ export default function StoragePanel({ ctx, runtime, distribution }: StoragePane
     >
       {top}
       <div className="rs-stor-foot">
-        <StorageInventory
-          inventory={runtime.data ? storageInventory(cache, ctx.locale) : null}
-          pending={runtime.isPending}
-          failed={runtime.isError && !runtime.data}
-        />
+        {showInventoryCounts(state) && (
+          <StorageInventory
+            inventory={runtime.data ? storageInventory(cache, ctx.locale) : null}
+            pending={runtime.isPending}
+            failed={runtime.isError && !runtime.data}
+          />
+        )}
         {disk && <DiskLine disk={disk} />}
       </div>
     </Panel>

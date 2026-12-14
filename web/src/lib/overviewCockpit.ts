@@ -262,6 +262,11 @@ export interface ProtectionIssue {
   ecosystems: string[]
   /** The newest `last_success_at` among them, for 上次成功 {{time}}. */
   lastSuccessAt: string | null
+  /**
+   * Every affected ecosystem runs the capability in warn mode (foundation open
+   * point 19): a blocklist's texts then say 提醒 / warn, never that it blocks.
+   */
+  warnOnly: boolean
 }
 
 export interface ProtectionAttentionItem extends ProtectionIssue {

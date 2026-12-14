@@ -393,6 +393,8 @@ function errorsTile(context: BandContext): KpiTile {
       : requests < MIN_RATE_SAMPLES ? { key: 'overview.errorsSmallSample', params: { count: requests, value: formatCount(requests, locale) } }
       : { key: 'overview.errorRate', params: { percent: formatPercent(rate, 1) } },
     // R-ENC-28: a property of the selected range; it never changes the status label.
+    // It has no B2 item on purpose: B2 lists current problems while the tiles
+    // describe the selected period, so a toned failures tile mirrors nothing.
     tone: failureTier(errors, requests),
     // R-ENC-21: the count moves, but the tone follows the failure-rate move in points.
     delta: context.comparable && prev && rate !== null && prevRate !== null
@@ -407,7 +409,8 @@ function errorsTile(context: BandContext): KpiTile {
 function cacheUsageTile(input: KpiBandInput, locale: string): KpiTile {
   const cache = input.runtime?.cache
   if (!cache) return placeholder('cache-usage', { key: 'overview.resourcesUnavailable' })
-  if (cache.packages === null || cache.entries === null) return placeholder('cache-usage', { key: 'overview.cacheInventoryUnavailable' })
+  // Bytes are known with the objects; the package count may lag (reconcileCacheInventory).
+  if (cache.entries === null) return placeholder('cache-usage', { key: 'overview.cacheInventoryUnavailable' })
   const quota = cache.quota_bytes ?? 0
   if (quota <= 0) {
     return tile('cache-usage', {

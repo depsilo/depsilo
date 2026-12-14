@@ -396,14 +396,27 @@ export interface AttentionCertainty {
 }
 
 /**
+ * Items B2's grid shows: two rows at L and M, three in S's one column (spec
+ * §7, §3.4). Titles and details wrap instead of being cut and their lists are
+ * bounded (boundedList). A full English grid of long titles can still run
+ * about two lines past the 256px budget of R-IA-14 (298px at 1280 wide in the
+ * `crowded` e2e scenario); that is accepted, since a cut problem costs more
+ * than a lower fold, and the page is then in trouble anyway.
+ */
+export function attentionCap(columns: 1 | 2 | 3): number {
+  return columns === 1 ? 3 : columns * 2
+}
+
+/**
  * B2 forms (§3.2, §3.4, R-STATE-4 (1)): items arrive sorted danger, warning,
  * info (buildOverviewAttention). Without items the block is not rendered
  * only when health is healthy and the suggestion count is known (B0's 服务正常
  * is then the page's only all-clear); otherwise one unconfirmed line says the
  * page cannot tell. The panel grid holds danger and warning items, capped at
- * two rows of `columns` (3 at L, 2 at M, 1 at S); one full-width line follows:
- * the overflow line naming every hidden item, or, when nothing is hidden, the
- * single info item.
+ * two rows of `columns` at L (3 x 2) and M (2 x 2) and at three items in S's
+ * one column (spec §7); one full-width line follows: the overflow line
+ * (attentionOverflowText: the count, up to LIST_BOUND hidden titles, then how
+ * many more), or, when nothing is hidden, the single info item.
  */
 export function layoutAttention<T extends { tone: AttentionTone }>(
   items: readonly T[],
@@ -424,9 +437,7 @@ export function layoutAttention<T extends { tone: AttentionTone }>(
   if (urgent.length === 0) {
     return { form: 'compact', shown: info.slice(0, 1), hidden: info.slice(1), line: null, tone: 'info', count, note: null }
   }
-  // §3.4 also says "3 at S", which two rows of one column and the 256px panel
-  // budget (R-IA-14) cannot hold; two rows is kept as an open owner point.
-  const cap = columns * 2
+  const cap = attentionCap(columns)
   const overflow = urgent.slice(cap)
   const tone: AttentionTone = urgent.some(item => item.tone === 'danger') ? 'danger' : 'warning'
   if (overflow.length === 0 && info.length <= 1) {

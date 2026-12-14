@@ -91,11 +91,23 @@ export const PROTECTION_MODE_KEYS: Record<string, string> = {
 /** R-MOD-40 marks: filled circle, triangle, hollow circle (off, or waiting for first use). */
 export type ProtectionMark = 'ok' | 'warning' | 'off' | 'waiting'
 
-/** Note keys by issue; the view joins the ecosystem labels into {{ecosystems}}. */
-export const PROTECTION_NOTE_KEYS: Record<ProtectionIssue['issue'], string> = {
-  error: 'overview.protectionUpdateFailed',
-  stale: 'security.capabilityStale',
-  missing: 'overview.protectionBlocklistMissing',
+/**
+ * The row note for an issue; the view joins the ecosystem labels into
+ * {{ecosystems}}. A missing list says 暂不拦截 only where the list would block;
+ * in warn mode it says 暂不提醒 (the product's warn word, open point 19).
+ */
+export function protectionNoteKey(issue: Pick<ProtectionIssue, 'issue' | 'warnOnly'>): string {
+  if (issue.issue === 'error') return 'overview.protectionUpdateFailed'
+  if (issue.issue === 'stale') return 'security.capabilityStale'
+  return issue.warnOnly ? 'overview.protectionBlocklistMissingWarn' : 'overview.protectionBlocklistMissing'
+}
+
+const WARN_MODES = new Set(['warn', 'alert_only'])
+
+/** Whether every listed ecosystem only warns: its own fact's mode, else the shared one. */
+function onlyWarns(ecosystems: readonly string[], armed: readonly CapabilityFact[], shared: string | null): boolean {
+  if (ecosystems.length === 0) return false
+  return ecosystems.every(ecosystem => WARN_MODES.has(armed.find(fact => fact.ecosystem === ecosystem)?.mode ?? shared ?? ''))
 }
 
 export interface ProtectionRow {
@@ -152,6 +164,7 @@ export function buildProtectionRows(
         issue: summary.dataIssue,
         ecosystems: affected.map(fact => fact.ecosystem),
         lastSuccessAt: newest(affected.map(fact => fact.last_success_at)),
+        warnOnly: onlyWarns(affected.map(fact => fact.ecosystem), armed, summary.mode),
       }
     }
     let coverage: TextRef = { key: 'overview.protectionArmed', params: { mode, count: summary.armed } }
@@ -164,7 +177,13 @@ export function buildProtectionRows(
       const missing = blocklist?.enabled
         ? blocklist.ecosystems.filter(missingWithTraffic).map(entry => entry.ecosystem)
         : []
-      if (!issue && missing.length > 0) issue = { capability: key, issue: 'missing', ecosystems: missing, lastSuccessAt: null }
+      if (!issue && missing.length > 0) {
+        // The blocklist status names its own mode (warn: matches are served
+        // and recorded as warnings); the facts may hold no row for a missing
+        // ecosystem, so either source saying warn makes the issue warn-only.
+        const warnOnly = (blocklist?.enabled === true && blocklist.mode === 'warn') || onlyWarns(missing, armed, summary.mode)
+        issue = { capability: key, issue: 'missing', ecosystems: missing, lastSuccessAt: null, warnOnly }
+      }
       waiting = ready === 0
     } else if (key === 'vulnerability_scanning' && summary.mode === 'alert_only') {
       coverage = { key: 'overview.protectionScanned', params: { count: summary.armed, value: formatCount(summary.armed, locale) } }
@@ -189,13 +208,37 @@ export interface StorageInventory {
   known: boolean
 }
 
+/** Each count on its own: a reconciled inventory (reconcileCacheInventory) can know its objects but not yet its packages. */
 export function storageInventory(cache: RuntimeCacheStorage | undefined, locale = 'en'): StorageInventory {
-  const known = Boolean(cache && cache.packages !== null && cache.entries !== null)
+  const packages = cache?.packages ?? null
+  const objects = cache?.entries ?? null
   return {
-    packages: known ? formatCount(cache?.packages, locale) : PLACEHOLDER,
-    objects: known ? formatCount(cache?.entries, locale) : PLACEHOLDER,
-    known,
+    packages: packages === null ? PLACEHOLDER : formatCount(packages, locale),
+    objects: objects === null ? PLACEHOLDER : formatCount(objects, locale),
+    known: packages !== null && objects !== null,
   }
+}
+
+/**
+ * The cache figures tile 8 and the Storage panel share. GET /admin/runtime
+ * samples the cache table through a 15 s memo; GET /admin/cache/distribution
+ * (`byType`) groups the same table live. When the two disagree on whether the
+ * cache holds anything (it was just emptied, or just filled from empty), the
+ * composition stands: its totals replace the sample's bytes and objects, and
+ * the package count, which only the sample has, is unknown until the sample
+ * catches up (zero for an empty cache). Small differences between two reads of
+ * a busy cache are not a disagreement and leave the sample as it is.
+ */
+export function reconcileCacheInventory<T extends { cache?: RuntimeCacheStorage }>(
+  runtime: T | undefined,
+  byType: readonly { size: number; file_count: number }[] | undefined,
+): T | undefined {
+  const cache = runtime?.cache
+  if (!runtime || !cache || !byType || cache.entries === null) return runtime
+  const objects = byType.reduce((sum, row) => sum + row.file_count, 0)
+  if ((objects === 0) === (cache.entries === 0)) return runtime
+  const bytes = byType.reduce((sum, row) => sum + row.size, 0)
+  return { ...runtime, cache: { ...cache, logical_bytes: bytes, entries: objects, packages: objects === 0 ? 0 : null } }
 }
 
 /**

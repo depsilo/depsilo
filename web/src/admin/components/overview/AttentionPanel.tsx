@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 
 import { getAdminRouteHref } from '@/admin/routes'
 import Icon from '@/components/Icon'
+import { attentionOverflowText } from '@/lib/overviewAttention'
 import type { OverviewAttentionItem } from '@/lib/overviewCockpit'
 import type { AttentionLayout } from '@/lib/overviewState'
 import { resolveText } from '@/lib/textRef'
@@ -15,15 +16,13 @@ type View = (item: OverviewAttentionItem) => AttentionView
 
 const TONE_ICON = { danger: 'cancel', warning: 'warning', info: 'info' } as const
 
-function joinTitles(titles: string[], locale: NumberLocale): string {
-  return titles.join(locale === 'zh-CN' ? '、' : ', ')
-}
-
 /**
  * B2 in its panel form (spec §6 "Attention", brief §3.4 B2): any danger or
- * warning item. Unboxed cells in 3 / 2 / 1 columns, at most two grid rows,
- * then one 28px line: the overflow naming every hidden item, or the single
- * info item when nothing else is hidden.
+ * warning item. Unboxed cells in 3 / 2 / 1 columns (two grid rows at L and M,
+ * three items at S; layoutAttention caps them), then one line: the overflow
+ * naming up to three hidden items and counting the rest, ending with its
+ * 全部事项 link, or the single info item when nothing else is hidden. Titles,
+ * details and the overflow line wrap instead of being cut (top.css).
  */
 export default function AttentionPanel({ layout, view, columns, locale }: { layout: Layout; view: View; columns: 1 | 2 | 3; locale: NumberLocale }) {
   const { t } = useTranslation()
@@ -45,10 +44,10 @@ export default function AttentionPanel({ layout, view, columns, locale }: { layo
             <article key={item.key} className="ov-att-item" data-attention-item={item.kind} data-attention-tone={item.tone}>
               <div className="ov-att-head">
                 <Icon name={TONE_ICON[item.tone]} size="sm" />
-                <h3 className="ov-att-title" title={title}>{title}</h3>
+                <h3 className="ov-att-title">{title}</h3>
                 <span className="ov-att-acts">{actions}</span>
               </div>
-              {detail && <p className="ov-att-detail" title={detail}>{detail}</p>}
+              {detail && <p className="ov-att-detail">{detail}</p>}
             </article>
           )
         })}
@@ -56,7 +55,7 @@ export default function AttentionPanel({ layout, view, columns, locale }: { layo
       {layout.hidden.length > 0 && (
         <div className="ov-att-more" data-attention-overflow>
           <span className="ov-att-more-titles">
-            {t('overview.attentionMore', { count: layout.hidden.length, titles: joinTitles(layout.hidden.map(item => view(item).title), locale) })}
+            {resolveText(attentionOverflowText(layout.hidden.map(item => view(item).title), locale), t)}
           </span>
           <span className="ov-sep" aria-hidden="true">·</span>
           {allLink}

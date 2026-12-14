@@ -48,58 +48,75 @@
 .ov-inline-action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .ov-att-unconfirmed { min-height: 24px; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
 
-/* B2 panel: unboxed cells with a 2px tone rule, 3 / 2 / 1 columns, at most two
-   grid rows, then one 28px overflow line. */
+/* B2 panel: unboxed cells with a 2px tone rule, 3 / 2 / 1 columns (two grid
+   rows at L and M, three items at S), then one wrapping line. Nothing in
+   an item is cut, in either locale at any width (spec §10): the title wraps
+   beside its actions and the detail is never clamped, right under its own
+   title (no blank line under a short title). The items of one grid row
+   stretch to the row, so their tone rules start and end level. */
 .ov-att-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 24px; }
 .ov-att-grid[data-cols='2'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ov-att-grid[data-cols='1'] { grid-template-columns: minmax(0, 1fr); }
-.ov-att-item { position: relative; display: flex; min-width: 0; max-height: 76px; flex-direction: column; gap: 2px; padding: 6px 0 6px 12px; }
+.ov-att-item {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  grid-template-rows: auto auto;
+  align-content: start;
+  row-gap: 2px;
+  padding: 6px 0 6px 12px;
+}
 .ov-att-item::before { content: ''; position: absolute; top: 6px; bottom: 6px; left: 0; width: 2px; border-radius: 1px; background: var(--warn); }
 .ov-att-item[data-attention-tone='danger']::before { background: var(--danger); }
 .ov-att-item[data-attention-tone='info']::before { background: var(--brand); }
-.ov-att-head { display: flex; min-width: 0; height: 24px; align-items: center; gap: 6px; }
-.ov-att-head > .icon { width: 16px; height: 16px; flex: none; color: var(--warn-text); }
+.ov-att-head {
+  display: grid;
+  min-width: 0;
+  min-height: 24px;
+  box-sizing: border-box;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 6px;
+  padding-block: 2px;
+}
+.ov-att-head > .icon { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--warn-text); }
 .ov-att-item[data-attention-tone='danger'] .ov-att-head > .icon { color: var(--danger-text); }
 .ov-att-item[data-attention-tone='info'] .ov-att-head > .icon { color: var(--brand-text); }
 .ov-att-title {
   min-width: 0;
   margin: 0;
-  overflow: hidden;
   color: var(--foreground);
   font-size: 13px;
   line-height: 20px;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
-.ov-att-acts { display: flex; flex: none; align-items: center; gap: 12px; margin-left: auto; }
+.ov-att-acts { display: flex; min-height: 20px; align-items: center; gap: 12px; justify-self: end; }
 .ov-att-detail {
-  display: -webkit-box;
+  min-width: 0;
   margin: 0;
   padding-left: 22px;
-  overflow: hidden;
   color: var(--foreground-2);
   font-size: 12px;
   line-height: 18px;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
 }
+/* The line under the grid (overflow or info): inline text that wraps at any
+   width and is never ellipsized; its link follows the last word, or starts
+   the next line when it does not fit. One line keeps the 28px slot. */
 .ov-att-more {
-  display: flex;
   min-width: 0;
-  height: 28px;
-  box-sizing: content-box;
-  align-items: center;
-  gap: 6px;
+  min-height: 20px;
   margin-top: 8px;
-  padding-top: 8px;
+  padding: 12px 0 4px;
   box-shadow: inset 0 1px 0 var(--divider);
   color: var(--foreground-2);
   font-size: 13px;
   line-height: 20px;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
-.ov-att-more-titles { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ov-att-more > .ov-sep { margin-inline: 6px; }
+.ov-att-more .ov-link, .ov-att-more .ov-inline-action { vertical-align: middle; }
 
 /* B3 connection guide (fresh): copy on 9 tracks, three steps on 15. */
 .ov-guide { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); column-gap: 12px; padding: 20px 12px; }
@@ -140,13 +157,13 @@
   .ov-ctx { flex-wrap: wrap; row-gap: 0; }
   .ov-notice, .ov-att-line { flex-wrap: wrap; white-space: normal; }
   .ov-steps { grid-template-columns: minmax(0, 1fr); }
-  /* B2 at S: nothing is cut (touch has no title tooltip). The title wraps,
-     the detail is unclamped, and the actions take their own line under the
-     detail: icon in a 16px column, everything else on the text edge. */
-  .ov-att-item { display: grid; max-height: none; grid-template-columns: 16px minmax(0, 1fr); column-gap: 6px; row-gap: 2px; }
+  /* B2 at S: one column, so the actions take their own line under the
+     detail (a phone column is too narrow to share it with the title): icon
+     in a 16px column, everything else on the text edge. */
+  .ov-att-item { grid-template-rows: none; grid-template-columns: 16px minmax(0, 1fr); column-gap: 6px; }
   .ov-att-head { display: contents; }
-  .ov-att-head > .icon { grid-column: 1; grid-row: 1; margin-top: 2px; }
-  .ov-att-title { grid-column: 2; grid-row: 1; overflow: visible; white-space: normal; }
-  .ov-att-detail { display: block; grid-column: 2; grid-row: 2; padding-left: 0; overflow: visible; }
-  .ov-att-acts { grid-column: 2; grid-row: 3; flex-wrap: wrap; margin-left: 0; }
+  .ov-att-head > .icon { grid-column: 1; grid-row: 1; }
+  .ov-att-title { grid-column: 2; grid-row: 1; }
+  .ov-att-detail { grid-column: 2; grid-row: 2; padding-left: 0; }
+  .ov-att-acts { grid-column: 2; grid-row: 3; flex-wrap: wrap; justify-self: start; }
 }

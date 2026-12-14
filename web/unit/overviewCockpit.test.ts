@@ -400,7 +400,7 @@ describe('buildOverviewAttention (R-STATE-4, R-IA-12, R-ENC-32)', () => {
       suggestionsTotal: 3,
       publicClients,
       disk: { tone: 'warning', usedRatio: 0.925, percent: '93', freeBytes: 71, totalBytes: 954 },
-      protection: [{ capability: 'malicious_blocklist', issue: 'error', ecosystems: ['npm', 'pypi'], lastSuccessAt: null }],
+      protection: [{ capability: 'malicious_blocklist', issue: 'error', ecosystems: ['npm', 'pypi'], lastSuccessAt: null, warnOnly: false }],
     })
     expect(items.map(item => [item.kind, item.tone])).toEqual([
       ['upstream', 'danger'],

@@ -257,7 +257,15 @@ const existingAdminApiDefaults: Record<string, JsonValue> = {
   'GET /api/v1/admin/blocklist/status': blocklistStatus({}, [blocklistEcosystem('npm', { state: 'waiting' }), blocklistEcosystem('pypi', { state: 'waiting' })]),
   'GET /api/v1/admin/blocklist/overrides': { items: [] },
   'GET /api/v1/admin/cache/transfers': { items: [], limit: 64 },
-  'GET /api/v1/admin/cache/distribution': { total_size: 0, max_size: 1, by_type: [], top_packages: [] },
+  // Agrees with the runtime inventory above: 987 objects, 512 MiB of a 20 GiB quota.
+  'GET /api/v1/admin/cache/distribution': {
+    total_size: 536870912,
+    max_size: 21474836480,
+    usage_percent: 2.5,
+    lru_threshold_percent: 90,
+    by_type: [{ type: 'pypi', size: 322122547, file_count: 611 }, { type: 'npm', size: 214748365, file_count: 376 }],
+    top_packages: [{ name: 'numpy', type: 'pypi', size: 41943040, hit_count: 18 }, { name: 'typescript', type: 'npm', size: 23068672, hit_count: 11 }],
+  },
   'GET /api/v1/admin/cache/cleanup/preview': { generated_at: '2026-08-06T00:00:00Z', usage_bytes: 0, threshold_bytes: 1, target_bytes: 0, logical_bytes: 0, candidate_count: 0, planned_count: 0, planned_bytes: 0, physical_usage_known: true, items: [], page: 1, page_size: 8, plan_id: 'fixture-plan', plan_expires_at: '2099-01-01T00:00:00Z' },
   'GET /api/v1/admin/cache': { items: [], total: 0 },
   'GET /api/v1/admin/cache/indexes': { items: [], summary: [], total: 0, page: 1, page_size: 25 },

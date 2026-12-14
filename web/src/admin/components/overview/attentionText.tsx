@@ -7,8 +7,10 @@ import { getAdminRouteHref } from '@/admin/routes'
 import { useFailureSummary } from '@/admin/upstreams/failureCopy'
 import type { PolicyStatus } from '@/lib/adminApi.types'
 import type { ServiceProblemCode } from '@/lib/dashboardOverview'
-import { formatAgo, formatCount } from '@/lib/numberFormat'
-import { cacheAttentionText, diskAttentionText, policyAttentionText, publicClientsFact, type AttentionText } from '@/lib/overviewAttention'
+import { formatCount } from '@/lib/numberFormat'
+import {
+  cacheAttentionText, diskAttentionText, policyAttentionText, protectionAttentionText, publicClientsFact, type AttentionText,
+} from '@/lib/overviewAttention'
 import type { OverviewAttentionItem } from '@/lib/overviewCockpit'
 import { resolveText, type TextRef } from '@/lib/textRef'
 
@@ -53,7 +55,7 @@ interface Args {
  * B2 item texts (brief §3.4 B2, R-COPY-3): the foundation's AttentionText for
  * policy, cache, disk and public clients, plus the texts that need one
  * formatter call here (slow detail, usable siblings, security title, the
- * protection item's ecosystem list). Every item has at most two actions.
+ * protection item's ecosystem labels). Every item has at most two actions.
  */
 export function useAttentionView({ policy, lruThresholdPercent, locale, nowMs, onOpenStatus }: Args) {
   const { t } = useTranslation()
@@ -61,7 +63,6 @@ export function useAttentionView({ policy, lruThresholdPercent, locale, nowMs, o
   const text = (value: TextRef | string | null) => (value === null ? '' : resolveText(value, t))
   const fromModel = (value: AttentionText) => ({ title: text(value.title), detail: text(value.detail) })
   const link = (route: Route, label: string, search = '') => <PanelLink to={`${getAdminRouteHref(route)}${search}`}>{t(label)}</PanelLink>
-  const list = (ids: readonly string[]) => ids.map(ecosystemLabel).join(locale === 'zh-CN' ? '、' : ', ')
 
   return (item: OverviewAttentionItem): AttentionView => {
     switch (item.kind) {
@@ -103,24 +104,10 @@ export function useAttentionView({ policy, lruThresholdPercent, locale, nowMs, o
           actions: <PublicClientsNotice networks={item.networks} other={item.other} />,
         }
       case 'protection': {
-        const ecosystems = list(item.ecosystems)
-        const capability = t(`security.capability_${item.capability}`)
-        const since = item.lastSuccessAt ? text(formatAgo(item.lastSuccessAt, nowMs)) : null
-        const blocklist = item.capability === 'malicious_blocklist'
-        const action = blocklist ? link('quarantine', 'overview.attentionViewBlocklist', '?tab=blocklist') : link('security', 'overview.attentionViewProtection')
-        if (item.issue === 'missing') return { title: t('overview.protectionBlocklistMissing', { ecosystems }), detail: '', actions: action }
-        if (item.issue === 'error' && blocklist) {
-          return {
-            title: t('overview.attentionProtectionTitle', { ecosystems }),
-            detail: since ? t('overview.attentionProtectionDetail', { time: since }) : t('overview.attentionProtectionDetailNever'),
-            actions: action,
-          }
-        }
-        return {
-          title: t(item.issue === 'error' ? 'overview.attentionProtectionFailedTitle' : 'overview.attentionProtectionStaleTitle', { capability, ecosystems }),
-          detail: since ? t('overview.protectionLastSuccess', { time: since }) : '',
-          actions: action,
-        }
+        const action = item.capability === 'malicious_blocklist'
+          ? link('quarantine', 'overview.attentionViewBlocklist', '?tab=blocklist')
+          : link('security', 'overview.attentionViewProtection')
+        return { ...fromModel(protectionAttentionText(item, { labels: item.ecosystems.map(ecosystemLabel), locale, nowMs })), actions: action }
       }
       case 'security':
         return {

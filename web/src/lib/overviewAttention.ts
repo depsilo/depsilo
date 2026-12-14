@@ -7,8 +7,9 @@
  */
 import type { PolicyStatus, PublicClients } from './adminApi.types'
 import { lruThresholdInForce } from './dashboardOverview'
-import { formatAnchor, formatBytes, formatClock, formatCount, formatElapsed, formatPercent, PLACEHOLDER } from './numberFormat'
-import type { DiskAttentionItem } from './overviewCockpit'
+import { formatAgo, formatAnchor, formatBytes, formatClock, formatCount, formatElapsed, formatPercent, PLACEHOLDER } from './numberFormat'
+import type { DiskAttentionItem, ProtectionIssue } from './overviewCockpit'
+import { protectionNoteKey } from './overviewResources'
 import type { TextRef } from './textRef'
 
 /** An item's bold title and its one detail line (null: the title stands alone). */
@@ -112,5 +113,72 @@ export function cacheAttentionText(args: { percent: number | undefined; lruThres
   return {
     title: { key: 'overview.problemCache', params: { percent, threshold: String(lruThresholdInForce(args.lruThresholdPercent)) } },
     detail: { key: 'overview.cacheImpact' },
+  }
+}
+
+/** Names a list inside a B2 text shows before it says 等 N 个 / and N more. */
+export const LIST_BOUND = 3
+
+const joinNames = (names: readonly string[], locale: string) => names.join(locale.startsWith('zh') ? '、' : ', ')
+
+/**
+ * An ecosystem or upstream list inside a B2 title or detail (R-IA-14): at
+ * most LIST_BOUND names, joined as the language lists names (npm、PyPI /
+ * npm, PyPI), then `listMore`. {{value}} is the total in zh (npm、PyPI、Go 等
+ * 5 个, as 等 reads) and the rest in en (npm, PyPI, Go and 2 more); `count`
+ * is the rest, for the plural.
+ */
+export function boundedList(names: readonly string[], locale = 'en'): string | TextRef {
+  if (names.length <= LIST_BOUND) return joinNames(names, locale)
+  const rest = names.length - LIST_BOUND
+  const value = formatCount(locale.startsWith('zh') ? names.length : rest, locale)
+  return { key: 'overview.listMore', params: { names: joinNames(names.slice(0, LIST_BOUND), locale), count: rest, value } }
+}
+
+/**
+ * The B2 overflow line's text (另有 N 项：…): every hidden title up to
+ * LIST_BOUND, then 及另外 {{value}} 项 / and {{value}} more for the rest. The
+ * line wraps and ends with its 全部事项 link (AttentionPanel).
+ */
+export function attentionOverflowText(titles: readonly string[], locale = 'en'): TextRef {
+  const count = titles.length
+  if (count <= LIST_BOUND) return { key: 'overview.attentionMore', params: { count, titles: joinNames(titles, locale) } }
+  const value = formatCount(count - LIST_BOUND, locale)
+  return { key: 'overview.attentionMoreBounded', params: { count, titles: joinNames(titles.slice(0, LIST_BOUND), locale), value } }
+}
+
+/**
+ * The protection item (R-COPY-3, R-ENC-32). A missing list is the row note as
+ * a title; a failed blocklist update names its ecosystems and says what still
+ * holds; any other failed or stale data names the capability, with 上次成功
+ * as an age. A blocklist in warn mode (`warnOnly`) uses the product's warn
+ * words, 提醒 / warn (as the Quarantine page's 仅提醒 and 仅记录为提醒), and
+ * never 拦截 / 阻断 / block; 告警 / alert belongs to the alert_only mode of
+ * other capabilities. `labels` are the ecosystem labels (the view owns them),
+ * bounded by boundedList.
+ */
+export function protectionAttentionText(
+  issue: Pick<ProtectionIssue, 'capability' | 'issue' | 'lastSuccessAt' | 'warnOnly'>,
+  args: { labels: readonly string[]; locale?: string; nowMs?: number },
+): AttentionText {
+  const ecosystems = boundedList(args.labels, args.locale)
+  const since = issue.lastSuccessAt ? formatAgo(issue.lastSuccessAt, args.nowMs) : null
+  const blocklist = issue.capability === 'malicious_blocklist'
+  const warn = blocklist && issue.warnOnly
+  if (issue.issue === 'missing') return { title: { key: protectionNoteKey(issue), params: { ecosystems } }, detail: null }
+  if (issue.issue === 'error' && blocklist) {
+    return {
+      title: { key: warn ? 'overview.attentionProtectionTitleWarn' : 'overview.attentionProtectionTitle', params: { ecosystems } },
+      detail: since
+        ? { key: warn ? 'overview.attentionProtectionDetailWarn' : 'overview.attentionProtectionDetail', params: { time: since } }
+        : { key: warn ? 'overview.attentionProtectionDetailNeverWarn' : 'overview.attentionProtectionDetailNever' },
+    }
+  }
+  const detail: TextRef | null = since ? { key: 'overview.protectionLastSuccess', params: { time: since } } : null
+  if (warn) return { title: { key: 'overview.attentionProtectionStaleTitleWarn', params: { ecosystems } }, detail }
+  const capability: TextRef = { key: `security.capability_${issue.capability}` }
+  return {
+    title: { key: issue.issue === 'error' ? 'overview.attentionProtectionFailedTitle' : 'overview.attentionProtectionStaleTitle', params: { capability, ecosystems } },
+    detail,
   }
 }

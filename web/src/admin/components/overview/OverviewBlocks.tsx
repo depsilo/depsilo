@@ -35,7 +35,7 @@ export default function OverviewBlocks({ data, page }: { data: OverviewData; pag
             overview={overview}
             stale={data.overviewStale}
             failure={failureOf(queries.overview, Boolean(overview))}
-            runtime={queries.runtime.data}
+            runtime={data.runtime}
             runtimePending={queries.runtime.isPending && !queries.runtime.data}
             problems={service.status.problems}
             trendPoints={data.trendPoints}
@@ -89,7 +89,7 @@ export default function OverviewBlocks({ data, page }: { data: OverviewData; pag
         <SecurityPanel ctx={ctx} security={queries.security} capabilities={queries.capabilities} blocklist={queries.blocklist} />
       </div>
       <div className="ov-slot" data-ov-slot="storage">
-        <StoragePanel ctx={ctx} runtime={queries.runtime} distribution={queries.distribution} />
+        <StoragePanel ctx={ctx} runtime={queries.runtime} cache={data.runtime?.cache} distribution={queries.distribution} />
       </div>
       <div className="ov-slot" data-ov-slot="runtime">
         <RuntimePanel ctx={ctx} runtime={queries.runtime} now={queries.now.data} nowPending={data.nowPending} />

@@ -104,12 +104,18 @@ export function useOverviewPage(range: DashboardRange, data: OverviewData, width
 
   const loading = state.layout === 'loading'
   const settledLayout = state.layout === 'sparse' || state.layout === 'busy' || state.layout === 'empty-period'
-  const settled: Omit<OverviewShape, 'context' | 'fetchesRows'> | null = settledLayout && !data.switching && !data.overviewStale
-    && !trendsLoading && !liveLoading && !groupsLoading
+  const settled: Omit<OverviewShape, 'context' | 'fetchesRows' | 'baseline'> | null = settledLayout
+    && !data.switching && !data.overviewStale && !trendsLoading && !liveLoading && !groupsLoading && !service.pending
     ? { layout: state.layout as OverviewShape['layout'], compact, liveTop: liveTop(liveRow) as OverviewShape['liveTop'], groups, background }
     : null
   /** While loading, the context slot reserves the remembered line height (0 without memory). */
   const contextReserve = loading ? (remembered?.context ?? 0) : 0
+  /**
+   * While the status loads B2 reserves nothing (R-STATE-5, spec §8): no
+   * titled panel before the status is known. Only the delta baseline line,
+   * which stood alone under the panel last time, keeps its slot (0 otherwise).
+   */
+  const baselineReserve = service.pending ? (remembered?.baseline ?? 0) : 0
 
   const ctx: PanelContext = {
     range,
@@ -125,7 +131,7 @@ export function useOverviewPage(range: DashboardRange, data: OverviewData, width
 
   return {
     ctx, state, blocks, items, attention, columns, capsule, checks, notice, compact, slots, fleet, cap, locale,
-    liveReserve, settled, contextReserve, background,
+    liveReserve, settled, contextReserve, baselineReserve, background,
     fetchesSkeleton: remembered ? Math.min(cap, remembered.fetchesRows) : cap,
   }
 }

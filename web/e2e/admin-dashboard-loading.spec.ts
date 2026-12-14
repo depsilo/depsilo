@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import type { Locator } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 
 import { adminApiDefaults, expect, mockAdminApi, setUiPreferences, test } from './fixtures/admin-api'
 import { OVERVIEW_NOW, overviewScenario } from './fixtures/overview-scenarios'
@@ -175,20 +175,18 @@ test('Overview first-load skeletons cover the settled layout', async ({ page }) 
   expect(Math.abs(await height(trends) - trendsLoadingHeight)).toBeLessThanOrEqual(12)
 })
 
-// A returning operator on a nearly idle instance (the owner's): the skeletons
-// take the shape the page last settled at (shapeMemory), so the blocks keep
-// their places when the data lands instead of collapsing from the busy shape.
-test('a cold reload of a sparse Overview keeps every block where it settles', async ({ page }) => {
+// Settle the Overview, then hold every query and reload: the cold load a
+// returning operator sees (shapeMemory). Returns the release and a reader of
+// slot tops and heights.
+async function coldReload(page: Page, scenario: 'sparse' | 'trouble') {
   await page.clock.setFixedTime(OVERVIEW_NOW)
   await setUiPreferences(page, 'light', 'zh')
-  await mockAdminApi(page, overviewScenario('sparse'))
+  await mockAdminApi(page, overviewScenario(scenario))
   await page.setViewportSize({ width: 1616, height: 827 })
   await page.goto('/admin')
-  const busy = page.locator('main [aria-busy="true"]')
   const grid = page.locator('[data-dashboard-root]')
-  await expect(busy).toHaveCount(0)
-  await expect(grid).toHaveAttribute('data-ov-layout', 'sparse')
-
+  await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0)
+  await expect(grid).toHaveAttribute('data-ov-layout', scenario === 'trouble' ? 'busy' : 'sparse')
   let release!: () => void
   const pending = new Promise<void>(resolve => { release = resolve })
   await page.route(/\/api\/v1\/(admin\/(dashboard|logs|runtime|upstreams|security|cache|blocklist|capabilities)|now|stats)/, async route => {
@@ -198,19 +196,53 @@ test('a cold reload of a sparse Overview keeps every block where it settles', as
   await page.reload()
   await expect(grid).toHaveAttribute('data-ov-layout', 'loading')
   await expect(page.locator('[data-dashboard-trends]').getByRole('status', { name: '正在加载统计' })).toBeVisible()
-  const slots = ['kpis', 'activity', 'live', 'fleet', 'packages', 'security']
-  const tops = () => page.evaluate(names => Object.fromEntries(names.map(name => {
-    const slot = document.querySelector(`[data-ov-slot="${name}"]`)
-    return [name, slot ? Math.round(slot.getBoundingClientRect().y) : -1]
-  })), slots)
-  const loading = await tops()
+  const slots = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll<HTMLElement>('[data-ov-slot]')].map(slot => {
+    const box = slot.getBoundingClientRect()
+    return [slot.dataset.ovSlot!, { top: Math.round(box.y), height: Math.round(box.height) }]
+  })))
+  return { grid, release, slots }
+}
 
+const BELOW = ['kpis', 'activity', 'live', 'fleet', 'packages', 'security']
+
+// A returning operator on a nearly idle instance (the owner's): the skeletons
+// take the shape the page last settled at (shapeMemory), so the blocks keep
+// their places when the data lands instead of collapsing from the busy shape.
+test('a cold reload of a sparse Overview keeps every block where it settles', async ({ page }) => {
+  const { grid, release, slots } = await coldReload(page, 'sparse')
+  const loading = await slots()
   release()
   await expect(grid).toHaveAttribute('data-ov-layout', 'sparse')
-  await expect(busy).toHaveCount(0)
-  const settled = await tops()
-  for (const name of slots) {
-    expect(loading[name], `${name} while loading`).toBeGreaterThan(0)
-    expect(Math.abs(settled[name] - loading[name]), `${name} top`).toBeLessThanOrEqual(4)
+  await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0)
+  const settled = await slots()
+  for (const name of BELOW) {
+    expect(loading[name]?.top, `${name} while loading`).toBeGreaterThan(0)
+    expect(Math.abs(settled[name].top - loading[name].top), `${name} top`).toBeLessThanOrEqual(4)
+  }
+})
+
+// R-STATE-5, spec §8: B2 reserves nothing while the status loads, and no
+// titled 需要关注 panel appears before the status is known. Every block keeps
+// its position while loading; when B2 arrives the blocks below it move down
+// by exactly B2's height plus the grid gap, and nothing else shifts.
+test('a cold reload of an Overview in trouble moves the blocks below B2 by its height only', async ({ page }) => {
+  const { grid, release, slots } = await coldReload(page, 'trouble')
+  await expect(page.locator('[data-ov-slot="attention"]')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: '需要关注' })).toHaveCount(0)
+  const loading = await slots()
+  release()
+  await expect(grid).toHaveAttribute('data-ov-layout', 'busy')
+  await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0)
+  await expect(page.locator('[data-attention-form="panel"]')).toHaveCount(1)
+  const settled = await slots()
+  const gap = await grid.evaluate(node => Number.parseFloat(getComputedStyle(node).rowGap))
+  const push = settled.attention.height + gap
+  expect(settled.context.top, 'context top').toBe(loading.context.top)
+  expect(settled.context.height, 'context height').toBe(loading.context.height)
+  expect(settled.baseline?.height ?? 0, 'baseline line kept its slot').toBe(loading.baseline?.height ?? 0)
+  expect(Math.abs(settled.kpis.top - loading.kpis.top - push), 'kpis move by B2 + gap').toBeLessThanOrEqual(1)
+  for (const name of BELOW) {
+    expect(loading[name]?.top, `${name} while loading`).toBeGreaterThan(0)
+    expect(Math.abs(settled[name].top - loading[name].top - push), `${name} moves by B2 + gap only`).toBeLessThanOrEqual(4)
   }
 })
