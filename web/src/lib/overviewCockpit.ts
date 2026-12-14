@@ -15,6 +15,7 @@ import type {
   UpstreamFailure,
 } from './adminApi.types'
 import type { ServiceProblemCode, ServiceStatusModel, UpstreamHealthStatus } from './dashboardOverview'
+import { upstreamIssueTone, usableSiblingCount } from './overviewThresholds'
 
 // ---------------------------------------------------------------------------
 // Activity
@@ -48,7 +49,7 @@ const CLOCK_SPANS = [
  * The server bucket width. Two points give it; a single point cannot, so the
  * caller passes the width it knows for the range (see knownTrendStep).
  */
-function trendStep(points: DashboardTrendPoint[], known?: number): number {
+export function trendStep(points: DashboardTrendPoint[], known?: number): number {
   if (points.length > 1) return Math.max(1, points[1].bucket - points[0].bucket)
   return known ?? 60
 }
@@ -227,22 +228,89 @@ export function publicClientsNeedAttention(publicClients: PublicClients | undefi
  * do, not a fault, so they never change the service status; neither do
  * clients from public networks, which an acknowledgement settles.
  */
-export function buildAttentionItems(args: {
+export function buildAttentionItems(args: AttentionArgs): AttentionItem[] {
+  const parts = attentionParts(args)
+  return sortByTone([...parts.problems, ...parts.upstreams, ...parts.publicClients, ...parts.security])
+}
+
+interface AttentionArgs {
   status: ServiceStatusModel
   upstreams?: AdminUpstream[]
   suggestionsTotal?: number
   security?: SecurityDashboard
   publicClients?: PublicClients
-}): AttentionItem[] {
-  const { status, upstreams, suggestionsTotal, security, publicClients } = args
-  const items: AttentionItem[] = []
+}
+
+/** R-IA-12, R-ENC-27: the disk item, from `diskUsage()` when its tone is set. */
+export interface DiskAttentionItem {
+  kind: 'disk'
+  key: 'disk'
+  tone: 'warning' | 'danger'
+  /** Used share of the disk, 0..1. */
+  usedRatio: number
+  /** The used percent as the disk line shows it, without `%` (`93`, `>99`), for 磁盘已用 {{percent}}%. */
+  percent: string
+  freeBytes: number
+  totalBytes: number
+}
+
+/** R-ENC-32: a protection whose data failed, went stale, or is missing where traffic exists. */
+export interface ProtectionIssue {
+  capability: ProtectionKey
+  issue: 'error' | 'stale' | 'missing'
+  /** The ecosystems concerned, in source order. */
+  ecosystems: string[]
+  /** The newest `last_success_at` among them, for 上次成功 {{time}}. */
+  lastSuccessAt: string | null
+}
+
+export interface ProtectionAttentionItem extends ProtectionIssue {
+  kind: 'protection'
+  key: string
+  tone: 'warning'
+}
+
+export type OverviewAttentionItem = AttentionItem | DiskAttentionItem | ProtectionAttentionItem
+
+/**
+ * R-STATE-4: the redesigned B2 list. Same items as buildAttentionItems plus
+ * the disk and protection items, ordered danger, warning, info and within a
+ * tone: service problems (database, storage, signals, package rules, cache,
+ * disk), upstreams, public clients, protection, security last. Replaces
+ * buildAttentionItems once AttentionCard renders the new kinds.
+ */
+export function buildOverviewAttention(args: AttentionArgs & {
+  disk?: Pick<DiskAttentionItem, 'tone' | 'usedRatio' | 'percent' | 'freeBytes' | 'totalBytes'> | null
+  protection?: readonly ProtectionIssue[]
+}): OverviewAttentionItem[] {
+  const parts = attentionParts(args)
+  const disk: DiskAttentionItem[] = args.disk ? [{ kind: 'disk', key: 'disk', ...args.disk }] : []
+  const protection: ProtectionAttentionItem[] = (args.protection ?? []).map(issue => ({
+    kind: 'protection', key: `protection:${issue.capability}:${issue.issue}`, tone: 'warning', ...issue,
+  }))
+  return sortByTone<OverviewAttentionItem>([
+    ...parts.problems, ...disk, ...parts.upstreams, ...parts.publicClients, ...protection, ...parts.security,
+  ])
+}
+
+function sortByTone<T extends { tone: AttentionTone }>(items: T[]): T[] {
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => TONE_ORDER[a.item.tone] - TONE_ORDER[b.item.tone] || a.index - b.index)
+    .map(entry => entry.item)
+}
+
+function attentionParts(args: AttentionArgs): Record<'problems' | 'upstreams' | 'publicClients' | 'security', AttentionItem[]> {
+  const { status, upstreams: list, suggestionsTotal, security, publicClients } = args
+  const problems: AttentionItem[] = []
+  const upstreams: AttentionItem[] = []
 
   for (const problem of status.problems) {
     if (problem.code === 'upstreams' || problem.code === 'upstreams-slow') continue
     // The health snapshot only knows that something is degraded. When the
     // affected Upstreams are listed individually below, that says it better.
     if (problem.code === 'degraded' && status.upstreamIssues.length > 0) continue
-    items.push({
+    problems.push({
       kind: 'problem',
       key: problem.code,
       tone: problem.severity === 'danger' ? 'danger' : 'warning',
@@ -253,14 +321,13 @@ export function buildAttentionItems(args: {
 
   for (const issue of status.upstreamIssues) {
     const down = issue.checks.includes('unavailable')
-    const usableSiblings = status.upstreams.filter(other => (
-      other.adapter === issue.adapter && other.key !== issue.key && other.state !== 'unavailable'
-    )).length
-    const listed = issue.id > 0 ? upstreams?.find(upstream => upstream.id === issue.id) : undefined
-    items.push({
+    // R-ENC-29: only a sibling that passes its check, in use or standby, can take over.
+    const usableSiblings = usableSiblingCount(issue, status.upstreams)
+    const listed = issue.id > 0 ? list?.find(upstream => upstream.id === issue.id) : undefined
+    upstreams.push({
       kind: 'upstream',
       key: issue.key,
-      tone: down && usableSiblings === 0 ? 'danger' : 'warning',
+      tone: upstreamIssueTone(down, usableSiblings),
       upstream: issue,
       down,
       failure: down ? listed?.last_failure ?? null : null,
@@ -268,31 +335,22 @@ export function buildAttentionItems(args: {
     })
   }
 
-  if (publicClientsNeedAttention(publicClients)) {
-    items.push({
-      kind: 'public-clients',
-      key: 'public-clients',
-      tone: 'warning',
-      networks: publicClients.networks,
-      other: publicClients.other,
-    })
-  }
+  const exposed: AttentionItem[] = publicClientsNeedAttention(publicClients)
+    ? [{ kind: 'public-clients', key: 'public-clients', tone: 'warning', networks: publicClients.networks, other: publicClients.other }]
+    : []
 
-  if (suggestionsTotal !== undefined && suggestionsTotal > 0) {
-    items.push({
+  const suggestions: AttentionItem[] = suggestionsTotal !== undefined && suggestionsTotal > 0
+    ? [{
       kind: 'security',
       key: 'security',
       tone: 'info',
       suggestions: suggestionsTotal,
       affectedPackages: security ? security.affected_packages : null,
       critical: security?.by_severity.critical ?? 0,
-    })
-  }
+    }]
+    : []
 
-  return items
-    .map((item, index) => ({ item, index }))
-    .sort((a, b) => TONE_ORDER[a.item.tone] - TONE_ORDER[b.item.tone] || a.index - b.index)
-    .map(entry => entry.item)
+  return { problems, upstreams, publicClients: exposed, security: suggestions }
 }
 
 // ---------------------------------------------------------------------------
@@ -347,6 +405,12 @@ export interface FleetUpstream {
   name: string
   state: UpstreamHealthStatus['state']
   latencyMs: number
+  /** The probe result; a standby with `healthy = false` is drawn as standby unreachable (R-MOD-23). */
+  healthy: boolean
+  /** Probe success rate as reported (0..1). */
+  successRate: number
+  /** From the Upstream list; the success rate is shown only when true (R-MOD-25). */
+  hasObservations: boolean
 }
 
 export interface FleetGroup {
@@ -354,6 +418,8 @@ export interface FleetGroup {
   upstreams: FleetUpstream[]
   /** Moving-average latency of the first usable Upstream in selection order; null when that order is unknown. */
   primaryLatencyMs: number | null
+  /** R-MOD-22: the name of that Upstream; null when none is usable or the order is unknown. */
+  primaryName: string | null
 }
 
 /**
@@ -367,7 +433,11 @@ export function groupUpstreamFleet(
   list?: AdminUpstream[],
 ): FleetGroup[] {
   const priority = new Map<number, number>()
-  for (const upstream of list ?? []) priority.set(upstream.id, upstream.priority)
+  const observed = new Set<number>()
+  for (const upstream of list ?? []) {
+    priority.set(upstream.id, upstream.priority)
+    if (upstream.has_observations) observed.add(upstream.id)
+  }
   const groups = new Map<string, FleetUpstream[]>()
   for (const upstream of health) {
     const group = groups.get(upstream.adapter) ?? []
@@ -377,6 +447,9 @@ export function groupUpstreamFleet(
       name: upstream.name,
       state: upstream.state,
       latencyMs: upstream.avg_latency_ms,
+      healthy: upstream.healthy,
+      successRate: upstream.success_rate,
+      hasObservations: observed.has(upstream.id),
     })
     groups.set(upstream.adapter, group)
   }
@@ -390,14 +463,16 @@ export function groupUpstreamFleet(
       const ordered = upstreams.toSorted((a, b) => (
         (priority.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (priority.get(b.id) ?? Number.MAX_SAFE_INTEGER) || a.id - b.id
       ))
-      // The member in use answers for the group; a standby only when none is.
+      // The member in use answers for the group; a reachable standby only when
+      // none is (R-ENC-29: an unreachable standby is not usable).
       const primary = ordered.find(upstream => upstream.state !== 'unavailable' && upstream.state !== 'standby')
-        ?? ordered.find(upstream => upstream.state !== 'unavailable')
+        ?? ordered.find(upstream => upstream.state === 'standby' && upstream.healthy)
       return {
         ecosystem,
         upstreams: ordered,
         // Without the Upstream list the selection order is unknown, so no Upstream is named preferred.
         primaryLatencyMs: list && primary && Number.isFinite(primary.latencyMs) && primary.latencyMs > 0 ? primary.latencyMs : null,
+        primaryName: list && primary ? primary.name : null,
       }
     })
 }

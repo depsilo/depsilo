@@ -13,6 +13,7 @@ import { buildUpstreamHealth, deriveServiceStatus } from '../src/lib/dashboardOv
 import {
   activitySpan,
   buildAttentionItems,
+  buildOverviewAttention,
   findActivityBursts,
   groupUpstreamFleet,
   isActivityTick,
@@ -370,5 +371,73 @@ describe('groupUpstreamFleet', () => {
   it('reports no latency when an ecosystem has no usable upstream', () => {
     const health = buildUpstreamHealth([upstream(1, 'go', { healthy: false })])
     expect(groupUpstreamFleet(health, ['go'], [listed(1, 'go', 1)])[0].primaryLatencyMs).toBeNull()
+  })
+})
+
+describe('usable siblings (R-ENC-29)', () => {
+  it('never counts an unreachable standby as a fallback, but counts a reachable one', () => {
+    const unreachable = buildAttentionItems({
+      status: status([upstream(1, 'pypi', { name: 'tuna', healthy: false }), upstream(2, 'pypi', { name: 'official', in_use: false, healthy: false })]),
+    })
+    expect(unreachable.map(item => item.kind === 'upstream' ? [item.upstream.name, item.tone, item.usableSiblings] : item.key)).toEqual([
+      ['tuna', 'danger', 0],
+    ])
+    const reachable = buildAttentionItems({
+      status: status([upstream(1, 'pypi', { name: 'tuna', healthy: false }), upstream(2, 'pypi', { name: 'official', in_use: false })]),
+    })
+    expect(reachable[0]).toMatchObject({ kind: 'upstream', tone: 'warning', usableSiblings: 1 })
+  })
+})
+
+describe('buildOverviewAttention (R-STATE-4, R-IA-12, R-ENC-32)', () => {
+  const publicClients = { networks: [{ network: '203.0.113.0/24', requests: 3 }], other: null, acknowledgement: null } as unknown as PublicClients
+
+  it('orders by tone, then problems, disk, upstreams, public clients, protection and security', () => {
+    const items = buildOverviewAttention({
+      status: status([upstream(1, 'nuget', { name: 'nuget-only', healthy: false }), upstream(2, 'pypi', { name: 'tuna', avg_latency_ms: 1840 })], {
+        policyNeedsAttention: true, cacheUsagePercent: 96, cacheLRUThresholdPercent: 90,
+      }),
+      suggestionsTotal: 3,
+      publicClients,
+      disk: { tone: 'warning', usedRatio: 0.925, percent: '93', freeBytes: 71, totalBytes: 954 },
+      protection: [{ capability: 'malicious_blocklist', issue: 'error', ecosystems: ['npm', 'pypi'], lastSuccessAt: null }],
+    })
+    expect(items.map(item => [item.kind, item.tone])).toEqual([
+      ['upstream', 'danger'],
+      ['problem', 'warning'],
+      ['problem', 'warning'],
+      ['disk', 'warning'],
+      ['upstream', 'warning'],
+      ['public-clients', 'warning'],
+      ['protection', 'warning'],
+      ['security', 'info'],
+    ])
+    expect(items.find(item => item.kind === 'protection')?.key).toBe('protection:malicious_blocklist:error')
+  })
+
+  it('raises a danger disk item ahead of warnings and adds nothing without inputs', () => {
+    const items = buildOverviewAttention({ status: status([upstream(1, 'go', { avg_latency_ms: 1500 })]), disk: { tone: 'danger', usedRatio: 0.96, percent: '96', freeBytes: 4, totalBytes: 100 } })
+    expect(items.map(item => item.kind)).toEqual(['disk', 'upstream'])
+    // The B2 disk title reads the disk line's percent, so the two never differ.
+    expect(items[0]).toMatchObject({ kind: 'disk', percent: '96' })
+    const plain = { status: status([upstream(1, 'go', { avg_latency_ms: 1500 })]) }
+    expect(buildOverviewAttention(plain)).toEqual(buildAttentionItems(plain))
+  })
+})
+
+describe('groupUpstreamFleet member facts (R-MOD-22, R-MOD-25)', () => {
+  it('carries health, success rate and observations, and names the usable member', () => {
+    const health = buildUpstreamHealth([
+      upstream(1, 'npm', { name: 'mirror', healthy: false }),
+      upstream(2, 'npm', { name: 'official', in_use: false, healthy: false, success_rate: 0.5 }),
+      upstream(3, 'npm', { name: 'backup', in_use: false, avg_latency_ms: 240, success_rate: 0.987 }),
+    ])
+    const [npm] = groupUpstreamFleet(health, ['npm'], [listed(1, 'npm', 1), listed(2, 'npm', 2), listed(3, 'npm', 3, { has_observations: true })])
+    expect(npm.upstreams.map(item => [item.name, item.healthy, item.successRate, item.hasObservations])).toEqual([
+      ['mirror', false, 1, false], ['official', false, 0.5, false], ['backup', true, 0.987, true],
+    ])
+    // The unreachable standby comes first in order but cannot answer for the group.
+    expect([npm.primaryName, npm.primaryLatencyMs]).toEqual(['backup', 240])
+    expect(groupUpstreamFleet(health, ['npm'])[0].primaryName).toBeNull()
   })
 })

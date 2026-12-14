@@ -12,6 +12,31 @@ import { readLocalStorage, writeLocalStorage } from './storage'
 
 export const DASHBOARD_RANGES: readonly DashboardRange[] = ['1h', '24h', '7d', '30d', 'all']
 
+/*
+ * The Overview thresholds (design brief R-ENC-25): one block read by the
+ * tiles, meters, chart marks, the fleet, Attention and the service status, so
+ * a mark never disagrees with the item it stands for. The rules that apply
+ * them live in overviewThresholds.ts.
+ */
+/** Requests (or latency samples) a period needs before a ratio, comparison or delta is claimed. */
+export const MIN_RATE_SAMPLES = 20
+/** Period failures: warning from 1 failure at 0.1% of requests (OWNER Q7). */
+export const FAILURE_WARN_RATE = 0.001
+/** Period failures: danger from 5 failures at 1% of requests; also a chart column's diamond rate. */
+export const FAILURE_DANGER_RATE = 0.01
+export const FAILURE_DANGER_MIN_COUNT = 5
+/** An Upstream in use whose probe moving average reaches this is slow. */
+export const SLOW_UPSTREAM_MS = 1000
+/** Cache usage this many points above the LRU threshold means cleanup is not keeping up. */
+export const CACHE_ATTENTION_MARGIN = 5
+/** Disk used: warning, then danger (OWNER Q14). */
+export const DISK_WARN_RATIO = 0.9
+export const DISK_DANGER_RATIO = 0.95
+/** Resident memory at this share of a reported limit is a warning (OWNER Q19). */
+export const MEMORY_WARN_RATIO = 0.9
+/** Smaller moves keep a delta's neutral tone (OWNER Q15): points, percent, points. */
+export const DELTA_DEADBAND = { hitRatePoints: 1, latencyPercent: 10, failureRatePoints: 0.1 } as const
+
 /** First-run default. The operator's choice is remembered after that. */
 const DEFAULT_DASHBOARD_RANGE: DashboardRange = '30d'
 
@@ -57,9 +82,6 @@ export function deriveUsageState({ period, hasHistoricalRequests, hasSuccessfulR
   return hasSuccessfulRequest || hasHistoricalRequests || usage?.state === 'used' ? 'empty-period' : 'no-recent-evidence'
 }
 
-/** Minimum samples before a latency comparison is presented as a claim. */
-const MIN_LATENCY_SAMPLES = 20
-
 export interface LatencyComparison {
   hitMs: number | null
   missMs: number | null
@@ -82,8 +104,8 @@ export function latencyComparison(period: DashboardPeriod | undefined): LatencyC
     ? period.avg_hit_latency_ms : null
   const missMs = period && missSamples > 0 && Number.isFinite(period.avg_miss_latency_ms) && period.avg_miss_latency_ms >= 0
     ? period.avg_miss_latency_ms : null
-  const sufficient = hitSamples >= MIN_LATENCY_SAMPLES
-    && missSamples >= MIN_LATENCY_SAMPLES
+  const sufficient = hitSamples >= MIN_RATE_SAMPLES
+    && missSamples >= MIN_RATE_SAMPLES
     && hitMs !== null
     && missMs !== null
     && missMs > 0
@@ -194,7 +216,7 @@ export function lruThresholdInForce(reported: number | undefined): number {
  * above the threshold means cleanup is not keeping up.
  */
 export function cacheAttentionPercent(reportedLRUThreshold: number | undefined): number {
-  return lruThresholdInForce(reportedLRUThreshold) + 5
+  return lruThresholdInForce(reportedLRUThreshold) + CACHE_ATTENTION_MARGIN
 }
 
 export interface RequestFlowModel {
@@ -313,7 +335,7 @@ export function buildUpstreamHealth(upstreams: DashboardUpstream[]): UpstreamHea
     if (!upstream.healthy) checks.push('unavailable')
     // Match the one-second threshold in upstreamStatus, independently from
     // its single presentation status that prioritizes availability.
-    if (Number.isFinite(upstream.avg_latency_ms) && upstream.avg_latency_ms >= 1000) checks.push('slow')
+    if (Number.isFinite(upstream.avg_latency_ms) && upstream.avg_latency_ms >= SLOW_UPSTREAM_MS) checks.push('slow')
     objects.set(key, {
       ...upstream,
       key,
