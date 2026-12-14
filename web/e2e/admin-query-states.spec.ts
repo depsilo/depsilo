@@ -317,7 +317,7 @@ test('Blocklist overrides stay visible when status initially returns 500', async
     'GET /api/v1/admin/blocklist/overrides': { items: [populatedOverride], now: '2026-07-10T00:00:00Z' },
   })
   await page.goto('/admin/quarantine')
-  await page.getByRole('combobox', { name: /拦截视图|Blocking view/ }).selectOption('blocklist')
+  await page.getByRole('group', { name: /拦截视图|Blocking view/ }).locator('[data-view="blocklist"]').click()
   await expect(page.getByRole('table').getByText('false-positive')).toBeVisible()
   await expect(page.getByRole('alert')).toContainText('fixture status failure')
 })
@@ -394,7 +394,7 @@ const mutationCases: MutationCase[] = [
       },
     },
     submit: async page => {
-      await page.getByRole('combobox', { name: /拦截视图|Blocking view/ }).selectOption('approvals')
+      await page.getByRole('group', { name: /拦截视图|Blocking view/ }).locator('[data-view="approvals"]').click()
       await page.getByRole('button', { name: /^撤销$|^Revoke$/ }).click()
       await page.getByPlaceholder(/填写理由|Enter a reason/).fill('fixture revoke reason')
       await page.getByRole('dialog').getByRole('button', { name: /^撤销$|^Revoke$/ }).click()
@@ -553,7 +553,7 @@ test('Blocklist sync exposes a stable held pending state', async ({ page }) => {
     },
   })
   await page.goto('/admin/quarantine')
-  await page.getByRole('combobox', { name: /拦截视图|Blocking view/ }).selectOption('blocklist')
+  await page.getByRole('group', { name: /拦截视图|Blocking view/ }).locator('[data-view="blocklist"]').click()
   const syncButton = page.getByRole('button', { name: /立即同步|Sync now/ })
   await syncButton.click()
   const syncing = page.getByRole('button', { name: /同步中|Syncing/ })

@@ -62,14 +62,14 @@ test('late batch checks cannot roll back an edit or resurrect a deletion', async
   await page.getByRole('button', { name: '全部检测' }).click()
   await checksStarted
 
-  const alphaActions = page.getByText('alpha', { exact: true }).locator('..').locator('button')
+  const alphaActions = page.locator('[data-upstream-row]').filter({ has: page.getByText('alpha', { exact: true }) }).locator('[data-icon-button]')
   await alphaActions.nth(1).click()
   await page.getByLabel('名称').fill('alpha-edited')
   await page.getByLabel('URL').fill('https://edited.example/simple')
   await page.getByRole('button', { name: '保存' }).click()
   await expect(page.getByText('alpha-edited', { exact: true })).toBeVisible()
 
-  const betaActions = page.getByText('beta', { exact: true }).locator('..').locator('button')
+  const betaActions = page.locator('[data-upstream-row]').filter({ has: page.getByText('beta', { exact: true }) }).locator('[data-icon-button]')
   await betaActions.nth(2).click()
   await page.getByRole('button', { name: '删除' }).click()
   await expect(page.getByText('beta', { exact: true })).toHaveCount(0)
@@ -107,7 +107,7 @@ test('a late single check cannot overwrite an edit', async ({ page }) => {
   })
 
   await page.goto('/admin/upstreams')
-  const alphaActions = page.getByText('alpha', { exact: true }).locator('..').locator('button')
+  const alphaActions = page.locator('[data-upstream-row]').filter({ has: page.getByText('alpha', { exact: true }) }).locator('[data-icon-button]')
   await alphaActions.nth(0).click()
   await checkStarted
 

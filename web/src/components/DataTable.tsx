@@ -1,5 +1,6 @@
 import { type Key, type ReactNode } from 'react'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableContainer } from '@/components/ui/table'
+import { cn } from '@/lib/utils'
 
 interface Column<T> {
   key: string
@@ -19,6 +20,16 @@ interface DataTableProps<T> {
   minWidth?: number
   // Key of the column that identifies a row; defaults to the first column.
   rowHeader?: string
+  /** `default` rows (32, 40 touch) for list pages; `compact` (24) for readouts inside a panel. */
+  density?: 'default' | 'compact'
+  /**
+   * Bound the region's height so the table scrolls inside its panel with the
+   * head sticky (the Admin's `admin-scroll-region`, off on phones). Use it for
+   * the one long list of a ListPanel; leave it off for short tables.
+   */
+  bounded?: boolean
+  /** Layout classes for the scroll region. */
+  className?: string
 }
 
 // A default-density Admin table (spec §6 "Default table") inside its named,
@@ -30,10 +41,13 @@ export default function DataTable<T extends Record<string, unknown>>({
   ariaLabel,
   minWidth,
   rowHeader = columns[0]?.key,
+  density = 'default',
+  bounded = false,
+  className,
 }: DataTableProps<T>) {
   return (
-    <TableContainer label={ariaLabel} minWidth={minWidth}>
-      <Table>
+    <TableContainer label={ariaLabel} minWidth={minWidth} className={cn(bounded && 'admin-scroll-region', className)}>
+      <Table density={density}>
         <TableHeader>
           <TableRow>
             {columns.map((col) => (

@@ -69,7 +69,7 @@ test('attention workspace brings operational risks into one direct queue', async
 
   await page.getByRole('link', { name: /处理安全建议|Review suggestions/ }).click()
   await expect(page).toHaveURL(/\/admin\/security\?tab=suggestions$/)
-  await expect(page.getByRole('combobox', { name: /情报视图|Intelligence view/ })).toHaveValue('suggestions')
+  await expect(page.getByRole('group', { name: /情报视图|Intelligence view/ }).locator('[data-view="suggestions"]')).toHaveAttribute('aria-pressed', 'true')
 })
 
 function upstream(id: number, ecosystem: string, name: string, overrides: Partial<AdminUpstream> = {}): AdminUpstream {

@@ -8,7 +8,7 @@ function deferred<T>() {
 
 async function openSecurityImport(page: import('@playwright/test').Page) {
   await page.goto('/admin/security')
-  await page.getByRole('combobox', { name: /情报视图|Intelligence view/ }).selectOption('import')
+  await page.getByRole('group', { name: /情报视图|Intelligence view/ }).locator('[data-view="import"]').click()
   return page.locator('[data-security-import-dropzone]')
 }
 

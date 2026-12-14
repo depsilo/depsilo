@@ -124,11 +124,13 @@ test('Audit Logs renders successful management actions with their actor', async 
 
   await page.goto('/admin/audit?ecosystem=admin&result=success')
   await expect.poll(() => requests.at(-1)).toMatchObject({ ecosystem: 'admin', result: 'success' })
-  await expect(page.getByText('exporter_create')).toBeVisible()
-  await expect(page.getByText(/^(本机命令行重置密码|Password reset from the local CLI)$/)).toBeVisible()
-  await expect(page.getByText('user.cli_reset', { exact: true })).toBeVisible()
-  await expect(page.getByText('operator:7')).toBeVisible()
-  await expect(page.getByLabel(/审计日志表格|Audit logs table/).getByText(/成功|Success/)).toHaveCount(2)
+  // The phone list carries the same rows hidden; read the visible table.
+  const table = page.getByRole('region', { name: /审计日志表格|Audit logs table/ })
+  await expect(table.getByText('exporter_create')).toBeVisible()
+  await expect(table.getByText(/^(本机命令行重置密码|Password reset from the local CLI)$/)).toBeVisible()
+  await expect(table.getByText('user.cli_reset', { exact: true })).toBeVisible()
+  await expect(table.getByText('operator:7')).toBeVisible()
+  await expect(table.getByText(/成功|Success/)).toHaveCount(2)
 })
 
 for (const malformedCase of [

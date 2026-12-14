@@ -1,7 +1,10 @@
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import type { ReactNode } from 'react'
+
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from '@/components/ui/dialog'
+
+import { KeyValueList } from './KeyValueList'
+import { Notice } from './Notice'
 
 export interface ConfirmActionDetail {
   label: string
@@ -24,6 +27,12 @@ interface ConfirmActionDialogProps {
   onConfirm: () => void
 }
 
+/**
+ * The Admin confirmation (spec §6 "Dialog"): the 56px title band, the
+ * consequence in body text, the affected object as aligned label/value
+ * pairs, a danger Notice when the action failed, and the footer band with
+ * cancel then the confirming button on the right.
+ */
 export default function ConfirmActionDialog({
   open,
   title,
@@ -40,50 +49,40 @@ export default function ConfirmActionDialog({
 }: ConfirmActionDialogProps) {
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen && !pending) onClose() }} modal>
-      <DialogContent style={{ maxWidth: 440 }} finalFocus={true} closeDisabled={pending}>
-        <DialogTitle className="pr-10">{title}</DialogTitle>
-        <div className="space-y-5">
-          <p className="text-[14px] leading-6 text-[var(--muted-foreground)]">{description}</p>
+      <DialogContent className="sm:max-w-[440px]" finalFocus={true} closeDisabled={pending}>
+        <DialogTitle>{title}</DialogTitle>
+        <p className="text-[13px] leading-5 text-foreground-2">{description}</p>
 
-          {details.length > 0 && (
-            <dl className="space-y-2 border-y border-[var(--border)] py-3 text-[12px]">
-              {details.map((detail) => (
-                <div key={detail.label} className="flex min-w-0 items-start justify-between gap-4">
-                  <dt className="shrink-0 text-[var(--muted-foreground)]">{detail.label}</dt>
-                  <dd
-                    className={`min-w-0 break-words text-right text-[var(--foreground)] ${detail.mono ? 'font-mono' : ''}`}
-                  >
-                    {detail.value}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          )}
+        {details.length > 0 && (
+          <KeyValueList
+            layout="pairs"
+            labelWidth="narrow"
+            className="-my-1"
+            items={details.map(detail => ({ label: detail.label, value: detail.value, mono: detail.mono }))}
+          />
+        )}
 
-          {errorMessage && <Alert variant={"destructive"}><AlertDescription>{errorMessage}</AlertDescription></Alert>}
+        {errorMessage && <Notice tone="danger">{errorMessage}</Notice>}
 
-          <div className="flex flex-wrap justify-end gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-10"
-              disabled={pending}
-              onClick={onClose}
-            >
-              {cancelLabel}
-            </Button>
-            <Button
-              type="button"
-              variant={confirmVariant === 'danger' ? 'destructive' : 'default'}
-              className="min-h-10"
-              aria-busy={pending || undefined}
-              disabled={pending}
-              onClick={onConfirm}
-            >
-              {pending ? pendingLabel : confirmLabel}
-            </Button>
-          </div>
-        </div>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={pending}
+            onClick={onClose}
+          >
+            {cancelLabel}
+          </Button>
+          <Button
+            type="button"
+            variant={confirmVariant === 'danger' ? 'destructive' : 'default'}
+            aria-busy={pending || undefined}
+            disabled={pending}
+            onClick={onConfirm}
+          >
+            {pending ? pendingLabel : confirmLabel}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

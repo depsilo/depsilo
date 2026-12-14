@@ -2,6 +2,9 @@ import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { formatCount } from '@/lib/numberFormat'
+
+import { useListLocale } from './useListLocale'
 
 interface AdminPaginationProps {
   page: number
@@ -29,6 +32,7 @@ export default function AdminPagination({
   onPageChange,
 }: AdminPaginationProps) {
   const { t } = useTranslation()
+  const locale = useListLocale()
   const safePageSize = positiveInteger(pageSize, 1)
   const safeTotal = Number.isFinite(total) && total > 0 ? Math.floor(total) : 0
   const totalPages = Math.max(1, Math.ceil(safeTotal / safePageSize))
@@ -57,7 +61,7 @@ export default function AdminPagination({
       className="flex flex-col gap-3 sm:min-h-11 sm:flex-row sm:items-center sm:justify-between"
     >
       <p className="text-[12px] leading-[18px] tabular-nums text-muted-foreground">
-        {t('pagination.summary', { from, to, total: safeTotal })}
+        {t('pagination.summary', { from: formatCount(from, locale), to: formatCount(to, locale), total: formatCount(safeTotal, locale) })}
       </p>
       <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
         <Button

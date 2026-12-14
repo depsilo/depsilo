@@ -1,0 +1,106 @@
+/* Upstreams workspace (Phase C, direction B): ecosystem panels of compact
+   Upstream rows. Tokens only; rules are inset shadows (spec §5). */
+
+.up-group-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.up-group-title > svg { flex: none; }
+
+/* Ecosystem panels in two masonry columns from 960px of content width. */
+.up-masonry-frame { container: up-masonry / inline-size; min-width: 0; }
+.up-masonry { column-gap: 12px; margin-bottom: -12px; }
+.up-masonry > .admin-panel { height: auto; margin-bottom: 12px; break-inside: avoid; }
+@container up-masonry (min-width: 960px) {
+  .up-masonry:not([data-single]) { columns: 2; }
+}
+
+/* Rows: stacked in a half panel; columns of at least 560px in the one wide
+   panel (the only ecosystem), so a long list is not one tall column. */
+.up-items { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 24px; padding: 0 12px; }
+.up-items[data-upstream-item-grid='auto-fill'] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 560px), 1fr)); }
+.up-tier-caption {
+  grid-column: 1 / -1; margin: 0; padding: 6px 0 0;
+  color: var(--muted-foreground); font-size: 12px; line-height: 18px; font-weight: 500; font-variant-numeric: tabular-nums;
+}
+
+/* One Upstream: a 32px head line, then one muted facts line under the name. */
+.up-row { container: up-row / inline-size; min-width: 0; padding: 2px 0 6px; box-shadow: inset 0 -1px 0 var(--divider); --up-indent: 84px; }
+.up-items > .up-row:last-child { box-shadow: none; }
+/* In columns the last row of every column may sit on the panel's edge. */
+.up-items[data-upstream-item-grid='auto-fill'] > .up-row { box-shadow: inset 0 -1px 0 var(--divider); }
+
+.up-row-head { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: var(--ui-row-default, 32px); }
+.up-row-status {
+  display: inline-flex; flex: none; align-items: center; gap: 6px; width: 76px; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--foreground-2); font-size: 12px; line-height: 18px; font-weight: 500;
+}
+.up-row-ident { display: flex; flex: 1 1 0; align-items: center; gap: 6px; min-width: 0; }
+.up-row-name {
+  flex: 0 1 auto; min-width: min(4em, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--foreground); font-size: 13px; line-height: 20px; font-weight: 500;
+}
+.up-row-ident > [data-slot='badge'] { flex: none; }
+.up-row-badges > [data-slot='badge'] { flex: none; }
+.up-role-in-use { background: var(--brand-soft); color: var(--brand-text); }
+/* Badges are the first to give way: a chip that does not fit wraps out of
+   view whole, never half clipped (as the fleet row). */
+.up-row-badges { display: flex; flex: 1 1 0; flex-wrap: wrap; gap: 4px; min-width: 0; height: 20px; overflow: hidden; }
+.up-badge { border-color: var(--divider); color: var(--muted-foreground); }
+.up-badge[data-upstream-badge='forwards_credentials'] { border-color: transparent; color: var(--warn-text); }
+.up-row-url {
+  flex: 1.2 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--muted-foreground); font-family: var(--font-mono); font-size: 12px; line-height: 18px;
+}
+.up-row-beat { flex: none; width: 132px; min-width: 0; }
+.up-row-beat [data-upstream-heartbeat] { height: 30px; }
+.up-row-lat {
+  flex: none; min-width: 52px; text-align: right;
+  color: var(--foreground); font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.up-row-lat[data-slow] { color: var(--warn-text); font-weight: 600; }
+.up-row-lat[data-empty] { color: var(--muted-foreground); }
+.up-row-actions { display: inline-flex; flex: none; align-items: center; gap: 2px; margin-right: -4px; }
+
+.up-row-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-left: var(--up-indent); color: var(--muted-foreground); font-size: 12px; line-height: 18px; }
+.up-row-line { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; }
+.up-row-repos { overflow-wrap: anywhere; }
+.up-row-failure { padding: 2px 0; }
+.up-row-failure [data-upstream-failure] { font-size: 12px; line-height: 18px; }
+.up-row-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; font-variant-numeric: tabular-nums; }
+
+/* A narrow row (phones, a narrow half): the endpoint takes its own line and
+   the strip gives way; the facts line starts at the row edge. */
+@container up-row (max-width: 560px) {
+  .up-row { --up-indent: 0px; }
+  .up-row-head { flex-wrap: wrap; row-gap: 0; }
+  .up-row-url { order: 10; flex-basis: 100%; }
+  .up-row-beat { display: none; }
+}
+
+/* Connection details: an in-row disclosure; open, it takes the full line. */
+.up-details { min-width: 0; }
+.up-details[open] { flex-basis: 100%; }
+.up-details > summary {
+  display: inline-flex; align-items: center; gap: 2px; width: fit-content; cursor: pointer;
+  border-radius: var(--ui-radius-sm, 4px); color: var(--brand-text); font-weight: 500;
+}
+.up-details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.up-details > ul { margin: 4px 0 0; padding: 0 0 0 10px; list-style: none; box-shadow: inset 1px 0 0 var(--divider); color: var(--foreground-2); }
+.up-details > ul > li { padding: 1px 0; overflow-wrap: anywhere; }
+.up-details .up-details-hint { color: var(--muted-foreground); }
+
+/* Toolbar: health filter, search, history window. */
+.up-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.up-toolbar-search { flex: 0 1 240px; max-width: 240px; }
+.up-toolbar-note { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; color: var(--muted-foreground); font-size: 12px; line-height: 18px; white-space: nowrap; }
+.up-filter-count { color: var(--muted-foreground); font-weight: 400; font-variant-numeric: tabular-nums; }
+.up-filter [aria-pressed='true'] .up-filter-count { color: inherit; }
+@media (max-width: 700px) {
+  .up-filter { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; height: auto; }
+  .up-filter > button { width: 100%; }
+  .up-toolbar-search { max-width: none; flex-basis: 100%; }
+  .up-toolbar-note { margin-left: 0; white-space: normal; }
+}
+
+@media (forced-colors: active) {
+  .up-row { box-shadow: none; border-bottom: 1px solid CanvasText; }
+}

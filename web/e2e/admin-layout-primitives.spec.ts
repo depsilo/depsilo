@@ -23,14 +23,14 @@ for (const theme of ['dark', 'light'] as const) {
   test(`native dropdown options remain readable in ${theme} mode with an opposite OS theme`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: theme === 'dark' ? 'light' : 'dark' })
     await setUiPreferences(page, theme, 'en')
-    await page.goto('/admin/security')
-    const view = page.getByRole('combobox', { name: 'Intelligence view', exact: true })
+    await page.goto('/admin/security?tab=vulnerabilities')
+    const view = page.getByRole('combobox', { name: 'Severity', exact: true })
     await expect(view).toBeVisible()
 
     // Native popup surfaces are painted outside the page on some platforms.
     // Each option must supply an opaque, readable pair instead of combining
     // the app's foreground with an OS-provided popup background.
-    const optionPaints = await page.getByRole('combobox').locator('option').evaluateAll(options => {
+    const optionPaints = await view.locator('option').evaluateAll(options => {
       const canvas = document.createElement('canvas')
       canvas.width = canvas.height = 1
       const context = canvas.getContext('2d')!
@@ -62,29 +62,23 @@ for (const theme of ['dark', 'light'] as const) {
       expect(option.contrast, `${option.label}: readable popup text`).toBeGreaterThanOrEqual(4.5)
     }
 
-    await view.selectOption('vulnerabilities')
-    await expect(page).toHaveURL(/tab=vulnerabilities/)
+    await view.selectOption('critical')
+    await expect(page).toHaveURL(/severity=critical/)
 
   })
 }
 
 test('Security view selection supports the keyboard without nested tabs', async ({ page }) => {
-  // macOS headless Chromium opens the native <select> popup on ArrowDown and
-  // never commits on Enter, so this keyboard path cannot be driven here — a
-  // bare <select> in page.setContent reproduces it. CI runs on ubuntu-latest,
-  // where the full path is exercised; skipping keeps local runs honest rather
-  // than deleting the contract.
-  test.skip(
-    process.platform === 'darwin',
-    'native select keyboard cannot be driven in macOS headless Chromium',
-  )
-
+  // The view switch is a segmented group of toggle buttons: arrow keys move
+  // focus between views and Enter or Space selects one, with no tablist
+  // nested under the band's workspace tabs.
   await page.goto('/admin/security')
-  const view = page.getByRole('combobox', { name: /情报视图|Intelligence view/ })
-  await view.focus()
-  await page.keyboard.press('ArrowDown')
+  const view = page.getByRole('group', { name: /情报视图|Intelligence view/ })
+  await view.locator('[data-view="overview"]').focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(view.locator('[data-view="vulnerabilities"]')).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(view).toHaveValue('vulnerabilities')
+  await expect(view.locator('[data-view="vulnerabilities"]')).toHaveAttribute('aria-pressed', 'true')
   await expect(page).toHaveURL(/tab=vulnerabilities/)
   await expect(page.getByRole('tablist')).toHaveCount(0)
 })

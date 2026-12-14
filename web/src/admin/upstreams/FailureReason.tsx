@@ -21,13 +21,13 @@ export function FailureReason({ failure, proxySource, short = false }: {
   const values = { address: failure.address ?? '', range: failure.range ?? '', status: failure.status ?? '' }
   if (short && code === 'egress_fake_ip') {
     return (
-      <p data-upstream-failure={code} className="break-words text-[13px] leading-relaxed text-foreground">
+      <p data-upstream-failure={code} className="break-words text-[13px] leading-5 text-foreground">
         {t('upstreams.failure.egress_fake_ip.short', values)}
       </p>
     )
   }
   return (
-    <div data-upstream-failure={code} className="space-y-1 text-[13px] leading-relaxed">
+    <div data-upstream-failure={code} className="space-y-1 text-[13px] leading-5">
       <p className="break-words text-foreground">{t(failureTitleKey(failure, code), values)}</p>
       <p className="break-words text-muted-foreground">{t(failureActionKey(code, proxySource))}</p>
     </div>

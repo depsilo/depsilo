@@ -1,8 +1,9 @@
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+
+import { Notice } from './Notice'
 
 interface StaleDataNoticeProps {
   onRefresh: () => unknown
@@ -10,7 +11,11 @@ interface StaleDataNoticeProps {
   refreshing?: boolean
 }
 
-/** A consistent recovery action for queries that are showing stale data. */
+/**
+ * A consistent recovery action for queries that are showing stale data: a
+ * warning Notice with the refresh button at its right. Inside a ListPanel it
+ * goes in the `notice` slot; elsewhere at the top of the panel body.
+ */
 export default function StaleDataNotice({
   onRefresh,
   message,
@@ -19,9 +24,10 @@ export default function StaleDataNotice({
   const { t } = useTranslation()
 
   return (
-    <Alert variant={"warning"}><AlertDescription>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <span>{message ?? t('now.staleData')}</span>
+    <Notice
+      tone="warning"
+      data-stale-notice
+      action={(
         <Button
           type="button"
           variant="outline"
@@ -32,7 +38,9 @@ export default function StaleDataNotice({
         >
           {t('now.refresh')}
         </Button>
-      </div>
-    </AlertDescription></Alert>
+      )}
+    >
+      {message ?? t('now.staleData')}
+    </Notice>
   )
 }

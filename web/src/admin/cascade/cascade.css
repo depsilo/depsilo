@@ -1,0 +1,75 @@
+/* Cascade workspace (Phase C, direction B). Tokens only; rules are inset
+   shadows (spec §5). */
+
+/* Runtime panel: the request path, then the readout beside it when wide. */
+.cas-runtime-frame { container: cas-runtime / inline-size; min-width: 0; }
+.cas-runtime { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px 24px; }
+@container cas-runtime (min-width: 860px) {
+  .cas-runtime { grid-template-columns: minmax(0, 1fr) minmax(280px, 380px); }
+}
+.cas-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 4px; min-width: 0; padding: 4px 0; }
+.cas-node { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; padding: 6px 10px 6px 6px; border-radius: var(--ui-radius-md, 6px); background: var(--muted); box-shadow: inset 0 0 0 1px var(--divider); }
+.cas-node[data-current] { background: var(--brand-soft); box-shadow: inset 0 0 0 1px var(--brand-border); }
+.cas-node-icon { display: inline-grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: var(--ui-radius-sm, 4px); background: var(--card); color: var(--foreground-2); }
+.cas-node[data-current] .cas-node-icon { color: var(--brand-text); }
+.cas-node-text { display: flex; flex-direction: column; min-width: 0; }
+.cas-node-title { overflow: hidden; color: var(--foreground); font-size: 13px; line-height: 20px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.cas-node-sub { overflow: hidden; color: var(--muted-foreground); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.cas-arrow { display: inline-flex; flex: 1 1 48px; flex-direction: column; align-items: center; gap: 2px; min-width: 48px; max-width: 160px; padding: 0 4px; }
+.cas-arrow-label { color: var(--muted-foreground); font-size: 12px; line-height: 18px; white-space: nowrap; }
+.cas-arrow-line { position: relative; width: 100%; height: 0; border-top: 1px dashed var(--border-strong); }
+.cas-arrow[data-active] .cas-arrow-line { border-top-style: solid; border-color: var(--brand-text); }
+.cas-arrow-line::after {
+  content: ''; position: absolute; right: -1px; top: -4px; width: 7px; height: 7px;
+  border-top: 1px solid currentColor; border-right: 1px solid currentColor; transform: rotate(45deg);
+  color: var(--border-strong);
+}
+.cas-arrow[data-active] .cas-arrow-line::after { color: var(--brand-text); }
+@media (max-width: 640px) {
+  .cas-flow { flex-direction: column; align-items: stretch; }
+  .cas-arrow { display: none; }
+}
+
+.cas-readout { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.cas-kv-copy { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; margin-right: -4px; }
+.cas-warn { color: var(--warn-text); font-weight: 600; }
+.cas-peers { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; font-size: 12px; line-height: 18px; color: var(--foreground-2); }
+.cas-peers > li { display: flex; align-items: baseline; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.cas-peers > li > [data-status-mark] { flex: none; transform: translateY(-1px); }
+.cas-peers .cas-peers-note { color: var(--muted-foreground); }
+
+/* Saved configuration: switches row, the three fields, the parents editor. */
+.cas-switches { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.cas-section-caption { margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 18px; font-weight: 500; }
+.cas-peer-head { display: none; color: var(--muted-foreground); font-size: 12px; line-height: 18px; font-weight: 500; }
+.cas-peer-row { padding: 8px 0; box-shadow: inset 0 -1px 0 var(--divider); }
+.cas-peer-row:last-child { box-shadow: none; }
+@media (min-width: 1024px) {
+  .cas-peer-head { display: grid; }
+  .cas-peer-row { padding: 4px 0; box-shadow: none; }
+}
+.cas-savebar {
+  position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
+  margin: 0 -12px -12px; padding: 8px 12px; background: var(--card); box-shadow: inset 0 1px 0 var(--divider);
+  font-size: 13px; line-height: 20px; font-weight: 600; color: var(--foreground);
+}
+
+/* No parent yet: a ruled box holding the phrase and the add action. */
+.cas-peers-empty {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 44px; padding: 8px 12px;
+  border-radius: var(--ui-radius-md, 6px); background: var(--muted); box-shadow: inset 0 0 0 1px var(--divider);
+  color: var(--foreground-2); font-size: 13px; line-height: 20px;
+}
+/* Narrow content (one grid column): Quick connect comes before the long form. */
+@container admin-grid (max-width: 1231px) {
+  .admin-grid > [data-cascade-pairing] { order: -1; }
+}
+
+/* Bindings table: the via select stays a toolbar-sized field. */
+.cas-bindings-notes { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; box-shadow: inset 0 -1px 0 var(--divider); }
+.cas-bindings-notes:empty { display: none; }
+
+@media (forced-colors: active) {
+  .cas-node { border: 1px solid CanvasText; }
+  .cas-peer-row, .cas-savebar, .cas-bindings-notes { box-shadow: none; border-top: 1px solid CanvasText; }
+}

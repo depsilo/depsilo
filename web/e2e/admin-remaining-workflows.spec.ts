@@ -71,7 +71,7 @@ test('failed access details offer retry and preserve request identity', async ({
   await expect(page).toHaveURL(/detail=17/)
   await dialog.getByRole('button', { name: '关闭', exact: true }).click()
   const row = page.getByRole('row').filter({ hasText: 'six' })
-  await expect(row).toContainText('HIT')
+  await expect(row).toContainText(/命中/)
   await expect(row).toContainText('503')
 })
 

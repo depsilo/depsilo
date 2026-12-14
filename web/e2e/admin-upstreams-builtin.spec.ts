@@ -37,7 +37,9 @@ test('built-in groups show their rule, roles, badges and scopes, and pass axe', 
   await page.goto('/admin/upstreams')
 
   const pypi = page.locator('[data-upstream-group="pypi"]')
-  await expect(pypi.locator('[data-upstream-tier-caption="10"]')).toHaveText('Priority 10 · Depsilo keeps the first member unless another answers at least twice as fast')
+  // A shared tier is named in the panel; the switching rule is said once, next to the health filter.
+  await expect(pypi.locator('[data-upstream-tier-caption="10"]')).toHaveText('Priority 10')
+  await expect(page.locator('[data-upstream-tier-rule]')).toHaveAccessibleName('Within one priority, Depsilo keeps the first member unless another answers at least twice as fast')
   // The pinned operator row at priority 1 is alone in its tier: no caption.
   await expect(pypi.locator('[data-upstream-tier-caption]')).toHaveCount(1)
   const rows = pypi.locator('[data-upstream-row]')
@@ -77,7 +79,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 320, height: 844
     await expect(page.locator('[data-upstream-row]')).toHaveCount(0)
     await expect(page.getByText('No upstreams match this health filter')).toBeVisible()
     // The standby is still a fact under its health.
-    await expect(filters.getByRole('button', { name: /^failed/ })).toHaveAccessibleName('failed 1')
+    await expect(filters.getByRole('button', { name: /^Failed/ })).toHaveAccessibleName('Failed 1')
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width)
 
     // A member in use that fails is counted and listed.

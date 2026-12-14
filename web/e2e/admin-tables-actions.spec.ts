@@ -66,6 +66,16 @@ for (const routeCase of cases) {
     await mockAdminApi(page, {
       [routeCase.endpoint]: populated[routeCase.endpoint],
       'GET /api/v1/admin/tokens': populated['GET /api/v1/admin/tokens'],
+      // The phone row's chevron opens the request detail, which loads the record.
+      'GET /api/v1/admin/logs/1': {
+        ...populated['GET /api/v1/admin/logs'].items[0],
+        request_id: 'req-1',
+        cache_reason: 'cached_response_used',
+        policy_decision: 'unknown',
+        policy_reason: 'not_recorded',
+        delivery_result: 'unknown',
+        delivery_reason: 'response_completion_not_recorded',
+      } satisfies AccessLogDetail,
     })
     await page.goto(routeCase.path)
 
@@ -90,6 +100,26 @@ for (const routeCase of cases) {
       const ruleTable = page.getByRole('region', { name: /包治理规则表格|Package governance rules table/ })
       await expect(ruleTable).toBeVisible()
       expect(await ruleTable.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(768)
+      await page.setViewportSize({ width: 390, height: 844 })
+      await expect(mobileList).toBeVisible()
+    } else if (routeCase.path === '/admin/logs' || routeCase.path === '/admin/audit') {
+      // Phones read the logs as ruled rows (package, outcome, then time and
+      // facts) with the detail chevron; the wide table returns from sm up and
+      // still scrolls only inside its named region.
+      const name = routeCase.path === '/admin/logs' ? /访问日志表格|Access logs table/ : /审计日志表格|Audit logs table/
+      const mobileList = page.getByRole('list', { name })
+      await expect(mobileList).toBeVisible()
+      await expect(mobileList.getByText('requests', { exact: true })).toBeVisible()
+      await expect(page.locator('[data-table-viewport]')).toBeHidden()
+      await mobileList.getByRole('button', { name: /查看详情|详情|details/i }).click()
+      await expect(page.getByRole('dialog')).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toBeHidden()
+      await page.setViewportSize({ width: 768, height: 844 })
+      const region = page.getByRole('region', { name })
+      await expect(region).toBeVisible()
+      expect(await region.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true)
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(768)
       await page.setViewportSize({ width: 390, height: 844 })
       await expect(mobileList).toBeVisible()
@@ -163,8 +193,10 @@ test('wide-table query states stay in the mobile canvas and only data mounts a s
 
   mode = 'populated'
   await navigateClient(page, '/admin/logs?package=requests')
-  const table = page.getByRole('region', { name: /访问日志表格|Access logs table/ })
+  // Phones get the ruled row list; the table region stays unmounted from view.
+  const table = page.getByRole('list', { name: /访问日志表格|Access logs table/ })
   await expect(table).toBeVisible()
+  await expect(page.locator('[data-table-viewport]')).toBeHidden()
 
   await navigateClient(page, '/admin/audit')
   await expect(table).toHaveCount(0)
@@ -278,7 +310,7 @@ test('project and security data use accessible mobile actions and named local ta
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
 
   await page.goto('/admin/security')
-  await page.getByRole('combobox', { name: /情报视图|Intelligence view/ }).selectOption('vulnerabilities')
+  await page.getByRole('group', { name: /情报视图|Intelligence view/ }).locator('[data-view="vulnerabilities"]').click()
   const securityList = page.getByRole('list', { name: /安全漏洞表格|Security vulnerabilities table/ })
   await expect(securityList).toBeVisible()
   await expect(securityList.getByRole('listitem')).toHaveCount(2)
@@ -410,13 +442,13 @@ test('quarantine uses direct mobile lists and preserves named desktop table regi
   })
   await page.goto('/admin/quarantine')
 
-  await page.getByRole('combobox', { name: /拦截视图|Blocking view/ }).selectOption('approvals')
+  await page.getByRole('group', { name: /拦截视图|Blocking view/ }).locator('[data-view="approvals"]').click()
   const approvals = page.getByRole('region', { name: /供应链隔离放行表格|Quarantine approvals table/ })
   const approvalList = page.locator('[data-quarantine-mobile-list="approvals"]')
   await expect(approvalList).toBeVisible()
   await expect(approvals).toBeHidden()
 
-  await page.getByRole('combobox', { name: /拦截视图|Blocking view/ }).selectOption('blocklist')
+  await page.getByRole('group', { name: /拦截视图|Blocking view/ }).locator('[data-view="blocklist"]').click()
   const overrides = page.getByRole('region', { name: /恶意封锁豁免表格|Malware override table/ })
   const overrideList = page.locator('[data-quarantine-mobile-list="overrides"]')
   await expect(overrideList).toBeVisible()
@@ -431,7 +463,7 @@ test('quarantine uses direct mobile lists and preserves named desktop table regi
   await expect(overrides).toBeVisible()
   expect(await overrides.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true)
 
-  await page.getByRole('combobox', { name: /拦截视图|Blocking view/ }).selectOption('approvals')
+  await page.getByRole('group', { name: /拦截视图|Blocking view/ }).locator('[data-view="approvals"]').click()
   await expect(approvalList).toBeHidden()
   await expect(approvals).toBeVisible()
   expect(await approvals.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true)

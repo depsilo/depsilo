@@ -1,0 +1,86 @@
+/* Security workspace (security, quarantine, rules): direction B pieces the
+   shared Admin parts do not cover. Tokens only (spec §3.4, §5, §6). */
+
+/* Severity: 8px swatch beside a word (colour never carries the word). */
+.sec-swatch { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 2px; forced-color-adjust: none; }
+.sec-swatch[data-sev='critical'] { background: var(--sev-critical); }
+.sec-swatch[data-sev='high'] { background: var(--sev-high); }
+.sec-swatch[data-sev='medium'] { background: var(--sev-medium); }
+.sec-swatch[data-sev='low'] { background: var(--sev-low); }
+.sec-swatch[data-sev='unknown'] { background: var(--sev-unknown); }
+.sec-sev-word { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+
+/* Severity bar: 8px, radius 4, fixed order, 2px surface gaps (spec §6). */
+.sec-sev-bar { display: block; border-radius: 4px; overflow: hidden; }
+.sec-sev-gap { fill: var(--card); }
+.sec-sev-bar [data-sev='critical'] { fill: var(--sev-critical); }
+.sec-sev-bar [data-sev='high'] { fill: var(--sev-high); }
+.sec-sev-bar [data-sev='medium'] { fill: var(--sev-medium); }
+.sec-sev-bar [data-sev='low'] { fill: var(--sev-low); }
+.sec-sev-bar [data-sev='unknown'] { fill: var(--sev-unknown); }
+
+/* Severity rows: word, a 6px meter against the largest count, the count. */
+.sec-sev-rows { display: flex; flex-direction: column; margin-top: 8px; }
+.sec-sev-row {
+  display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) 3rem; align-items: center; gap: 12px;
+  min-height: var(--ui-row, 24px); font-size: 12px; line-height: 18px; color: var(--foreground-2);
+  box-shadow: inset 0 -1px 0 var(--divider);
+}
+.sec-sev-row:last-child { box-shadow: none; }
+.sec-sev-row b { font-weight: 600; color: var(--foreground); text-align: right; font-variant-numeric: tabular-nums; }
+.sec-sev-meter-fill { min-width: 4px; border-radius: 3px; }
+.sec-sev-meter-fill[data-sev='critical'] { background: var(--sev-critical); }
+.sec-sev-meter-fill[data-sev='high'] { background: var(--sev-high); }
+.sec-sev-meter-fill[data-sev='medium'] { background: var(--sev-medium); }
+.sec-sev-meter-fill[data-sev='low'] { background: var(--sev-low); }
+.sec-sev-meter-fill[data-sev='unknown'] { background: var(--sev-unknown); }
+
+/* Metric row: figures divided by 1px rules inset 12px (the KPI band's rule). */
+.sec-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sec-metrics > * { position: relative; padding: 12px; min-width: 0; }
+.sec-metrics > * + *::before {
+  content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 1px; background: var(--divider);
+}
+a.sec-metric { color: inherit; text-decoration: none; border-radius: var(--ui-radius-md, 6px); }
+a.sec-metric:hover { background: var(--accent); }
+a.sec-metric:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+@container admin-grid (max-width: 340px) {
+  .sec-metrics { grid-template-columns: minmax(0, 1fr); }
+  .sec-metrics > * + *::before { left: 12px; right: 12px; top: 0; bottom: auto; width: auto; height: 1px; }
+}
+
+/* A note line under a panel body (12/18 muted, a rule above). */
+.sec-panel-note {
+  padding: 8px 12px; font-size: 12px; line-height: 18px; color: var(--muted-foreground);
+  box-shadow: inset 0 1px 0 var(--divider);
+}
+
+/* Phone list rows use the shared .admin-rows (admin-parts.css). */
+.sec-row-meta { font-size: 12px; line-height: 18px; color: var(--muted-foreground); }
+
+@media (forced-colors: active) {
+  .sec-sev-row { box-shadow: none; border-bottom: 1px solid CanvasText; }
+  .sec-panel-note { box-shadow: none; border-top: 1px solid CanvasText; }
+}
+
+/* Runtime capability matrix: ecosystems down, capabilities across; a cell is
+   a mark + word with the data state under it (12/18 muted). */
+.sec-cap-head { display: inline-flex; flex-direction: column; gap: 0; white-space: nowrap; }
+.sec-cap-count { color: var(--muted-foreground); font-weight: 400; font-variant-numeric: tabular-nums; }
+.sec-cap-count[data-tone='warn'], .sec-cap-note[data-tone='warn'] { color: var(--warn-text); }
+.sec-cap-matrix thead th { height: auto; padding-block: 4px; vertical-align: bottom; }
+/* 6px above and below: a cell with its data-state line clears the row rule (32px for one line, 50 for two). */
+.sec-cap-matrix tbody td, .sec-cap-matrix tbody th { vertical-align: top; padding-block: 6px; line-height: 20px; }
+.sec-cap-cell { display: inline-flex; flex-direction: column; min-width: 0; }
+.sec-cap-note { color: var(--muted-foreground); font-size: 12px; line-height: 18px; white-space: nowrap; }
+.sec-cap-notes {
+  margin: 0; padding: 8px 12px; list-style: none; box-shadow: inset 0 1px 0 var(--divider);
+  color: var(--muted-foreground); font-size: 12px; line-height: 18px; overflow-wrap: anywhere;
+}
+.sec-cap-disclosure > summary { display: flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; list-style: none; font-size: 13px; line-height: 20px; }
+.sec-cap-disclosure > summary::-webkit-details-marker { display: none; }
+.sec-cap-disclosure > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--ui-radius-sm, 4px); }
+.sec-cap-facts { margin: 6px 0 0; padding: 0; list-style: none; }
+.sec-cap-facts > li { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 13px; line-height: 20px; box-shadow: inset 0 1px 0 var(--divider); }
+.sec-cap-facts .sec-cap-cell { align-items: flex-end; text-align: right; }
+

@@ -82,7 +82,7 @@ test('quarantine mobile lists keep decision context and available actions visibl
   await expect(eventList.getByRole('button', { name: 'Approve' })).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 
-  await page.getByRole('combobox', { name: /拦截视图|Blocking view/ }).selectOption('approvals')
+  await page.getByRole('group', { name: /拦截视图|Blocking view/ }).locator('[data-view="approvals"]').click()
   const approvalList = page.locator('[data-quarantine-mobile-list="approvals"]')
   await expect(approvalList).toBeVisible()
   await expect(approvalList.getByText('trusted-after-review', { exact: true })).toBeVisible()
@@ -93,7 +93,7 @@ test('quarantine mobile lists keep decision context and available actions visibl
   await expect(revokeDialog.getByLabel('Reason')).toBeVisible()
   await revokeDialog.getByRole('button', { name: 'Cancel' }).click()
 
-  await page.getByRole('combobox', { name: /拦截视图|Blocking view/ }).selectOption('blocklist')
+  await page.getByRole('group', { name: /拦截视图|Blocking view/ }).locator('[data-view="blocklist"]').click()
   const ecosystemList = page.locator('[data-blocklist-mobile-list]')
   await expect(ecosystemList).toBeVisible()
   await expect(ecosystemList.locator('[data-blocklist-ecosystem="npm"]')).toContainText('Current')
@@ -145,7 +145,7 @@ test('quarantine events and approvals can reach older pages, and filtering reset
   await expect(events).toContainText('filtered')
   await expect(page.locator('[data-admin-pagination]')).toHaveCount(0)
 
-  await page.getByRole('combobox', { name: '拦截视图' }).selectOption('approvals')
+  await page.getByRole('group', { name: '拦截视图' }).locator('[data-view="approvals"]').click()
   const approvals = page.locator('[data-quarantine-mobile-list="approvals"]')
   await expect(approvals).toContainText('approval-1')
   await page.getByRole('navigation', { name: '分页' }).getByRole('button', { name: '下一页' }).click()
@@ -171,7 +171,7 @@ test('only confirmed active age gates allow creating a permanent approval', asyn
     },
   })
   await page.goto('/admin/quarantine')
-  await page.getByRole('combobox', { name: '拦截视图' }).selectOption('approvals')
+  await page.getByRole('group', { name: '拦截视图' }).locator('[data-view="approvals"]').click()
   await page.getByRole('button', { name: '新建放行' }).click()
   const dialog = page.getByRole('dialog', { name: '新建最小发布年龄放行' })
   await expect(dialog.getByRole('combobox', { name: '生态' }).locator('option')).toHaveCount(1)
@@ -187,6 +187,6 @@ test('only confirmed active age gates allow creating a permanent approval', asyn
 
   active = false
   await page.reload()
-  await page.getByRole('combobox', { name: '拦截视图' }).selectOption('approvals')
+  await page.getByRole('group', { name: '拦截视图' }).locator('[data-view="approvals"]').click()
   await expect(page.getByRole('button', { name: '新建放行' })).toHaveCount(0)
 })

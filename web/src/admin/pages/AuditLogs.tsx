@@ -1,44 +1,42 @@
-import { TableContainer, Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from '@/components/ui/table'
-import { isKnownEcosystemId } from '@/admin/operatorEcosystems'
-import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription } from '@/components/ui/empty'
+import type { ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
-import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
-import { adminApi } from '@/lib/api'
-import { formatBytes, formatTime } from '@/lib/utils'
+
+import { TableContainer, Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from '@/components/ui/table'
+import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import EcosystemIcon from '@/components/EcosystemIcon'
 import Icon from '@/components/Icon'
 import SearchField from '@/components/SearchField'
+import { useAppToast } from '@/components/Toast'
 
-import QueryErrorState from '@/components/QueryErrorState'
-import { NativeSelect } from '@/components/ui/native-select'
-
+import { ecosystemLabel, isKnownEcosystemId } from '@/admin/operatorEcosystems'
 import AdminPage from '@/admin/components/AdminPage'
 import SiemExportersSection from '@/admin/components/SiemExportersSection'
 import AuditIntegrityNotice from '@/admin/components/AuditIntegrityNotice'
 import AdminPagination from '@/admin/components/AdminPagination'
 import StaleDataNotice from '@/admin/components/StaleDataNotice'
-import { getApiError } from '@/lib/apiError'
-import { downloadBlob } from '@/lib/download'
-import { useAppToast } from '@/components/Toast'
-import { isAdminEcosystem } from '@/lib/adminApi.types'
-import type { AuditLog, AuditLogQuery } from '@/lib/adminApi.types'
-import { ecosystemLabel } from '@/admin/operatorEcosystems'
 import EcosystemChips from '@/admin/components/EcosystemChips'
 import RefreshControl from '@/admin/components/RefreshControl'
 import TimeRangeControl from '@/admin/components/TimeRangeControl'
+import { ListPanel } from '@/admin/components/ListPanel'
+import SegmentedFilter from '@/admin/components/SegmentedFilter'
+import { KeyValueList, type KeyValueItem } from '@/admin/components/KeyValueList'
+import { PanelEmpty, PanelError, PanelLoading } from '@/admin/components/PanelState'
+import { useListLocale } from '@/admin/components/useListLocale'
+import { AuditAction, AuditResult, AuditTarget } from '@/admin/logviews/AuditCells'
+import { useAuditActionLabel } from '@/admin/logviews/useAuditActionLabel'
 import { parseEcosystemList, parseTimeRange, resolveTimeWindow, serializeEcosystemList, writeTimeRange, type TimePreset, type TimeRangeValue } from '@/admin/listFilters'
+import { adminApi } from '@/lib/api'
+import { formatTime } from '@/lib/utils'
+import { formatBytes, formatCount, formatLatency } from '@/lib/numberFormat'
+import { getApiError } from '@/lib/apiError'
+import { downloadBlob } from '@/lib/download'
+import type { AuditLog, AuditLogQuery } from '@/lib/adminApi.types'
 
-function resultBadge(result: string, t: (k: string) => string) {
-  if (result === 'success') return <Badge variant="success">{t('audit.success')}</Badge>
-  if (result === 'error') return <Badge variant="destructive">{t('audit.error')}</Badge>
-  if (result === 'blocked') return <Badge variant="warning">{t('audit.blocked')}</Badge>
-  return <Badge>{result || '-'}</Badge>
-}
+import { HttpStatus } from './logsWorkspace'
 
 /** Rows per page, the same on every Admin list. */
 const PAGE_SIZE = 20
@@ -75,7 +73,7 @@ function canonicalizeSearchParams(current: URLSearchParams): URLSearchParams {
 }
 
 export default function AuditLogs() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const toast = useAppToast()
   const [searchParams, setSearchParams] = useSearchParams()
   const serializedSearchParams = searchParams.toString()
@@ -205,160 +203,178 @@ export default function AuditLogs() {
     appliedSearch || ecosystems.length > 0 || resultFilter !== 'all' || timeRange.preset !== DEFAULT_RANGE,
   )
 
-  const headers = [t('audit.time'), t('audit.packageName'), t('audit.action'), t('audit.result'), t('audit.actor'), t('audit.eventDetails')]
-  function actionLabel(action: string) {
-    const key = `audit.actions.${action.replaceAll('.', '_')}`
-    return t(key, { defaultValue: action || '—' })
+  const actionLabel = useAuditActionLabel()
+  const locale = useListLocale()
+  const resultOptions = [
+    { value: 'all', label: t('all') },
+    { value: 'success', label: t('audit.success') },
+    { value: 'error', label: t('audit.error') },
+    { value: 'blocked', label: t('quarantine.action.blocked') },
+  ] as const
+  function setResult(value: string) {
+    updateParams((next) => {
+      if (value === 'all') next.delete('result')
+      else next.set('result', value)
+    })
   }
+
+  let body: ReactNode
+  if (isPending) {
+    body = <PanelLoading rows={10} head />
+  } else if (isError && !data) {
+    body = <PanelError message={errorMessage} onRetry={refreshRecords} />
+  } else if (items.length === 0) {
+    body = (
+      <PanelEmpty
+        className="min-h-40"
+        icon="receipt_long"
+        title={hasFilters ? t('logs.noMatches') : t('audit.noLogs')}
+        hint={hasFilters ? t('logs.noMatchesHint') : t('audit.noLogsHint')}
+      />
+    )
+  } else {
+    body = <>
+      <ul aria-label={t('audit.table')} data-audit-mobile-list className="admin-rows lw-rows sm:hidden">
+        {items.map(row => (
+          <li key={row.id} className="lw-prow">
+            <div className="lw-prow-main">
+              <div className="lw-row-head"><AuditTarget row={row} /><AuditResult value={row.cache_result} /></div>
+              <p className="lw-row-facts">
+                <time dateTime={row.created_at} title={row.created_at}>{formatTime(row.created_at)}</time>
+                <span className="min-w-0 truncate">{actionLabel(row.action)}</span>
+              </p>
+            </div>
+            <Button variant="ghost" size="icon-xs" aria-label={t('audit.viewDetails')} onClick={() => setSelectedEvent(row)}><Icon name="chevron_right" size="sm" /></Button>
+          </li>
+        ))}
+      </ul>
+      <div className="hidden sm:block">
+      <TableContainer label={t('audit.table')} minWidth={1040} className="admin-scroll-region">
+        <Table className="lw-table">
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col">{t('audit.time')}</TableHead>
+              <TableHead scope="col">{t('audit.result')}</TableHead>
+              <TableHead scope="col">{t('upstreamUpdates.package')}</TableHead>
+              <TableHead scope="col">{t('audit.version')}</TableHead>
+              <TableHead scope="col">{t('audit.action')}</TableHead>
+              <TableHead scope="col">{t('audit.actor')}</TableHead>
+              <TableHead scope="col">{t('audit.clientIp')}</TableHead>
+              <TableHead scope="col" className="lw-act"><span className="sr-only">{t('audit.eventDetails')}</span></TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {items.map((row: AuditLog) => (
+              <TableRow key={row.id} data-audit-id={row.id}>
+                <TableCell rowHeader className="lw-time">
+                  <time dateTime={row.created_at} title={row.created_at}>{formatTime(row.created_at)}</time>
+                </TableCell>
+                <TableCell><AuditResult value={row.cache_result} /></TableCell>
+                <TableCell className="max-w-[320px]"><AuditTarget row={row} /></TableCell>
+                <TableCell className="max-w-[180px]">{row.version ? <span className="lw-mono lw-truncate" title={row.version}>{row.version}</span> : <span className="lw-ph">—</span>}</TableCell>
+                <TableCell className="max-w-[320px]"><AuditAction action={row.action} /></TableCell>
+                <TableCell className="max-w-[240px]">{row.user_agent ? <span className="lw-truncate" title={row.user_agent}>{row.user_agent}</span> : <span className="lw-ph">—</span>}</TableCell>
+                <TableCell>{row.client_ip ? <span className="lw-mono">{row.client_ip}</span> : <span className="lw-ph">—</span>}</TableCell>
+                <TableCell className="lw-act">
+                  <Button variant="ghost" size="icon-xs" aria-label={t('audit.viewDetails')} onClick={() => setSelectedEvent(row)}><Icon name="chevron_right" size="sm" /></Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+      </div>
+    </>
+  }
+
+  const selected = selectedEvent
+  const detailItems: KeyValueItem[] = selected ? [
+    { id: 'time', label: t('audit.time'), value: <span className="tabular-nums">{new Date(selected.created_at).toLocaleString(i18n.language)}</span> },
+    { id: 'result', label: t('audit.result'), value: <AuditResult value={selected.cache_result} /> },
+    { id: 'package', label: t('audit.packageName'), value: selected.package_name || '—' },
+    { id: 'version', label: t('audit.version'), value: selected.version || '—', mono: Boolean(selected.version) },
+    { id: 'ecosystem', label: t('audit.ecosystem'), value: selected.ecosystem === 'admin' ? t('audit.management') : ecosystemLabel(selected.ecosystem) },
+    { id: 'action', label: t('audit.action'), value: <AuditAction action={selected.action} /> },
+    { id: 'actor', label: t('audit.actor'), value: selected.user_agent || '—' },
+    { id: 'client', label: t('audit.clientIp'), value: selected.client_ip || '—', mono: Boolean(selected.client_ip) },
+    { id: 'upstream', label: t('logs.upstream'), value: selected.upstream_url || '—', mono: Boolean(selected.upstream_url) },
+    { id: 'status', label: t('logs.status'), value: selected.status_code ? <HttpStatus code={selected.status_code} blockedTitle={t('quarantine.action.blocked')} failedTitle={t('logs.statusFailed')} /> : '—' },
+    { id: 'latency', label: t('audit.latency'), value: <span className="tabular-nums">{formatLatency(selected.latency_ms, locale)}</span> },
+    { id: 'bytes', label: t('audit.bytes'), value: <span className="tabular-nums">{formatBytes(selected.bytes_sent, locale)}</span> },
+  ] : []
 
   return (
     <AdminPage
       description={t('audit.subtitle')}
       actions={<>
+        {!deliveryView && <RefreshControl updatedAt={dataUpdatedAt} fetching={isFetching} onRefresh={refreshRecords} />}
         <Button variant="outline" size="sm" onClick={() => setView(!deliveryView)}>{t(deliveryView ? 'audit.records' : 'audit.delivery')}</Button>
-        {!deliveryView && <>
-        <RefreshControl updatedAt={dataUpdatedAt} fetching={isFetching} onRefresh={refreshRecords} />
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          aria-busy={exportMutation.isPending || undefined}
-          disabled={exportMutation.isPending || !data || isFetching}
-          onClick={() => exportMutation.mutate()}
-        >
-          <Icon name="download" size="sm" />
-          {exportMutation.isPending ? t('audit.exporting') : t('audit.exportCsv')}
-        </Button></>}
+        {!deliveryView && (
+          <Tooltip>
+            <TooltipTrigger render={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-busy={exportMutation.isPending || undefined}
+                disabled={exportMutation.isPending || !data || isFetching}
+                onClick={() => exportMutation.mutate()}
+              />
+            }>
+              <Icon name="download" size="sm" />
+              {exportMutation.isPending ? t('audit.exporting') : t('audit.exportCsv')}
+            </TooltipTrigger>
+            <TooltipContent className="max-w-[280px]">{t('audit.exportScope')}</TooltipContent>
+          </Tooltip>
+        )}
       </>}
     >
-      {deliveryView ? <SiemExportersSection /> : <div className="space-y-5">
-      <AuditIntegrityNotice />
-      <form
-        data-admin-filters
-        className="flex flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3"
-        onSubmit={(event) => { event.preventDefault(); handleSearch() }}
-      >
-        <div className="flex min-w-0 gap-2 sm:contents">
-          <SearchField
-            aria-label={t('audit.searchLabel')}
-            placeholder={t('audit.searchPlaceholder')}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <Button type="submit" variant="outline" className="shrink-0 sm:order-last">
-            {t('search')}
-          </Button>
-        </div>
-
-        <div className="flex min-w-0 flex-col gap-2 sm:contents">
-            <NativeSelect
-              className="min-h-10 sm:w-auto"
-              aria-label={t('audit.result')}
-              value={resultFilter}
-              onChange={(event) => updateParams((next) => {
-                if (event.target.value === 'all') next.delete('result')
-                else next.set('result', event.target.value)
-              })}
-            >
-              <option value="all">{t('all')}</option>
-              <option value="success">{t('audit.success')}</option>
-              <option value="error">{t('audit.error')}</option>
-              <option value="blocked">{t('audit.blocked')}</option>
-            </NativeSelect>
-            <TimeRangeControl value={timeRange} onChange={setTimeRange} />
-        </div>
-
-
-        {hasFilters && (
-          <Button type="button" variant="ghost" className="sm:order-last" onClick={clearFilters}>
-            {t('audit.clearFilters')}
-          </Button>
-        )}
-      </form>
-      <EcosystemChips
-        counts={data?.data.ecosystems}
-        selected={ecosystems}
-        onChange={setEcosystems}
-        labelFor={id => (id === 'admin' ? t('audit.management') : undefined)}
-      />
-
-      {isPending ? (
-        <div aria-busy="true" className="py-8 text-center text-[13px]" style={{ color: 'var(--muted-foreground)' }}>
-          <span aria-hidden="true">{t('loading')}</span>
-        </div>
-      ) : isError && !data ? (
-        <QueryErrorState message={errorMessage} onRetry={refreshRecords} />
-      ) : (
-        <div className="space-y-3">
-          {data && isRefetchError && <StaleDataNotice onRefresh={() => { void refetch() }} />}
-          {items.length === 0 ? (
-            <Empty style={{ minHeight: 240 }}><EmptyHeader><EmptyMedia variant="icon"><Icon name={"receipt_long"} size="sm" /></EmptyMedia><EmptyTitle>{hasFilters ? t('logs.noMatches') : t('audit.noLogs')}</EmptyTitle>{t('audit.noLogsHint') && <EmptyDescription>{hasFilters ? t('logs.noMatchesHint') : t('audit.noLogsHint')}</EmptyDescription>}</EmptyHeader></Empty>
-          ) : (
-            <TableContainer label={t('audit.table')} minWidth={720}>
-          <Table className="w-full text-[13px]">
-            <TableHeader>
-              <TableRow>
-                {headers.map(h => (
-                  <TableHead key={h} scope="col" className="text-left py-2 px-3">
-                    {h}
-                  </TableHead>
-                ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {items.map((row: AuditLog) => (
-                <TableRow
-                  key={row.id}
-                  className="transition-colors duration-75 hover:bg-[var(--muted)]"
-                  style={{ borderBottom: '1px solid var(--border, var(--border))' }}
-                >
-                  <TableCell rowHeader className="py-2 px-3 whitespace-nowrap">
-                    <span className="font-mono tabular-nums" style={{ color: 'var(--muted-foreground)' }}>{formatTime(row.created_at)}</span>
-                  </TableCell>
-                  <TableCell className="py-2 px-3 max-w-[260px]">
-                    <span className="block break-words font-mono">{row.package_name || '—'}{row.version ? `@${row.version}` : ''}</span>
-                    <span className="mt-1 flex items-center gap-1 text-[12px] text-muted-foreground">{isAdminEcosystem(row.ecosystem) && <EcosystemIcon type={row.ecosystem} size={13} />}{ecosystemLabel(row.ecosystem)}</span>
-                  </TableCell>
-                  <TableCell className="py-2 px-3">
-                    <span>{actionLabel(row.action)}</span>
-                    {actionLabel(row.action) !== row.action && <code className="mt-1 block text-[12px] text-muted-foreground">{row.action}</code>}
-                  </TableCell>
-                  <TableCell className="py-2 px-3">{resultBadge(row.cache_result, t)}</TableCell>
-                  <TableCell className="py-2 px-3 max-w-[180px] break-words text-muted-foreground">{row.user_agent || '—'}</TableCell>
-                  <TableCell className="py-2 px-3 text-right"><Button variant="ghost" size="icon" aria-label={t('audit.viewDetails')} onClick={() => setSelectedEvent(row)}><Icon name="chevron_right" size="sm" /></Button></TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-            </TableContainer>
+      {deliveryView ? <SiemExportersSection /> : <div className="space-y-3">
+        <AuditIntegrityNotice />
+        <ListPanel
+          label={t('nav.auditLogs')}
+          className="lw-panel"
+          data-audit-logs
+          toolbar={(
+            <form data-admin-filters onSubmit={(event) => { event.preventDefault(); handleSearch() }}>
+              <SearchField
+                className="lw-search"
+                aria-label={t('audit.searchLabel')}
+                placeholder={t('audit.searchPlaceholder')}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              <SegmentedFilter label={t('audit.result')} value={resultFilter} options={resultOptions} onChange={setResult} itemHook="data-result-filter" />
+              <TimeRangeControl value={timeRange} onChange={setTimeRange} />
+              <Button type="submit" variant="outline" size="sm">{t('search')}</Button>
+              {hasFilters && (
+                <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>{t('audit.clearFilters')}</Button>
+              )}
+            </form>
           )}
-        </div>
-      )}
-
-      {/* Pagination */}
-      <AdminPagination page={page} pageSize={PAGE_SIZE} total={total} ready={isSuccess && !isFetching} onPageChange={setPage} />
-
-      <p className="text-[12px] text-muted-foreground">{t('audit.exportScope')}</p>
+          count={data ? t('audit.count', { formatted: formatCount(total, locale) }) : undefined}
+          subbar={(
+            <EcosystemChips
+              counts={data?.data.ecosystems}
+              selected={ecosystems}
+              onChange={setEcosystems}
+              labelFor={id => (id === 'admin' ? t('audit.management') : undefined)}
+            />
+          )}
+          notice={data && isRefetchError ? <StaleDataNotice onRefresh={() => { void refetch() }} /> : undefined}
+          footer={<AdminPagination page={page} pageSize={PAGE_SIZE} total={total} ready={isSuccess && !isFetching} onPageChange={setPage} />}
+        >
+          {body}
+        </ListPanel>
       </div>}
       <Sheet open={selectedEvent !== null} onOpenChange={open => { if (!open) setSelectedEvent(null) }}>
-        <SheetContent className="w-[min(580px,100vw)] overflow-y-auto p-6">
-          <SheetTitle className="pr-10">{t('audit.eventDetails')}</SheetTitle>
-          {selectedEvent && <dl className="grid gap-3 text-sm">
-            {[
-              [t('audit.time'), new Date(selectedEvent.created_at).toLocaleString()],
-              [t('audit.packageName'), selectedEvent.package_name],
-              [t('audit.version'), selectedEvent.version],
-              [t('audit.ecosystem'), selectedEvent.ecosystem],
-              [t('audit.action'), `${actionLabel(selectedEvent.action)} (${selectedEvent.action})`],
-              [t('audit.result'), selectedEvent.cache_result],
-              [t('audit.actor'), selectedEvent.user_agent],
-              [t('audit.clientIp'), selectedEvent.client_ip],
-              [t('logs.upstream'), selectedEvent.upstream_url],
-              [t('logs.status'), selectedEvent.status_code || '—'],
-              [t('audit.latency'), `${selectedEvent.latency_ms} ms`],
-              [t('audit.bytes'), formatBytes(selectedEvent.bytes_sent)],
-            ].map(([label, value]) => <div key={label} className="grid min-w-0 gap-1 border-b border-border pb-3 sm:grid-cols-[120px_minmax(0,1fr)]"><dt className="text-muted-foreground">{label}</dt><dd className="break-words [overflow-wrap:anywhere]">{value || '—'}</dd></div>)}
-          </dl>}
+        <SheetContent className="w-[min(480px,100vw)] gap-0">
+          <SheetHeader>
+            <SheetTitle>{t('audit.eventDetails')}</SheetTitle>
+          </SheetHeader>
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-2">
+            {selected && <KeyValueList layout="pairs" labelWidth="narrow" items={detailItems} aria-label={t('audit.eventDetails')} />}
+          </div>
         </SheetContent>
       </Sheet>
     </AdminPage>

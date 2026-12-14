@@ -96,9 +96,9 @@ test('quarantine filters survive reload and readonly users can inspect evidence 
   await expect(page.getByRole('dialog')).toContainText('Minimum release age not reached')
   await expect(page.getByRole('dialog').getByRole('link', { name: '新建放行' })).toHaveCount(0)
   await page.keyboard.press('Escape')
-  await page.getByRole('combobox', { name: '拦截视图' }).selectOption('approvals')
+  await page.getByRole('group', { name: '拦截视图' }).locator('[data-view="approvals"]').click()
   await page.reload()
-  await expect(page.getByRole('combobox', { name: '拦截视图' })).toHaveValue('approvals')
+  await expect(page.getByRole('group', { name: '拦截视图' }).locator('[data-view="approvals"]')).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('malware override requires an explicit version or deliberate all-version scope', async ({ page }) => {

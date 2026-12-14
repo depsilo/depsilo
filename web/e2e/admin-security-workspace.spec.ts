@@ -36,7 +36,7 @@ test('Security uses stable Operator page chrome with one page heading across vie
   await expect(page.locator('[data-admin-topbar]')).toHaveCount(1)
 
   for (const view of ['vulnerabilities', 'suggestions', 'import']) {
-    await page.getByRole('combobox', { name: /情报视图|Intelligence view/ }).selectOption(view)
+    await page.getByRole('group', { name: /情报视图|Intelligence view/ }).locator(`[data-view="${view}"]`).click()
     await expect(adminPage).toHaveCount(1)
     await expect(page.locator('h1:visible')).toHaveCount(1)
     await expect(adminPage.locator('[data-admin-page-title]')).toHaveText(/漏洞情报|Vulnerability Intelligence/)
@@ -57,7 +57,7 @@ test('Security vulnerability search keeps draft input local and submits a trimme
     },
   })
   await page.goto('/admin/security')
-  await page.getByRole('combobox', { name: /情报视图|Intelligence view/ }).selectOption('vulnerabilities')
+  await page.getByRole('group', { name: /情报视图|Intelligence view/ }).locator('[data-view="vulnerabilities"]').click()
 
   await expect.poll(() => requests.length).toBe(1)
   const pagination = page.locator('[data-admin-pagination]')
@@ -93,7 +93,7 @@ test('Security suggestions use total-count pagination and disable Next on the la
     },
   })
   await page.goto('/admin/security')
-  await page.getByRole('combobox', { name: /情报视图|Intelligence view/ }).selectOption('suggestions')
+  await page.getByRole('group', { name: /情报视图|Intelligence view/ }).locator('[data-view="suggestions"]').click()
 
   const pagination = page.locator('[data-admin-pagination]')
   await expect(pagination).toBeVisible()
@@ -110,22 +110,23 @@ test('Security suggestions use total-count pagination and disable Next on the la
 
 test('Security views are deep-linkable, preserve back navigation, and canonicalize an invalid tab', async ({ page }) => {
   await page.goto('/admin/security?tab=suggestions')
-  const view = page.getByRole('combobox', { name: /情报视图|Intelligence view/ })
-  await expect(view).toHaveValue('suggestions')
+  const views = page.getByRole('group', { name: /情报视图|Intelligence view/ })
+  const pressed = (value: string) => expect(views.locator(`[data-view="${value}"]`)).toHaveAttribute('aria-pressed', 'true')
+  await pressed('suggestions')
 
-  await view.selectOption('import')
+  await views.locator('[data-view="import"]').click()
   await expect(page).toHaveURL(/\/admin\/security\?tab=import$/)
-  await expect(view).toHaveValue('import')
+  await pressed('import')
 
   await page.goBack()
   await expect(page).toHaveURL(/\/admin\/security\?tab=suggestions$/)
-  await expect(view).toHaveValue('suggestions')
+  await pressed('suggestions')
 
   // An invalid tab is replaced, not pushed, so Back leaves the page.
   await page.goto('/admin')
   await page.goto('/admin/security?tab=not-a-security-tab')
   await expect(page).toHaveURL(/\/admin\/security$/)
-  await expect(view).toHaveValue('overview')
+  await pressed('overview')
   await page.goBack()
   await expect(page).toHaveURL(/\/admin$/)
 })
@@ -206,7 +207,7 @@ test('Security suggestion rows do not create root overflow at 320px', async ({ p
     },
   })
   await page.goto('/admin/security')
-  await page.getByRole('combobox', { name: /情报视图|Intelligence view/ }).selectOption('suggestions')
+  await page.getByRole('group', { name: /情报视图|Intelligence view/ }).locator('[data-view="suggestions"]').click()
 
   await expect(page.getByText(longPackageName)).toBeVisible()
   await expect(page.getByRole('link', { name: /打开包规则|Open Package Rules/ })).toBeVisible()
@@ -256,9 +257,13 @@ test('Security capability overview renders source-bound and safety-disabled fact
 
   const section = page.getByRole('region', { name: /运行时能力状态|Runtime capability status/ })
   await expect(section).toContainText(/来源已绑定|Source-bound/)
-  await expect(section).toContainText('支持范围: 已支持')
-  await expect(section).toContainText('当前模式: 拦截')
-  await expect(section).toContainText('当前模式: 未启用')
+  // One matrix: ecosystems down, capabilities across (each header with its
+  // n/total), a cell is the mark + short word with the data state under it.
+  const headers = section.getByRole('columnheader')
+  await expect(headers.filter({ hasText: '最小发布年龄' })).toContainText('3/4')
+  const npm = section.locator('[data-capability-fact="npm"]')
+  await expect(npm.getByRole('cell').nth(0)).toHaveText('拦截来源已绑定')
+  await expect(section.locator('[data-capability-fact="maven"]').getByRole('cell').nth(0)).toHaveText('安全暂停从未同步')
   await expect(section).not.toContainText('supported')
   await expect(section).toContainText(/安全暂停|Safety paused/)
   await expect(section).toContainText(/从未同步|Never synced/)

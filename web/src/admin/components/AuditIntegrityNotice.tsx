@@ -1,9 +1,10 @@
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { adminApi } from '@/lib/api'
 import { getApiError } from '@/lib/apiError'
 import { Button } from '@/components/ui/button'
+
+import { Notice } from './Notice'
 
 function shortHash(hash: string) {
   return hash.length > 12 ? `${hash.slice(0, 12)}…` : hash
@@ -39,19 +40,16 @@ export default function AuditIntegrityNotice() {
 
   if (query.isPending && !report) {
     return (
-      <div aria-busy="true" className="rounded-md px-3 py-2 text-[13px]" style={{ background: 'var(--muted)', color: 'var(--muted-foreground)' }}>
+      <Notice tone="info" icon="verified_user" role="status" aria-busy="true" data-audit-integrity="pending">
         {t('auditIntegrity.verifying')}
-      </div>
+      </Notice>
     )
   }
   if (query.isError && !report) {
     return (
-      <Alert variant={"warning"}><AlertDescription>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <span>{t('auditIntegrity.unavailable', { message: getApiError(query.error).message })}</span>
-          {verifyButton}
-        </div>
-      </AlertDescription></Alert>
+      <Notice tone="warning" action={verifyButton} data-audit-integrity="unavailable">
+        {t('auditIntegrity.unavailable', { message: getApiError(query.error).message })}
+      </Notice>
     )
   }
   if (!report) return null
@@ -60,22 +58,22 @@ export default function AuditIntegrityNotice() {
   const remoteError = feed?.remote_configured && feed.remote_last_error
   if (chainBroken || anchorBroken || remoteError || query.isRefetchError) {
     return (
-      <div className="space-y-2">
+      <div className="space-y-2" data-audit-integrity="problem">
         {chainBroken && (
-          <Alert variant={"destructive"}><AlertDescription>
+          <Notice tone="danger">
             {t('auditIntegrity.broken', { id: report.broken_at_id ?? 0, reason: report.reason ?? '' })}
-          </AlertDescription></Alert>
+          </Notice>
         )}
         {anchorBroken && (
-          <Alert variant={"destructive"}><AlertDescription>
+          <Notice tone="danger">
             {t('auditIntegrity.anchorBroken', { id: anchors.broken_at_id ?? 0, reason: anchors.reason ?? '' })}
-          </AlertDescription></Alert>
+          </Notice>
         )}
         {query.isRefetchError && (
-          <Alert variant={"warning"}><AlertDescription>{t('auditIntegrity.stale')}</AlertDescription></Alert>
+          <Notice tone="warning">{t('auditIntegrity.stale')}</Notice>
         )}
         {remoteError && (
-          <Alert variant={"warning"}><AlertDescription>{t('auditIntegrity.remoteError', { message: feed.remote_last_error })}</AlertDescription></Alert>
+          <Notice tone="warning">{t('auditIntegrity.remoteError', { message: feed.remote_last_error })}</Notice>
         )}
         <div className="flex justify-end">
           {verifyButton}
@@ -89,17 +87,23 @@ export default function AuditIntegrityNotice() {
   // Retention can delete every row on a quiet instance: a "0 rows, head #0"
   // claim would read as an empty or reset chain, so name the base instead.
   const fullyPruned = Boolean(report.base_created_at) && report.rows_scanned === 0
+  // An empty chain has nothing to vouch for yet: an info notice, not a green one.
+  const empty = !fullyPruned && report.chained_rows === 0
+  const headHash = shortHash(report.head_hash ?? '')
   return (
-    <Alert variant={"success"}><AlertDescription>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <span>
+    <Notice tone={empty ? 'info' : 'ok'} icon="verified_user" action={verifyButton} data-audit-integrity="verified">
+        <span className="tabular-nums">
           {fullyPruned
             ? t('auditIntegrity.prunedAll', { id: report.base_id ?? 0, time: baseTime })
-            : t('auditIntegrity.verified', {
-              count: report.chained_rows.toLocaleString(),
-              head: report.head_id ?? 0,
-              hash: shortHash(report.head_hash ?? ''),
-            })}
+            : <>
+              {/* The hash closes the sentence in both locales; it is set in mono. */}
+              {t('auditIntegrity.verified', {
+                count: report.chained_rows.toLocaleString(),
+                head: report.head_id ?? 0,
+                hash: '',
+              }).trimEnd()}
+              {headHash && <> <span className="font-mono text-[12px]">{headHash}</span></>}
+            </>}
           {report.base_created_at && !fullyPruned
             ? ` · ${t('auditIntegrity.pruned', { id: report.base_id ?? 0, time: baseTime })}`
             : ''}
@@ -118,8 +122,6 @@ export default function AuditIntegrityNotice() {
             ? ` · ${t('auditIntegrity.remoteVerified', { head: feed.remote_head_id ?? 0 })}`
             : ''}
         </span>
-        {verifyButton}
-      </div>
-    </AlertDescription></Alert>
+    </Notice>
   )
 }

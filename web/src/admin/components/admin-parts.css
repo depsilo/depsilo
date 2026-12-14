@@ -1,0 +1,182 @@
+/* Shared Admin page parts (AdminPanel, ListPanel, AdminGrid, KeyValueList,
+   Notice, panel states). Spec §5 and §6: one edge per panel, 36px header
+   bar, rules drawn as inset shadows, 12px grid gaps, tokens only. The
+   Overview keeps its own copies (overview.css); these serve every other page. */
+
+/* Panel: fills its grid slot; the footer is the 44px list footer. */
+.admin-panel { height: 100%; }
+.admin-panel-head > [data-slot='badge'] { flex: none; }
+.admin-panel-footer { min-height: 44px; padding-block: 6px; }
+.admin-panel-footer:empty { display: none; }
+/* The pager fills the footer, so its controls sit at the right edge. */
+.admin-panel-footer > [data-admin-pagination] { flex: 1 1 auto; min-width: 0; }
+
+/* Header action link (PanelLink), as the Overview's `.ov-link`. */
+.admin-link {
+  display: inline-flex; align-items: center; gap: 2px;
+  border-radius: var(--ui-radius-sm, 4px);
+  color: var(--brand-text);
+  font-size: 12px; line-height: 18px; font-weight: 500;
+  white-space: nowrap; text-decoration: none;
+}
+.admin-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.admin-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.admin-link .icon { width: 14px; height: 14px; }
+@media (pointer: coarse), (max-width: 700px) {
+  .admin-link { position: relative; }
+  .admin-link::after { content: ''; position: absolute; inset: -11px -4px; }
+}
+
+/* List panel: the header bar is the toolbar (44px, wraps), the optional
+   sub-bar holds a second filter row, the body is the flush table. */
+.admin-list-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  min-height: 44px; padding: 8px 12px;
+  box-shadow: inset 0 -1px 0 var(--divider);
+}
+.admin-list-toolbar > * { min-width: 0; }
+/* A filter <form> (the pages' `data-admin-filters`, submitted by Enter or the
+   search button) lays its controls out as toolbar items. */
+.admin-list-toolbar > form { display: contents; }
+.admin-list-toolbar > form > * { min-width: 0; }
+.admin-list-count {
+  margin-left: auto; color: var(--muted-foreground);
+  font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.admin-list-subbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 6px 12px; box-shadow: inset 0 -1px 0 var(--divider);
+}
+.admin-list-subbar:empty { display: none; }
+.admin-list-notice { padding: 8px 12px 0; }
+.admin-list-notice:empty { display: none; }
+/* Phones: each toolbar control takes its own row (spec §6 Logs list page). */
+@container admin-list (max-width: 640px) {
+  .admin-list-toolbar { flex-direction: column; align-items: stretch; }
+  .admin-list-toolbar > *, .admin-list-toolbar > form > * { width: 100%; }
+  .admin-list-count { margin-left: 0; }
+}
+.admin-list { container: admin-list / inline-size; }
+
+/* A bounded list region: the table scrolls inside the panel with its head
+   sticky, so the toolbar and the footer stay on screen. Off on phones. */
+.admin-scroll-region { max-height: max(320px, calc(100dvh - var(--admin-scroll-offset, 280px))); overflow: auto; }
+.admin-scroll-region thead th { position: sticky; top: 0; z-index: 1; }
+@media (max-width: 700px) { .admin-scroll-region { max-height: none; } }
+
+/* Page grid (AdminGrid): a container, so the columns follow the content
+   width, not the viewport. 12px gaps; children stretch to share edges. */
+.admin-grid-frame { container: admin-grid / inline-size; min-width: 0; }
+.admin-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-gap, 12px); align-items: stretch; min-width: 0; }
+.admin-grid > * { min-width: 0; }
+@container admin-grid (min-width: 960px) {
+  .admin-grid[data-layout='halves'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-grid[data-layout='thirds'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-grid[data-layout='cards'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container admin-grid (min-width: 1232px) {
+  .admin-grid[data-layout='main-side'] { grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); }
+  .admin-grid[data-layout='side-main'] { grid-template-columns: minmax(200px, 240px) minmax(0, 1fr); }
+  .admin-grid[data-layout='thirds'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .admin-grid[data-layout='cards'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container admin-grid (min-width: 1500px) {
+  .admin-grid[data-layout='cards'] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.admin-grid > [data-grid-span='full'] { grid-column: 1 / -1; }
+.admin-grid > [data-grid-align='start'] { align-self: start; height: auto; }
+
+/* Key-value list. `rows`: 24px readouts, value right (Overview kv). `pairs`:
+   label column + value that wraps, 32px minimum rows (detail sheets, dialogs). */
+.admin-kv { margin: 0; min-width: 0; font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.admin-kv-row { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: var(--ui-row, 24px); box-shadow: inset 0 -1px 0 var(--divider); }
+.admin-kv-row:last-child { box-shadow: none; }
+.admin-kv dt { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted-foreground); white-space: nowrap; }
+.admin-kv dd { margin: 0 0 0 auto; min-width: 0; color: var(--foreground); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.admin-kv[data-layout='pairs'] { font-size: 13px; line-height: 20px; }
+.admin-kv[data-layout='pairs'] .admin-kv-row {
+  display: grid; grid-template-columns: minmax(96px, var(--admin-kv-label, 140px)) minmax(0, 1fr);
+  align-items: baseline; gap: 4px 12px; min-height: var(--ui-row-default, 32px); padding-block: 6px;
+}
+.admin-kv[data-label-width='narrow'] { --admin-kv-label: 96px; }
+.admin-kv[data-label-width='wide'] { --admin-kv-label: 200px; }
+.admin-kv[data-layout='pairs'] dt { white-space: normal; font-size: 12px; line-height: 18px; font-weight: 500; }
+.admin-kv[data-layout='pairs'] dd { margin: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.admin-kv[data-layout='pairs'][data-ruled='false'] .admin-kv-row { box-shadow: none; padding-block: 4px; min-height: 0; }
+@container admin-kv (max-width: 360px) {
+  .admin-kv[data-layout='pairs']:not([data-label-width='narrow']) .admin-kv-row { grid-template-columns: minmax(0, 1fr); }
+}
+@container admin-kv (max-width: 240px) {
+  .admin-kv[data-layout='pairs'] .admin-kv-row { grid-template-columns: minmax(0, 1fr); }
+}
+/* Unruled pairs: a phone row's compact facts (12/18, label 96, no padding). */
+.admin-kv[data-layout='pairs'][data-ruled='false'] { font-size: 12px; line-height: 18px; }
+.admin-kv[data-layout='pairs'][data-ruled='false'] .admin-kv-row { padding-block: 1px; gap: 0 12px; }
+.admin-kv[data-layout='pairs'][data-ruled='false'] dt { font-weight: 400; }
+.admin-kv[data-layout='pairs'][data-ruled='false'] dd { color: var(--foreground-2); }
+
+/* Strip: a readout strip of cells, label above value, rules between cells. */
+.admin-kv[data-layout='strip'] { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); font-size: 13px; line-height: 20px; }
+.admin-kv[data-layout='strip'] .admin-kv-row { position: relative; flex-direction: column; align-items: stretch; gap: 0; min-height: 0; padding: 8px 12px; box-shadow: none; }
+.admin-kv[data-layout='strip'] .admin-kv-row + .admin-kv-row::before {
+  content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 1px; background: var(--divider);
+}
+.admin-kv[data-layout='strip'] dt { font-weight: 500; }
+.admin-kv[data-layout='strip'] dd { margin: 0; text-align: left; }
+.admin-kv[data-layout='strip'][data-ruled='false'] { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; font-size: 12px; line-height: 18px; }
+.admin-kv[data-layout='strip'][data-ruled='false'] .admin-kv-row { padding: 0; }
+.admin-kv[data-layout='strip'][data-ruled='false'] .admin-kv-row::before { display: none; }
+.admin-kv[data-layout='strip'][data-ruled='false'] dt { font-weight: 400; }
+.admin-kv[data-layout='strip'][data-ruled='false'] dd { color: var(--foreground-2); white-space: normal; overflow-wrap: anywhere; }
+@container admin-kv (max-width: 720px) {
+  .admin-kv[data-layout='strip'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-kv[data-layout='strip'] .admin-kv-row:nth-child(odd)::before { display: none; }
+}
+@container admin-kv (max-width: 240px) {
+  .admin-kv[data-layout='strip'] { grid-template-columns: minmax(0, 1fr); }
+}
+.admin-kv-frame { container: admin-kv / inline-size; min-width: 0; }
+.admin-kv .font-mono { font-size: 12px; line-height: 18px; color: var(--foreground-2); }
+
+@media (forced-colors: active) {
+  .admin-list-toolbar, .admin-list-subbar, .admin-kv-row { box-shadow: none; border-bottom: 1px solid CanvasText; }
+}
+
+/* Segmented filter (SegmentedFilter): the track scrolls inside a narrow
+   container instead of widening the page; the scrollbar stays hidden. */
+.admin-segmented { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.admin-segmented::-webkit-scrollbar { display: none; }
+@container admin-list (max-width: 640px) {
+  .admin-list-toolbar .admin-segmented > button { flex: 1 1 0; }
+  /* The time range wraps onto a second line instead of clipping 自定义. */
+  .admin-list-toolbar [data-time-range] > div { width: 100%; height: auto; flex-wrap: wrap; overflow: visible; }
+  .admin-list-toolbar [data-time-range] > div > * { flex: 1 1 auto; }
+}
+
+/* Phone list rows (the `sm:hidden` alternatives to tables, short feeds):
+   ruled rows, never bordered cards. */
+.admin-rows { margin: 0; padding: 0; list-style: none; }
+.admin-rows > li { min-width: 0; padding: 10px 12px; box-shadow: inset 0 -1px 0 var(--divider); }
+.admin-rows > li:last-child { box-shadow: none; }
+@media (forced-colors: active) {
+  .admin-rows > li { box-shadow: none; border-bottom: 1px solid CanvasText; }
+}
+
+/* A table flush in a panel starts and ends at the panel's 12px edge, where
+   the header bar, toolbar and footer sit (spec §6; compact tables already do). */
+.admin-list [data-list-body] [data-slot='table'] tr > :first-child,
+.admin-panel [data-flush] [data-slot='table'] tr > :first-child { padding-left: 12px; }
+.admin-list [data-list-body] [data-slot='table'] tr > :last-child,
+.admin-panel [data-flush] [data-slot='table'] tr > :last-child { padding-right: 12px; }
+
+/* Mark + word (MarkWord): one text line tall, set on the cell's line box so
+   the word shares the row's baseline; one text colour on every list. */
+.admin-markword { display: inline-flex; align-items: center; gap: 6px; color: var(--foreground-2); white-space: nowrap; vertical-align: top; }
+
+/* Ecosystem name and package cell (PackageCell): logo, then the name in sans;
+   a package name is 500 and truncates with an ellipsis. */
+.admin-eco { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; vertical-align: top; }
+.admin-eco > svg, .admin-eco > [role='img'] { flex: none; }
+.admin-pkg { display: flex; min-width: 0; max-width: 100%; align-items: center; gap: 6px; }
+.admin-pkg > [role='img'], .admin-pkg > svg { flex: none; }
+.admin-pkg-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--foreground); font-weight: 500; }

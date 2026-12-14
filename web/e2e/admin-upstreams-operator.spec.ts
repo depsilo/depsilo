@@ -186,9 +186,9 @@ test('mobile actions, status filters, and search remain explicit and overflow-fr
   const filters = page.getByRole('group', { name: 'Filter upstreams by health' }).getByRole('button')
   await expect(filters).toHaveCount(5)
   await expect(filters.nth(0)).toHaveAccessibleName('All 4')
-  await expect(filters.nth(1)).toHaveAccessibleName('healthy 1')
-  await expect(filters.nth(2)).toHaveAccessibleName('degraded 1')
-  await expect(filters.nth(3)).toHaveAccessibleName('failed 1')
+  await expect(filters.nth(1)).toHaveAccessibleName('Healthy 1')
+  await expect(filters.nth(2)).toHaveAccessibleName('Degraded 1')
+  await expect(filters.nth(3)).toHaveAccessibleName('Failed 1')
   await expect(filters.nth(4)).toHaveAccessibleName('Not yet observed 1')
   for (const filter of await filters.all()) {
     await expect(filter).toHaveAttribute('aria-pressed', /^(true|false)$/)
@@ -212,7 +212,7 @@ test('mobile actions, status filters, and search remain explicit and overflow-fr
   await expect(page.getByText('Fast primary', { exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: 'Clear upstream search' }).click()
-  await page.getByRole('button', { name: 'failed 1' }).click()
+  await page.getByRole('button', { name: 'Failed 1' }).click()
   await expect(page.locator('[data-upstream-row]')).toHaveCount(1)
   await expect(page.getByText('Offline mirror', { exact: true })).toBeVisible()
 
@@ -293,7 +293,7 @@ test('health and history refresh together and refreshing status does not trigger
   await expect.poll(() => historyCalls).toBeGreaterThan(1)
   await expect(row).toHaveAttribute('data-upstream-status', 'failed')
   await expect(row.locator('[data-heartbeat-state="down"]')).toHaveCount(1)
-  await expect(page.getByRole('button', { name: 'failed 1', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Failed 1', exact: true })).toBeVisible()
 
   const previousListCalls = listCalls
   const previousHistoryCalls = historyCalls

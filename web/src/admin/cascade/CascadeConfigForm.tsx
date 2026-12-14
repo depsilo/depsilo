@@ -1,4 +1,4 @@
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Notice } from '@/admin/components/Notice'
 import { Field, FieldLabel, FieldError } from '@/components/ui/field'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import { useState } from 'react'
@@ -119,6 +119,21 @@ export default function CascadeConfigForm({ state, canWrite, onSaved }: CascadeC
       ? t('cascade.config.tokenKeepPlaceholder')
       : t('cascade.config.tokenNewPlaceholder')
 
+  const addPeerButton = (
+    <Button
+      type="button"
+      variant="outline"
+      size="xs"
+      onClick={() => {
+        setDraft(current => ({ ...current, peers: [...current.peers, newPeerDraft()] }))
+        setDirty(true)
+      }}
+    >
+      <Icon name="add" size="sm" />
+      {t('cascade.config.addPeer')}
+    </Button>
+  )
+
   return (
     <form
       data-cascade-config-form
@@ -128,10 +143,14 @@ export default function CascadeConfigForm({ state, canWrite, onSaved }: CascadeC
         submit()
       }}
     >
-      <p className="text-sm text-muted-foreground">{t('cascade.config.restartHint')}</p>
-      {conflicted && <Alert variant="warning"><AlertDescription><p>{t('cascade.config.externalChange')}</p><Button type="button" variant="outline" className="mt-3" onClick={discard}>{t('cascade.config.reloadDraft')}</Button></AlertDescription></Alert>}
+      <p className="text-[13px] leading-5 text-muted-foreground">{t('cascade.config.restartHint')}</p>
+      {conflicted && (
+        <Notice tone="warning" action={<Button type="button" variant="outline" size="sm" onClick={discard}>{t('cascade.config.reloadDraft')}</Button>}>
+          {t('cascade.config.externalChange')}
+        </Notice>
+      )}
       <fieldset className="space-y-4" disabled={disabled}>
-        <div className="flex flex-wrap gap-x-8 gap-y-2">
+        <div className="cas-switches">
           <Field orientation="horizontal">
             <Switch
               checked={draft.enabled}
@@ -154,11 +173,12 @@ export default function CascadeConfigForm({ state, canWrite, onSaved }: CascadeC
             <FieldLabel>{t('cascade.config.directFallback')}</FieldLabel>
           </Field>
         </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid max-w-[800px] grid-cols-1 gap-3 sm:grid-cols-3">
           <Field invalid={Boolean(errors.maxHops ? t(errors.maxHops) : undefined)}>
             <FieldLabel>{t('cascade.config.maxHops')}</FieldLabel>
             <Input aria-invalid={Boolean(errors.maxHops ? t(errors.maxHops) : undefined) || undefined}
               type="number"
+              className="tabular-nums"
               min={1}
               max={16}
               value={draft.maxHops}
@@ -168,17 +188,17 @@ export default function CascadeConfigForm({ state, canWrite, onSaved }: CascadeC
           </Field>
           <Field invalid={Boolean(errors.maxTTL ? t(errors.maxTTL) : undefined)}>
             <FieldLabel>{t('cascade.config.maxTTL')}</FieldLabel>
-            <Input aria-invalid={Boolean(errors.maxTTL ? t(errors.maxTTL) : undefined) || undefined} className="font-mono"
+            <Input aria-invalid={Boolean(errors.maxTTL ? t(errors.maxTTL) : undefined) || undefined} className="tabular-nums"
               value={draft.maxTTL}
               onChange={event => update({ maxTTL: event.target.value })}
             />
             {(errors.maxTTL ? t(errors.maxTTL) : undefined) && <FieldError match>{errors.maxTTL ? t(errors.maxTTL) : undefined}</FieldError>}
           </Field>
           <div className="flex items-end gap-1">
-            <Field invalid={Boolean(errors.sharedToken ? t(errors.sharedToken) : undefined)}>
+            <Field className="min-w-0 flex-1" invalid={Boolean(errors.sharedToken ? t(errors.sharedToken) : undefined)}>
               <FieldLabel>{t('cascade.config.sharedToken')}</FieldLabel>
               <Input aria-invalid={Boolean(errors.sharedToken ? t(errors.sharedToken) : undefined) || undefined}
-                className="min-w-0 flex-1"
+                className="min-w-0"
                 type="password"
                 autoComplete="new-password"
                 value={draft.sharedToken}
@@ -197,7 +217,6 @@ export default function CascadeConfigForm({ state, canWrite, onSaved }: CascadeC
                     data-icon-button
                     aria-label={t(draft.clearSharedToken ? 'cascade.config.undoClear' : 'cascade.config.clearToken')}
                     className="mb-0.5"
-                    style={{ color: 'var(--muted-foreground)' }}
                   />
                 }>
                   <Icon name={draft.clearSharedToken ? 'undo' : 'key'} size="sm" />
@@ -209,39 +228,31 @@ export default function CascadeConfigForm({ state, canWrite, onSaved }: CascadeC
         </div>
       </fieldset>
 
-      <fieldset className="space-y-2" disabled={disabled}>
+      <fieldset className="space-y-2 pt-3 shadow-[inset_0_1px_0_var(--divider)]" disabled={disabled}>
         <div className="flex items-center justify-between gap-2">
-          <legend className="text-[12px] font-[600]" style={{ color: 'var(--foreground)' }}>
+          <legend className="cas-section-caption">
             {t('cascade.config.peersSection')}
           </legend>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setDraft(current => ({ ...current, peers: [...current.peers, newPeerDraft()] }))
-              setDirty(true)
-            }}
-          >
-            <Icon name="add" size="sm" />
-            {t('cascade.config.addPeer')}
-          </Button>
+          {draft.peers.length > 0 && addPeerButton}
         </div>
-        <p className="text-xs text-muted-foreground">{t('cascade.config.peerIdentityHint')}</p>
+        <p className="text-[12px] leading-[18px] text-muted-foreground">{t('cascade.config.peerIdentityHint')}</p>
         {draft.peers.length === 0 ? (
-          <p className="text-[12px]" style={{ color: 'var(--muted-foreground)' }}>
-            {t('cascade.config.peersEmpty')}
-          </p>
+          // No parent yet: a framed empty row with its one next step, not loose text.
+          <div className="cas-peers-empty" data-cascade-peers-empty>
+            <Icon name="cloud_sync" size="sm" className="flex-none text-muted-foreground" />
+            <p className="min-w-0 flex-1">{t('cascade.config.peersEmpty')}</p>
+            {addPeerButton}
+          </div>
         ) : (
           <>
-            <div className={`${peerRowGrid} hidden px-1 text-[12px] font-[500] lg:grid`} style={{ color: 'var(--muted-foreground)' }}>
+            <div className={`${peerRowGrid} cas-peer-head`}>
               <span>{t('cascade.config.peerName')}</span>
               <span>{t('cascade.config.peerURL')}</span>
               <span>{t('cascade.config.peerTokenShort')}</span>
               <span className="text-center">{t('cascade.config.peerForwardShort')}</span>
               <span />
             </div>
-            <div className="max-h-[300px] space-y-2 overflow-y-auto pr-1">
+            <div className="max-h-[300px] overflow-y-auto">
             {draft.peers.map(peer => {
               const peerErrors = errors.peers[peer.key]
               const tokenPlaceholder = peer.clearToken
@@ -253,8 +264,7 @@ export default function CascadeConfigForm({ state, canWrite, onSaved }: CascadeC
                 <div
                   key={peer.key}
                   data-cascade-peer-editor={peer.key}
-                  className={`${peerRowGrid} rounded-md border p-2 lg:border-0 lg:p-0`}
-                  style={{ borderColor: 'var(--border)' }}
+                  className={`${peerRowGrid} cas-peer-row`}
                 >
                   <Field invalid={Boolean(peerErrors?.name ? t(peerErrors.name) : undefined)}>
                     <Input aria-invalid={Boolean(peerErrors?.name ? t(peerErrors.name) : undefined) || undefined}
@@ -281,9 +291,9 @@ export default function CascadeConfigForm({ state, canWrite, onSaved }: CascadeC
                     {(peerErrors?.url ? t(peerErrors.url) : undefined) && <FieldError match>{peerErrors?.url ? t(peerErrors.url) : undefined}</FieldError>}
                   </Field>
                   <div className="flex items-center gap-1">
-                    <Field invalid={Boolean(peerErrors?.token ? t(peerErrors.token) : undefined)}>
+                    <Field className="min-w-0 flex-1" invalid={Boolean(peerErrors?.token ? t(peerErrors.token) : undefined)}>
                       <Input aria-invalid={Boolean(peerErrors?.token ? t(peerErrors.token) : undefined) || undefined}
-                        className="min-w-0 flex-1"
+                        className="min-w-0"
                         aria-label={t('cascade.config.peerToken')}
                         placeholder={tokenPlaceholder}
                         type="password"
@@ -302,7 +312,6 @@ export default function CascadeConfigForm({ state, canWrite, onSaved }: CascadeC
                             size="icon"
                             data-icon-button
                             aria-label={t(peer.clearToken ? 'cascade.config.undoClear' : 'cascade.config.clearToken')}
-                            style={{ color: 'var(--muted-foreground)' }}
                           />
                         }>
                           <Icon name={peer.clearToken ? 'undo' : 'key'} size="sm" />
@@ -312,7 +321,7 @@ export default function CascadeConfigForm({ state, canWrite, onSaved }: CascadeC
                     )}
                   </div>
                   <div className="flex items-center justify-start gap-2 lg:justify-center">
-                    <span className="text-sm lg:sr-only">{t('cascade.config.peerForwardCredentials')}</span>
+                    <span className="text-[13px] leading-5 lg:sr-only">{t('cascade.config.peerForwardCredentials')}</span>
                     <Switch
                       aria-label={t('cascade.config.peerForwardCredentials')}
                       checked={peer.forwardCredentials}
@@ -335,7 +344,7 @@ export default function CascadeConfigForm({ state, canWrite, onSaved }: CascadeC
                         aria-label={t('cascade.config.removePeer', {
                           name: peer.name || t('cascade.config.peerName'),
                         })}
-                        style={{ color: 'var(--danger-text)' }}
+                        className="text-danger-text"
                       />
                     }>
                       <Icon name={"delete"} size="sm" />
@@ -353,30 +362,20 @@ export default function CascadeConfigForm({ state, canWrite, onSaved }: CascadeC
       </fieldset>
 
       {saveError && (
-        <Alert variant={"destructive"}><AlertDescription>
+        <Notice tone="danger">
           {saveError.code === 'CONFIG_READ_ONLY'
             ? t('cascade.config.readOnlyError')
             : t('cascade.config.saveError', { reason: saveError.message })}
-        </AlertDescription></Alert>
+        </Notice>
       )}
 
       {dirty && (
-        <div
-          data-cascade-save-bar
-          className="sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-md border px-4 py-3"
-          style={{
-            borderColor: 'var(--border)',
-            background: 'var(--card)',
-            boxShadow: '0 4px 16px color-mix(in oklab, var(--foreground) 8%, transparent)',
-          }}
-        >
-          <span className="text-[12px] font-[600]" style={{ color: 'var(--foreground)' }}>
-            {t('cascade.config.unsaved')}
-          </span>
+        <div data-cascade-save-bar className="cas-savebar">
+          <span>{t('cascade.config.unsaved')}</span>
           <div className="flex items-center gap-2">
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               size="sm"
               disabled={saveMutation.isPending}
               onClick={discard}

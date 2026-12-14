@@ -1,10 +1,10 @@
 import { useId, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
+import { AdminPanel, PanelLink } from '@/admin/components/AdminPanel'
+import { Notice } from '@/admin/components/Notice'
 import { getAdminRouteHref } from '@/admin/routes'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
@@ -62,17 +62,16 @@ export default function CascadeQuickConnect({ canWrite, onChanged }: CascadeQuic
     },
   })
 
-  return <section aria-labelledby="cascade-quick-heading" className="order-first min-w-0 xl:order-none" data-cascade-pairing>
-    <h2 id="cascade-quick-heading" className="mb-2 text-base font-semibold">{t('cascade.quick.title')}</h2>
+  return <AdminPanel title={t('cascade.quick.title')} data-cascade-pairing className="min-w-0">
     <Tabs value={tab} onValueChange={value => setTab(String(value))}>
-      <TabsList aria-label={t('cascade.quick.title')} variant="line">
+      <TabsList aria-label={t('cascade.quick.title')} className="w-full [&>*]:flex-1">
         <TabsTrigger value="join">{t('cascade.pairing.tabJoin')}</TabsTrigger>
         <TabsTrigger value="parent">{t('cascade.pairing.tabParent')}</TabsTrigger>
         <TabsTrigger value="client">{t('cascade.quick.tabClient')}</TabsTrigger>
       </TabsList>
 
-      <TabsContent value="join" className="space-y-3 pt-3 text-sm">
-        <p className="leading-6 text-muted-foreground">{t('cascade.pairing.joinGuide')}</p>
+      <TabsContent value="join" className="space-y-3 pt-3 text-[13px] leading-5">
+        <p className="text-foreground-2">{t('cascade.pairing.joinGuide')}</p>
         <form
           className="space-y-3"
           onSubmit={event => { event.preventDefault(); if (code.trim()) joinMutation.mutate() }}
@@ -94,31 +93,31 @@ export default function CascadeQuickConnect({ canWrite, onChanged }: CascadeQuic
               <Checkbox id={routeAllId} checked={routeAll} onCheckedChange={value => setRouteAll(Boolean(value))} />
               <FieldLabel htmlFor={routeAllId}>{t('cascade.pairing.routeAll')}</FieldLabel>
             </Field>
-            <p className="text-xs leading-5 text-muted-foreground">{t('cascade.pairing.routeAllHint')}</p>
-            <Button type="submit" disabled={!code.trim()} aria-busy={joinMutation.isPending || undefined}>
+            <p className="text-[12px] leading-[18px] text-muted-foreground">{t('cascade.pairing.routeAllHint')}</p>
+            <Button type="submit" size="sm" disabled={!code.trim()} aria-busy={joinMutation.isPending || undefined}>
               {t(joinMutation.isPending ? 'cascade.pairing.joining' : 'cascade.pairing.join')}
             </Button>
           </fieldset>
         </form>
         {joinMutation.isError && (
-          <Alert variant="destructive"><AlertDescription>{t('cascade.pairing.joinFailed', { reason: getApiError(joinMutation.error).message })}</AlertDescription></Alert>
+          <Notice tone="danger">{t('cascade.pairing.joinFailed', { reason: getApiError(joinMutation.error).message })}</Notice>
         )}
         {joined && !joinMutation.isError && (
-          <Alert variant="success" data-cascade-joined>
-            <AlertDescription className="space-y-1">
+          <Notice tone="ok" data-cascade-joined>
+            <div className="space-y-1">
               <p>{routeAll && !joined.restart_required
                 ? t('cascade.pairing.joined', { url: joined.url, peer: joined.peer, count: joined.bound })
                 : t('cascade.pairing.joinedNoRoute', { url: joined.url, peer: joined.peer })}</p>
               {joined.skipped.length > 0 && <p>{t('cascade.pairing.skipped', { list: joined.skipped.join(', ') })}</p>}
-            </AlertDescription>
-          </Alert>
+            </div>
+          </Notice>
         )}
-        {joined?.insecure_http_allowed && <Alert variant="warning"><AlertDescription>{t('cascade.pairing.insecureEnabled')}</AlertDescription></Alert>}
-        {joined?.restart_required && <Alert variant="warning"><AlertDescription>{t('cascade.pendingRestart')}</AlertDescription></Alert>}
+        {joined?.insecure_http_allowed && <Notice tone="warning">{t('cascade.pairing.insecureEnabled')}</Notice>}
+        {joined?.restart_required && <Notice tone="warning">{t('cascade.pendingRestart')}</Notice>}
       </TabsContent>
 
-      <TabsContent value="parent" className="space-y-3 pt-3 text-sm">
-        <p className="leading-6 text-muted-foreground">{t('cascade.pairing.parentGuide')}</p>
+      <TabsContent value="parent" className="space-y-3 pt-3 text-[13px] leading-5">
+        <p className="text-foreground-2">{t('cascade.pairing.parentGuide')}</p>
         <form
           className="space-y-3"
           onSubmit={event => { event.preventDefault(); pairMutation.mutate() }}
@@ -129,31 +128,33 @@ export default function CascadeQuickConnect({ canWrite, onChanged }: CascadeQuic
               <Input id={addressId} className="font-mono" value={address} autoComplete="off" spellCheck={false} onChange={event => { setAddress(event.target.value); setPairing(null) }} />
               <FieldDescription>{t('cascade.pairing.addressHint')}</FieldDescription>
             </Field>
-            {loopbackAddress(address) && <Alert variant="warning"><AlertDescription>{t('cascade.pairing.loopbackWarning')}</AlertDescription></Alert>}
-            <Button type="submit" disabled={!address.trim()} aria-busy={pairMutation.isPending || undefined}>
+            {loopbackAddress(address) && <Notice tone="warning">{t('cascade.pairing.loopbackWarning')}</Notice>}
+            <Button type="submit" size="sm" disabled={!address.trim()} aria-busy={pairMutation.isPending || undefined}>
               {t(pairMutation.isPending ? 'cascade.pairing.generating' : 'cascade.pairing.generate')}
             </Button>
           </fieldset>
         </form>
         {pairMutation.isError && (
-          <Alert variant="destructive"><AlertDescription>{t('cascade.pairing.generateFailed', { reason: getApiError(pairMutation.error).message })}</AlertDescription></Alert>
+          <Notice tone="danger">{t('cascade.pairing.generateFailed', { reason: getApiError(pairMutation.error).message })}</Notice>
         )}
         {pairing && (
           <div className="space-y-2" data-cascade-pairing-code>
-            {pairing.enabled_now && <Alert variant="success"><AlertDescription>{t('cascade.pairing.enabledNow')}</AlertDescription></Alert>}
-            {pairing.restart_required && <Alert variant="warning"><AlertDescription>{t('cascade.pendingRestart')}</AlertDescription></Alert>}
+            {pairing.enabled_now && <Notice tone="ok">{t('cascade.pairing.enabledNow')}</Notice>}
+            {pairing.restart_required && <Notice tone="warning">{t('cascade.pendingRestart')}</Notice>}
             <CodeBlock filename={t('cascade.pairing.codeLabel')} copyName={t('cascade.pairing.codeLabel')} code={pairing.code} />
-            <p className="text-xs leading-5 text-muted-foreground">{t('cascade.pairing.codeSecret')}</p>
+            <p className="text-[12px] leading-[18px] text-muted-foreground">{t('cascade.pairing.codeSecret')}</p>
           </div>
         )}
       </TabsContent>
 
-      <TabsContent value="client" className="space-y-3 pt-3 text-sm">
-        <p className="leading-6 text-muted-foreground">{t('cascade.quick.clientGuide')}</p>
-        <Link to={getAdminRouteHref('connect')} className="inline-flex min-h-10 items-center text-[var(--brand-text)] underline underline-offset-4">{t('cascade.quick.viewAllClients')}</Link>
+      <TabsContent value="client" className="space-y-3 pt-3 text-[13px] leading-5">
+        <p className="text-foreground-2">{t('cascade.quick.clientGuide')}</p>
+        <PanelLink to={getAdminRouteHref('connect')}>{t('cascade.quick.viewAllClients')}</PanelLink>
       </TabsContent>
     </Tabs>
-    <p className="mt-4 text-xs leading-5 text-muted-foreground">{t('cascade.pairing.cliHint')}</p>
-    <p className="mt-2 text-xs leading-5 text-muted-foreground">{t('cascade.quick.scopeHint')}</p>
-  </section>
+    <div className="mt-3 space-y-1 pt-3 text-[12px] leading-[18px] text-muted-foreground shadow-[inset_0_1px_0_var(--divider)]">
+      <p>{t('cascade.pairing.cliHint')}</p>
+      <p>{t('cascade.quick.scopeHint')}</p>
+    </div>
+  </AdminPanel>
 }

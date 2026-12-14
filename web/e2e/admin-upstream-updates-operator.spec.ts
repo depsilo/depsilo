@@ -121,7 +121,7 @@ test('trims package search, sends server filters, resets cursors, and clears fil
   const search = toolbar.getByLabel('Search packages')
   await search.fill('  requests  ')
   await page.getByRole('group', { name: 'Filter by ecosystem' }).locator('[data-ecosystem-chip="pypi"]').click()
-  await toolbar.getByLabel('Result').selectOption('updated')
+  await toolbar.getByRole('group', { name: 'Result' }).locator('[data-result-filter="updated"]').click()
 
   await expect.poll(() => queries.slice(filteredRequestStart).some(query => (
     query.packageName === 'requests'
@@ -156,8 +156,9 @@ test('distinguishes an absolute empty history from an empty filtered result', as
   await expect(absoluteEmpty).toBeVisible()
 
   await page.locator('[data-upstream-updates-toolbar]')
-    .getByLabel('Result')
-    .selectOption('error')
+    .getByRole('group', { name: 'Result' })
+    .locator('[data-result-filter="error"]')
+    .click()
 
   const filteredEmpty = page.getByText(/No .*match.*(?:filter|criteria)/i)
   await expect(filteredEmpty).toBeVisible()
@@ -292,7 +293,7 @@ test('pauses automatic refresh and preserves older pages until manual recovery s
   await page.clock.runFor(100)
   await expect.poll(() => cursorCalls).toBe(1)
   await expect(table.getByText('older-retained', { exact: true })).toBeVisible()
-  await expect(page.locator('[data-upstream-updates-summary]')).toContainText(/auto.*refresh.*paused/i)
+  await expect(page.locator('[data-upstream-updates-status]')).toContainText(/auto.*refresh.*paused/i)
 
   const requestsBeforeInterval = headCalls + cursorCalls
   await page.clock.runFor(30_000)
@@ -317,7 +318,7 @@ test('pauses automatic refresh and preserves older pages until manual recovery s
   await expect(table.getByText('older-retained', { exact: true })).toHaveCount(0)
   await expect(page.locator('[data-admin-page-actions]')
     .getByRole('button', { name: 'Refresh', exact: true })).toBeVisible()
-  await expect(page.locator('[data-upstream-updates-summary]')).toContainText(/auto.*refresh.*30 seconds/i)
+  await expect(page.locator('[data-upstream-updates-status]')).toContainText(/auto.*refresh.*30 seconds/i)
 })
 
 test('keeps loaded history visible when the next cursor page fails', async ({ page }) => {

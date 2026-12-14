@@ -1,42 +1,38 @@
-import { TableContainer, Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from '@/components/ui/table'
-import { isKnownEcosystemId } from '@/admin/operatorEcosystems'
-import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription } from '@/components/ui/empty'
-import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
-import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
+import type { ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
-import { getAdminRouteHref } from '@/admin/routes'
-import { adminApi } from '@/lib/api'
-import { formatTime } from '@/lib/utils'
+
+import { TableContainer, Table, TableHeader, TableRow, TableHead, TableBody } from '@/components/ui/table'
+import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
+import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import EcosystemIcon from '@/components/EcosystemIcon'
 import Icon from '@/components/Icon'
 import SearchField from '@/components/SearchField'
+import { useAppToast } from '@/components/Toast'
 
-import QueryErrorState from '@/components/QueryErrorState'
-import { NativeSelect } from '@/components/ui/native-select'
-
+import { getAdminRouteHref } from '@/admin/routes'
+import { isKnownEcosystemId } from '@/admin/operatorEcosystems'
 import AdminPage from '@/admin/components/AdminPage'
 import AdminPagination from '@/admin/components/AdminPagination'
 import StaleDataNotice from '@/admin/components/StaleDataNotice'
-import { getApiError } from '@/lib/apiError'
-import { downloadBlob } from '@/lib/download'
-import { copyText } from '@/lib/clipboard'
-import { useAppToast } from '@/components/Toast'
-import { isAdminEcosystem } from '@/lib/adminApi.types'
-import type { AccessLog, AccessLogDetail, AccessLogQuery } from '@/lib/adminApi.types'
-import { ecosystemLabel } from '@/admin/operatorEcosystems'
 import EcosystemChips from '@/admin/components/EcosystemChips'
 import RefreshControl from '@/admin/components/RefreshControl'
 import TimeRangeControl from '@/admin/components/TimeRangeControl'
+import { ListPanel } from '@/admin/components/ListPanel'
+import SegmentedFilter from '@/admin/components/SegmentedFilter'
+import { PanelEmpty, PanelError, PanelLoading } from '@/admin/components/PanelState'
+import { useListLocale } from '@/admin/components/useListLocale'
+import { AccessLogPhoneRow, AccessLogRow } from '@/admin/logviews/AccessLogRows'
+import { DiagnosticDetail } from '@/admin/logviews/DiagnosticDetail'
 import { parseEcosystemList, parseTimeRange, resolveTimeWindow, serializeEcosystemList, writeTimeRange, type TimePreset, type TimeRangeValue } from '@/admin/listFilters'
-
-function latencyColor(ms: number): string {
-  return ms >= 1000 ? 'var(--warn-text)' : 'var(--muted-foreground)'
-}
+import { adminApi } from '@/lib/api'
+import { formatCount } from '@/lib/numberFormat'
+import { getApiError } from '@/lib/apiError'
+import { downloadBlob } from '@/lib/download'
+import { copyText } from '@/lib/clipboard'
+import type { AccessLog, AccessLogDetail, AccessLogQuery } from '@/lib/adminApi.types'
 
 /** Rows per page: short enough to scan without scrolling far. */
 const PAGE_SIZE = 20
@@ -82,6 +78,7 @@ function canonicalizeSearchParams(current: URLSearchParams): URLSearchParams {
 
 export default function AccessLogs() {
   const { t } = useTranslation()
+  const locale = useListLocale()
   const toast = useAppToast()
   const [searchParams, setSearchParams] = useSearchParams()
   const serializedSearchParams = searchParams.toString()
@@ -227,8 +224,67 @@ export default function AccessLogs() {
   }
 
   const hasFilters = Boolean(appliedSearch || ecosystems.length > 0 || hitFilter !== 'all' || timeRange.preset !== DEFAULT_RANGE)
-  const cacheResult = (row: AccessLog) => row.cache_result
+  const resultOptions = [
+    { value: 'all', label: t('all') },
+    // The filter is the stored cache result (hit=true, hit=false, cache_result=unknown),
+    // not the row's outcome word, which a 4xx or 5xx status decides first.
+    { value: 'hit', label: t('logs.cacheHit') },
+    { value: 'miss', label: t('logs.cacheMiss') },
+    { value: 'unknown', label: t('logs.cacheNotRecorded') },
+  ] as const
+  function setResult(value: string) {
+    updateParams((next) => {
+      if (value === 'all') next.delete('result')
+      else next.set('result', value)
+    })
+  }
 
+  let body: ReactNode
+  if (isPending) {
+    body = <PanelLoading rows={10} head />
+  } else if (isError && !data) {
+    body = <PanelError message={errorMessage} onRetry={() => { void refetch() }} />
+  } else if (items.length === 0) {
+    body = (
+      <PanelEmpty
+        className="min-h-40"
+        icon="receipt_long"
+        title={hasFilters ? t('logs.noMatches') : t('logs.noLogs')}
+        hint={hasFilters ? t('logs.noMatchesHint') : t('logs.noLogsHint')}
+      />
+    )
+  } else {
+    body = <>
+      <ul aria-label={t('logs.table')} data-access-log-mobile-list className="admin-rows lw-rows sm:hidden">
+        {items.map(row => <AccessLogPhoneRow key={row.id} row={row} locale={locale} onOpen={() => setDetailId(row.id)} />)}
+      </ul>
+      <div className="hidden sm:block">
+      <TableContainer label={t('logs.table')} minWidth={960} className="admin-scroll-region">
+        <Table className="lw-table">
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col">{t('logs.time')}</TableHead>
+              <TableHead scope="col">{t('logs.result')}</TableHead>
+              <TableHead scope="col">{t('upstreamUpdates.package')}</TableHead>
+              <TableHead scope="col">{t('audit.version')}</TableHead>
+              <TableHead scope="col">{t('logs.upstream')}</TableHead>
+              <TableHead scope="col" numeric>{t('logs.latency')}</TableHead>
+              <TableHead scope="col" numeric>{t('cache.size')}</TableHead>
+              <TableHead scope="col" numeric>{t('logs.status')}</TableHead>
+              <TableHead scope="col" className="lw-ip">{t('logs.clientIp')}</TableHead>
+              <TableHead scope="col" className="lw-act"><span className="sr-only">{t('actions')}</span></TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {items.map(row => <AccessLogRow key={row.id} row={row} locale={locale} onOpen={() => setDetailId(row.id)} />)}
+          </TableBody>
+        </Table>
+      </TableContainer>
+      </div>
+    </>
+  }
+
+  const detail = detailQuery.data?.data
   return (
     <AdminPage
       description={t('logs.subtitle')}
@@ -247,200 +303,74 @@ export default function AccessLogs() {
         </Button>
       </>}
     >
-      <div className="space-y-6">
-      <form
-        data-admin-filters
-        className="flex flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3"
-        onSubmit={(event) => { event.preventDefault(); handleSearch() }}
-      >
-        <div className="flex min-w-0 gap-2 sm:contents">
-          <SearchField
-            aria-label={t('logs.searchLabel')}
-            placeholder={t('logs.searchPlaceholder')}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <Button type="submit" variant="outline" className="shrink-0 sm:order-last">
-            {t('search')}
-          </Button>
-        </div>
-
-        <div className="flex min-w-0 flex-col gap-2 sm:contents">
-            <NativeSelect
-              className="min-h-10 sm:w-auto"
-              aria-label={t('audit.result')}
-              value={hitFilter}
-              onChange={(event) => updateParams((next) => {
-                if (event.target.value === 'all') next.delete('result')
-                else next.set('result', event.target.value)
-              })}
-            >
-              <option value="all">{t('all')}</option>
-              <option value="hit">{t('logs.hit')}</option>
-              <option value="miss">{t('logs.miss')}</option>
-              <option value="unknown">{t('logs.unknown')}</option>
-            </NativeSelect>
+      <ListPanel
+        label={t('nav.accessLogs')}
+        data-access-logs
+        className="lw-panel"
+        toolbar={(
+          <form data-admin-filters onSubmit={(event) => { event.preventDefault(); handleSearch() }}>
+            <SearchField
+              className="lw-search"
+              aria-label={t('logs.searchLabel')}
+              placeholder={t('logs.searchPlaceholder')}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <SegmentedFilter label={t('logs.cacheResult')} value={hitFilter} options={resultOptions} onChange={setResult} itemHook="data-result-filter" />
             <TimeRangeControl value={timeRange} onChange={setTimeRange} />
-        </div>
-
-        {hasFilters && (
-          <Button type="button" variant="ghost" className="sm:order-last" onClick={clearFilters}>
-            {t('logs.clearFilters')}
-          </Button>
+            <Button type="submit" variant="outline" size="sm">{t('search')}</Button>
+            {hasFilters && (
+              <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>{t('logs.clearFilters')}</Button>
+            )}
+          </form>
         )}
-      </form>
-      <EcosystemChips counts={data?.data.ecosystems ?? undefined} selected={ecosystems} onChange={setEcosystems} />
-
-      {isPending ? (
-        <div aria-busy="true" className="py-8 text-center text-[13px]" style={{ color: 'var(--muted-foreground)' }}>
-          <span aria-hidden="true">{t('loading')}</span>
-        </div>
-      ) : isError && !data ? (
-        <QueryErrorState message={errorMessage} onRetry={() => { void refetch() }} />
-      ) : (
-        <div className="space-y-3">
-          {data && isRefetchError && <StaleDataNotice onRefresh={() => { void refetch() }} />}
-          {items.length === 0 ? (
-            <Empty style={{ minHeight: 240 }}><EmptyHeader><EmptyMedia variant="icon"><Icon name={"receipt_long"} size="sm" /></EmptyMedia><EmptyTitle>{hasFilters ? t('logs.noMatches') : t('logs.noLogs')}</EmptyTitle>{t('logs.noLogsHint') && <EmptyDescription>{hasFilters ? t('logs.noMatchesHint') : t('logs.noLogsHint')}</EmptyDescription>}</EmptyHeader></Empty>
-          ) : (
-            <TableContainer label={t('logs.table')} minWidth={720}>
-          <Table className="w-full text-[13px]">
-            <TableHeader>
-              <TableRow>
-                {[t('logs.time'), t('type'), t('logs.packageName'), t('logs.cacheFact'), t('logs.status'), t('logs.latency'), t('actions')].map(h => (
-                  <TableHead key={h} scope="col" className="text-left py-2 px-3">
-                    {h}
-                  </TableHead>
-                ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {items.map((row: AccessLog) => (
-                <TableRow
-                  key={row.id}
-                  className="transition-colors duration-75 hover:bg-[var(--muted)]"
-                  style={{ borderBottom: '1px solid var(--border, var(--border))' }}
-                >
-                  {/* Time */}
-                  <TableCell rowHeader className="py-2 px-3 whitespace-nowrap">
-                    <span className="font-mono tabular-nums" style={{ color: 'var(--muted-foreground)' }}>{formatTime(row.created_at)}</span>
-                  </TableCell>
-
-                  {/* Ecosystem */}
-                  <TableCell className="py-2 px-3">
-                    <div className="flex items-center gap-1.5">
-                      {isAdminEcosystem(row.adapter_type) && <EcosystemIcon type={row.adapter_type} size={13} />}
-                      <span className="text-[12px]" style={{ color: 'var(--foreground)' }}>{ecosystemLabel(row.adapter_type)}</span>
-                    </div>
-                  </TableCell>
-
-                  {/* Package name + cache key */}
-                  <TableCell className="py-2 px-3 max-w-[260px]">
-                    <span className="font-mono truncate block" style={{ color: 'var(--foreground)' }}>{row.package_name || '-'}</span>
-                    <span className="font-mono text-[12px] truncate block" style={{ color: 'var(--muted-foreground)' }} title={row.cache_key}>{row.cache_key}</span>
-                  </TableCell>
-
-                  {/* Result */}
-                  <TableCell className="py-2 px-3">
-                    <span title={t(cacheResult(row) === 'hit' ? 'logs.hitHint' : cacheResult(row) === 'miss' ? 'logs.missHint' : 'logs.unknownHint')}>
-                      <Badge variant={cacheResult(row) === 'hit' ? 'success' : 'neutral'}>
-                        {cacheResult(row) === 'hit' ? 'HIT' : cacheResult(row) === 'miss' ? 'MISS' : 'UNKNOWN'}
-                      </Badge>
-                      <span className="sr-only">{t(cacheResult(row) === 'hit' ? 'logs.hitHint' : cacheResult(row) === 'miss' ? 'logs.missHint' : 'logs.unknownHint')}</span>
-                    </span>
-                  </TableCell>
-
-                  <TableCell className="py-2 px-3"><Badge variant={row.status_code >= 500 ? 'destructive' : row.status_code >= 400 ? 'warning' : 'neutral'}>{row.status_code || '—'}</Badge></TableCell>
-                  {/* Latency */}
-                  <TableCell className="py-2 px-3 whitespace-nowrap">
-                    <span className="font-mono tabular-nums" style={{ color: latencyColor(row.latency_ms) }}>
-                      {row.latency_ms}ms
-                    </span>
-                  </TableCell>
-
-                  <TableCell className="py-2 px-3 text-right">
-                    <Tooltip>
-                      <TooltipTrigger render={
-                        <Button
-                          onClick={() => setDetailId(row.id)}
-                          variant="ghost"
-                          size="icon"
-                          data-icon-button
-                          aria-label={t('logs.viewDetails')}
-                          style={{ color: 'var(--muted-foreground)' }}
-                        />
-                      }>
-                        <Icon name={"chevron_right"} size="sm" />
-                      </TooltipTrigger>
-                      <TooltipContent>{t('logs.viewDetails')}</TooltipContent>
-                    </Tooltip>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-            </TableContainer>
-          )}
-        </div>
-      )}
-
-      <AdminPagination page={page} pageSize={PAGE_SIZE} total={total} ready={isSuccess && !isFetching} onPageChange={setPage} />
-      </div>
+        count={data ? t('logs.count', { formatted: formatCount(total, locale) }) : undefined}
+        subbar={<EcosystemChips counts={data?.data.ecosystems ?? undefined} selected={ecosystems} onChange={setEcosystems} />}
+        notice={data && isRefetchError ? <StaleDataNotice onRefresh={() => { void refetch() }} /> : undefined}
+        footer={<AdminPagination page={page} pageSize={PAGE_SIZE} total={total} ready={isSuccess && !isFetching} onPageChange={setPage} />}
+      >
+        {body}
+      </ListPanel>
 
       <Sheet open={detailId !== null} onOpenChange={(open) => { if (!open) setDetailId(null) }} modal>
-        <SheetContent side="right" className="w-[min(580px,100vw)]" finalFocus>
+        <SheetContent side="right" className="w-[min(480px,100vw)] gap-0" finalFocus>
           <SheetTitle className="sr-only">{t('logs.detailTitle')}</SheetTitle>
-          <div className="flex h-full flex-col gap-5 overflow-y-auto p-5 sm:p-6">
-            <div className="flex items-start justify-between gap-4 pr-10">
-              <div>
-                <p className="text-[12px] font-[500]" style={{ color: 'var(--muted-foreground)' }}>{t('logs.detailTitle')}</p>
-                <h2 className="mt-1 break-words font-mono text-[16px]" style={{ color: 'var(--foreground)' }}>{detailQuery.data?.data.package_name || (detailQuery.isPending ? t('logs.loadingDetail') : t('logs.detailTitle'))}</h2>
-              </div>
-              {detailQuery.data?.data && <Tooltip>
-                <TooltipTrigger render={
-                  <Button
-                    onClick={() => { void copyDiagnosticSummary(detailQuery.data!.data) }}
-                    variant="ghost"
-                    size="icon"
-                    data-icon-button
-                    aria-label={t('logs.copySummary')}
-                    style={{ color: 'var(--muted-foreground)' }}
-                  />
-                }>
-                  <Icon name={"content_copy"} size="sm" />
-                </TooltipTrigger>
-                <TooltipContent>{t('logs.copySummary')}</TooltipContent>
-              </Tooltip>}
+          <SheetHeader className="flex-row items-center justify-start gap-2">
+            <div className="min-w-0 flex-1">
+              <p className="text-[12px] leading-[18px] font-medium text-muted-foreground">{t('logs.detailTitle')}</p>
+              <h2 className="text-[16px] leading-6 font-semibold break-words text-foreground">{detail?.package_name || (detailQuery.isPending ? t('logs.loadingDetail') : t('logs.detailTitle'))}</h2>
             </div>
-            {detailQuery.isPending ? <div aria-busy="true" className="py-8 text-center text-[13px]" style={{ color: 'var(--muted-foreground)' }}>{t('loading')}</div> : detailQuery.isError && !detailQuery.data ? <QueryErrorState message={getApiError(detailQuery.error).message} onRetry={() => { void detailQuery.refetch() }} /> : detailQuery.data?.data && <>
-              {detailQuery.isRefetchError && <StaleDataNotice onRefresh={() => { void detailQuery.refetch() }} />}
-              <DiagnosticDetail detail={detailQuery.data.data} t={t} />
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" render={<Link to={`${getAdminRouteHref('auditLogs')}?${new URLSearchParams({ ecosystem: detailQuery.data.data.adapter_type, package: detailQuery.data.data.package_name, range: '7d' })}`} />} nativeButton={false} role="link">{t('logs.relatedAudit')}</Button>
-                {detailQuery.data.data.adapter_type !== 'docker' && <Button variant="outline" render={<Link to={`${getAdminRouteHref('upstreams')}?${new URLSearchParams({ ecosystem: detailQuery.data.data.adapter_type })}`} />} nativeButton={false} role="link">{t('logs.viewUpstreams')}</Button>}
-              </div>
+            {detail && <Tooltip>
+              <TooltipTrigger render={
+                <Button
+                  onClick={() => { void copyDiagnosticSummary(detail) }}
+                  variant="ghost"
+                  size="icon-sm"
+                  data-icon-button
+                  aria-label={t('logs.copySummary')}
+                />
+              }>
+                <Icon name="content_copy" size="sm" />
+              </TooltipTrigger>
+              <TooltipContent>{t('logs.copySummary')}</TooltipContent>
+            </Tooltip>}
+          </SheetHeader>
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-2">
+            {detailQuery.isPending ? <PanelLoading rows={10} className="-mx-4" /> : detailQuery.isError && !detail ? (
+              <PanelError className="px-0" message={getApiError(detailQuery.error).message} onRetry={() => { void detailQuery.refetch() }} />
+            ) : detail && <>
+              {detailQuery.isRefetchError && <div className="pb-2"><StaleDataNotice onRefresh={() => { void detailQuery.refetch() }} /></div>}
+              <DiagnosticDetail detail={detail} locale={locale} />
             </>}
           </div>
+          {detail && (
+            <SheetFooter className="sm:justify-start">
+              <Button variant="outline" size="sm" render={<Link to={`${getAdminRouteHref('auditLogs')}?${new URLSearchParams({ ecosystem: detail.adapter_type, package: detail.package_name, range: '7d' })}`} />} nativeButton={false} role="link">{t('logs.relatedAudit')}</Button>
+              {detail.adapter_type !== 'docker' && <Button variant="outline" size="sm" render={<Link to={`${getAdminRouteHref('upstreams')}?${new URLSearchParams({ ecosystem: detail.adapter_type })}`} />} nativeButton={false} role="link">{t('logs.viewUpstreams')}</Button>}
+            </SheetFooter>
+          )}
         </SheetContent>
       </Sheet>
     </AdminPage>
   )
-}
-
-function DiagnosticDetail({ detail, t }: { detail: AccessLogDetail; t: (key: string) => string }) {
-  const value = (input: string) => input === '' || input === 'unknown' || input === 'not_recorded' || input === 'response_completion_not_recorded' ? t('logs.notRecorded') : input
-  const facts = [
-    [t('logs.requestId'), value(detail.request_id)],
-    [t('logs.time'), formatTime(detail.created_at)],
-    [t('logs.cacheFact'), `${value(detail.cache_result)} · ${value(detail.cache_reason)}`],
-    [t('logs.policyFact'), `${value(detail.policy_decision)} · ${value(detail.policy_reason)}`],
-    [t('logs.deliveryFact'), `${value(detail.delivery_result)} · ${value(detail.delivery_reason)}`],
-    [t('logs.upstream'), value(detail.upstream)],
-    [t('logs.status'), String(detail.status_code || '-')],
-    [t('logs.clientIp'), detail.client_ip || '—'],
-    [t('logs.cacheKey'), detail.cache_key || '—'],
-  ]
-  return <dl className="grid gap-3 text-[14px]">
-    {facts.map(([label, content]) => <div key={label} className="grid grid-cols-1 sm:grid-cols-[112px_minmax(0,1fr)] gap-3 border-b pb-2" style={{ borderColor: 'var(--border, var(--border))' }}><dt style={{ color: 'var(--muted-foreground)' }}>{label}</dt><dd className="min-w-0 break-words font-mono" style={{ color: 'var(--foreground)' }}>{content}</dd></div>)}
-  </dl>
 }

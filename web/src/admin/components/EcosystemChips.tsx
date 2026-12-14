@@ -18,10 +18,14 @@ interface Props {
   className?: string
 }
 
+// A filter chip at the sm control height (28; 40 on touch and phones, via
+// --ui-control-sm): the secondary button's ring at rest, the segmented
+// control's selected style (accent-soft, accent ring, accent text 600) when
+// pressed. Rings are inset shadows, so pressing never shifts the row.
 const chipClass = cn(
-  'stripe-focus-ring inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-[13px] font-[500] sm:min-h-8',
-  'border-[var(--border)] bg-transparent text-[var(--foreground)] hover:bg-[var(--accent)]',
-  'aria-pressed:border-[var(--brand-border)] aria-pressed:bg-[var(--brand-soft)] aria-pressed:text-[var(--brand-text)]',
+  'stripe-focus-ring inline-flex h-[var(--ui-control-sm,28px)] min-h-[var(--ui-control-sm,28px)] shrink-0 items-center gap-1.5 rounded-[var(--ui-radius-md,6px)] px-2 text-[12px] leading-[18px] font-medium',
+  'bg-card text-foreground-2 shadow-[inset_0_0_0_1px_var(--border-strong)] hover:bg-muted hover:text-foreground',
+  'aria-pressed:bg-[var(--brand-soft)] aria-pressed:font-semibold aria-pressed:text-[var(--brand-text)] aria-pressed:shadow-[inset_0_0_0_1px_var(--brand-border)]',
 )
 
 /**
@@ -38,15 +42,17 @@ export default function EcosystemChips({ counts, selected, onChange, labelFor, c
   const missing = selected.filter(id => !known.some(item => item.id === id)).map(id => ({ id, count: 0 }))
   const chips = [...known, ...missing]
   const total = known.reduce((sum, item) => sum + item.count, 0)
-  // Nothing to choose between: an empty list has no ecosystems to filter.
-  if (counts && chips.length === 0) return null
+  // Nothing to choose between (no facets yet, none returned, or an empty
+  // list): a lone "All" chip would hold a row for no information, so the
+  // sub-bar collapses.
+  if (chips.length === 0) return null
 
   return (
     <div
       role="group"
       aria-label={t('filters.ecosystems')}
       data-ecosystem-chips
-      className={cn('-mx-1 flex gap-1.5 overflow-x-auto px-1 py-0.5 sm:flex-wrap sm:overflow-visible', className)}
+      className={cn('-mx-1 flex gap-1 overflow-x-auto px-1 py-0.5 sm:flex-wrap sm:overflow-visible', className)}
     >
       <Toggle
         type="button"
@@ -56,7 +62,7 @@ export default function EcosystemChips({ counts, selected, onChange, labelFor, c
         data-ecosystem-chip="all"
       >
         {t('filters.allEcosystems')}
-        {counts && <span className="tabular-nums text-[12px] text-[var(--muted-foreground)]">{number(total)}</span>}
+        {counts && <span className="font-normal tabular-nums text-muted-foreground">{number(total)}</span>}
       </Toggle>
       {chips.map(item => {
         const pressed = selected.includes(item.id)
@@ -73,7 +79,7 @@ export default function EcosystemChips({ counts, selected, onChange, labelFor, c
           >
             {isEcosystemType(item.id) && <EcosystemIcon type={item.id} size={14} useColor decorative />}
             {name}
-            <span className="tabular-nums text-[12px] text-[var(--muted-foreground)]">{number(item.count)}</span>
+            <span className="font-normal tabular-nums text-muted-foreground">{number(item.count)}</span>
           </Toggle>
         )
       })}
