@@ -295,7 +295,8 @@ requires `[distribution] enabled = true` and cannot be combined with
 - Upstream health checks, the blocklist and advisory sync, and proactive
   metadata updates do not start. Policy checks use the data last synced before
   the instance was isolated.
-- `/health` reports `"offline": true`, and `/api/v1/stats` reports
+- `/health` and the Admin `GET /api/v1/admin/dashboard` report
+  `"offline": true`, and `/api/v1/stats` reports
   `service.offline: true`, every Upstream with `has_observations: false`, and
   no extra indexes, so the Portal offers no PyTorch index command;
   Upstreams do not count toward its service status. `depsilo status` shows

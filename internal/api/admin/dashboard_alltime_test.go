@@ -24,11 +24,12 @@ type allTimeOverview struct {
 		Start string `json:"start"`
 	} `json:"range"`
 	Window struct {
-		TotalRequests int64 `json:"total_requests"`
-		HitRequests   int64 `json:"hit_requests"`
-		HitBytes      int64 `json:"hit_bytes"`
-		UpstreamBytes int64 `json:"upstream_bytes"`
-		Errors        int64 `json:"errors"`
+		TotalRequests int64  `json:"total_requests"`
+		HitRequests   int64  `json:"hit_requests"`
+		HitBytes      int64  `json:"hit_bytes"`
+		UpstreamBytes int64  `json:"upstream_bytes"`
+		Errors        int64  `json:"errors"`
+		SavedBytes    *int64 `json:"saved_bytes"`
 	} `json:"window"`
 	Prev           *json.RawMessage `json:"prev"`
 	OriginCoverage struct {
@@ -85,10 +86,16 @@ func seedAllTimeHistory(t *testing.T, database *gorm.DB, now time.Time) (string,
 	return ancient.Format("2006-01-02"), recent.Format("2006-01-02")
 }
 
+// All time adds the archive to the retained rollups, and reports their saving
+// even though the range starts long before the recorded metering start:
+// metering starts with the database, so the server does not compare the two.
 func TestAllTimeOverviewAddsTheArchiveToRetainedRollups(t *testing.T) {
 	handler, database := newOverviewTestHandler(t, true)
 	now := time.Now().UTC()
 	ancient, _ := seedAllTimeHistory(t, database, now)
+	if err := database.Create(&db.ControlPlaneState{Key: db.OriginTrafficCoverageKey, Value: now.Add(-time.Hour).Format(time.RFC3339)}).Error; err != nil {
+		t.Fatal(err)
+	}
 
 	body := getAllTimeOverview(t, handler)
 	if body.Range.Key != "all" {
@@ -103,24 +110,9 @@ func TestAllTimeOverviewAddsTheArchiveToRetainedRollups(t *testing.T) {
 	if body.Prev != nil {
 		t.Fatalf("prev = %s, want no previous period for all time", *body.Prev)
 	}
-	if body.OriginCoverage.WindowComplete {
-		t.Fatal("origin coverage reported complete for a window that predates metering")
-	}
-}
-
-func TestAllTimeOriginCoverageIsCompleteWhenMeteringBeganWithinTheFirstHour(t *testing.T) {
-	handler, database := newOverviewTestHandler(t, true)
-	now := time.Now().UTC()
-	firstHour := now.Add(-5 * time.Hour).Truncate(time.Hour)
-	// Metering began 23 minutes into the hour the first request was rolled up in.
-	if err := database.Save(&db.ControlPlaneState{Key: db.OriginTrafficCoverageKey, Value: firstHour.Add(23 * time.Minute).Format(time.RFC3339)}).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := database.Create(&db.AccessLogHourly{Date: firstHour.Format("2006-01-02"), Hour: firstHour.Hour(), AdapterType: "npm", Hit: true, RequestCount: 1}).Error; err != nil {
-		t.Fatal(err)
-	}
-	if body := getAllTimeOverview(t, handler); !body.OriginCoverage.WindowComplete {
-		t.Fatal("all-time origin coverage reported partial for an instance metered from its first hour")
+	if !body.OriginCoverage.WindowComplete || bytesOrNull(body.Window.SavedBytes) != "1590" {
+		t.Fatalf("window complete = %t, saved bytes = %s, want complete and 1590: 2200 served, 610 read upstream",
+			body.OriginCoverage.WindowComplete, bytesOrNull(body.Window.SavedBytes))
 	}
 }
 

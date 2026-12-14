@@ -292,6 +292,7 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	// Dashboard
 	dashHandler := admin.NewDashboardHandler(deps.DB, deps.Pools, deps.Ecosystems, deps.Config.AccessLog.RollupEnabled, deps.cacheMaxBytes(), deps.Config.Cache.LRUThreshold, deps.DependencyUsage)
 	dashHandler.SetPublicClients(deps.PublicClients)
+	dashHandler.SetIsolated(offline)
 	adminRead.GET("/dashboard", dashHandler.GetDashboard)
 	adminRead.GET("/dashboard/recent-downloads", dashHandler.GetRecentDownloads)
 	adminRead.GET("/dashboard/trends", dashHandler.GetTrends)

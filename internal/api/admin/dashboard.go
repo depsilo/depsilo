@@ -29,6 +29,7 @@ type DashboardHandler struct {
 	now                 func() time.Time
 	usage               accesslog.UsageReader
 	publicClients       *exposure.Monitor
+	isolated            bool
 }
 
 func NewDashboardHandler(database *gorm.DB, pools map[string]*upstream.Pool, ecosystems []string, useRollup bool, maxBytes int64, lruThresholdPercent int, usageReaders ...accesslog.UsageReader) *DashboardHandler {
@@ -52,6 +53,13 @@ func NewDashboardHandler(database *gorm.DB, pools map[string]*upstream.Pool, eco
 // acknowledgement, to the dashboard. Without it the record is empty.
 func (h *DashboardHandler) SetPublicClients(monitor *exposure.Monitor) {
 	h.publicClients = monitor
+}
+
+// SetIsolated records that the instance runs in isolated mode ([offline]),
+// which the dashboard reports so the Overview can name the mode. Without it
+// the dashboard reports a connected instance.
+func (h *DashboardHandler) SetIsolated(isolated bool) {
+	h.isolated = isolated
 }
 
 func (h *DashboardHandler) GetDashboard(c *gin.Context) {
@@ -234,12 +242,6 @@ func (h *DashboardHandler) GetDashboard(c *gin.Context) {
 		})
 	}
 
-	// Rollup statistics are hour-grained, so for all time a window that starts
-	// within the hour metering began still counts as fully metered.
-	coverageCompare := windowFrom
-	if windowSpec.key == allTimeKey && h.useRollup {
-		coverageCompare = windowFrom.Truncate(time.Hour).Add(time.Hour - time.Nanosecond)
-	}
 	rangePayload := contract.DashboardRangeSpan{
 		Key:   contract.DashboardRange(windowSpec.key),
 		Start: windowFrom.UTC().Format(time.RFC3339),
@@ -253,19 +255,22 @@ func (h *DashboardHandler) GetDashboard(c *gin.Context) {
 		since := coverageStart.Format(time.RFC3339)
 		coverageSince = &since
 	}
-	windowComplete := coverageMeasured && !coverageCompare.Before(coverageStart)
 	response := contract.DashboardResponse{
 		CacheLRUThresholdPercent: h.lruThresholdPercent,
+		Offline:                  h.isolated,
 		Usage: contract.DashboardUsage{
 			State:                    contract.DashboardUsageState(usage.State),
 			FirstSuccessfulRequestAt: usage.FirstSuccessfulRequestAt,
 		},
 		Range:  rangePayload,
 		Window: windowPayload(windowAgg),
+		// Metering starts when the database is created, so no recorded
+		// request predates it: once that start is recorded, the upstream
+		// totals of any period are complete, one that starts earlier included.
 		OriginCoverage: contract.OriginCoverage{
 			Measured:       coverageMeasured,
 			Since:          coverageSince,
-			WindowComplete: windowComplete,
+			WindowComplete: coverageMeasured,
 		},
 		Last24h: contract.DashboardWindow{
 			TotalRequests: totalRequests,
@@ -284,12 +289,16 @@ func (h *DashboardHandler) GetDashboard(c *gin.Context) {
 		Upstreams:   upstreams,
 		TopPackages: topPackages,
 	}
-	// A saving needs measured upstream traffic for the whole period.
-	if !windowComplete {
+	// Without a recorded metering start, the upstream side of a saving is
+	// unknown.
+	if !coverageMeasured {
 		response.Window.SavedBytes = nil
 	}
 	if windowSpec.key != allTimeKey {
 		prev := windowPayload(prevWindowAgg)
+		// The instance existed for only part of a previous period that began
+		// before the database did, so that saving is withheld and no change
+		// is computed against it.
 		if !coverageMeasured || windowFrom.Add(-windowSpec.duration).Before(coverageStart) {
 			prev.SavedBytes = nil
 		}
@@ -496,9 +505,12 @@ func windowPayload(s aggSnapshot) contract.DashboardPeriod {
 		}
 	}
 	// The net saving: what clients received minus what Depsilo read from
-	// upstreams for it, background traffic included.
+	// upstreams for it, background traffic included. Only a cache hit avoids
+	// an upstream read (a coalesced follower, a stale copy and a revalidated
+	// one are hits too), so a period without one saved nothing, even when
+	// rewritten responses make the bytes served exceed the bytes read.
 	saved := s.Bytes - s.UpstreamBytes
-	if saved < 0 {
+	if saved < 0 || s.Hits == 0 {
 		saved = 0
 	}
 	return contract.DashboardPeriod{
@@ -524,9 +536,10 @@ func windowPayload(s aggSnapshot) contract.DashboardPeriod {
 	}
 }
 
-// originCoverageStart reports when measured origin traffic began. A window that
-// starts before this instant cannot present origin totals as complete measured
-// data.
+// originCoverageStart reports when origin metering began: when the database
+// was created, so no recorded request predates it. ok is false when the
+// database records no start; upstream totals are then not known to be
+// complete.
 func (h *DashboardHandler) originCoverageStart(ctx context.Context) (time.Time, bool, error) {
 	var state db.ControlPlaneState
 	if err := h.db.WithContext(ctx).Where("key = ?", db.OriginTrafficCoverageKey).First(&state).Error; err != nil {

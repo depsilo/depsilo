@@ -30,8 +30,8 @@ const (
 )
 
 // OriginTrafficCoverageKey records when origin metering began, which is when
-// the database was created. A range that starts earlier has no measured
-// upstream traffic for the part before it.
+// the database was created. No recorded request predates it, so the upstream
+// totals of a range that starts earlier are still complete.
 const OriginTrafficCoverageKey = "origin_traffic_since"
 
 // AccessLogArchiveFirstDateKey records the earliest UTC hour (RFC 3339) folded

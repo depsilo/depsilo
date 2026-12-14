@@ -5,6 +5,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+- The Overview's saving is no longer empty for a period that starts before
+  the instance's database was created: metering starts with the database, so
+  the period already holds every recorded request. A period without a cache
+  hit saved 0, instead of the difference that rewritten metadata leaves
+  between bytes served and bytes read. The change against the previous
+  period is still left out while that period began before the database.
+  `GET /api/v1/admin/dashboard` reports `offline: true` in isolated mode, and
+  its `origin_coverage.window_complete` now equals `measured`.
+
 ## [0.16.0] - 2026-12-12
 
 Depsilo 0.16.0 is the first release for general use and the last one that

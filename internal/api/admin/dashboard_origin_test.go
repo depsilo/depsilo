@@ -18,12 +18,16 @@ import (
 
 type dashboardOverviewBody struct {
 	Window struct {
-		TotalRequests    int64 `json:"total_requests"`
-		HitBytes         int64 `json:"hit_bytes"`
-		UpstreamRequests int64 `json:"upstream_requests"`
-		UpstreamBytes    int64 `json:"upstream_bytes"`
-		TimeSavedMs      int64 `json:"time_saved_ms"`
+		TotalRequests    int64  `json:"total_requests"`
+		HitBytes         int64  `json:"hit_bytes"`
+		UpstreamRequests int64  `json:"upstream_requests"`
+		UpstreamBytes    int64  `json:"upstream_bytes"`
+		TimeSavedMs      int64  `json:"time_saved_ms"`
+		SavedBytes       *int64 `json:"saved_bytes"`
 	} `json:"window"`
+	Prev *struct {
+		SavedBytes *int64 `json:"saved_bytes"`
+	} `json:"prev"`
 	OriginCoverage struct {
 		Measured       bool    `json:"measured"`
 		Since          *string `json:"since"`
@@ -110,29 +114,42 @@ func TestDashboardWindowReportsMeasuredOriginTraffic(t *testing.T) {
 	}
 }
 
-func TestDashboardFlagsPartialOriginCoverage(t *testing.T) {
+// Metering starts when the database is created, so a window that starts
+// earlier holds every request there is: its saving is reported, not
+// withheld. The previous period, which the instance existed for only in
+// part, has no saving to compare with.
+func TestDashboardReportsTheSavingOfAWindowThatStartsBeforeMetering(t *testing.T) {
 	handler, database := newOverviewTestHandler(t, false)
 	now := time.Now().UTC()
-	if err := database.Create(&db.AccessLog{
-		AdapterType: "npm", Method: "GET", PackageName: "left-pad", Hit: false, CacheResult: "miss",
-		BytesSent: 100, UpstreamRequests: 1, UpstreamBytes: 90, StatusCode: 200, CreatedAt: now.Add(-30 * time.Minute),
-	}).Error; err != nil {
-		t.Fatalf("seed access log: %v", err)
-	}
-	// Metering began 10 minutes ago, after this 1h window started.
+	// The database was created 10 minutes ago, after this 1h window started.
 	if err := database.Create(&db.ControlPlaneState{
 		Key:   db.OriginTrafficCoverageKey,
 		Value: now.Add(-10 * time.Minute).Format(time.RFC3339),
 	}).Error; err != nil {
 		t.Fatalf("seed coverage marker: %v", err)
 	}
+	rows := []db.AccessLog{
+		{AdapterType: "npm", Method: "GET", PackageName: "left-pad", Hit: false, CacheResult: "miss",
+			BytesSent: 100, UpstreamRequests: 1, UpstreamBytes: 90, StatusCode: 200, CreatedAt: now.Add(-8 * time.Minute)},
+		{AdapterType: "npm", Method: "GET", PackageName: "left-pad", Hit: true, CacheResult: "hit",
+			BytesSent: 100, StatusCode: 200, CreatedAt: now.Add(-4 * time.Minute)},
+	}
+	if err := database.Create(&rows).Error; err != nil {
+		t.Fatalf("seed access logs: %v", err)
+	}
 
 	body := getOverview(t, handler, "?range=1h")
-	if body.OriginCoverage.WindowComplete {
-		t.Fatal("window reported complete origin coverage despite starting before metering began")
+	if !body.OriginCoverage.Measured || !body.OriginCoverage.WindowComplete || body.OriginCoverage.Since == nil {
+		t.Fatalf("origin coverage = %+v, want measured and complete", body.OriginCoverage)
 	}
-	if !body.OriginCoverage.Measured {
-		t.Fatal("coverage marker present but measured=false")
+	if saved := bytesOrNull(body.Window.SavedBytes); saved != "110" {
+		t.Fatalf("saved bytes = %s, want 110: 200 served, 90 read upstream", saved)
+	}
+	if body.Prev == nil {
+		t.Fatal("prev is missing")
+	}
+	if saved := bytesOrNull(body.Prev.SavedBytes); saved != "null" {
+		t.Fatalf("prev saved bytes = %s, want null: the previous period began before the database", saved)
 	}
 }
 

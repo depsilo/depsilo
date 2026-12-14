@@ -1360,8 +1360,9 @@ export interface DashboardPeriod {
   background_upstream_bytes: number /* int64 */;
   /**
    * SavedBytes is the upstream traffic the cache avoided: bytes served
-   * minus upstream bytes, never below zero. Null when origin coverage does
-   * not span the period.
+   * minus upstream bytes, never below zero, and 0 in a period without a
+   * cache hit. Null while origin coverage is not measured, and in prev
+   * also when that period starts before origin coverage does.
    */
   saved_bytes: number | null;
   errors: number /* int64 */;
@@ -1378,8 +1379,10 @@ export interface DashboardWindow {
   avg_latency_ms: number /* float64 */;
 }
 /**
- * OriginCoverage says since when origin traffic has been measured and whether
- * the selected period lies entirely inside that coverage.
+ * OriginCoverage says since when origin traffic has been measured. Since is
+ * when the database was created, so no recorded request predates it, and the
+ * selected period's upstream totals are complete whenever Measured is true,
+ * even for a period that starts earlier: WindowComplete equals Measured.
  */
 export interface OriginCoverage {
   measured: boolean;
@@ -1438,8 +1441,8 @@ export interface DashboardTopPackage {
 /**
  * DashboardResponse answers GET /admin/dashboard. Prev is absent for the all
  * range, which has no previous period; CacheUsagePercent is absent when the
- * cache has no size quota. PublicClients, like Usage and Upstreams, does not
- * depend on the range.
+ * cache has no size quota. PublicClients and Offline, like Usage and
+ * Upstreams, do not depend on the range.
  */
 export interface DashboardResponse {
   usage: DashboardUsage;
@@ -1462,6 +1465,12 @@ export interface DashboardResponse {
    */
   cache_lru_threshold_percent: number /* int */;
   public_clients: PublicClients;
+  /**
+   * Offline is true in isolated mode ([offline] enabled, read at start):
+   * the instance serves only the projects of its activated dependency sets
+   * and contacts no Upstream.
+   */
+  offline: boolean;
 }
 /**
  * DashboardTrendPoint is one bucket of the Overview trend. Bucket is unix

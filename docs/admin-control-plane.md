@@ -114,11 +114,26 @@ claim that the instance was never used. A later completed download can still
 establish `used`. These facts are recorded separately from the lossy
 access-log queue.
 
+The dashboard's `offline` is `true` when the instance runs in
+[isolated mode](distribution.md#isolated-mode), as on `/health`; like `usage`,
+it does not depend on the selected range.
+
 Dashboard aggregates and authenticated `GET /api/v1/now` return HTTP 500 with
 `code: DB_ERROR` when a required query fails. A successful query with no rows
 still returns real zero counts. The frontend can therefore distinguish an
 empty period from unavailable statistics. Database error details remain in
 server logs.
+
+Origin traffic is metered from the moment the database is created, which
+`origin_coverage.since` reports, so no recorded request predates it. Once
+`origin_coverage.measured` is true, the upstream totals of every range are
+complete, including a range that starts earlier: `window_complete` equals
+`measured`. `window.saved_bytes` is the bytes served minus the upstream bytes,
+background reads included, never below zero, and `0` for a period without a
+cache hit, since only a hit avoids an upstream read; it is null only while
+`measured` is false. `prev.saved_bytes` is also null when the previous period
+starts before `since`: the instance existed for only part of it, so no change
+is computed against it.
 
 `GET /api/v1/admin/dashboard/breakdown` splits the same selected period by
 ecosystem, by Upstream, and into the ten largest packages. Per Upstream,
@@ -137,7 +152,6 @@ folded into undated totals) plus every retained hourly rollup; without
 rollups it is the retained raw access log, which `retention_days` bounds.
 `range.start` is the earliest instant those sources cover, `range.archived`
 says whether archived days are included, and there is no `prev` block.
-Origin coverage is judged at the rollup's hourly grain against that start.
 The trend series for `all` is UTC days (weeks beyond about two years) from the
 oldest retained rollup day, because archived days carry no dates.
 
