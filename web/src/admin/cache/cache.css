@@ -1,0 +1,86 @@
+/* Cache workspace (cache entries, indexes, compile cache): direction B pieces
+   the shared Admin parts do not cover. Tokens only (spec §3, §5, §6). */
+
+/* A column of stacked panels in an AdminGrid cell (main or side). */
+.cw-stack { display: flex; flex-direction: column; gap: var(--ui-gap, 12px); min-width: 0; }
+/* Stacked panels keep their content height; the last one takes the slack, so
+   the column still ends on the main panel's bottom edge. */
+.cw-stack > .admin-panel { flex: none; height: auto; }
+.cw-stack > .admin-panel:last-child { flex: 1 1 auto; }
+
+/* Summary cells: ecosystem, the figure, a muted sub-line; 1px rules between
+   cells (outer shadows clipped by the frame, so no rule trails a short row). */
+.cw-cells { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); overflow: hidden; }
+.cw-cell {
+  display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 12px;
+  box-shadow: -1px 0 0 var(--divider), 0 -1px 0 var(--divider);
+}
+.cw-cell-value { font-size: 16px; line-height: 24px; font-weight: 600; color: var(--foreground); font-variant-numeric: tabular-nums; }
+.cw-cell-sub { font-size: 12px; line-height: 18px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+
+/* A note line under a panel body (12/18 muted, a rule above). */
+.cw-note {
+  padding: 8px 12px; font-size: 12px; line-height: 18px; color: var(--muted-foreground);
+  box-shadow: inset 0 1px 0 var(--divider);
+}
+.cw-note-top { box-shadow: none; padding-bottom: 0; }
+
+/* Table cells: a name button (sans 500, truncates) over a muted sub-line. */
+.cw-name-button {
+  display: inline-flex; max-width: 100%; min-width: 0; align-self: flex-start; border-radius: var(--ui-radius-sm);
+  font-weight: 500; color: var(--foreground); text-align: left; cursor: pointer;
+}
+.cw-name-button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cw-name-button:hover { color: var(--brand-text); text-decoration: underline; text-underline-offset: 2px; }
+.cw-name-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.cw-sub { font-size: 12px; line-height: 18px; color: var(--muted-foreground); }
+.cw-time { color: var(--muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cw-actions { display: flex; justify-content: flex-end; align-items: center; gap: 4px; }
+
+/* Capacity readout: the figure, the quota, the meter and its legend. */
+.cw-capacity { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; }
+.cw-capacity-figure { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; font-variant-numeric: tabular-nums; }
+.cw-capacity-value { font-size: 24px; line-height: 32px; font-weight: 600; color: var(--foreground); letter-spacing: -0.01em; }
+.cw-capacity-of { font-size: 13px; line-height: 20px; color: var(--muted-foreground); }
+.cw-capacity-percent { margin-left: auto; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--foreground-2); }
+.cw-capacity-percent[data-tone='warning'] { color: var(--warn-text); }
+.cw-capacity-legend { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-size: 12px; line-height: 18px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+
+/* Metric row: figures divided by 1px rules inset 12px (the KPI band's rule).
+   The frame is the container, so the row folds to 2x2 by its own width. */
+.cw-metrics-frame { container: cw-metrics / inline-size; }
+.cw-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.cw-metrics > * { position: relative; padding: 12px; min-width: 0; }
+.cw-metrics > * + *::before {
+  content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 1px; background: var(--divider);
+}
+@container cw-metrics (max-width: 720px) {
+  .cw-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cw-metrics > :nth-child(3)::before { display: none; }
+  .cw-metrics > :nth-child(n + 3) { box-shadow: inset 0 1px 0 var(--divider); }
+}
+.cw-figure { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cw-figure-label { font-size: 12px; line-height: 18px; font-weight: 500; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cw-figure-value {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 24px; line-height: 32px; font-weight: 600; color: var(--foreground); letter-spacing: -0.01em; font-variant-numeric: tabular-nums;
+}
+.cw-figure-unit { font-size: 13px; line-height: 20px; font-weight: 400; letter-spacing: 0; color: var(--muted-foreground); }
+.cw-figure-of {
+  display: block; overflow: hidden; text-overflow: ellipsis;
+  font-size: 12px; line-height: 18px; font-weight: 400; letter-spacing: 0; color: var(--muted-foreground);
+}
+
+/* Ruled rows of a side panel (transfers, large packages, snapshots on phones). */
+.cw-rows { margin: 0; padding: 0; list-style: none; }
+.cw-rows > li { min-width: 0; padding: 8px 12px; box-shadow: inset 0 -1px 0 var(--divider); }
+.cw-rows > li:last-child { box-shadow: none; }
+.cw-row-line { display: flex; min-width: 0; align-items: baseline; gap: 8px; }
+.cw-row-facts { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; line-height: 18px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+
+/* A code block inside a notice or dialog. */
+.cw-code {
+  margin: 0; padding: 8px 12px; border-radius: var(--ui-radius-md); background: var(--muted);
+  font-size: 12px; line-height: 18px; color: var(--foreground); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+

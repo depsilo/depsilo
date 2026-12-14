@@ -23,7 +23,7 @@ interface Props {
 // control's selected style (accent-soft, accent ring, accent text 600) when
 // pressed. Rings are inset shadows, so pressing never shifts the row.
 const chipClass = cn(
-  'stripe-focus-ring inline-flex h-[var(--ui-control-sm,28px)] min-h-[var(--ui-control-sm,28px)] shrink-0 items-center gap-1.5 rounded-[var(--ui-radius-md,6px)] px-2 text-[12px] leading-[18px] font-medium',
+  'stripe-focus-ring inline-flex h-[var(--ui-control-sm,28px)] min-h-[var(--ui-control-sm,28px)] shrink-0 items-center gap-1.5 rounded-[var(--ui-radius-md)] px-2 text-[12px] leading-[18px] font-medium',
   'bg-card text-foreground-2 shadow-[inset_0_0_0_1px_var(--border-strong)] hover:bg-muted hover:text-foreground',
   'aria-pressed:bg-[var(--brand-soft)] aria-pressed:font-semibold aria-pressed:text-[var(--brand-text)] aria-pressed:shadow-[inset_0_0_0_1px_var(--brand-border)]',
 )

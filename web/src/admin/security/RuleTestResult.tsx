@@ -63,7 +63,7 @@ export default function RuleTestResult({ result }: { result: RuleTestResponse })
               const action = candidateAction(candidate)
               const specificity = specificityParts(candidate.specificity).join(' · ')
               return (
-                <li key={`${candidate.rule.id}-${index}`} data-rule-test-candidate data-selected={selected ? 'true' : 'false'} className={`space-y-1 px-2! ${selected ? 'rounded-[var(--ui-radius-md,6px)] bg-[var(--brand-soft)] shadow-[inset_0_0_0_1px_var(--brand-border)]!' : ''}`}>
+                <li key={`${candidate.rule.id}-${index}`} data-rule-test-candidate data-selected={selected ? 'true' : 'false'} className={`space-y-1 px-2! ${selected ? 'rounded-[var(--ui-radius-md)] bg-[var(--brand-soft)] shadow-[inset_0_0_0_1px_var(--brand-border)]!' : ''}`}>
                   <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                     <span className="min-w-0 font-mono text-[12px] leading-[18px] break-all text-foreground">{ruleSelector(candidate.rule)}</span>
                     <span className="flex shrink-0 flex-wrap items-center gap-2 text-[12px] leading-[18px]">

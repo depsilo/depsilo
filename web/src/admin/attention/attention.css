@@ -1,0 +1,69 @@
+/* Attention workspace (Phase C, direction B, recipe D): ruled rows inside
+   flush panels. Tokens only; rules are inset shadows (spec §5). */
+
+.att-rows { container: att-rows / inline-size; min-width: 0; }
+.att-rows { margin: 0; padding: 0; list-style: none; }
+.att-notice { padding: 8px 12px; }
+.att-notice + .att-rows { box-shadow: inset 0 1px 0 var(--divider); }
+
+/* One problem: mark, title and impact line, actions right (as the Overview's B2 items). */
+.att-row {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: 8px; row-gap: 4px;
+  align-items: start; min-height: 40px; padding: 10px 12px;
+  box-shadow: inset 0 -1px 0 var(--divider);
+}
+.att-row-mark { grid-column: 1; width: 16px; height: 16px; margin-top: 2px; color: var(--warn-text); }
+.att-row[data-attention-tone='danger'] .att-row-mark { color: var(--danger-text); }
+.att-row[data-attention-tone='info'] .att-row-mark { color: var(--brand-text); }
+.att-row-text { grid-column: 2; min-width: 0; }
+.att-row-title {
+  margin: 0; color: var(--foreground); font-size: 13px; line-height: 20px; font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.att-row-detail {
+  margin: 2px 0 0; color: var(--muted-foreground); font-size: 12px; line-height: 18px;
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.att-row-acts {
+  grid-column: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
+  gap: 4px 12px; min-height: 20px;
+}
+/* Public clients: the networks and the two ways to settle it run under the text. */
+.att-row[data-attention-item='public-clients'] .att-row-acts { grid-column: 2 / -1; grid-row: 2; justify-content: flex-start; }
+@container att-rows (max-width: 559px) {
+  .att-row-acts { grid-column: 2 / -1; grid-row: 2; justify-content: flex-start; }
+}
+
+/* The item actions come from the Overview's texts (.ov-link, .ov-inline-action);
+   overview.css is not loaded on this page, so they take the PanelLink look here. */
+.att-row .ov-link, .att-row .ov-inline-action {
+  display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none;
+  border-radius: var(--ui-radius-sm); color: var(--brand-text);
+  font: inherit; font-size: 12px; line-height: 18px; font-weight: 500;
+  white-space: nowrap; text-decoration: none; cursor: pointer;
+}
+.att-row .ov-link:hover, .att-row .ov-inline-action:hover { text-decoration: underline; text-underline-offset: 3px; }
+.att-row .ov-link:focus-visible, .att-row .ov-inline-action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.att-row .ov-link .icon { width: 14px; height: 14px; }
+@media (pointer: coarse), (max-width: 700px) {
+  .att-row .ov-link, .att-row .ov-inline-action { position: relative; }
+  .att-row .ov-link::after, .att-row .ov-inline-action::after { content: ''; position: absolute; inset: -11px -4px; }
+}
+
+/* Notes beside the queue (unobserved, unreachable standby Upstreams). */
+.att-notes {
+  display: grid; gap: 4px; padding: 8px 12px;
+  color: var(--muted-foreground); font-size: 12px; line-height: 18px; overflow-wrap: anywhere;
+}
+.att-rows + .att-notes { box-shadow: inset 0 1px 0 var(--divider); margin-top: -1px; }
+.att-caption { margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 18px; }
+
+/* Recent decisions table: the package links to its events in the row's
+   identity colour (sans 500), blue only on hover; the reason muted, one line. */
+.att-decision-link { display: inline-flex; max-width: 100%; min-width: 0; border-radius: var(--ui-radius-sm); color: var(--foreground); text-decoration: none; }
+.att-decision-link:hover .admin-pkg-name { color: var(--brand-text); text-decoration: underline; text-underline-offset: 2px; }
+.att-decision-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.att-decision-reason { max-width: 32rem; overflow: hidden; text-overflow: ellipsis; color: var(--muted-foreground); }
+.att-time { color: var(--muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The panel footer draws the closing rule. */
+.att-rows > li:last-child { box-shadow: none; }

@@ -2,11 +2,10 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { AdminPanel, PanelChip } from '@/admin/components/AdminPanel'
+import CopyIconButton from '@/admin/components/CopyIconButton'
 import { KeyValueList, type KeyValueItem } from '@/admin/components/KeyValueList'
 import Icon, { type IconName } from '@/components/Icon'
 import StatusMark from '@/components/StatusMark'
-import { Button } from '@/components/ui/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useTransientState } from '@/hooks/useTransientFlag'
 import type { AdminCascadeInfo } from '@/lib/adminApi.types'
 import { copyText } from '@/lib/clipboard'
@@ -78,20 +77,7 @@ export default function CascadeTopology({ info, boundUpstreams, unresolved }: Ca
       value: (
         <span className="cas-kv-copy">
           <span className="truncate" title={info.instance_id}>{info.instance_id}</span>
-          <Tooltip>
-            <TooltipTrigger render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label={t('cascade.copyInstanceId')}
-                onClick={() => { void copyText(info.instance_id).then(ok => { if (ok) showCopied(true) }) }}
-              />
-            }>
-              <Icon name={copied ? 'check' : 'content_copy'} size="sm" />
-            </TooltipTrigger>
-            <TooltipContent>{t('cascade.copyInstanceId')}</TooltipContent>
-          </Tooltip>
+          <CopyIconButton label={t('cascade.copyInstanceId')} copied={copied} onCopy={() => { void copyText(info.instance_id).then(ok => { if (ok) showCopied(true) }) }} />
         </span>
       ),
     })

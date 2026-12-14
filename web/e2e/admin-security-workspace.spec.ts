@@ -32,14 +32,14 @@ test('Security uses stable Operator page chrome with one page heading across vie
     /查看漏洞情报与拦截建议|Review vulnerability intelligence/,
   )
   await expect(page.locator('h1:visible')).toHaveCount(1)
-  await expect(adminPage.locator('[data-admin-page-title]')).toHaveText(/漏洞情报|Vulnerability Intelligence/)
+  await expect(adminPage.locator('[data-admin-page-title]')).toHaveText(/漏洞情报|Vulnerability intelligence/)
   await expect(page.locator('[data-admin-topbar]')).toHaveCount(1)
 
   for (const view of ['vulnerabilities', 'suggestions', 'import']) {
     await page.getByRole('group', { name: /情报视图|Intelligence view/ }).locator(`[data-view="${view}"]`).click()
     await expect(adminPage).toHaveCount(1)
     await expect(page.locator('h1:visible')).toHaveCount(1)
-    await expect(adminPage.locator('[data-admin-page-title]')).toHaveText(/漏洞情报|Vulnerability Intelligence/)
+    await expect(adminPage.locator('[data-admin-page-title]')).toHaveText(/漏洞情报|Vulnerability intelligence/)
   }
 })
 
@@ -153,7 +153,7 @@ test('Security suggestions direct blocking to manual rules and preserve a failed
   await page.goto('/admin/security?tab=suggestions')
 
   await expect(page.getByText(/完整 OSV 受影响集合目前无法无损投影|complete affected sets cannot be projected losslessly/)).toBeVisible()
-  await expect(page.getByRole('link', { name: /打开包规则|Open Package Rules/ })).toHaveAttribute('href', '/admin/rules')
+  await expect(page.getByRole('link', { name: /打开包规则|Open package rules/ })).toHaveAttribute('href', '/admin/rules')
   await expect(page.getByRole('button', { name: /^(阻止|Block)$/ })).toHaveCount(0)
 
   await page.getByRole('button', { name: /^(忽略|Dismiss)$/ }).click()
@@ -210,7 +210,7 @@ test('Security suggestion rows do not create root overflow at 320px', async ({ p
   await page.getByRole('group', { name: /情报视图|Intelligence view/ }).locator('[data-view="suggestions"]').click()
 
   await expect(page.getByText(longPackageName)).toBeVisible()
-  await expect(page.getByRole('link', { name: /打开包规则|Open Package Rules/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: /打开包规则|Open package rules/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /忽略|Dismiss/ })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })

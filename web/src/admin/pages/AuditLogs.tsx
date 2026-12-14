@@ -338,7 +338,7 @@ export default function AuditLogs() {
           toolbar={(
             <form data-admin-filters onSubmit={(event) => { event.preventDefault(); handleSearch() }}>
               <SearchField
-                className="lw-search"
+                className="admin-list-search"
                 aria-label={t('audit.searchLabel')}
                 placeholder={t('audit.searchPlaceholder')}
                 value={search}

@@ -1,9 +1,7 @@
 import { useTranslation } from 'react-i18next'
 
-import Icon from '@/components/Icon'
+import RowIconAction from '@/admin/components/RowIconAction'
 import type { UpstreamItem } from '@/components/UpstreamCard'
-import { Button } from '@/components/ui/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 interface UpstreamRowActionsProps {
   upstream: UpstreamItem
@@ -14,19 +12,6 @@ interface UpstreamRowActionsProps {
   onCheck: (id: number) => void
   onEdit: (upstream: UpstreamItem) => void
   onDelete: (upstream: UpstreamItem) => void
-}
-
-function IconAction({ label, icon, onClick, busy, disabled, className }: { label: string; icon: 'refresh' | 'progress_activity' | 'edit' | 'delete'; onClick: () => void; busy?: boolean; disabled?: boolean; className?: string }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={
-        <Button type="button" variant="ghost" size="icon-xs" data-icon-button aria-label={label} aria-busy={busy || undefined} disabled={disabled} className={className} onClick={onClick} />
-      }>
-        <Icon name={icon} size="sm" className={icon === 'progress_activity' ? 'animate-spin motion-reduce:animate-none' : undefined} />
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  )
 }
 
 /**
@@ -40,20 +25,20 @@ export default function UpstreamRowActions({ upstream, checkingAll, rowChecking,
   return (
     <span className="up-row-actions">
       {id !== undefined && (
-        <IconAction
+        <RowIconAction
           label={t('upstreams.checkNamed', { name: upstream.name })}
-          icon={rowChecking ? 'progress_activity' : 'refresh'}
+          icon="refresh"
           busy={rowChecking}
           disabled={checkingAll || rowChecking}
           onClick={() => onCheck(id)}
         />
       )}
-      <IconAction label={t('upstreams.editNamed', { name: upstream.name })} icon="edit" onClick={() => onEdit(upstream)} />
+      <RowIconAction label={t('upstreams.editNamed', { name: upstream.name })} icon="edit" onClick={() => onEdit(upstream)} />
       {id !== undefined && (
-        <IconAction
+        <RowIconAction
           label={t('upstreams.deleteNamed', { name: upstream.name })}
           icon="delete"
-          className="hover:text-danger-text focus-visible:text-danger-text"
+          danger
           onClick={() => onDelete(upstream)}
         />
       )}

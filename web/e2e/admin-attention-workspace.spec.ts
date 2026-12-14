@@ -1,6 +1,8 @@
 import type { Request } from '@playwright/test'
-import type { AdminUpstream, SecurityVulnerability } from '../src/lib/adminApi.types'
-import { expect, mockAdminApi, setUiPreferences, test } from './fixtures/admin-api'
+import type { AdminUpstream, DashboardResponse, SecurityVulnerability } from '../src/lib/adminApi.types'
+import { adminApiDefaults, expect, mockAdminApi, setUiPreferences, test } from './fixtures/admin-api'
+
+const defaultDashboard = adminApiDefaults['GET /api/v1/admin/dashboard'] as DashboardResponse
 
 const securitySuggestion: SecurityVulnerability = {
   id: 41,
@@ -25,10 +27,8 @@ test('attention workspace brings operational risks into one direct queue', async
   await mockAdminApi(page, {
     'GET /api/v1/admin/upstreams': { items: [{ id: 7, name: 'PyPI primary', adapter_type: 'pypi', healthy: false, has_observations: true, avg_latency_ms: 0, success_rate: 0 }], total: 1 },
     'GET /api/v1/admin/dashboard': {
-      last_24h: { total_requests: 12, hit_rate: 0.5, bytes_served: 2048, avg_latency_ms: 120 },
-      prev_24h: { total_requests: 8, hit_rate: 0.4, bytes_served: 1024, avg_latency_ms: 100 },
-      daily_stats: [],
-      top_packages: {},
+      // The full payload, so the Overview can render the same items below.
+      ...defaultDashboard,
       // Above the 90% LRU threshold by more than five points: cleanup is
       // not keeping up. A cache just below its threshold is healthy.
       cache_usage_percent: 97.5,
@@ -58,16 +58,29 @@ test('attention workspace brings operational risks into one direct queue', async
 
   await page.goto('/admin/attention')
 
-  await expect(page.locator('[data-admin-page-title]')).toHaveText(/待处理|Needs Attention/)
+  await expect(page.locator('[data-admin-page-title]')).toHaveText(/待处理|Needs attention/)
   await expect(page.locator('[data-admin-topbar]')).toHaveCount(1)
-  await expect(page.getByText(/上游源需要关注|Upstreams need attention/)).toBeVisible()
-  await expect(page.getByText(/有待决安全建议|Security suggestions are waiting/)).toBeVisible()
-  await expect(page.getByText(/缓存容量偏高|Cache capacity is running high/)).toBeVisible()
-  await expect(page.getByText(/LRU 清理未能及时释放空间|LRU cleanup is not keeping up/)).toBeVisible()
+  // The queue lists the Overview's attention items in the Overview's words.
+  const queue = page.locator('section[aria-labelledby="attention-queue-title"]')
+  await expect(queue.locator('[data-attention-item="upstream"]')).toContainText(/上游 PyPI primary（PyPI）|Upstream PyPI primary \(PyPI\)/)
+  await expect(queue.getByText(/3 条安全规则建议待处理|3 security rule suggestions to review/)).toBeVisible()
+  await expect(queue.getByText(/缓存已用 98%，超过清理阈值 90%|Cache is 98% full, above the 90% cleanup threshold/)).toBeVisible()
+  await expect(queue.getByText(/LRU 清理没有及时腾出空间|LRU cleanup is not keeping up/)).toBeVisible()
   await expect(page.getByText('fresh-package')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
 
-  await page.getByRole('link', { name: /处理安全建议|Review suggestions/ }).click()
+  // 全部事项 on the Overview opens the same problems, with the same marks, in the same order.
+  const marks = (selector: string) => page.locator(selector).evaluateAll(elements => elements.map(element => (
+    `${element.getAttribute('data-attention-item')}:${element.getAttribute('data-attention-tone')}`
+  )))
+  const listed = await marks('section[aria-labelledby="attention-queue-title"] [data-attention-item]')
+  expect(listed).toEqual(['upstream:danger', 'problem:warning', 'security:info'])
+  await page.goto('/admin')
+  await expect(page.locator('[data-dashboard-attention] [data-attention-item]').first()).toBeVisible()
+  expect(await marks('[data-dashboard-attention] [data-attention-item]')).toEqual(listed)
+  await page.goto('/admin/attention')
+
+  await page.getByRole('link', { name: /查看建议|Review suggestions/ }).click()
   await expect(page).toHaveURL(/\/admin\/security\?tab=suggestions$/)
   await expect(page.getByRole('group', { name: /情报视图|Intelligence view/ }).locator('[data-view="suggestions"]')).toHaveAttribute('aria-pressed', 'true')
 })
@@ -92,17 +105,31 @@ const mainlandUpstreams = [
   upstream(4, 'huggingface', 'official', { ...unreachable, official: true, forward_credentials: true, in_use: false }),
 ]
 
+// The Overview's health snapshot (the dashboard's upstreams) and the Upstream list agree.
+function upstreamState(items: AdminUpstream[]) {
+  return {
+    'GET /api/v1/admin/upstreams': { items, total: items.length },
+    'GET /api/v1/admin/dashboard': {
+      ...defaultDashboard,
+      upstreams: items.map(item => ({
+        id: item.id, name: item.name, adapter: item.adapter_type, healthy: item.healthy,
+        avg_latency_ms: item.avg_latency_ms, success_rate: item.success_rate, in_use: item.in_use,
+      })),
+    },
+  }
+}
+
 for (const viewport of [{ width: 1440, height: 900 }, { width: 320, height: 844 }]) {
   test(`attention counts only upstreams in use and notes unreachable standbys at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport)
     await setUiPreferences(page, 'light', 'en')
-    await mockAdminApi(page, { 'GET /api/v1/admin/upstreams': { items: mainlandUpstreams, total: mainlandUpstreams.length } })
+    await mockAdminApi(page, upstreamState(mainlandUpstreams))
     await page.goto('/admin/attention')
 
     const queue = page.locator('section[aria-labelledby="attention-queue-title"]')
     const standby = queue.locator('[data-attention-standby]')
     await expect(queue.getByText('No active operational risks')).toBeVisible()
-    await expect(queue.getByText('Upstreams need attention')).toHaveCount(0)
+    await expect(queue.locator('[data-attention-item="upstream"]')).toHaveCount(0)
     await expect(standby).toHaveText(
       '2 standby upstreams are unreachable: official (Go), official (Hugging Face). '
       + 'They carry no traffic now and are not counted as failures.',
@@ -110,19 +137,19 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 320, height: 844 
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width)
 
     // An upstream in use that fails is the one queue item; the standbys stay a note.
-    await mockAdminApi(page, {
-      'GET /api/v1/admin/upstreams': { items: [{ ...mainlandUpstreams[0], ...unreachable }, ...mainlandUpstreams.slice(1)], total: mainlandUpstreams.length },
-    })
+    await mockAdminApi(page, upstreamState([{ ...mainlandUpstreams[0], ...unreachable }, ...mainlandUpstreams.slice(1)]))
     await page.reload()
-    const item = queue.getByRole('listitem').filter({ hasText: 'Upstreams need attention' })
-    await expect(item).toContainText('degraded or unavailable: goproxy-cn.')
-    await expect(item.locator('[data-slot="badge"]')).toHaveText('1')
+    const item = queue.locator('[data-attention-item="upstream"]')
+    await expect(item).toHaveCount(1)
+    await expect(item).toContainText('Upstream goproxy-cn (Go) is unavailable')
+    await expect(item).toContainText('Go has no other usable upstream')
+    await expect(queue.locator('[data-slot="card-header"] [data-slot="badge"]')).toHaveText('1')
     await expect(standby).toContainText('2 standby upstreams are unreachable')
     await expect(queue.getByText('No active operational risks')).toHaveCount(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width)
 
     // The upstreams it opens are the ones it counted.
-    await item.getByRole('link', { name: 'Review upstreams' }).click()
+    await item.getByRole('link', { name: 'View upstreams' }).click()
     await expect(page).toHaveURL(/\/admin\/upstreams\?status=attention$/)
     await expect(page.getByRole('group', { name: 'Filter upstreams by health' }).getByRole('button', { name: /^Needs attention/ }))
       .toHaveAccessibleName('Needs attention 1')
@@ -156,7 +183,7 @@ test('attention keeps available queue items beside an unavailable initial signal
   await page.reload()
   const queue = page.locator('section[aria-labelledby="attention-queue-title"]')
   await expect(queue.getByRole('alert')).toContainText(/不可用|unavailable/i)
-  await expect(page.getByText(/有待决安全建议|Security suggestions are waiting/)).toBeVisible()
+  await expect(queue.getByText(/1 条安全规则建议待处理|1 security rule suggestion to review/)).toBeVisible()
   await expect(queue.getByText(/当前没有需要处理的运行风险|No active operational risks/)).toHaveCount(0)
 })
 
@@ -281,7 +308,7 @@ test('attention keeps cached results visible when background refreshes fail', as
   await expect(page.locator('[data-admin-page-title]')).toHaveText(/用户管理|Users/)
   await page.goBack()
   await expect(page).toHaveURL(/\/admin\/attention$/)
-  await expect(page.locator('[data-admin-page-title]')).toHaveText(/待处理|Needs Attention/)
+  await expect(page.locator('[data-admin-page-title]')).toHaveText(/待处理|Needs attention/)
   await expect.poll(() => Math.min(dashboardCalls, suggestionCalls, quarantineCalls, upstreamCalls)).toBeGreaterThan(1)
 
   const queue = page.locator('section[aria-labelledby="attention-queue-title"]')

@@ -133,7 +133,7 @@ for (const state of initialStates) {
     if (state.name === 'failed') {
       // A failure stays recoverable.
       await expect(page.getByRole('button', { name: /重试|Retry/ })).toBeVisible()
-      await expect(page.getByRole('button', { name: /创建项目|Create Project/ })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: /创建项目|Create project/ })).toHaveCount(0)
       await expect(page.getByText(/暂无项目|no projects/i)).toHaveCount(0)
     }
   })
@@ -250,7 +250,7 @@ test('project ecosystem filters expose all Operator surfaces without internal al
   await page.getByRole('button', { name: `View ${projectName}`, exact: true }).click()
 
   await page.getByRole('button', { name: 'Export SBOM', exact: true }).click()
-  const ecosystemFilters = page.getByLabel('Filter Ecosystem', { exact: true })
+  const ecosystemFilters = page.getByLabel('Filter ecosystem', { exact: true })
   await expect(ecosystemFilters).toHaveCount(2)
 
   for (const filter of await ecosystemFilters.all()) {

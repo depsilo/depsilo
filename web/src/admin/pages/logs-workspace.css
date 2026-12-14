@@ -3,8 +3,6 @@
    values in --foreground-2, names in --foreground 500, mono
    12/18 only for machine identifiers. Tokens only. */
 
-.lw-table td, .lw-table th { color: var(--foreground-2); }
-.lw-table thead th { color: var(--muted-foreground); }
 .lw-table .lw-act { width: 40px; padding-left: 0; text-align: right; }
 .lw-table .lw-act > * { display: flex; margin-left: auto; }
 .lw-table td.lw-wrap { white-space: normal; }
@@ -18,7 +16,7 @@
 .lw-pkg { display: flex; min-width: 0; max-width: 100%; align-items: center; gap: 6px; }
 .lw-pkg > [role='img'], .lw-pkg > svg { flex: none; }
 .lw-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--foreground); font-weight: 500; }
-a.lw-name { text-decoration: none; border-radius: var(--ui-radius-sm, 4px); }
+a.lw-name { text-decoration: none; border-radius: var(--ui-radius-sm); }
 a.lw-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 a.lw-name:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .lw-truncate { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -30,13 +28,6 @@ a.lw-name:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 
 .lw-status { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; font-variant-numeric: tabular-nums; vertical-align: top; }
 .lw-status[data-tone='blocked'] { color: var(--warn-text); font-weight: 500; }
 .lw-status[data-tone='failed'] { color: var(--danger-text); font-weight: 500; }
-
-/* The toolbar's search keeps the specimen's 240px; phones take a full row. */
-.lw-search { flex: 0 1 auto; width: 240px; max-width: 100%; }
-.lw-select { width: auto; min-width: 128px; }
-@container admin-list (max-width: 640px) {
-  .lw-search { max-width: none; }
-}
 
 /* Phone list (metadata refresh records): rows with rules, not cards. */
 .lw-rows > li { display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 20px; color: var(--foreground-2); }

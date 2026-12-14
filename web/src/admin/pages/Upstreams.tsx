@@ -204,7 +204,7 @@ export default function Upstreams() {
   const hasActiveFilters = Boolean(normalizedSearch) || statusFilter !== 'all'
   const statusOptions: StatusOption[] = [
     { value: 'all', label: t('all'), count: upstreamItems.length },
-    ...(statusFilter === 'attention' ? [{ value: 'attention' as const, label: t('attention.queueTitle'), count: attentionCount }] : []),
+    ...(statusFilter === 'attention' ? [{ value: 'attention' as const, label: t('nav.attention'), count: attentionCount }] : []),
     { value: 'healthy', label: t('upstreams.statusHealthy'), count: statusCounts.healthy, dot: 'healthy' },
     { value: 'degraded', label: t('upstreams.statusDegraded'), count: statusCounts.degraded, dot: 'degraded' },
     { value: 'failed', label: t('upstreams.statusFailed'), count: statusCounts.failed, dot: 'failed' },

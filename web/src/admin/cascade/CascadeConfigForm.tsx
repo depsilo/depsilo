@@ -1,4 +1,5 @@
 import { Notice } from '@/admin/components/Notice'
+import { dangerOnHover } from '@/admin/components/RowIconAction'
 import { Field, FieldLabel, FieldError } from '@/components/ui/field'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import { useState } from 'react'
@@ -344,7 +345,7 @@ export default function CascadeConfigForm({ state, canWrite, onSaved }: CascadeC
                         aria-label={t('cascade.config.removePeer', {
                           name: peer.name || t('cascade.config.peerName'),
                         })}
-                        className="text-danger-text"
+                        className={dangerOnHover}
                       />
                     }>
                       <Icon name={"delete"} size="sm" />

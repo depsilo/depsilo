@@ -41,7 +41,7 @@
 .sec-metrics > * + *::before {
   content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 1px; background: var(--divider);
 }
-a.sec-metric { color: inherit; text-decoration: none; border-radius: var(--ui-radius-md, 6px); }
+a.sec-metric { color: inherit; text-decoration: none; border-radius: var(--ui-radius-md); }
 a.sec-metric:hover { background: var(--accent); }
 a.sec-metric:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 @container admin-grid (max-width: 340px) {
@@ -79,7 +79,7 @@ a.sec-metric:focus-visible { outline: 2px solid var(--focus-ring); outline-offse
 }
 .sec-cap-disclosure > summary { display: flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; list-style: none; font-size: 13px; line-height: 20px; }
 .sec-cap-disclosure > summary::-webkit-details-marker { display: none; }
-.sec-cap-disclosure > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--ui-radius-sm, 4px); }
+.sec-cap-disclosure > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--ui-radius-sm); }
 .sec-cap-facts { margin: 6px 0 0; padding: 0; list-style: none; }
 .sec-cap-facts > li { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 13px; line-height: 20px; box-shadow: inset 0 1px 0 var(--divider); }
 .sec-cap-facts .sec-cap-cell { align-items: flex-end; text-align: right; }

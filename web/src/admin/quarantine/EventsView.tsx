@@ -110,9 +110,9 @@ export default function EventsView(props: EventsViewProps) {
             placeholder={t('quarantine.filter.package_placeholder')}
             value={searchDraft}
             onChange={event => setSearchDraft(event.target.value)}
-            className="w-full flex-none sm:w-auto sm:max-w-60 sm:basis-60"
+            className="admin-list-search"
           />
-          <NativeSelect controlSize="sm" className="w-auto" aria-label={t('quarantine.col.action')} value={props.actionFilter} onChange={event => props.setActionFilter(event.target.value)}>
+          <NativeSelect controlSize="sm" className="admin-list-select" aria-label={t('quarantine.col.action')} value={props.actionFilter} onChange={event => props.setActionFilter(event.target.value)}>
             <option value="all">{t('quarantine.filter.all_actions')}</option>
             {QUARANTINE_ACTIONS.map(action => <option key={action} value={action}>{t(`quarantine.action.${action}`)}</option>)}
           </NativeSelect>

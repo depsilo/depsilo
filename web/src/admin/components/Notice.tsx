@@ -51,7 +51,7 @@ export function Notice({ tone = 'info', variant = 'box', title, action, icon, cl
       role={role ?? (tone === 'danger' ? 'alert' : undefined)}
       className={cn(
         'flex min-w-0 flex-wrap items-start gap-x-3 gap-y-2 text-[13px] leading-5 text-foreground-2',
-        variant === 'box' ? cn('rounded-[var(--ui-radius-md,6px)] px-3 py-2', BOX[tone]) : cn('min-h-6 items-center', LINE[tone]),
+        variant === 'box' ? cn('rounded-[var(--ui-radius-md)] px-3 py-2', BOX[tone]) : cn('min-h-6 items-center', LINE[tone]),
         className,
       )}
       {...rest}

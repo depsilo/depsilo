@@ -324,7 +324,7 @@ export default function UpstreamUpdates() {
             }}
           >
             <SearchField
-              className="lw-search"
+              className="admin-list-search"
               type="text"
               aria-label={t('upstreamUpdates.searchLabel')}
               placeholder={t('upstreamUpdates.searchPlaceholder')}

@@ -1,0 +1,52 @@
+/* Projects workspace (Phase C, direction B): the project list, and one
+   project's packages beside its facts. Tokens only. */
+
+/* Table cells: names sans 500, a muted second line, mono only for ids. */
+.proj-name-cell, .proj-package { display: inline-flex; min-width: 0; align-items: flex-start; gap: 8px; }
+.proj-name-cell { flex-direction: column; gap: 0; }
+.proj-package > svg { flex: none; margin-top: 3px; }
+.proj-name { display: block; color: var(--foreground); font-size: 13px; line-height: 20px; font-weight: 500; overflow-wrap: anywhere; }
+.proj-sub, .proj-slug { display: block; color: var(--muted-foreground); font-size: 12px; line-height: 18px; }
+.proj-slug, .proj-mono { font-family: var(--font-mono); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.proj-mono { color: var(--foreground-2); }
+.proj-muted { color: var(--muted-foreground); }
+.proj-time { color: var(--muted-foreground); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* The project panel: above the packages in one column, beside them from 1232. */
+@container admin-grid (max-width: 1231px) {
+  .proj-info { order: -1; }
+}
+.proj-title { overflow-wrap: anywhere; white-space: normal; }
+.proj-info-body { display: grid; gap: 8px; min-width: 0; }
+.proj-description { margin: 0; color: var(--foreground-2); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.proj-proxy { display: flex; min-width: 0; align-items: flex-start; gap: 4px; }
+.proj-proxy-value {
+  min-width: 0; flex: 1 1 auto; padding-top: 1px;
+  font-family: var(--font-mono); font-size: 12px; line-height: 18px; color: var(--foreground); overflow-wrap: anywhere;
+}
+.proj-ecosystems { display: flex; flex-wrap: wrap; gap: 4px; }
+.proj-ecosystem {
+  display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px;
+  border-radius: var(--ui-radius-sm); background: var(--chip); color: var(--foreground);
+  font-size: 12px; line-height: 18px;
+}
+.proj-ecosystem-count { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.proj-hint { margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 18px; }
+.proj-guide-link { justify-self: start; }
+.proj-info-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; width: 100%; }
+
+/* One-time token and address in the reveal dialog. */
+.proj-reveal { display: flex; min-width: 0; align-items: flex-start; gap: 4px; }
+.proj-reveal-value {
+  min-width: 0; flex: 1 1 auto; padding: 6px 8px; border-radius: var(--ui-radius-sm);
+  background: var(--muted); box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--foreground); font-family: var(--font-mono); font-size: 12px; line-height: 18px; overflow-wrap: anywhere;
+}
+
+/* SBOM options. */
+.proj-check { display: flex; cursor: pointer; align-items: flex-start; gap: 8px; color: var(--foreground); font-size: 13px; line-height: 20px; }
+.proj-check-hint { display: block; color: var(--muted-foreground); font-size: 12px; line-height: 18px; }
+
+/* Detail band: 项目管理 / <project>, the name truncating before the actions. */
+.proj-crumb { display: inline-flex; min-width: 0; align-items: baseline; gap: 8px; margin-left: -4px; font-size: 16px; line-height: 24px; color: var(--muted-foreground); }
+.proj-crumb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--foreground); }

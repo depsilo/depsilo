@@ -5,12 +5,10 @@ import { useTranslation } from 'react-i18next'
 import ConfirmActionDialog from '@/admin/components/ConfirmActionDialog'
 import StaleDataNotice from '@/admin/components/StaleDataNotice'
 import { PUBLIC_CLIENTS_QUERY_KEY, refreshPublicClients, usePublicAccessGuideUrl } from '@/admin/publicClients'
-import Icon from '@/components/Icon'
-import QueryErrorState from '@/components/QueryErrorState'
-import SectionHeader from '@/components/SectionHeader'
+import { AdminPanel, PanelChip, PanelLink } from '@/admin/components/AdminPanel'
+import { PanelError, PanelLoading } from '@/admin/components/PanelState'
 import { useAppToast } from '@/components/Toast'
 import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
 import { usePrincipal } from '@/hooks/usePrincipal'
 import { adminApi } from '@/lib/api'
 import { getApiError } from '@/lib/apiError'
@@ -48,28 +46,18 @@ export default function PublicClientsSettings() {
   const acknowledgement = query.data?.acknowledgement
 
   return (
-    <section className="min-w-0 max-w-[720px]" data-settings-public-clients>
-      <SectionHeader title={t('publicClients.settingsTitle')} />
-      <p className="max-w-2xl text-[13px] leading-6 text-[var(--muted-foreground)]">
-        {t('publicClients.settingsHint')}
-        {' '}
-        <a
-          href={guideUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="stripe-focus-ring inline-flex items-center gap-1 rounded-sm font-[600] text-[var(--brand-text)] no-underline hover:underline"
-        >
-          {t('publicClients.guide')}
-          <Icon name="open_in_new" size="sm" />
-        </a>
-      </p>
-      <div className="mt-4 space-y-3">
+    <AdminPanel
+      title={t('publicClients.settingsTitle')}
+      chip={acknowledgement ? <PanelChip tone="warning">{t('publicClients.acknowledgedChip')}</PanelChip> : undefined}
+      action={<PanelLink href={guideUrl}>{t('publicClients.guide')}</PanelLink>}
+      data-settings-public-clients
+    >
+      <div className="space-y-3">
+        <p className="text-[13px] leading-5 text-foreground-2">{t('publicClients.settingsHint')}</p>
         {query.isPending ? (
-          <Skeleton role="status" aria-hidden={false} aria-busy="true" className="h-16">
-            <span className="sr-only">{t('loading')}</span>
-          </Skeleton>
+          <PanelLoading rows={1} />
         ) : query.isError && !query.data ? (
-          <QueryErrorState message={t('publicClients.loadError')} onRetry={() => { void query.refetch() }} />
+          <PanelError className="p-0" message={t('publicClients.loadError')} onRetry={() => { void query.refetch() }} />
         ) : (
           <>
             {query.isError && (
@@ -79,22 +67,20 @@ export default function PublicClientsSettings() {
                 onRefresh={() => query.refetch()}
               />
             )}
-            {acknowledgement ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--border)] p-4">
-                <p className="text-[14px]" data-public-clients-acknowledgement>
-                  {t('publicClients.acknowledgedBy', { by: acknowledgement.by, at: dateFormat.format(new Date(acknowledgement.at)) })}
-                </p>
-                <Button type="button" variant="outline" disabled={!canWrite || withdraw.isPending} onClick={() => setConfirming(true)}>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--ui-radius-md)] bg-muted px-3 py-2">
+              <p className="text-[13px] leading-5 text-foreground" data-public-clients-acknowledgement>
+                {acknowledgement
+                  ? t('publicClients.acknowledgedBy', { by: acknowledgement.by, at: dateFormat.format(new Date(acknowledgement.at)) })
+                  : t('publicClients.notAcknowledged')}
+              </p>
+              {acknowledgement && (
+                <Button type="button" variant="outline" size="sm" disabled={!canWrite || withdraw.isPending} onClick={() => setConfirming(true)}>
                   {t('publicClients.withdraw')}
                 </Button>
-              </div>
-            ) : (
-              <p className="rounded-md border border-[var(--border)] p-4 text-[14px]" data-public-clients-acknowledgement>
-                {t('publicClients.notAcknowledged')}
-              </p>
-            )}
+              )}
+            </div>
             {acknowledgement && !canWrite && (
-              <p className="text-[13px] text-[var(--muted-foreground)]">{t('publicClients.readOnlyPrincipal')}</p>
+              <p className="text-[12px] leading-[18px] text-muted-foreground">{t('publicClients.readOnlyPrincipal')}</p>
             )}
           </>
         )}
@@ -115,6 +101,6 @@ export default function PublicClientsSettings() {
         }}
         onConfirm={() => withdraw.mutate()}
       />
-    </section>
+    </AdminPanel>
   )
 }

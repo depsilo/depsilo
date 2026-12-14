@@ -74,7 +74,7 @@ test('source creation conflicts preserve the draft and show a coded error beside
   await page.getByRole('button', { name: '检查并保存' }).click()
   await page.getByRole('dialog').getByRole('button', { name: '保存配置', exact: true }).click()
   await expect(page.getByRole('dialog')).toBeHidden()
-  await expect(page.locator('[data-slot="alert"]')).toContainText('认证源名称或标识无效，或标识已存在')
+  await expect(page.locator('[data-notice="danger"]')).toContainText('认证源名称或标识无效，或标识已存在')
   await expect(page.getByText('此认证源标识已存在，请更换。')).toBeVisible()
   await expect(page.getByLabel('认证源标识')).toHaveAttribute('aria-invalid', 'true')
   await page.getByLabel('认证源标识').fill('')

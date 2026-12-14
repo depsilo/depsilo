@@ -5,7 +5,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Notice } from '@/admin/components/Notice'
+import { Card } from '@/components/ui/card'
 import Icon from '@/components/Icon'
 import { Input } from '@/components/ui/input'
 import Logo from '@/components/Logo'
@@ -14,7 +15,7 @@ import { authenticationApi } from '@/lib/authenticationApi'
 import { loginDestination } from '@/lib/adminLoginDestination'
 import { identityAuthorizationURL, identityErrorKey } from '@/lib/identityAuth'
 import { getApiError } from '@/lib/apiError'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog'
 import type { IdentityProvider } from '@/lib/adminApi.types'
 import { writeLocalStorage } from '@/lib/storage'
 import { clearOIDCTrial } from '@/lib/oidcTrialContext'
@@ -176,8 +177,9 @@ export default function Login() {
           </p>
         </header>
 
-        <form onSubmit={handleSubmit} className="space-y-5" aria-busy={loading || undefined} aria-labelledby="local-sign-in">
-          <h2 id="local-sign-in" className="text-base font-semibold">{t('login.localSignIn')}</h2>
+        <Card className="p-5">
+        <form onSubmit={handleSubmit} className="space-y-4" aria-busy={loading || undefined} aria-labelledby="local-sign-in">
+          <h2 id="local-sign-in" className="text-[15px] leading-6 font-semibold">{t('login.localSignIn')}</h2>
           <Field>
             <FieldLabel>{t('login.username')}</FieldLabel>
             <Input
@@ -201,42 +203,37 @@ export default function Login() {
             />
           </Field>
 
-          {error && (
-            <p
-              role="alert"
-              className="rounded-md border border-[var(--danger-border)] bg-[var(--danger-fill)] px-3 py-2.5 text-[13px] leading-5 text-[var(--danger-text)]"
-            >
-              {error}
-            </p>
-          )}
+          {error && <Notice tone="danger">{error}</Notice>}
 
           <Button
             type="submit"
-            className="min-h-10 w-full"
+            size="lg"
+            className="w-full"
             aria-busy={loading || undefined}
             disabled={loading || Boolean(oidcLoading) || !username.trim() || !password}
           >
             {loading ? t('login.submitting') : t('login.submit')}
           </Button>
         </form>
-        {(providers.isPending || providers.isError || Boolean(providers.data?.length)) && <section aria-labelledby="organization-sign-in" className="mt-7 space-y-3 border-t border-border pt-6">
-          <h2 id="organization-sign-in" className="text-base font-semibold">{t('login.organizationSignIn')}</h2>
-          <p className="text-sm leading-6 text-muted-foreground">{t('login.existingAccountHint')}</p>
-          {providers.isPending ? <p role="status" className="text-sm text-muted-foreground">{t('account.loadingProviders')}</p>
-            : providers.isError ? <div className="text-sm text-muted-foreground"><p>{t('account.providersUnavailable')}</p><Button className="mt-2" variant="outline" size="sm" onClick={() => { void providers.refetch() }}>{t('now.refresh')}</Button></div>
+        {(providers.isPending || providers.isError || Boolean(providers.data?.length)) && <section aria-labelledby="organization-sign-in" className="mt-5 space-y-3 pt-5 shadow-[inset_0_1px_0_var(--divider)]">
+          <h2 id="organization-sign-in" className="text-[15px] leading-6 font-semibold">{t('login.organizationSignIn')}</h2>
+          <p className="text-[13px] leading-5 text-muted-foreground">{t('login.existingAccountHint')}</p>
+          {providers.isPending ? <p role="status" className="text-[13px] leading-5 text-muted-foreground">{t('account.loadingProviders')}</p>
+            : providers.isError ? <Notice tone="warning" action={<Button variant="outline" size="sm" onClick={() => { void providers.refetch() }}>{t('now.refresh')}</Button>}>{t('account.providersUnavailable')}</Notice>
               : <>
                 {(providers.data?.length ?? 0) > 4 && <Input aria-label={t('login.searchSources')} placeholder={t('login.searchSources')} value={sourceSearch} onChange={event => setSourceSearch(event.target.value)} disabled={loading || Boolean(oidcLoading)} />}
                 <div className="space-y-3">
                   {visibleProviders.map(provider => <div key={provider.id} className="space-y-2">
-                    <Button type="button" variant="outline" className="min-h-10 w-full whitespace-normal break-words" disabled={loading || Boolean(oidcLoading)} aria-busy={oidcLoading === provider.id} onClick={() => { if (provider.protocol === 'ldap') { setDirectory(provider); setDirectoryUsername(''); setDirectoryPassword(''); setDirectoryError('') } else void handleOIDC(provider.id) }}><Icon name="key" size="sm" />{t(oidcLoading === provider.id ? 'account.redirecting' : 'account.signInWith', { name: provider.name })}</Button>
-                    {oidcError?.source === provider.id && <Alert variant="destructive"><AlertDescription>{t(oidcError.key)}</AlertDescription></Alert>}
+                    <Button type="button" variant="outline" size="lg" className="w-full whitespace-normal break-words" disabled={loading || Boolean(oidcLoading)} aria-busy={oidcLoading === provider.id} onClick={() => { if (provider.protocol === 'ldap') { setDirectory(provider); setDirectoryUsername(''); setDirectoryPassword(''); setDirectoryError('') } else void handleOIDC(provider.id) }}><Icon name="key" size="sm" />{t(oidcLoading === provider.id ? 'account.redirecting' : 'account.signInWith', { name: provider.name })}</Button>
+                    {oidcError?.source === provider.id && <Notice tone="danger">{t(oidcError.key)}</Notice>}
                   </div>)}
-                  {visibleProviders.length === 0 && <p role="status" className="text-sm text-muted-foreground">{t('login.noMatchingSources')}</p>}
+                  {visibleProviders.length === 0 && <p role="status" className="text-[13px] leading-5 text-muted-foreground">{t('login.noMatchingSources')}</p>}
                 </div>
               </>}
         </section>}
+        </Card>
       </div>
-      <Dialog open={directory !== null} onOpenChange={open => { if (!open && !oidcLoading) { setDirectory(null); setDirectoryPassword(''); setDirectoryError('') } }}><DialogContent className="max-w-md" closeDisabled={Boolean(oidcLoading)} finalFocus><DialogTitle>{t('account.signInWith', { name: directory?.name })}</DialogTitle><DialogDescription>{t('ldap.signInHint')}</DialogDescription>{!directoryAllowed && <Alert variant="warning"><AlertDescription>{t('ldap.errors.https')}</AlertDescription></Alert>}<form className="space-y-4" onSubmit={event => { void handleDirectory(event) }}><Field><FieldLabel htmlFor="directory-username">{t('ldap.username')}</FieldLabel><Input id="directory-username" autoComplete="username" value={directoryUsername} onChange={event => setDirectoryUsername(event.target.value)} disabled={Boolean(oidcLoading) || !directoryAllowed} required /></Field><Field><FieldLabel htmlFor="directory-password">{t('ldap.password')}</FieldLabel><Input id="directory-password" type="password" autoComplete="current-password" value={directoryPassword} onChange={event => setDirectoryPassword(event.target.value)} disabled={Boolean(oidcLoading) || !directoryAllowed} required /></Field>{directoryError && directoryAllowed && <Alert variant="destructive"><AlertDescription>{t(directoryError)}</AlertDescription></Alert>}<div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="outline" disabled={Boolean(oidcLoading)} onClick={() => { setDirectory(null); setDirectoryPassword('') }}>{t('cancel')}</Button><Button type="submit" disabled={Boolean(oidcLoading) || !directoryAllowed || !directoryUsername.trim() || !directoryPassword}>{t(oidcLoading ? 'account.processing' : 'login.submit')}</Button></div></form></DialogContent></Dialog>
+      <Dialog open={directory !== null} onOpenChange={open => { if (!open && !oidcLoading) { setDirectory(null); setDirectoryPassword(''); setDirectoryError('') } }}><DialogContent className="sm:max-w-[440px]" closeDisabled={Boolean(oidcLoading)} finalFocus><DialogTitle>{t('account.signInWith', { name: directory?.name })}</DialogTitle><DialogDescription>{t('ldap.signInHint')}</DialogDescription>{!directoryAllowed && <Notice tone="warning">{t('ldap.errors.https')}</Notice>}<form className="space-y-4" onSubmit={event => { void handleDirectory(event) }}><Field><FieldLabel htmlFor="directory-username">{t('ldap.username')}</FieldLabel><Input id="directory-username" autoComplete="username" value={directoryUsername} onChange={event => setDirectoryUsername(event.target.value)} disabled={Boolean(oidcLoading) || !directoryAllowed} required /></Field><Field><FieldLabel htmlFor="directory-password">{t('ldap.password')}</FieldLabel><Input id="directory-password" type="password" autoComplete="current-password" value={directoryPassword} onChange={event => setDirectoryPassword(event.target.value)} disabled={Boolean(oidcLoading) || !directoryAllowed} required /></Field>{directoryError && directoryAllowed && <Notice tone="danger">{t(directoryError)}</Notice>}<DialogFooter><Button type="button" variant="outline" disabled={Boolean(oidcLoading)} onClick={() => { setDirectory(null); setDirectoryPassword('') }}>{t('cancel')}</Button><Button type="submit" disabled={Boolean(oidcLoading) || !directoryAllowed || !directoryUsername.trim() || !directoryPassword}>{t(oidcLoading ? 'account.processing' : 'login.submit')}</Button></DialogFooter></form></DialogContent></Dialog>
     </main>
   )
 }

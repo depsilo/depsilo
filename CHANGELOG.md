@@ -36,16 +36,22 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   cache-usage tile and the storage panel follow the live cache composition
   when the sampled inventory, refreshed every 15 seconds, still says the
   cache is empty or still counts a cache that was just emptied.
-- The Upstreams, Cascade, Security, Quarantine & Blocking, Package Rules,
-  Access Logs, Metadata Refreshes and Audit Logs pages follow the new visual
-  language: each list sits in one panel with its toolbar, table and pager,
-  figures use tabular numerals, and monospace is kept for versions, hosts,
-  addresses and URLs. Upstreams lays ecosystems out in two columns on wide
-  windows with one compact row per upstream, Security shows runtime
-  capabilities as one table of ecosystems by capability, and on phones the
-  access and audit logs list entries as rows that open their details. The
-  access log now names a request's outcome as the Overview does, so a 403
-  reads as blocked instead of unknown.
+- Every other Admin page follows the new visual language: each list sits in
+  one panel with its toolbar, table and pager, readouts and forms sit in
+  panels with aligned label and value rows, figures use tabular numerals,
+  and monospace is kept for versions, hosts, addresses, tokens and URLs.
+  Upstreams lays ecosystems out in two columns on wide windows with one
+  compact row per upstream, Security shows runtime capabilities as one table
+  of ecosystems by capability, and Cache objects puts the storage overview,
+  download tasks and largest packages beside the cache entries. On phones,
+  the access and audit logs list entries as rows that open their details,
+  and list tables keep their row actions in view. English labels use
+  sentence case.
+- The access log names a request's outcome as the Overview does, so a 403
+  reads as blocked instead of unknown, and its filter is labelled as what it
+  filters by, the cache result (hit, miss, not recorded).
+- The Needs attention page lists the same open problems, in the same words
+  and order, as the Overview's open-problems panel.
 
 ## [0.16.0] - 2026-12-12
 

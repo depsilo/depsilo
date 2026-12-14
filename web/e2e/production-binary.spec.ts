@@ -48,10 +48,10 @@ test('project creation works through the embedded UI without a project limit', a
   await page.goto('/admin/projects')
   await page.getByPlaceholder('Enter username').fill('production-smoke')
   await page.getByPlaceholder('Enter password').fill('Correct-Horse&Battery-47')
-  await page.getByRole('button', { name: 'Sign In', exact: true }).click()
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await page.waitForURL(url => url.pathname !== '/admin/login')
   await page.goto('/admin/projects')
-  const create = page.getByRole('button', { name: 'Create Project', exact: true })
+  const create = page.getByRole('button', { name: 'Create project', exact: true })
   await expect(create).toBeEnabled()
 
   const headers = { Authorization: `Bearer ${await page.evaluate(() => localStorage.getItem('token'))}` }
@@ -59,7 +59,7 @@ test('project creation works through the embedded UI without a project limit', a
   expect(before.status()).toBe(200)
 
   await create.click()
-  const form = page.getByRole('dialog', { name: 'Create Project', exact: true })
+  const form = page.getByRole('dialog', { name: 'Create project', exact: true })
   await form.getByPlaceholder('e.g. ai-platform').fill('production-first-project')
   await form.getByRole('button', { name: 'Save', exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'OK', exact: true }).click()
@@ -82,7 +82,7 @@ test('project creation works through the embedded UI without a project limit', a
     }
     await page.getByRole('button', { name: 'View production-first-project', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'production-first-project', exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Regenerate Token', exact: true })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Regenerate token', exact: true })).toBeEnabled()
     expect((await request.get(`/api/v1/admin/projects/${project.id}/packages`, { headers })).status()).toBe(200)
   } finally {
     for (const id of [project.id, secondID]) {

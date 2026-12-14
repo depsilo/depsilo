@@ -1,6 +1,11 @@
 const zh = {
   translation: {
     authentication: {
+      overview: '概况',
+      summaryTotal: '已配置',
+      summaryEnabled: '运行中',
+      summaryPending: '等待重启',
+      removeTitle: '移除此认证源',
       savingLeaveTitle: '等待请求完成',
       savingLeaveHint: '请求正在提交，请等待完成。离开操作会在保存成功后继续，或点击取消留在此页。',
       trialLocalSession: '试登录需要当前浏览器使用本地管理员密码登录。API Token 可管理配置，但不能执行此浏览器验证。',
@@ -155,6 +160,7 @@ const zh = {
       deleteError: "无法确认是否已移除。请关闭窗口并刷新列表，核对当前状态后重试。"
     },
     ldap: {
+      certificateAndEnable: '证书与启用',
       chooseProtocol: "选择认证协议",
       protocolChoiceHint: "按现有身份系统支持的协议添加认证源。各认证源独立配置和管理。",
       protocolOIDC: "浏览器跳转登录，适用于支持 OpenID Connect 的身份提供方。",
@@ -208,6 +214,9 @@ const zh = {
       }
     },
     account: {
+      identityTitle: '当前账户',
+      sessionMethod: '本次登录方式',
+      sessionApiToken: 'API Token',
       previousProviderNamed: "先前的身份提供方 · {{id}}",
       testNotCompleted: "身份提供方未授权，本次认证尚未完成。可能是用户取消，或身份提供方的访问策略拒绝。",
       testRecovery: "本次验证结果已无法读取。返回对应认证源后，可重新发起试登录；此提示不代表验证成功。",
@@ -1108,22 +1117,13 @@ const zh = {
       standbyUnreachable_other: '{{count}} 个备用上游不可达：{{names}}。备用上游当前不承载流量，不作为故障。',
       standbyName: '{{name}}（{{ecosystem}}）',
       subtitle: '集中处理可能影响依赖交付的风险，同时保留完整的专家工作区。',
-      queueTitle: '待处理',
+      queueTitle: '需要处理的项',
       queueHint: '当前上游、安全、容量及公网访问信号；这些问题可能影响依赖交付或其成本。',
       allClearTitle: '当前没有需要处理的运行风险',
       allClearHint: '在用上游健康、没有待决安全建议，缓存容量处于正常范围，亦未发现尚未确认的公网客户端。',
       queueUnavailable: '运行风险信号暂时不可用，请重试后再判断是否全部正常。',
       queueStale: '最新刷新失败，正在显示上次成功加载的运行风险信号。',
       retry: '刷新信号',
-      upstreamsTitle: '上游源需要关注',
-      upstreamsDetail: '{{count}} 个上游源降级或不可用：{{names}}。',
-      reviewUpstreams: '检查上游源',
-      securityTitle: '有待决安全建议',
-      securityDetail: '{{count}} 条包规则建议仍需要管理员确认。',
-      reviewSecurity: '处理安全建议',
-      cacheTitle: '缓存容量偏高',
-      cacheDetail: '缓存使用率为 {{percent}}%，已超过 {{threshold}}% 的清理阈值，LRU 清理未能及时释放空间。请在影响下载前执行清理或增大缓存容量。',
-      manageCache: '管理缓存',
       recentTitle: '最近供应链决策',
       recentHint: '快速查看最近的隔离、恶意包和篡改决策；这里是历史记录，不代表尚未处理。',
       viewQuarantine: '打开隔离页',
@@ -1137,8 +1137,8 @@ const zh = {
 
     // 来自公网的客户端：总览提示及其确认
     publicClients: {
+      acknowledgedChip: '已确认公网访问',
       title: '有来自公网的客户端访问了本实例',
-      detail: '包路由和门户无需登录即可访问，任何能够连接到此地址的人均可经由本实例下载依赖并查看门户，所耗带宽由本服务器承担。此提示不会拦截任何请求。',
       networksLabel: '服务本次启动以来发现的公网网段',
       seen: '首次 {{first}} · 最近 {{last}} · {{requests}} 次请求',
       seen_other: '首次 {{first}} · 最近 {{last}} · {{requests}} 次请求',
@@ -1229,7 +1229,17 @@ const zh = {
     // Bandwidth Report
     // Cache
     cache: {
-      objectCount: "共 {{count}} 个对象",
+      detail: {
+        title: '缓存对象详情',
+        kind: '对象类型',
+        created: '缓存时间',
+        contentType: '内容类型',
+      },
+      lruThreshold: '清理阈值 {{percent}}%',
+      aboveThreshold: '超过清理阈值',
+      showAll: '显示全部 {{count}} 个',
+      showFewer: '收起',
+      count: '{{formatted}} 条',
       kindFilter: "按对象类型筛选",
       allKinds: "全部对象",
       artifact: "制品",
@@ -1243,11 +1253,14 @@ const zh = {
       largeObjectsHint: "按容量显示前 30 个有包名的缓存包，包含制品和索引；并非全部占用。",
       retryPreview: "重新生成清理预览",
       transfers: {
-        noneActive: "暂无任务",
+        folded: '最近 {{count}} 项任务均已完成，已收起。',
+        expand: '展开',
+        collapse: '收起',
+        expandNamed: '展开下载任务（{{count}} 项）',
+        collapseNamed: '收起下载任务',
         title: "下载任务",
         scope: "PyPI 和 PyTorch 缓存填充 · 每 2 秒更新 · 最多保留本次服务启动后的 64 项任务",
         empty: "暂无下载任务。新的回源下载会显示在这里。",
-        loading: "正在读取下载任务…",
         unavailable: "暂时无法读取下载状态。",
         permission: "你没有查看下载任务的权限。",
         unknown: "总大小未知",
@@ -1293,8 +1306,11 @@ const zh = {
       revalidatesAfter: '{{time}} 后重新校验',
       previewLoading: '正在计算只读预览…',
       previewUnavailable: '预览暂时不可用，无法执行清理计划。',
-      previewSummary: '候选 {{count}} 项，逻辑缓存数据约 {{bytes}}',
-      previewPlanned: '本次计划包含 {{count}} 项，约 {{bytes}}；其余候选不在本次操作范围内。',
+      previewCandidates: '候选项',
+      previewLogicalSize: '逻辑缓存数据',
+      previewPlannedCount: '本次计划',
+      previewPlannedSize: '计划释放',
+      previewRemainder: '其余候选不在本次操作范围内。',
       cleanupResult: '{{message}} 计划 {{planned}} 项；已删除 {{deleted}}，跳过 {{skipped}}，失败 {{failed}}。',
       previewItems: '清理预览候选项',
       previewEmpty: '当前没有候选项。',
@@ -1331,6 +1347,7 @@ const zh = {
 
     // 软件包索引缓存
     cacheIndexes: {
+      count: '{{formatted}} 条',
       reload: "刷新列表",
       freshnessHint: "已过期表示需要重新验证索引，不等于依赖下载失败。摘要统计所有已缓存索引。",
       details: "详情",
@@ -1341,7 +1358,6 @@ const zh = {
       refresh: '刷新',
       summaryTitle: '索引概览',
       summaryHint: '按软件生态汇总已缓存的包元数据，包括有效状态和最近更新时间。',
-      noSummaryTitle: '暂无索引汇总',
       noSummaryHint: '通过本服务请求并缓存包索引后，各包管理器的汇总会显示在这里。',
       total: '索引总数',
       freshCount: '有效 {{count}}',
@@ -1391,8 +1407,6 @@ const zh = {
       active: "有效",
       allCredentials: "全部凭据",
       subtitle: '为 ccache 和 sccache 客户端提供独立的本地或共享编译产物缓存，并管理构建凭据。',
-      refresh: '刷新',
-      refreshing: '刷新中...',
       cleanup: '手动清理',
       statusTitle: '服务状态',
       enabled: '已启用',
@@ -2377,6 +2391,7 @@ const zh = {
 
     // Users
     users: {
+      noTokensHint: '脚本和 CI 用 API 令牌调用管理接口；令牌只在生成时显示一次。',
       title: '用户',
       subtitle: '管理运维账号与 API Token。',
       table: '用户表格',
@@ -2436,6 +2451,10 @@ const zh = {
 
     // Settings
     settings: {
+      sectionDirty: '本节有未保存的修改',
+      sectionClean: '本节没有未保存的修改',
+      resetSection: '重置',
+      saveSection: '保存本节',
       subtitle: '查看配置来源与实际生效值，修改可写的运行设置并管理 Webhook 通知。',
       basic: '基础配置',
       cachePolicy: '缓存策略',
@@ -2774,6 +2793,11 @@ const zh = {
 
     // Projects
     projects: {
+      listTitle: '项目列表',
+      count: '{{value}} 个项目',
+      count_other: '{{value}} 个项目',
+      packagesCount: '{{value}} 个包',
+      packagesCount_other: '{{value}} 个包',
       copyFailed: "复制失败，请选择文字手动复制。",
       editTitle: "编辑项目",
       slugStable: "项目地址保持不变。",
@@ -2804,7 +2828,6 @@ const zh = {
       lastActivity: '最后活跃',
       noProjects: '暂无项目',
       noProjectsHint: '创建项目后，使用项目地址或 Token 归集依赖活动。',
-      overview: '项目信息',
       regenerateToken: '重新生成 Token',
       confirmDelete: '删除项目？',
       deleteWarning: '所有包记录将被永久删除。',
@@ -2841,7 +2864,6 @@ const zh = {
 
     // Freeze / golden snapshots
     snapshot: {
-      manage: "管理版本快照 · {{count}}",
       activationTitle: "启用快照“{{name}}”",
       activationImpact: "启用后，未列入该快照的包版本将被拒绝。本清单记录产物身份和哈希，不备份缓存文件，也不保证所有制品仍在本地。",
       activationScope: "清单共 {{count}} 项，下面展示前 {{shown}} 项。可导出完整清单核对。",

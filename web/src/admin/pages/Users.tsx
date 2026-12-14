@@ -1,27 +1,26 @@
-import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Field, FieldLabel, FieldDescription } from '@/components/ui/field'
-import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { useEffect, useState } from 'react'
 import type { AxiosResponse } from 'axios'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useListLocale } from '@/admin/components/useListLocale'
 import { adminApi, AUTH_SESSION_EXPIRED_EVENT } from '@/lib/api'
+import { formatCount } from '@/lib/numberFormat'
 import { removeLocalStorage } from '@/lib/storage'
-import { tokenStatus } from '@/lib/tokenStatus'
 import { formatTime } from '@/lib/utils'
 import { copyText } from '@/lib/clipboard'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
-import { NativeSelect } from '@/components/ui/native-select'
 import Icon from '@/components/Icon'
 import DataTable from '@/components/DataTable'
-import SectionHeader from '@/components/SectionHeader'
-
-import QueryErrorState from '@/components/QueryErrorState'
 import AdminPage from '@/admin/components/AdminPage'
+import { AdminPanel, PanelChip } from '@/admin/components/AdminPanel'
+import { Notice } from '@/admin/components/Notice'
+import { PanelEmpty, PanelError, PanelLoading } from '@/admin/components/PanelState'
+import RefreshControl from '@/admin/components/RefreshControl'
+import StaleDataNotice from '@/admin/components/StaleDataNotice'
+import ConfirmActionDialog from '@/admin/components/ConfirmActionDialog'
+import UserFormDialog, { type UserForm } from '@/admin/users/UserFormDialog'
+import { TokenFormDialog, TokenResultDialog } from '@/admin/users/TokenDialogs'
+import { tokenColumns, userColumns } from '@/admin/users/userColumns'
 import { usePrincipal } from '@/hooks/usePrincipal'
 import { useTransientState } from '@/hooks/useTransientFlag'
 import { getApiError } from '@/lib/apiError'
@@ -30,11 +29,8 @@ import type {
   APITokenSummary,
   CreateAPITokenRequest,
   CreateUserRequest,
-  TokenPermissions,
   UpdateUserRequest,
-  UserRole,
 } from '@/lib/adminApi.types'
-import ConfirmActionDialog from '@/admin/components/ConfirmActionDialog'
 
 function upsertUser(current: AxiosResponse<AdminUser[]> | undefined, response: AxiosResponse<AdminUser>): AxiosResponse<AdminUser[]> {
   const user = response.data
@@ -46,15 +42,19 @@ function upsertUser(current: AxiosResponse<AdminUser[]> | undefined, response: A
   }
 }
 
+const emptyUserForm = (): UserForm => ({ username: '', password: '', role: 'readonly' })
+const emptyTokenForm = (): CreateAPITokenRequest => ({ name: '', permissions: 'readonly', ttl: '7d' })
+
 export default function Users() {
   const { t } = useTranslation()
+  const locale = useListLocale()
   const queryClient = useQueryClient()
   const { principal, canManageCredentials: canWrite } = usePrincipal()
   const [userDialogOpen, setUserDialogOpen] = useState(false)
   const [editUserId, setEditUserId] = useState<number | null>(null)
-  const [userForm, setUserForm] = useState<{ username: string; password: string; role: UserRole }>({ username: '', password: '', role: 'readonly' })
+  const [userForm, setUserForm] = useState<UserForm>(emptyUserForm)
   const [tokenDialogOpen, setTokenDialogOpen] = useState(false)
-  const [tokenForm, setTokenForm] = useState<CreateAPITokenRequest>({ name: '', permissions: 'readonly', ttl: '7d' })
+  const [tokenForm, setTokenForm] = useState<CreateAPITokenRequest>(emptyTokenForm)
   const [createdToken, setCreatedToken] = useState<string | null>(null)
   const [tokenResultOpen, setTokenResultOpen] = useState(false)
   const [copied, showCopied, resetCopied] = useTransientState(false)
@@ -116,7 +116,7 @@ export default function Users() {
     onSuccess: () => {
       setTokenDialogOpen(false)
       setTokenResultOpen(true)
-      setTokenForm({ name: '', permissions: 'readonly', ttl: '7d' })
+      setTokenForm(emptyTokenForm())
       void queryClient.invalidateQueries({ queryKey: ['admin', 'tokens'] })
     },
   })
@@ -128,8 +128,8 @@ export default function Users() {
     },
   })
 
-  function closeUserDialog() { setUserDialogOpen(false); setEditUserId(null); setUserForm({ username: '', password: '', role: 'readonly' }) }
-  function openCreateUser() { createUserMutation.reset(); setEditUserId(null); setUserForm({ username: '', password: '', role: 'readonly' }); setUserDialogOpen(true) }
+  function closeUserDialog() { setUserDialogOpen(false); setEditUserId(null); setUserForm(emptyUserForm()) }
+  function openCreateUser() { createUserMutation.reset(); setEditUserId(null); setUserForm(emptyUserForm()); setUserDialogOpen(true) }
   function openEditUser(user: AdminUser) { if (user.permission_source && user.permission_source !== 'local') return; updateUserMutation.reset(); setEditUserId(user.id); setUserForm({ username: user.username, password: '', role: user.role }); setUserDialogOpen(true) }
   function openDisableDialog(user: AdminUser) {
     toggleUserMutation.reset()
@@ -147,7 +147,7 @@ export default function Users() {
   }
   function openTokenDialog() {
     createTokenMutation.reset()
-    setTokenForm({ name: '', permissions: 'readonly', ttl: '7d' })
+    setTokenForm(emptyTokenForm())
     setTokenDialogOpen(true)
   }
   function closeTokenDialog() {
@@ -190,227 +190,126 @@ export default function Users() {
       showCopied(true)
     }
   }
+  function refreshAll() {
+    void usersQuery.refetch()
+    void tokensQuery.refetch()
+    setNow(Date.now())
+  }
 
   const isUserSaving = createUserMutation.isPending || updateUserMutation.isPending
   const userSaveError = editUserId ? updateUserMutation.error : createUserMutation.error
   const usersApiError = getApiError(usersQuery.error)
   const tokensApiError = getApiError(tokensQuery.error)
+  const updatedAt = Math.max(usersQuery.dataUpdatedAt, tokensQuery.dataUpdatedAt)
 
-  const userColumns = [
-    { key: 'username', label: t('users.user'), render: (_v: unknown, row: AdminUser & Record<string, unknown>) => (<div className="flex items-center gap-3"><div className="flex h-8 w-8 items-center justify-center rounded-md text-[13px] font-[500] shrink-0" style={{ background: 'var(--hit)', color: 'var(--on-hit)' }}>{row.username?.[0]?.toUpperCase() || '?'}</div><span className="font-[500]" style={{ color: 'var(--foreground)' }}>{row.username}</span></div>) },
-    { key: 'permission_source', label: t('account.permissionSource'), render: (v: unknown) => <Badge variant="secondary">{t(v && v !== 'local' ? 'account.externalSource' : 'account.localSource')}</Badge> },
-    { key: 'role', label: t('users.role'), render: (v: unknown) => <Badge variant={(v as string) === 'admin' ? "default" : 'default'}>{t((v as string) === 'admin' ? 'users.admin' : 'users.readonly')}</Badge> },
-    { key: 'enabled', label: t('status'), render: (v: unknown) => <Badge variant={v ? 'success' : "destructive"}>{v ? t('users.enabled') : t('users.disabled')}</Badge> },
-    { key: 'last_login_at', label: t('users.lastLogin'), render: (v: unknown) => <span className="font-mono text-[12px]" style={{ color: 'var(--muted-foreground)' }}>{formatTime(v as string)}</span> },
-    { key: 'created_at', label: t('users.createdAt'), render: (v: unknown) => <span className="font-mono text-[12px]" style={{ color: 'var(--muted-foreground)' }}>{formatTime(v as string)}</span> },
-    {
-      key: 'id', label: t('actions'), render: (_v: unknown, row: AdminUser & Record<string, unknown>) => canWrite ? (<div className="flex gap-1">{(!row.permission_source || row.permission_source === 'local') && <Tooltip>
-        <TooltipTrigger render={
-          <Button
-            onClick={(e) => { e.stopPropagation(); openEditUser(row) }}
-            variant="ghost"
-            size="icon"
-            data-icon-button
-            aria-label={t('users.editNamed', { name: row.username })}
-            style={{ color: 'var(--muted-foreground)' }}
-          />
-        }>
-          <Icon name={"edit"} size="sm" />
-        </TooltipTrigger>
-        <TooltipContent>{t('users.editNamed', { name: row.username })}</TooltipContent>
-      </Tooltip>}{!isSelf(row) && <Tooltip>
-      <TooltipTrigger render={
-        <Button
-          onClick={(e) => { e.stopPropagation(); if (row.enabled) openDisableDialog(row); else enableUser(row) }}
-          variant="ghost"
-          size="icon"
-          data-icon-button
-          aria-label={t(row.enabled ? 'users.disableNamed' : 'users.enableNamed', { name: row.username })}
-          aria-busy={togglingUserIds.has(row.id) || undefined}
-          disabled={(togglingUserIds.has(row.id))}
-          style={{ color: 'var(--muted-foreground)' }}
-        />
-      }>
-        <Icon name={togglingUserIds.has(row.id) ? 'progress_activity' : (row.enabled ? 'person_off' : 'person')} size="sm" className={togglingUserIds.has(row.id) ? 'animate-spin' : ''} />
-      </TooltipTrigger>
-      <TooltipContent>{t(row.enabled ? 'users.disableNamed' : 'users.enableNamed', { name: row.username })}</TooltipContent>
-    </Tooltip>}</div>) : null },
-  ]
-
-  const tokenColumns = [
-    { key: 'name', label: t('name'), render: (v: unknown) => <span className="font-[500]" style={{ color: 'var(--foreground)' }}>{v as string}</span> },
-    { key: 'user_id', label: t('users.owner'), render: (v: unknown) => users.find(user => user.id === v)?.username ?? t('users.ownerUnknown', { id: v }) },
-    { key: 'status', label: t('status'), render: (_v: unknown, row: APITokenSummary & Record<string, unknown>) => {
-      const state = tokenStatus(row, usersQuery.isError ? undefined : usersData?.data, now)
-      return <Badge variant={state === 'active' ? 'success' : state === 'unknown' ? 'secondary' : 'warning'}>{t(`users.tokenStates.${state}`)}</Badge>
-    } },
-    { key: 'permissions', label: t('users.declaredPermissions'), render: (v: unknown) => <span>{t((v as string) === 'readwrite' ? 'users.readwrite' : 'users.readonly')}</span> },
-    { key: 'last_used_at', label: t('users.lastUsed'), render: (v: unknown) => <span className="font-mono text-[12px]" style={{ color: 'var(--muted-foreground)' }}>{v ? formatTime(v as string) : t('users.neverUsed')}</span> },
-    { key: 'expires_at', label: t('users.expiresAt'), render: (v: unknown) => <span className="font-mono text-[12px]" style={{ color: 'var(--muted-foreground)' }}>{v ? formatTime(v as string) : t('users.neverExpires')}</span> },
-    { key: 'id', label: t('actions'), render: (_v: unknown, row: APITokenSummary & Record<string, unknown>) => canWrite ? <Button variant="ghost" size="sm" className="!text-[12px]" style={{ color: 'var(--danger)' }} onClick={(e: React.MouseEvent) => { e.stopPropagation(); openRevokeDialog(row) }}>{t('users.revoke')}</Button> : null },
-  ]
+  const userTable = userColumns({
+    t, canWrite, isSelf, toggling: togglingUserIds,
+    onEdit: openEditUser,
+    onToggle: (user) => { if (user.enabled) openDisableDialog(user); else enableUser(user) },
+  })
+  const tokenTable = tokenColumns({
+    t, canWrite, users, knownUsers: usersQuery.isError ? undefined : usersData?.data, now, onRevoke: openRevokeDialog,
+  })
 
   return (
-    <AdminPage description={t('users.subtitle')} actions={<Button variant="outline" size="sm" disabled={usersQuery.isFetching || tokensQuery.isFetching} onClick={() => { void usersQuery.refetch(); void tokensQuery.refetch(); setNow(Date.now()) }}><Icon name="refresh" size="sm" />{t('now.refresh')}</Button>}>
-    <div className="space-y-12">
-      {!canWrite && principal?.can_write && <Alert variant="info"><AlertDescription>{t('account.credentialRestriction')}</AlertDescription></Alert>}
-      {/* ── Users ─────────────────────────────────────── */}
-      <section>
-        <SectionHeader
-          title={t('users.title')}
-          action={canWrite ? <Button onClick={openCreateUser} size="sm"><Icon name="person_add" size="sm" />{t('users.addUser')}</Button> : undefined}
-        />
+    <AdminPage
+      description={t('users.subtitle')}
+      actions={<>
+        <RefreshControl updatedAt={updatedAt} fetching={usersQuery.isFetching || tokensQuery.isFetching} onRefresh={refreshAll} />
+        {canWrite && <Button onClick={openCreateUser} size="sm"><Icon name="person_add" size="sm" />{t('users.addUser')}</Button>}
+      </>}
+    >
+    <div className="space-y-3">
+      {!canWrite && principal?.can_write && <Notice tone="info">{t('account.credentialRestriction')}</Notice>}
+      <AdminPanel
+        title={t('users.title')}
+        chip={usersData && <PanelChip>{formatCount(users.length, locale)}</PanelChip>}
+        flush
+        data-users-panel
+      >
         {usersQuery.isPending ? (
-          <div aria-busy="true" className="py-8 text-center text-[13px] text-[var(--muted-foreground)]"><span aria-hidden="true">{t('loading')}</span></div>
+          <PanelLoading rows={4} head />
         ) : usersQuery.isError && !usersData ? (
-          <QueryErrorState message={usersApiError.status === 403 ? t('common.permissionDenied') : usersApiError.message} onRetry={() => { void usersQuery.refetch() }} />
+          <PanelError message={usersApiError.status === 403 ? t('common.permissionDenied') : usersApiError.message} onRetry={() => { void usersQuery.refetch() }} />
         ) : (
-          <div className="space-y-3">
-            {usersData && usersQuery.isRefetchError && <Alert variant={"warning"}><AlertDescription><div className="flex flex-wrap items-center justify-between gap-3"><span>{t('now.staleData')}</span><Button type="button" variant="outline" size="sm" onClick={() => { void usersQuery.refetch() }}>{t('now.refresh')}</Button></div></AlertDescription></Alert>}
-            {enableFailure && (
-              <Alert variant={"destructive"}><AlertTitle>{t('users.enableFailed', { name: enableFailure.user.username })}</AlertTitle><AlertDescription>
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span>{getApiError(enableFailure.error).message}</span>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={togglingUserIds.has(enableFailure.user.id)}
-                      onClick={() => enableUser(enableFailure.user)}
-                    >
-                      {t('common.retry')}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={togglingUserIds.has(enableFailure.user.id)}
-                      onClick={() => setEnableFailure(null)}
-                    >
-                      {t('common.close')}
-                    </Button>
-                  </div>
-                </div>
-              </AlertDescription></Alert>
+          <>
+            {(usersQuery.isRefetchError || enableFailure) && (
+              <div className="space-y-2 p-3 shadow-[inset_0_-1px_0_var(--divider)]">
+                {usersQuery.isRefetchError && <StaleDataNotice refreshing={usersQuery.isFetching} onRefresh={() => usersQuery.refetch()} />}
+                {enableFailure && (
+                  <Notice
+                    tone="danger"
+                    title={t('users.enableFailed', { name: enableFailure.user.username })}
+                    action={<>
+                      <Button type="button" variant="outline" size="sm" disabled={togglingUserIds.has(enableFailure.user.id)} onClick={() => enableUser(enableFailure.user)}>{t('common.retry')}</Button>
+                      <Button type="button" variant="ghost" size="sm" disabled={togglingUserIds.has(enableFailure.user.id)} onClick={() => setEnableFailure(null)}>{t('common.close')}</Button>
+                    </>}
+                  >
+                    <p>{getApiError(enableFailure.error).message}</p>
+                  </Notice>
+                )}
+              </div>
             )}
             {users.length === 0 ? (
-              <Empty style={{ minHeight: 180 }}><EmptyHeader><EmptyMedia variant="icon"><Icon name={"group"} size="sm" /></EmptyMedia><EmptyTitle>{t('users.noUsers')}</EmptyTitle></EmptyHeader></Empty>
+              <PanelEmpty icon="group" title={t('users.noUsers')} />
             ) : (
-              <DataTable
-                columns={userColumns}
-                data={users.map((user) => ({ ...user }))}
-                rowKey={(row) => row.id as number}
-                ariaLabel={t('users.table')}
-                minWidth={900}
-              />
+              <DataTable columns={userTable} data={users.map((user) => ({ ...user }))} rowKey={(row) => row.id as number} ariaLabel={t('users.table')} minWidth={760} />
             )}
-          </div>
+          </>
         )}
-      </section>
+      </AdminPanel>
 
-      {/* ── API Tokens ───────────────────────────────── */}
-      <section>
-        <SectionHeader
-          title={t('users.apiTokensTitle')}
-          action={canWrite ? <Button variant="outline" size="sm" onClick={openTokenDialog}><Icon name="key" size="sm" />{t('users.generateToken')}</Button> : undefined}
-        />
+      <AdminPanel
+        title={t('users.apiTokensTitle')}
+        chip={tokensData && <PanelChip>{formatCount(tokens.length, locale)}</PanelChip>}
+        action={canWrite ? <Button variant="outline" size="xs" onClick={openTokenDialog}><Icon name="key" size="sm" />{t('users.generateToken')}</Button> : undefined}
+        flush
+        data-tokens-panel
+      >
         {tokensQuery.isPending ? (
-          <div aria-busy="true" className="py-8 text-center text-[13px]" style={{ color: 'var(--muted-foreground)' }}><span aria-hidden="true">{t('loading')}</span></div>
+          <PanelLoading rows={3} head />
         ) : tokensQuery.isError && !tokensData ? (
-          <QueryErrorState message={tokensApiError.status === 403 ? t('common.permissionDenied') : tokensApiError.message} onRetry={() => { void tokensQuery.refetch() }} />
+          <PanelError message={tokensApiError.status === 403 ? t('common.permissionDenied') : tokensApiError.message} onRetry={() => { void tokensQuery.refetch() }} />
         ) : (
-          <div className="space-y-3">
-          {tokensData && tokensQuery.isRefetchError && <Alert variant={"warning"}><AlertDescription><div className="flex flex-wrap items-center justify-between gap-3"><span>{t('now.staleData')}</span><Button type="button" variant="outline" size="sm" onClick={() => { void tokensQuery.refetch() }}>{t('now.refresh')}</Button></div></AlertDescription></Alert>}
-          {tokens.length === 0 ? <Empty style={{ minHeight: 180 }}><EmptyHeader><EmptyMedia variant="icon"><Icon name={"key"} size="sm" /></EmptyMedia><EmptyTitle>{t('users.noTokens')}</EmptyTitle></EmptyHeader></Empty> : <DataTable
-            columns={tokenColumns}
-            data={tokens.map((token) => ({ ...token }))}
-            rowKey={(row) => row.id as number}
-            ariaLabel={t('users.tokensTable')}
-            minWidth={760}
-          />}
-          </div>
+          <>
+            {tokensQuery.isRefetchError && (
+              <div className="p-3 shadow-[inset_0_-1px_0_var(--divider)]">
+                <StaleDataNotice refreshing={tokensQuery.isFetching} onRefresh={() => tokensQuery.refetch()} />
+              </div>
+            )}
+            {tokens.length === 0 ? (
+              <PanelEmpty icon="key" title={t('users.noTokens')} hint={t('users.noTokensHint')} />
+            ) : (
+              <DataTable columns={tokenTable} data={tokens.map((token) => ({ ...token }))} rowKey={(row) => row.id as number} ariaLabel={t('users.tokensTable')} minWidth={760} />
+            )}
+          </>
         )}
-      </section>
+      </AdminPanel>
 
-        <Dialog open={userDialogOpen} onOpenChange={(nextOpen) => { if (!nextOpen && !isUserSaving) closeUserDialog() }} modal>
-          <DialogContent style={{ maxWidth: 440 }} finalFocus={true} closeDisabled={isUserSaving}>
-            <DialogTitle className="pr-10">{editUserId ? t('users.editUser') : t('users.addUser')}</DialogTitle>
-            <form onSubmit={handleUserSubmit} className="space-y-4">
-              {editUserId && <p className="text-[13px] leading-5 text-[var(--muted-foreground)]">{t(editUserId === principal?.id ? 'users.selfCredentialImpact' : 'users.credentialImpact')}</p>}
-              <Field disabled={!!editUserId}>
-                <FieldLabel>{t('login.username')}</FieldLabel>
-                <Input value={userForm.username} onChange={(e) => setUserForm({ ...userForm, username: e.target.value })} disabled={!!editUserId} required={!editUserId} autoComplete="off" />
-              </Field>
-              <Field>
-                <FieldLabel>{editUserId ? t('users.newPasswordHint') : t('login.password')}</FieldLabel>
-                <Input type="password" value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} required={!editUserId} autoComplete="new-password" />
-                {(t('users.passwordPolicy')) && <FieldDescription>{t('users.passwordPolicy')}</FieldDescription>}
-              </Field>
-              <Field disabled={editUserId === principal?.id}>
-                <FieldLabel>{t('users.role')}</FieldLabel>
-                <NativeSelect value={userForm.role} disabled={editUserId === principal?.id} onChange={(e) => setUserForm({ ...userForm, role: e.target.value as UserRole })}><option value="admin">{t('users.admin')}</option><option value="readonly">{t('users.readonly')}</option></NativeSelect>
-              </Field>
-              {userSaveError && <Alert variant={"destructive"}><AlertDescription>{getApiError(userSaveError).message}</AlertDescription></Alert>}
-              <div className="flex justify-end gap-3 pt-2"><Button type="button" variant="outline" disabled={isUserSaving} onClick={closeUserDialog}>{t('cancel')}</Button><Button type="submit" aria-busy={isUserSaving || undefined} disabled={isUserSaving || !canWrite}>{isUserSaving ? t('saving') : t('save')}</Button></div>
-            </form>
-          </DialogContent>
-        </Dialog>
-
-        <Dialog open={tokenDialogOpen} onOpenChange={(nextOpen) => { if (!nextOpen && !createTokenMutation.isPending) closeTokenDialog() }} modal>
-          <DialogContent style={{ maxWidth: 440 }} finalFocus={true} closeDisabled={createTokenMutation.isPending}>
-            <DialogTitle className="pr-10">{t('users.generateToken')}</DialogTitle>
-            <form onSubmit={handleTokenSubmit} className="space-y-4">
-              <p className="text-[13px] leading-5 text-[var(--muted-foreground)]">{t('users.tokenOwnerHint', { name: principal?.username })}</p>
-              <Field>
-                <FieldLabel>{t('name')}</FieldLabel>
-                <Input
-                  value={tokenForm.name}
-                  onChange={(e) => setTokenForm({ ...tokenForm, name: e.target.value })}
-                  placeholder={t('users.tokenNamePlaceholder')}
-                  required
-                />
-              </Field>
-              <Field>
-                <FieldLabel>{t('users.permissions')}</FieldLabel>
-                <NativeSelect value={tokenForm.permissions} onChange={(e) => setTokenForm({ ...tokenForm, permissions: e.target.value as TokenPermissions })}><option value="readonly">{t('users.readonly')}</option><option value="readwrite">{t('users.readwrite')}</option></NativeSelect>
-              </Field>
-              <Field>
-                <FieldLabel>{t('users.validity')}</FieldLabel>
-                <NativeSelect value={tokenForm.ttl} onChange={(e) => setTokenForm({ ...tokenForm, ttl: e.target.value as CreateAPITokenRequest['ttl'] })}><option value="7d">{t('users.days7')}</option><option value="30d">{t('users.days30')}</option><option value="90d">{t('users.days90')}</option><option value="never">{t('users.neverExpires')}</option></NativeSelect>
-              </Field>
-              {createTokenMutation.isError && <Alert variant={"destructive"}><AlertDescription>{getApiError(createTokenMutation.error).message}</AlertDescription></Alert>}
-              <div className="flex justify-end gap-3 pt-2"><Button type="button" variant="outline" disabled={createTokenMutation.isPending} onClick={closeTokenDialog}>{t('cancel')}</Button><Button type="submit" aria-busy={createTokenMutation.isPending || undefined} disabled={createTokenMutation.isPending || !canWrite}>{createTokenMutation.isPending ? t('users.generating') : t('users.generate')}</Button></div>
-            </form>
-          </DialogContent>
-        </Dialog>
-
-        <Dialog open={tokenResultOpen} onOpenChange={(nextOpen) => { if (!nextOpen) closeTokenResult() }} modal>
-          <DialogContent style={{ maxWidth: 440 }} finalFocus={true}>
-            <DialogTitle className="pr-10">{t('users.tokenGenerated')}</DialogTitle>
-            <p className="text-[14px] mb-3" style={{ color: 'var(--muted-foreground)' }}>{t('users.tokenCopyWarning')}</p>
-            <div className="flex items-center gap-2 rounded-sm p-3" style={{ background: 'var(--muted)', border: '1px solid var(--border)' }}>
-              <code className="flex-1 font-mono text-[13px] break-all" style={{ color: 'var(--foreground)' }}>{createdToken}</code>
-              <Tooltip>
-                <TooltipTrigger render={
-                  <Button
-                    onClick={copyToken}
-                    variant="ghost"
-                    size="icon"
-                    data-icon-button
-                    aria-label={t('users.copyToken')}
-                    style={{ color: 'var(--muted-foreground)' }}
-                  />
-                }>
-                  <Icon name={copied ? 'check' : 'content_copy'} size="sm" />
-                </TooltipTrigger>
-                <TooltipContent>{t('users.copyToken')}</TooltipContent>
-              </Tooltip>
-            </div>
-            <p className="text-[12px] mt-2" style={{ color: 'var(--danger-text)' }}>{t('users.tokenSaveWarning')}</p>
-            <div className="flex justify-end mt-4"><Button onClick={closeTokenResult}>{t('confirm')}</Button></div>
-          </DialogContent>
-        </Dialog>
+      <UserFormDialog
+        open={userDialogOpen}
+        editUserId={editUserId}
+        self={editUserId !== null && editUserId === principal?.id}
+        form={userForm}
+        onChange={setUserForm}
+        saving={isUserSaving}
+        canWrite={canWrite}
+        error={userSaveError ? getApiError(userSaveError).message : null}
+        onSubmit={handleUserSubmit}
+        onClose={closeUserDialog}
+      />
+      <TokenFormDialog
+        open={tokenDialogOpen}
+        ownerName={principal?.username}
+        form={tokenForm}
+        onChange={setTokenForm}
+        pending={createTokenMutation.isPending}
+        canWrite={canWrite}
+        error={createTokenMutation.isError ? getApiError(createTokenMutation.error).message : null}
+        onSubmit={handleTokenSubmit}
+        onClose={closeTokenDialog}
+      />
+      <TokenResultDialog open={tokenResultOpen} token={createdToken} copied={copied} onCopy={() => { void copyToken() }} onClose={closeTokenResult} />
 
       <ConfirmActionDialog
         open={disableTarget !== null}
@@ -439,11 +338,7 @@ export default function Users() {
         details={revokeTarget ? [
           { label: t('name'), value: revokeTarget.name },
           { label: t('users.permissions'), value: t(revokeTarget.permissions === 'readwrite' ? 'users.readwrite' : 'users.readonly') },
-          {
-            label: t('users.expiresAt'),
-            value: revokeTarget.expires_at ? formatTime(revokeTarget.expires_at) : t('users.neverExpires'),
-            mono: true,
-          },
+          { label: t('users.expiresAt'), value: revokeTarget.expires_at ? formatTime(revokeTarget.expires_at) : t('users.neverExpires') },
         ] : []}
         cancelLabel={t('cancel')}
         confirmLabel={t('users.confirmRevoke')}

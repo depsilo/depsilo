@@ -14,7 +14,7 @@
 /* Header action link (PanelLink), as the Overview's `.ov-link`. */
 .admin-link {
   display: inline-flex; align-items: center; gap: 2px;
-  border-radius: var(--ui-radius-sm, 4px);
+  border-radius: var(--ui-radius-sm);
   color: var(--brand-text);
   font-size: 12px; line-height: 18px; font-weight: 500;
   white-space: nowrap; text-decoration: none;
@@ -57,6 +57,13 @@
   .admin-list-count { margin-left: 0; }
 }
 .admin-list { container: admin-list / inline-size; }
+/* Toolbar controls (guide §3 Toolbars): the specimen's 240px search, auto-width
+   selects of at least 128px; phones take one full row each. */
+.admin-list-search { flex: 0 1 auto; width: 240px; max-width: 100%; }
+.admin-list-select { width: auto; min-width: 128px; }
+@container admin-list (max-width: 640px) {
+  .admin-list-search { max-width: none; }
+}
 
 /* A bounded list region: the table scrolls inside the panel with its head
    sticky, so the toolbar and the footer stay on screen. Off on phones. */
@@ -169,6 +176,29 @@
 .admin-list [data-list-body] [data-slot='table'] tr > :last-child,
 .admin-panel [data-flush] [data-slot='table'] tr > :last-child { padding-right: 12px; }
 
+/* Cell text, one convention on every Admin table (guide §3): value cells
+   read --foreground-2; the row's identity (package, project, user, rule)
+   is 500 --foreground, set by PackageCell or the column; secondary text
+   (second lines, idle times) is --muted-foreground; MarkWord words are
+   --foreground-2 too. In the components layer so a cell's own text-*
+   utility still wins. */
+@layer components {
+  .admin-panel [data-slot='table-cell'] { color: var(--foreground-2); }
+}
+
+/* Row actions (DataTable `actions`, or a cell with data-row-actions): the
+   buttons sit together at the row's right end, on every list. */
+[data-row-actions] > * { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+/* On phones a wide table scrolls sideways; its action column stays pinned to
+   the right edge, so an operator can still open, edit or remove a row. */
+@media (max-width: 639px) {
+  [data-table-viewport] td[data-row-actions], [data-table-viewport] th[data-row-actions-head] {
+    position: sticky; right: 0; z-index: 1;
+    box-shadow: inset 1px 0 0 var(--divider), inset 0 -1px 0 var(--divider);
+  }
+  [data-table-viewport] td[data-row-actions] { background: var(--card); }
+}
+
 /* Mark + word (MarkWord): one text line tall, set on the cell's line box so
    the word shares the row's baseline; one text colour on every list. */
 .admin-markword { display: inline-flex; align-items: center; gap: 6px; color: var(--foreground-2); white-space: nowrap; vertical-align: top; }
@@ -180,3 +210,9 @@
 .admin-pkg { display: flex; min-width: 0; max-width: 100%; align-items: center; gap: 6px; }
 .admin-pkg > [role='img'], .admin-pkg > svg { flex: none; }
 .admin-pkg-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--foreground); font-weight: 500; }
+
+/* Rank bar (RankBar): the share of the widest row on the 6px viz track. */
+.admin-rank { display: block; min-width: 32px; }
+.admin-rank-track { fill: var(--viz-track); }
+.admin-rank-fill { fill: var(--viz-neutral); }
+.admin-rank[data-tone='fetched'] .admin-rank-fill { fill: var(--viz-fetched); }

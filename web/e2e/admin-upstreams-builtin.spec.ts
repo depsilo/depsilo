@@ -106,7 +106,7 @@ test('changing where a built-in points asks for confirmation before it stops fol
     },
   })
   await page.goto('/admin/upstreams')
-  const dialog = page.getByRole('dialog', { name: 'Edit Upstream' })
+  const dialog = page.getByRole('dialog', { name: 'Edit upstream' })
 
   // A proxy is how Depsilo reaches the row: the built-in stays managed.
   await page.getByRole('button', { name: 'Edit tuna', exact: true }).first().click()
@@ -138,8 +138,8 @@ test('trusting a Hugging Face host other than huggingface.co with client tokens 
     },
   })
   await page.goto('/admin/upstreams')
-  await page.getByRole('button', { name: 'Add Upstream', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Add Upstream' })
+  await page.getByRole('button', { name: 'Add upstream', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add upstream' })
   await dialog.getByLabel('Type', { exact: true }).selectOption('huggingface')
   await dialog.getByLabel('Name', { exact: true }).fill('team-hub')
   await dialog.getByLabel('URL', { exact: true }).fill('https://hf.team.example')
@@ -176,8 +176,8 @@ test('an APT upstream takes repository scopes and a deleted built-in can be rest
   })
   await page.goto('/admin/upstreams')
 
-  await page.getByRole('button', { name: 'Add Upstream', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Add Upstream' })
+  await page.getByRole('button', { name: 'Add upstream', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add upstream' })
   await dialog.getByLabel('Type', { exact: true }).selectOption('apt')
   await dialog.getByLabel('Name', { exact: true }).fill('campus')
   await dialog.getByLabel('URL', { exact: true }).fill('https://apt.campus.example')

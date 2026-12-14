@@ -7,6 +7,7 @@ import type { QuarantineApproval } from '@/lib/adminApi.types'
 import { formatTime } from '@/lib/utils'
 
 import { EcosystemName } from '@/admin/components/PackageCell'
+import { dangerOnHover } from '@/admin/components/RowIconAction'
 import { ActionWord, RowFacts, RowIdentity } from './parts'
 
 interface ApprovalsTableProps {
@@ -32,7 +33,7 @@ export default function ApprovalsTable({ items, canWrite, onRevoke }: ApprovalsT
               { label: t('quarantine.col.created_at'), value: formatTime(row.created_at) },
             ]} />
             {canWrite && (
-              <Button className="w-full" variant="destructive" onClick={() => onRevoke(row)}>
+              <Button className={`w-full ${dangerOnHover}`} variant="outline" onClick={() => onRevoke(row)}>
                 <Icon name="undo" size="sm" /> {t('quarantine.revoke.cta')}
               </Button>
             )}
@@ -62,7 +63,7 @@ export default function ApprovalsTable({ items, canWrite, onRevoke }: ApprovalsT
                   <TableCell className="whitespace-nowrap text-muted-foreground tabular-nums">{formatTime(row.created_at)}</TableCell>
                   <TableCell className="w-px text-right whitespace-nowrap">
                     {canWrite && (
-                      <Button size="xs" variant="destructive" onClick={() => onRevoke(row)}>
+                      <Button size="xs" variant="ghost" className={dangerOnHover} onClick={() => onRevoke(row)}>
                         <Icon name="undo" size="sm" /> {t('quarantine.revoke.cta')}
                       </Button>
                     )}

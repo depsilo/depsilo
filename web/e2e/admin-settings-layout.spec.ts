@@ -137,6 +137,6 @@ test('has no root overflow across Settings and Webhooks at 320px in English', as
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 
   await page.getByRole('tab', { name: /Webhooks/ }).click()
-  await expect(page.getByRole('button', { name: /Add Webhook/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Add webhook/ })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })

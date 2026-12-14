@@ -178,7 +178,7 @@ test('mobile actions, status filters, and search remain explicit and overflow-fr
 
   await page.goto('/admin/upstreams')
 
-  for (const name of ['Check All', 'Add Upstream']) {
+  for (const name of ['Check all', 'Add upstream']) {
     const bounds = await page.getByRole('button', { name, exact: true }).boundingBox()
     expect(bounds?.height).toBeGreaterThanOrEqual(40)
   }
@@ -247,7 +247,7 @@ test('editing probe intervals faithfully displays Go durations and preserves cus
 
   for (const [id, expectedInterval] of [[1, '30m'], [2, '1h'], [3, '45m30s']] as const) {
     await page.getByRole('button', { name: `Edit source-${id}`, exact: true }).click()
-    const dialog = page.getByRole('dialog', { name: 'Edit Upstream' })
+    const dialog = page.getByRole('dialog', { name: 'Edit upstream' })
     const interval = dialog.getByRole('combobox', { name: 'Probe interval', exact: true })
     await expect(interval).toHaveValue(expectedInterval)
     await expect(interval.locator('option:checked')).toContainText(expectedInterval)
@@ -319,7 +319,7 @@ test('an upstream with a removed cascade peer can be switched back to direct egr
   })
   await page.goto('/admin/upstreams')
   await page.getByRole('button', { name: 'Edit source-1', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Edit Upstream' })
+  const dialog = page.getByRole('dialog', { name: 'Edit upstream' })
   const egress = dialog.getByRole('combobox', { name: 'Cascade egress', exact: true })
   await expect(egress).toHaveValue('removed-parent')
   await expect(dialog).toContainText('removed-parent')
@@ -338,7 +338,7 @@ test('changing the URL, proxy or name of an existing npm upstream warns that loc
     ]),
   })
   await page.goto('/admin/upstreams')
-  const dialog = page.getByRole('dialog', { name: 'Edit Upstream' })
+  const dialog = page.getByRole('dialog', { name: 'Edit upstream' })
   const hint = dialog.locator('[data-npm-source-change]')
   const message = 'Changing the name, URL or proxy of this npm upstream invalidates lockfiles generated through Depsilo: '
     + 'the tarball URLs they record return 404 afterwards, so regenerate them after saving.'
@@ -393,7 +393,7 @@ test('pending or failed cascade reads do not mislabel an existing peer as remove
   })
   await page.goto('/admin/upstreams')
   await page.getByRole('button', { name: 'Edit source-1', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Edit Upstream' })
+  const dialog = page.getByRole('dialog', { name: 'Edit upstream' })
   const egress = dialog.getByRole('combobox', { name: 'Cascade egress', exact: true })
   await expect(egress).toHaveValue('existing-parent')
   await expect(dialog).not.toContainText('removed from config')
@@ -620,7 +620,7 @@ test('bulk checking is capped at four requests and leaves a durable outcome summ
   })
 
   await page.goto('/admin/upstreams')
-  await page.getByRole('button', { name: 'Check All', exact: true }).click()
+  await page.getByRole('button', { name: 'Check all', exact: true }).click()
 
   await expect.poll(() => startedRequests).toBe(4)
   await expect(page.getByRole('button', { name: 'Checking 0/6', exact: true })).toBeVisible()
@@ -642,7 +642,7 @@ test('bulk checking is capped at four requests and leaves a durable outcome summ
   await expect(summary).toContainText('1 degraded')
   await expect(summary).toContainText('2 failed')
   await expect(summary).toContainText('failed requests: 1')
-  await expect(page.getByRole('button', { name: 'Check All', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Check all', exact: true })).toBeEnabled()
   await expect(summary).toBeVisible()
   expect(maxActiveRequests).toBeLessThanOrEqual(4)
   await page.getByRole('button', { name: /^Check results/ }).click()
@@ -697,9 +697,9 @@ test('invalid upstream and proxy schemes expose associated errors without an API
   })
 
   await page.goto('/admin/upstreams')
-  await page.getByRole('button', { name: 'Add Upstream', exact: true }).click()
+  await page.getByRole('button', { name: 'Add upstream', exact: true }).click()
 
-  const dialog = page.getByRole('dialog', { name: 'Add Upstream' })
+  const dialog = page.getByRole('dialog', { name: 'Add upstream' })
   const name = dialog.getByLabel('Name', { exact: true })
   await name.fill('源'.repeat(43))
   const upstreamUrl = dialog.getByLabel('URL', { exact: true })
@@ -751,8 +751,8 @@ test('pending create and delete requests keep their dialogs locked until complet
   })
 
   await page.goto('/admin/upstreams')
-  await page.getByRole('button', { name: 'Add Upstream', exact: true }).click()
-  const createDialog = page.getByRole('dialog', { name: 'Add Upstream' })
+  await page.getByRole('button', { name: 'Add upstream', exact: true }).click()
+  const createDialog = page.getByRole('dialog', { name: 'Add upstream' })
   await createDialog.getByLabel('Name', { exact: true }).fill('new-source')
   await createDialog.getByLabel('URL', { exact: true }).fill('https://new-source.example/simple')
   await createDialog.getByRole('button', { name: 'Save', exact: true }).click()

@@ -33,7 +33,7 @@ export function PanelLoading({ rows = 6, density = 'default', head = false, clas
       {head && <div aria-hidden="true" className="h-[var(--ui-head-default,32px)] bg-muted shadow-[inset_0_-1px_0_var(--divider)]" />}
       {Array.from({ length: rows }, (_, index) => (
         <div key={index} aria-hidden="true" className={cn('flex items-center px-3 shadow-[inset_0_-1px_0_var(--divider)] last:shadow-none', row)}>
-          <Skeleton className="h-2.5 w-full rounded-[var(--ui-radius-sm,4px)]" />
+          <Skeleton className="h-2.5 w-full rounded-[var(--ui-radius-sm)]" />
         </div>
       ))}
     </div>

@@ -1,0 +1,54 @@
+/* Account workspace (Phase C, direction B): login methods as ruled rows in
+   flush panels, the signed-in account beside them. Tokens only. */
+
+.acct-column { display: flex; min-width: 0; flex-direction: column; gap: 12px; }
+.acct-rows { margin: 0; padding: 0; list-style: none; }
+
+/* One method: icon, name, badges, action right; muted lines; details. */
+.acct-row { min-width: 0; padding: 8px 12px; box-shadow: inset 0 -1px 0 var(--divider); }
+.acct-rows > .acct-row:last-child { box-shadow: none; }
+.acct-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: var(--ui-row-default, 32px); }
+.acct-row-icon { flex: none; width: 16px; height: 16px; color: var(--muted-foreground); }
+.acct-row-name {
+  min-width: 0; margin: 0; color: var(--foreground);
+  font-size: 13px; line-height: 20px; font-weight: 600; overflow-wrap: anywhere;
+}
+.acct-row-badges { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.acct-row-action { display: inline-flex; max-width: 100%; margin-left: auto; }
+.acct-row-body, .acct-details-body, .acct-external {
+  color: var(--muted-foreground); font-size: 12px; line-height: 18px; overflow-wrap: anywhere;
+}
+.acct-row-body { display: grid; gap: 2px; padding-left: 24px; }
+.acct-row-body > .acct-row-identity { color: var(--foreground); font-size: 13px; line-height: 20px; }
+
+/* 查看详情 and the side panel's disclosures. */
+.acct-details { padding-left: 24px; }
+.acct-details-summary {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 28px; cursor: pointer;
+  border-radius: var(--ui-radius-sm); list-style: none;
+  color: var(--muted-foreground); font-size: 12px; line-height: 18px; font-weight: 500;
+}
+.acct-details-summary::-webkit-details-marker { display: none; }
+.acct-details-summary:hover { color: var(--foreground); }
+.acct-details-summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.acct-details-summary .icon { width: 14px; height: 14px; }
+.acct-details-body { display: grid; gap: 4px; padding: 0 0 4px; }
+@media (pointer: coarse), (max-width: 700px) {
+  .acct-details-summary { min-height: 40px; }
+}
+
+.acct-external { display: grid; justify-items: start; gap: 8px; }
+/* Switched-off sources: compact ruled rows, then the one hint. */
+.acct-off { display: grid; width: 100%; gap: 4px; }
+.acct-off-title { margin: 0; color: var(--foreground-2); font-size: 12px; line-height: 18px; font-weight: 500; }
+.acct-off-rows { margin: 0; padding: 0; list-style: none; box-shadow: inset 0 1px 0 var(--divider); }
+.acct-off-row {
+  display: flex; min-width: 0; align-items: center; gap: 8px; min-height: var(--ui-row-default, 32px);
+  box-shadow: inset 0 -1px 0 var(--divider);
+}
+.acct-off-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--foreground); font-size: 13px; line-height: 20px; font-weight: 500; }
+.acct-explain { display: grid; width: 100%; gap: 4px; padding-top: 8px; box-shadow: inset 0 1px 0 var(--divider); }
+.acct-caption { margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 18px; }
+.acct-username { overflow-wrap: anywhere; font-weight: 500; }
+/* Panels keep their own height in a column; the column, not the panel, fills the row. */
+.acct-column > .admin-panel { flex: none; height: auto; }

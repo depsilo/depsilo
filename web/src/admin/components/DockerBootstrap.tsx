@@ -1,15 +1,22 @@
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Button } from '@/components/ui/button'
-import Icon from '@/components/Icon'
 
-import QueryErrorState from '@/components/QueryErrorState'
+import { AdminPanel } from '@/admin/components/AdminPanel'
+import { Notice } from '@/admin/components/Notice'
+import { PanelError } from '@/admin/components/PanelState'
+import Icon from '@/components/Icon'
+import { Button } from '@/components/ui/button'
 import { usePrincipal } from '@/hooks/usePrincipal'
 import { adminApi } from '@/lib/api'
+import { getApiError } from '@/lib/apiError'
 
 const queryKey = ['admin', 'docker', 'bootstrap'] as const
 
+/**
+ * Docker Hub on this instance (connect flow, Docker selected): whether the
+ * registry is active, waiting for a restart, custom, overridden or off, and
+ * the one action that turns it on when config.toml is writable.
+ */
 export default function DockerBootstrap() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -23,40 +30,42 @@ export default function DockerBootstrap() {
     mutationFn: async () => (await adminApi.enableDockerHub()).data,
     onSuccess: state => queryClient.setQueryData(queryKey, state),
   })
+  const state = query.data
 
   return (
-    <section aria-labelledby="docker-bootstrap-title" className="mt-6 border-t border-[var(--border)] pt-6">
-      <h3 id="docker-bootstrap-title" className="text-[14px] font-[600] text-[var(--foreground)]">{t('onboarding.docker.title')}</h3>
-      {query.isLoading && <p role="status" className="mt-2 text-[13px] text-[var(--muted-foreground)]">{t('onboarding.docker.checking')}</p>}
-      {query.isError && <div className="mt-3"><QueryErrorState message={t('onboarding.docker.loadError')} onRetry={() => { void query.refetch() }} /></div>}
-      {query.data && (
-        <div className="mt-3 space-y-3">
-          {query.data.blocked_by_override ? (
-            <Alert variant={"warning"}><AlertDescription>{t('onboarding.docker.override')}</AlertDescription></Alert>
-          ) : query.data.pending_restart ? (
-            <Alert variant={"warning"}><AlertDescription>{t('onboarding.docker.restart')}</AlertDescription></Alert>
-          ) : query.data.docker_hub ? (
-            <Alert variant={"success"}><AlertDescription>{t('onboarding.docker.active')}</AlertDescription></Alert>
-          ) : query.data.configured ? (
-            <Alert variant={"info"}><AlertDescription>{t('onboarding.docker.custom')}</AlertDescription></Alert>
-          ) : (
-            <>
-              <p className="text-[13px] text-[var(--muted-foreground)]">{t('onboarding.docker.disabled')}</p>
-              {canWrite && query.data.config_writable && (
-                <Button disabled={enable.isPending} onClick={() => enable.mutate()}>
+    <AdminPanel title={t('onboarding.docker.title')} bodyClassName="grid gap-2" data-docker-bootstrap="">
+      {query.isLoading && <p role="status" className="text-[13px] leading-5 text-muted-foreground">{t('onboarding.docker.checking')}</p>}
+      {query.isError && <PanelError className="p-0" message={getApiError(query.error).status === 403 ? t('common.permissionDenied') : t('onboarding.docker.loadError')} onRetry={() => { void query.refetch() }} />}
+      {state && <>
+        {state.blocked_by_override ? (
+          <Notice tone="warning">{t('onboarding.docker.override')}</Notice>
+        ) : state.pending_restart ? (
+          <Notice tone="warning">{t('onboarding.docker.restart')}</Notice>
+        ) : state.docker_hub ? (
+          <Notice tone="ok">{t('onboarding.docker.active')}</Notice>
+        ) : state.configured ? (
+          <Notice tone="info">{t('onboarding.docker.custom')}</Notice>
+        ) : (
+          <>
+            <Notice
+              tone="info"
+              action={canWrite && state.config_writable && (
+                <Button size="sm" disabled={enable.isPending} onClick={() => enable.mutate()}>
                   <Icon name="add" size="sm" />{t('onboarding.docker.enable')}
                 </Button>
               )}
-              {!query.data.config_writable && <Alert variant={"warning"}><AlertDescription>{t('onboarding.docker.readOnly')}</AlertDescription></Alert>}
-              {!canWrite && <p className="text-[13px] text-[var(--muted-foreground)]">{t('common.permissionDenied')}</p>}
-            </>
-          )}
-          {enable.isError && <p role="alert" className="text-[13px] text-[var(--danger-text)]">{t('onboarding.docker.enableError')}</p>}
-          {query.data.effective && query.data.docker_hub && (
-            <p className="text-[12px] leading-5 text-[var(--muted-foreground)]">{t('onboarding.docker.scope')}</p>
-          )}
-        </div>
-      )}
-    </section>
+            >
+              {t('onboarding.docker.disabled')}
+            </Notice>
+            {!state.config_writable && <Notice tone="warning">{t('onboarding.docker.readOnly')}</Notice>}
+            {!canWrite && <p className="text-[12px] leading-[18px] text-muted-foreground">{t('common.permissionDenied')}</p>}
+          </>
+        )}
+        {enable.isError && <Notice tone="danger" variant="line">{t('onboarding.docker.enableError')}</Notice>}
+        {state.effective && state.docker_hub && (
+          <p className="text-[12px] leading-[18px] text-muted-foreground">{t('onboarding.docker.scope')}</p>
+        )}
+      </>}
+    </AdminPanel>
   )
 }

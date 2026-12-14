@@ -163,7 +163,7 @@ test('dynamic rule and cache forms expose named controls and pass axe', async ({
 
   const warmupDialog = page.getByRole('dialog', { name: /索引元数据预热|Warm index metadata/ })
   const warmupPackages = warmupDialog.getByRole('textbox', { name: /包名列表|Package list/ })
-  const warmupStart = warmupDialog.getByRole('button', { name: /开始预热|Start Warmup/ })
+  const warmupStart = warmupDialog.getByRole('button', { name: /开始预热|Start warmup/ })
   await expect(warmupPackages).toBeVisible()
   await warmupPackages.fill('# only a comment')
   await expect(warmupStart).toBeDisabled()

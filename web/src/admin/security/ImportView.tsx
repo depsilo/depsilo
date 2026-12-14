@@ -44,7 +44,7 @@ export default function ImportView() {
       {canWrite && (
         <div
           data-security-import-dropzone
-          className="flex min-h-32 items-center justify-center rounded-[var(--ui-radius-md,6px)] border border-dashed border-[var(--border-strong)] bg-muted p-4 text-center"
+          className="flex min-h-32 items-center justify-center rounded-[var(--ui-radius-md)] border border-dashed border-[var(--border-strong)] bg-muted p-4 text-center"
           onDragOver={(event) => { event.preventDefault(); event.stopPropagation() }}
           onDrop={(event) => {
             event.preventDefault()

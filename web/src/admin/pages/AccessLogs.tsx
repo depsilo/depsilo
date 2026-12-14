@@ -310,7 +310,7 @@ export default function AccessLogs() {
         toolbar={(
           <form data-admin-filters onSubmit={(event) => { event.preventDefault(); handleSearch() }}>
             <SearchField
-              className="lw-search"
+              className="admin-list-search"
               aria-label={t('logs.searchLabel')}
               placeholder={t('logs.searchPlaceholder')}
               value={search}

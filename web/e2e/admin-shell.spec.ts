@@ -243,7 +243,7 @@ test('desktop bar shows the workspaces as tabs and keeps destinations in page ta
 
   await page.goto('/admin/attention')
   await expect(page.locator('[data-route-state="not-found"]')).toHaveCount(0)
-  await expect(page.locator('main').getByRole('heading', { level: 1, name: 'Needs Attention' })).toBeVisible()
+  await expect(page.locator('main').getByRole('heading', { level: 1, name: 'Needs attention' })).toBeVisible()
   await expect(navigation.locator('a[href="/admin/attention"]')).toHaveCount(0)
   await expect(navigation.locator('a[aria-current="location"]')).toHaveAttribute('href', '/admin')
 
@@ -262,7 +262,7 @@ test('the bar is sticky, 48px, and the header band starts 20px under it', async 
   await expect(bar).toHaveCSS('position', 'sticky')
   await expect(bar).toHaveCSS('height', '48px')
   await expect(page.locator('aside')).toHaveCount(0)
-  await expect(page.locator('main').getByRole('heading', { level: 1, name: 'Metadata Refreshes' })).toHaveCount(1)
+  await expect(page.locator('main').getByRole('heading', { level: 1, name: 'Metadata refreshes' })).toHaveCount(1)
   const band = await page.locator('[data-admin-page-band]').boundingBox()
   expect(band).toMatchObject({ x: 24, y: 68, width: 1568, height: 44 })
   const tabs = await page.locator('[data-admin-page-navigation="logs"]').boundingBox()

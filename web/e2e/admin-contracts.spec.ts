@@ -282,13 +282,13 @@ test('Projects client emits exact list and create contracts', async ({ page }) =
   })
   await setUiPreferences(page, 'light', 'en')
   await page.goto('/admin/projects')
-  await page.getByRole('button', { name: 'Create Project' }).first().click()
-  await page.getByLabel('Project Name').fill(projectRequest.name)
+  await page.getByRole('button', { name: 'Create project' }).first().click()
+  await page.getByLabel('Project name').fill(projectRequest.name)
   await page.getByLabel('Description').fill(projectRequest.description)
   await page.getByRole('button', { name: 'Save' }).click()
 
   const expectedProxy = `${new URL(page.url()).origin}/p/created-fixture`
-  const tokenDialog = page.getByRole('dialog', { name: 'Project Token' })
+  const tokenDialog = page.getByRole('dialog', { name: 'Project token' })
   await expect(tokenDialog.getByText(expectedProxy, { exact: true })).toBeVisible()
   await tokenDialog.getByRole('button', { name: 'Copy proxy URL' }).click()
   await expect.poll(() => page.evaluate(() => (

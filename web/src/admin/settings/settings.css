@@ -1,0 +1,86 @@
+/* Settings (guide recipe C): each section is a panel of rows. A row is the
+   184px label column, the field (up to 536px) and, where the panel is wide
+   enough, the source and default hint in its own column on the right. */
+.settings-rows {
+  container-type: inline-size;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.settings-row {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px 16px;
+  padding: 12px 0;
+  box-shadow: inset 0 -1px 0 var(--divider);
+}
+
+.settings-row:first-child { padding-top: 0; }
+.settings-row:last-child { padding-bottom: 0; box-shadow: none; }
+
+.settings-row > [data-slot='field-label'] { align-self: start; }
+
+.settings-hint {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+.settings-hint [data-slot='field-description'],
+.settings-hint [data-slot='field-error'] {
+  font-size: 12px;
+  line-height: 18px;
+}
+
+@container (min-width: 560px) {
+  .settings-row { grid-template-columns: 184px minmax(0, 1fr); }
+  .settings-row > [data-slot='field-label'] { padding-top: 6px; }
+  .settings-row > .settings-hint { grid-column: 2; }
+}
+
+@container (min-width: 960px) {
+  .settings-row { grid-template-columns: 184px minmax(0, 536px) minmax(0, 1fr); }
+  .settings-row > .settings-hint { grid-column: 3; padding-top: 7px; }
+}
+
+/* The cache figures under the size field: sans, tabular. */
+.settings-usage {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground-2);
+}
+
+/* The section nav stays in view beside a long section (desktop rail only). */
+@media (min-width: 768px) {
+  .settings-nav[data-orientation='vertical'] {
+    position: sticky;
+    top: calc(var(--admin-bar-height, 48px) + 12px);
+  }
+}
+
+/* Webhook targets: rows with rules inside the flush panel. */
+.webhook-list { display: flex; flex-direction: column; }
+
+.webhook-row {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px 16px;
+  padding: 10px 12px;
+  box-shadow: inset 0 -1px 0 var(--divider);
+}
+
+.webhook-row:last-child { box-shadow: none; }
+
+@media (min-width: 640px) {
+  .webhook-row { flex-direction: row; align-items: center; }
+}

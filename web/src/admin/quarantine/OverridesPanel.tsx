@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, Ta
 import type { MalwareOverride } from '@/lib/adminApi.types'
 
 import { EcosystemName } from '@/admin/components/PackageCell'
+import { dangerOnHover } from '@/admin/components/RowIconAction'
 import { RowFacts, RowIdentity } from './parts'
 import { formatRemaining } from './quarantineView'
 
@@ -47,7 +48,7 @@ export default function OverridesPanel({ query, overrides, now, canWrite, onRevo
                 { label: t('quarantine.blocklist.col_expires'), value: expired ? t('quarantine.blocklist.expired') : <span className="text-[color:var(--warn-text)]">{formatRemaining(msLeft)}</span> },
               ]} />
               {canWrite && !expired && (
-                <Button className="w-full" variant="destructive" onClick={() => onRevoke(row)}>
+                <Button className={`w-full ${dangerOnHover}`} variant="outline" onClick={() => onRevoke(row)}>
                   <Icon name="undo" size="sm" /> {t('quarantine.revoke.cta')}
                 </Button>
               )}
@@ -83,7 +84,7 @@ export default function OverridesPanel({ query, overrides, now, canWrite, onRevo
                     </TableCell>
                     <TableCell className="w-px text-right whitespace-nowrap">
                       {canWrite && !expired && (
-                        <Button size="xs" variant="destructive" onClick={() => onRevoke(row)}>
+                        <Button size="xs" variant="ghost" className={dangerOnHover} onClick={() => onRevoke(row)}>
                           <Icon name="undo" size="sm" /> {t('quarantine.revoke.cta')}
                         </Button>
                       )}

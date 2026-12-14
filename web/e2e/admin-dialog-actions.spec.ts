@@ -87,9 +87,9 @@ test('a pending mutation locks every dialog close path until completion', async 
     'POST /api/v1/admin/users': async () => response,
   })
   await page.goto('/admin/users')
-  await page.getByRole('button', { name: /添加用户|Add User/ }).click()
+  await page.getByRole('button', { name: /添加用户|Add user/ }).click()
 
-  const dialog = page.getByRole('dialog', { name: /添加用户|Add User/ })
+  const dialog = page.getByRole('dialog', { name: /添加用户|Add user/ })
   await dialog.getByRole('textbox', { name: /用户名|Username/ }).fill('operator')
   await dialog.getByLabel(/密码|Password/).fill('correct horse battery staple')
   await dialog.getByRole('button', { name: /^保存$|^Save$/ }).click()
@@ -126,7 +126,7 @@ const deleteRecoveryCases = [
       total: 1,
     },
     triggerName: /删除 unsafe-package 的规则|Delete rule for unsafe-package/,
-    dialogName: /确认删除|Confirm Delete/,
+    dialogName: /确认删除|Confirm delete/,
     context: 'unsafe-package',
     failure: 'Rule storage is temporarily unavailable',
   },

@@ -12,6 +12,8 @@ interface AdminPageProps {
   children: ReactNode
   title?: ReactNode | false
   description?: ReactNode
+  /** A back button placed before the title (a detail view's way back to its list). */
+  titleLeading?: ReactNode
   /** Compact status shown in the header band after the title or tabs, for a page whose header is its summary. */
   titleAccessory?: ReactNode
   actions?: ReactNode
@@ -37,6 +39,7 @@ export default function AdminPage({
   children,
   title,
   description,
+  titleLeading,
   titleAccessory,
   actions,
   width = 'fluid',
@@ -48,7 +51,7 @@ export default function AdminPage({
     ? undefined
     : (title ?? (activeRoute ? t(activeRoute.titleKey) : undefined))
   const workspaceTabs = resolveWorkspaceNavigation(location.pathname)
-  const hasBand = Boolean(workspaceTabs || resolvedTitle || titleAccessory || actions)
+  const hasBand = Boolean(workspaceTabs || resolvedTitle || titleLeading || titleAccessory || actions)
   const hasHeader = hasBand || Boolean(description)
 
   return (
@@ -65,6 +68,7 @@ export default function AdminPage({
               className={`admin-page-band ${workspaceTabs ? 'admin-page-band-tabs' : ''}`}
             >
               <div className="admin-page-band-start">
+                {titleLeading}
                 {workspaceTabs ? (
                   <>
                     {resolvedTitle && (

@@ -108,12 +108,12 @@ export default function VulnerabilitiesView() {
       label={t('security.vulnerabilities')}
       toolbar={(
         <form data-security-vulnerability-filters data-admin-filters onSubmit={applySearch}>
-          <SearchField key={appliedSearch} name="package" defaultValue={appliedSearch} aria-label={t('security.packageSearch')} placeholder={t('security.searchPlaceholder')} className="w-full flex-none sm:w-auto sm:max-w-60 sm:basis-60" />
-          <NativeSelect controlSize="sm" className="w-auto" aria-label={t('security.ecosystem')} value={ecosystem} onChange={event => updateFilters({ ecosystem: event.target.value, vpage: '1' })}>
+          <SearchField key={appliedSearch} name="package" defaultValue={appliedSearch} aria-label={t('security.packageSearch')} placeholder={t('security.searchPlaceholder')} className="admin-list-search" />
+          <NativeSelect controlSize="sm" className="admin-list-select" aria-label={t('security.ecosystem')} value={ecosystem} onChange={event => updateFilters({ ecosystem: event.target.value, vpage: '1' })}>
             <option value="">{t('filters.allEcosystems')}</option>
             {securityEcosystems.map(candidate => <option key={candidate.id} value={candidate.id}>{candidate.label}</option>)}
           </NativeSelect>
-          <NativeSelect controlSize="sm" className="w-auto" aria-label={t('security.severity')} value={severity} onChange={event => updateFilters({ severity: event.target.value, vpage: '1' })}>
+          <NativeSelect controlSize="sm" className="admin-list-select" aria-label={t('security.severity')} value={severity} onChange={event => updateFilters({ severity: event.target.value, vpage: '1' })}>
             <option value="">{t('security.allSeverities')}</option>
             {SEVERITIES.map(value => <option key={value} value={value}>{t(`security.${value}`)}</option>)}
           </NativeSelect>

@@ -1,171 +1,35 @@
-import { Skeleton } from '@/components/ui/skeleton'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Field, FieldLabel, FieldDescription, FieldError } from '@/components/ui/field'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import AdminPage from '@/admin/components/AdminPage'
+import { AdminPanel } from '@/admin/components/AdminPanel'
+import { Notice } from '@/admin/components/Notice'
+import { PanelError, PanelLoading } from '@/admin/components/PanelState'
 import PublicClientsSettings from '@/admin/components/PublicClientsSettings'
-import StaleDataNotice from '@/admin/components/StaleDataNotice'
 import WebhookTab from '@/admin/components/WebhookTab'
+import SettingsForms from '@/admin/settings/SettingsForms'
+import { SettingsNotices, SettingsReviewDialog } from '@/admin/settings/SettingsNotices'
+import {
+  afterSave, allFields, buildPatch, databaseTabs, draftFrom, mutationErrorMessage, rebaseDraft, restoreDraft,
+  scopeDraft, scopeErrors, sectionFields, storeDraft, tabIcons, tabLabels, validateDraft, validationLocations, validationOrder,
+  type SettingsDraft, type SettingsSectionKey, type SettingsValidationErrors, type TabKey,
+} from '@/admin/settings/settingsDraft'
 import { Button } from '@/components/ui/button'
 import Icon from '@/components/Icon'
-
-import { Input } from '@/components/ui/input'
-import QueryErrorState from '@/components/QueryErrorState'
-import SectionHeader from '@/components/SectionHeader'
-import { NativeSelect } from '@/components/ui/native-select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAppToast } from '@/components/Toast'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { usePrincipal } from '@/hooks/usePrincipal'
 import { adminApi } from '@/lib/api'
-import { readSessionStorage, writeSessionStorage, removeSessionStorage } from '@/lib/storage'
-import { formatBytes } from '@/lib/utils'
-import { ecosystemLabel } from '@/admin/operatorEcosystems'
-import type {
-  AdminSettingsResponse,
-  AdminSettingsSnapshot,
-  EditableSettingPath,
-  SettingPath,
-  UpdateAdminSettingsRequest,
-  UpdateAdminSettingsResponse,
-} from '@/lib/adminApi.types'
+import type { AdminSettingsResponse, UpdateAdminSettingsRequest, UpdateAdminSettingsResponse } from '@/lib/adminApi.types'
 
-type TabKey = 'basic' | 'cache' | 'storage' | 'auth' | 'publicAccess' | 'webhooks'
+type SaveScope = 'all' | SettingsSectionKey
+interface SaveRequest { request: UpdateAdminSettingsRequest; fields: readonly (keyof SettingsDraft)[]; scope: SaveScope }
 
-interface SettingsDraft {
-  logLevel: AdminSettingsSnapshot['server']['log_level']
-  maxSizeGB: string
-  metadataTTL: string
-  lruThreshold: string
-  tokenTTL: string
-}
-
-type ValidatedDraftKey = Exclude<keyof SettingsDraft, 'logLevel'>
-type SettingsValidationMessage =
-  | 'settings.validation.nonNegativeInteger'
-  | 'settings.validation.thresholdRange'
-  | 'settings.validation.duration'
-  | 'settings.validation.positiveDuration'
-  | 'settings.validation.tokenNever'
-type SettingsValidationErrors = Partial<Record<ValidatedDraftKey, SettingsValidationMessage>>
-
-const goDurationPattern = /^(?:0|[+-]?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:ns|us|µs|μs|ms|s|m|h))+)$/
-const validationOrder: ValidatedDraftKey[] = ['maxSizeGB', 'lruThreshold', 'metadataTTL', 'tokenTTL']
-const validationLocations: Record<ValidatedDraftKey, { tab: TabKey; id: string }> = {
-  maxSizeGB: { tab: 'cache', id: 'setting-cache-max-size' },
-  lruThreshold: { tab: 'cache', id: 'setting-cache-lru-threshold' },
-  metadataTTL: { tab: 'cache', id: 'setting-cache-metadata-ttl' },
-  tokenTTL: { tab: 'auth', id: 'setting-auth-token-ttl' },
-}
-const draftPaths: Record<keyof SettingsDraft, EditableSettingPath> = {
-  logLevel: 'server.log_level', maxSizeGB: 'cache.max_size_gb', metadataTTL: 'cache.metadata_ttl',
-  lruThreshold: 'cache.lru_threshold', tokenTTL: 'auth.token_ttl',
-}
-const tabIcons = { basic: 'tune', cache: 'cached', storage: 'database', auth: 'shield', publicAccess: 'public', webhooks: 'notifications' } as const
-const tabLabels: Record<TabKey, string> = { basic: 'settings.basic', cache: 'settings.cachePolicy', storage: 'settings.storageBackend', auth: 'settings.authSecurity', publicAccess: 'publicClients.tab', webhooks: 'settings.webhooks' }
-/** Tabs whose state lives in the database, so they stay usable when config.toml cannot be read. */
-const databaseTabs: readonly TabKey[] = ['publicAccess', 'webhooks']
-
-function restoreDraft(key: string, configured: SettingsDraft): SettingsDraft | null {
-  try {
-    const stored = JSON.parse(readSessionStorage(key) ?? 'null')
-    if (!stored?.draft || !stored?.configured) return null
-    const next = { ...configured }
-    for (const field of Object.keys(draftPaths) as (keyof SettingsDraft)[]) {
-      if (typeof stored.draft[field] !== 'string' || typeof stored.configured[field] !== 'string') return null
-      if (field === 'logLevel' && !['debug', 'info', 'warn', 'error'].includes(stored.draft[field])) return null
-      if (stored.draft[field] !== stored.configured[field]) Object.assign(next, { [field]: stored.draft[field] })
-    }
-    return next
-  } catch { return null }
-}
-
-function validateDraft(draft: SettingsDraft): SettingsValidationErrors {
-  const errors: SettingsValidationErrors = {}
-  const maxSize = Number(draft.maxSizeGB)
-  const threshold = Number(draft.lruThreshold)
-  // 0 sizes the cache automatically from the free space of its disk.
-  if (!draft.maxSizeGB.trim() || !Number.isSafeInteger(maxSize) || maxSize < 0) {
-    errors.maxSizeGB = 'settings.validation.nonNegativeInteger'
-  }
-  if (!draft.lruThreshold.trim() || !Number.isInteger(threshold) || threshold < 1 || threshold > 100) {
-    errors.lruThreshold = 'settings.validation.thresholdRange'
-  }
-  // A positive duration has a non-zero digit and no minus sign.
-  if (!goDurationPattern.test(draft.metadataTTL) || draft.metadataTTL.startsWith('-') || !/[1-9]/.test(draft.metadataTTL)) {
-    errors.metadataTTL = 'settings.validation.positiveDuration'
-  }
-  if (draft.tokenTTL === 'never') {
-    errors.tokenTTL = 'settings.validation.tokenNever'
-  } else if (!goDurationPattern.test(draft.tokenTTL)) {
-    errors.tokenTTL = 'settings.validation.duration'
-  }
-  return errors
-}
-
-const draftFrom = (settings: AdminSettingsSnapshot): SettingsDraft => ({
-  logLevel: settings.server.log_level,
-  maxSizeGB: String(settings.cache.max_size_gb),
-  metadataTTL: settings.cache.metadata_ttl,
-  lruThreshold: String(settings.cache.lru_threshold),
-  tokenTTL: settings.auth.token_ttl,
-})
-
-function rebaseDraft(
-  draft: SettingsDraft,
-  previous: AdminSettingsSnapshot,
-  next: AdminSettingsSnapshot,
-): SettingsDraft {
-  return {
-    logLevel: draft.logLevel !== previous.server.log_level ? draft.logLevel : next.server.log_level,
-    maxSizeGB: draft.maxSizeGB !== String(previous.cache.max_size_gb) ? draft.maxSizeGB : String(next.cache.max_size_gb),
-    metadataTTL: draft.metadataTTL !== previous.cache.metadata_ttl ? draft.metadataTTL : next.cache.metadata_ttl,
-    lruThreshold: draft.lruThreshold !== String(previous.cache.lru_threshold) ? draft.lruThreshold : String(next.cache.lru_threshold),
-    tokenTTL: draft.tokenTTL !== previous.auth.token_ttl ? draft.tokenTTL : next.auth.token_ttl,
-  }
-}
-
-function buildPatch(draft: SettingsDraft, base: AdminSettingsSnapshot): UpdateAdminSettingsRequest | null {
-  const request: UpdateAdminSettingsRequest = {}
-  if (draft.logLevel !== base.server.log_level) request.server = { log_level: draft.logLevel }
-  const cache: NonNullable<UpdateAdminSettingsRequest['cache']> = {}
-  if (draft.maxSizeGB !== String(base.cache.max_size_gb)) cache.max_size_gb = Number(draft.maxSizeGB)
-  if (draft.metadataTTL !== base.cache.metadata_ttl) cache.metadata_ttl = draft.metadataTTL
-  if (draft.lruThreshold !== String(base.cache.lru_threshold)) cache.lru_threshold = Number(draft.lruThreshold)
-  if (Object.keys(cache).length) request.cache = cache
-  if (draft.tokenTTL !== base.auth.token_ttl) request.auth = { token_ttl: draft.tokenTTL }
-  return Object.keys(request).length ? request : null
-}
-
-function valueAt(snapshot: AdminSettingsSnapshot, path: SettingPath): string {
-  switch (path) {
-    case 'server.host': return snapshot.server.host
-    case 'server.port': return String(snapshot.server.port)
-    case 'server.log_level': return snapshot.server.log_level
-    case 'database.driver': return snapshot.database.driver
-    case 'storage.type': return snapshot.storage.type
-    case 'storage.path': return snapshot.storage.path
-    case 'cache.max_size_gb': return String(snapshot.cache.max_size_gb)
-    case 'cache.metadata_ttl': return snapshot.cache.metadata_ttl
-    case 'cache.lru_threshold': return String(snapshot.cache.lru_threshold)
-    case 'auth.token_ttl': return snapshot.auth.token_ttl
-  }
-}
-
-function mutationErrorMessage(error: unknown, fallback: string): string {
-  if (typeof error !== 'object' || error === null || !('response' in error)) return fallback
-  const response = (error as { response?: { data?: { code?: string; message?: string } } }).response
-  const message = response?.data?.message
-  const code = response?.data?.code
-  if (message && code) return `${code}: ${message}`
-  return message ?? fallback
-}
+const tabOf = (key: keyof SettingsDraft): TabKey => key === 'logLevel' ? 'basic' : validationLocations[key].tab
 
 export default function Settings() {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const toast = useAppToast()
   const desktopTabs = useMediaQuery('(min-width: 768px)')
@@ -175,9 +39,12 @@ export default function Settings() {
   const [validationErrors, setValidationErrors] = useState<SettingsValidationErrors>({})
   const [inlineError, setInlineError] = useState<string | null>(null)
   const [lastResult, setLastResult] = useState<UpdateAdminSettingsResponse | null>(null)
-  const configuredRef = useRef<AdminSettingsSnapshot | null>(null)
+  // The snapshot the draft was last aligned with (React's "adjust state while rendering").
+  const [synced, setSynced] = useState<AdminSettingsResponse | undefined>(undefined)
   const [reviewOpen, setReviewOpen] = useState(false)
   const [restored, setRestored] = useState(false)
+  // Whether the last edit's draft reached session storage (private windows,
+  // blocked storage, a full quota); set by the handlers that change the draft.
   const [draftStored, setDraftStored] = useState(true)
   const draftStorageKey = principal ? `depsilo:settings-draft:${window.location.origin}:${principal.id}` : null
 
@@ -186,28 +53,22 @@ export default function Settings() {
     queryFn: async ({ signal }) => (await adminApi.getSettings({ signal })).data,
   })
 
-  useEffect(() => {
-    if (!settingsQuery.data) return
-    const previous = configuredRef.current
+  if (settingsQuery.data && settingsQuery.data !== synced) {
+    const previous = synced?.configured
     const next = settingsQuery.data.configured
     const recovered = !previous && draftStorageKey ? restoreDraft(draftStorageKey, draftFrom(next)) : null
+    setSynced(settingsQuery.data)
     if (recovered) setRestored(true)
-    setDraft(current => {
-      return current && previous
-        ? rebaseDraft(current, previous, next)
-        : recovered ?? draftFrom(next)
-    })
-    configuredRef.current = next
-  }, [settingsQuery.data, draftStorageKey])
+    setDraft(current => current && previous ? rebaseDraft(current, previous, next) : recovered ?? draftFrom(next))
+  }
 
   const baseDraft = settingsQuery.data ? draftFrom(settingsQuery.data.configured) : null
-  const changedFields = draft && baseDraft ? (Object.keys(draftPaths) as (keyof SettingsDraft)[]).filter(key => draft[key] !== baseDraft[key]) : []
+  const changedFields = draft && baseDraft ? allFields.filter(key => draft[key] !== baseDraft[key]) : []
   const dirty = changedFields.length > 0
+  // Rebased and saved drafts are rewritten here; edits record their own write
+  // result in the handlers below, so the dirty notice never claims a kept draft.
   useEffect(() => {
-    if (!draftStorageKey || !draft || !settingsQuery.data) return
-    if (buildPatch(draft, settingsQuery.data.configured)) {
-      setDraftStored(writeSessionStorage(draftStorageKey, JSON.stringify({ draft, configured: draftFrom(settingsQuery.data.configured) })))
-    } else removeSessionStorage(draftStorageKey)
+    storeDraft(draftStorageKey, draft, settingsQuery.data?.configured)
   }, [draft, settingsQuery.data, draftStorageKey])
   useEffect(() => {
     if (!dirty) return
@@ -217,11 +78,11 @@ export default function Settings() {
   }, [dirty])
 
   const updateMutation = useMutation({
-    mutationFn: async (request: UpdateAdminSettingsRequest) => (await adminApi.updateSettings(request)).data,
-    onSuccess: response => {
+    mutationFn: async ({ request }: SaveRequest) => (await adminApi.updateSettings(request)).data,
+    onSuccess: (response, { fields }) => {
       queryClient.setQueryData<AdminSettingsResponse>(['admin', 'settings'], response)
-      configuredRef.current = response.configured
-      setDraft(draftFrom(response.configured))
+      // A section save keeps the other sections' edits; a full save leaves none.
+      setDraft(current => afterSave(current, response.configured, fields))
       setValidationErrors({})
       setInlineError(null)
       setLastResult(response)
@@ -242,110 +103,78 @@ export default function Settings() {
       setLastResult(null)
     },
   })
+  const savingScope = updateMutation.isPending ? updateMutation.variables?.scope : undefined
 
-  const isolatedSection = (children: ReactNode) => (
-    <AdminPage description={t('settings.subtitle')}>
-      <Tabs value={activeTab} onValueChange={value => setActiveTab(value as TabKey)} orientation={desktopTabs ? 'vertical' : 'horizontal'} className="data-[orientation=vertical]:grid data-[orientation=vertical]:grid-cols-[180px_minmax(0,1fr)] data-[orientation=vertical]:items-start data-[orientation=vertical]:gap-6">
-        <TabsList aria-label={t('settings.tabsLabel')} activateOnFocus className="data-[orientation=vertical]:w-full">
-          {(Object.keys(tabLabels) as TabKey[]).map(key => <TabsTrigger key={key} value={key}><Icon name={tabIcons[key]} size="sm" />{t(tabLabels[key])}{dirty && !databaseTabs.includes(key) && key !== 'storage' ? ' ·' : ''}</TabsTrigger>)}
-        </TabsList>
-        <TabsContent value={activeTab}>{children}</TabsContent>
-      </Tabs>
-    </AdminPage>
+  const renderTabs = (content: ReactNode, marked: (key: TabKey) => boolean) => (
+    <Tabs value={activeTab} onValueChange={value => setActiveTab(value as TabKey)} orientation={desktopTabs ? 'vertical' : 'horizontal'} className="data-[orientation=vertical]:grid data-[orientation=vertical]:grid-cols-[180px_minmax(0,1fr)] data-[orientation=vertical]:items-start data-[orientation=vertical]:gap-3 xl:data-[orientation=vertical]:grid-cols-[200px_minmax(0,1fr)]">
+      <TabsList aria-label={t('settings.tabsLabel')} activateOnFocus className="settings-nav data-[orientation=vertical]:w-full">
+        {(Object.keys(tabLabels) as TabKey[]).map(key => <TabsTrigger key={key} value={key}><Icon name={tabIcons[key]} size="sm" />{t(tabLabels[key])}{marked(key) ? ' ·' : ''}</TabsTrigger>)}
+      </TabsList>
+      <TabsContent value={activeTab} className="min-w-0">{content}</TabsContent>
+    </Tabs>
   )
-  // The public-access acknowledgement and notification settings are database-owned.
-  if (activeTab === 'publicAccess') return isolatedSection(<>
-    {dirty && <p className="mb-4 text-[13px] text-[var(--muted-foreground)]">{t('settings.draftRetained')}</p>}
-    <PublicClientsSettings />
-  </>)
-  if (activeTab === 'webhooks') return isolatedSection(<>
-    {!canWrite && <Alert variant="warning" className="mb-4"><AlertDescription>{t('settings.readOnlyPrincipal')}</AlertDescription></Alert>}
-    {dirty && <p className="mb-4 text-[13px] text-[var(--muted-foreground)]">{t('settings.draftRetained')}</p>}
-    <WebhookTab />
-  </>)
+  const marked = (key: TabKey) => changedFields.some(field => tabOf(field) === key)
+  const page = (content: ReactNode, actions?: ReactNode) => (
+    <AdminPage description={t('settings.subtitle')} actions={actions}>{content}</AdminPage>
+  )
 
-  if (settingsQuery.isPending) {
-    return (
-      <>{isolatedSection(
-        <Skeleton role="status" aria-hidden={false} aria-busy="true" className="h-40">
-          <span className="sr-only">{t('loading')}</span>
-        </Skeleton>
-      )}</>
-    )
-  }
+  // The public-access acknowledgement and notification settings are database-owned.
+  if (databaseTabs.includes(activeTab)) return page(renderTabs(
+    <div className="space-y-3">
+      {activeTab === 'webhooks' && !canWrite && <Notice tone="warning">{t('settings.readOnlyPrincipal')}</Notice>}
+      {dirty && <p className="text-[12px] leading-[18px] text-muted-foreground">{t('settings.draftRetained')}</p>}
+      {activeTab === 'publicAccess' ? <PublicClientsSettings /> : <WebhookTab />}
+    </div>,
+    marked,
+  ))
 
   if (settingsQuery.isError && !settingsQuery.data) {
-    return (
-      <>{isolatedSection(
-        <QueryErrorState message={t('settings.loadError')} onRetry={() => { void settingsQuery.refetch() }} />
-      )}</>
-    )
+    return page(renderTabs(
+      <AdminPanel title={t(tabLabels[activeTab])} flush>
+        <PanelError message={t('settings.loadError')} onRetry={() => { void settingsQuery.refetch() }} />
+      </AdminPanel>,
+      marked,
+    ))
   }
 
   if (!settingsQuery.data || !draft) {
-    return (
-      <>{isolatedSection(
-        <Skeleton role="status" aria-hidden={false} aria-busy="true" className="h-40">
-          <span className="sr-only">{t('loading')}</span>
-        </Skeleton>
-      )}</>
-    )
+    return page(renderTabs(
+      <AdminPanel title={t(tabLabels[activeTab])} flush><PanelLoading rows={3} /></AdminPanel>,
+      marked,
+    ))
   }
 
   const data = settingsQuery.data
   const globallyReadOnly = !canWrite || !data.config_writable
-  const isDisabled = (path: EditableSettingPath) => (
-    globallyReadOnly || updateMutation.isPending || !data.editable.includes(path)
-  )
-  const fieldLabel = (path: SettingPath) => t(`settings.fields.${path}`)
-  const formatFieldList = (paths: readonly SettingPath[]) => new Intl.ListFormat(
-    i18n.resolvedLanguage?.startsWith('zh') ? 'zh-CN' : 'en-US',
-    { style: 'long', type: 'conjunction' },
-  ).format(paths.map(fieldLabel))
-  const sourceLabel = (path: SettingPath) => t(`settings.source${data.sources[path][0].toUpperCase()}${data.sources[path].slice(1)}`)
-  const fieldHint = (path: SettingPath, extra?: string) => {
-    const parts = [t('settings.sourceOf', { source: sourceLabel(path) })]
-    const variable = data.overrides[path]
-    if (variable) parts.push(t('settings.envOverride', { variable }))
-    const configuredValue = valueAt(data.configured, path)
-    const effectiveValue = valueAt(data.effective, path)
-    if (configuredValue !== effectiveValue) {
-      parts.push(t('settings.configuredValue', { value: configuredValue }))
-      parts.push(t('settings.effectiveValue', { value: effectiveValue }))
-    }
-    if (extra) parts.push(extra)
-    return parts.join(' · ')
-  }
-  const resultList = (title: string, paths: EditableSettingPath[], tone: 'success' | 'warning') => paths.length ? (
-    <Alert variant={tone}><AlertTitle>{title}</AlertTitle><AlertDescription>
-      {formatFieldList(paths)}
-    </AlertDescription></Alert>
-  ) : null
-  const section = (title: string, children: ReactNode) => (
-    <section className="min-w-0 max-w-[720px] [&_input]:h-10 [&_select]:h-10">
-      <SectionHeader title={title} />
-      {children}
-    </section>
-  )
-  const fields = (children: ReactNode) => (
-    <div className="divide-y divide-[var(--border)] [&_[data-slot=field-description]]:mt-1.5 [&_[data-slot=field-description]]:text-[12px] [&>div]:grid [&>div]:gap-x-6 [&>div]:py-5 [&>div:first-child]:pt-0 [&_label]:mb-2 sm:[&>div]:grid-cols-[160px_minmax(0,1fr)] sm:[&_label]:mb-0 sm:[&_label]:pt-2.5 sm:[&_p]:col-start-2">
-      {children}
-    </div>
-  )
   const updateDraft = <K extends keyof SettingsDraft>(key: K, value: SettingsDraft[K]) => {
-    setDraft(current => current ? { ...current, [key]: value } : current)
+    const next = draft ? { ...draft, [key]: value } : draft
+    setDraft(next)
+    setDraftStored(storeDraft(draftStorageKey, next, data.configured))
     setValidationErrors(current => {
-      if (!current[key as ValidatedDraftKey]) return current
+      if (!current[key as keyof SettingsValidationErrors]) return current
       const next = { ...current }
-      delete next[key as ValidatedDraftKey]
+      delete next[key as keyof SettingsValidationErrors]
       return next
     })
     setInlineError(null)
     setLastResult(null)
   }
-  const save = () => {
+  const resetFields = (fields: readonly (keyof SettingsDraft)[]) => {
+    const next = afterSave(draft, data.configured, fields)
+    setDraft(next)
+    setDraftStored(storeDraft(draftStorageKey, next, data.configured))
+    setValidationErrors(current => {
+      const next = { ...current }
+      for (const field of fields) delete next[field as keyof SettingsValidationErrors]
+      return next
+    })
+    setInlineError(null)
+    setLastResult(null)
+  }
+  const save = (scope: SaveScope = 'all') => {
     if (globallyReadOnly || updateMutation.isPending) return
-    const errors = validateDraft(draft)
+    const fields = scope === 'all' ? allFields : sectionFields[scope]
+    const errors = scopeErrors(validateDraft(draft), fields)
     setValidationErrors(errors)
     const firstInvalid = validationOrder.find(key => errors[key])
     if (firstInvalid) {
@@ -357,7 +186,7 @@ export default function Settings() {
       window.requestAnimationFrame(() => document.getElementById(location.id)?.focus())
       return
     }
-    const request = buildPatch(draft, data.configured)
+    const request = buildPatch(scopeDraft(draft, data.configured, fields), data.configured)
     if (!request) {
       setValidationErrors({})
       setInlineError(null)
@@ -365,200 +194,57 @@ export default function Settings() {
       toast.show({ tone: 'success', message: t('settings.noChanges') })
       return
     }
-    updateMutation.mutate(request)
+    updateMutation.mutate({ request, fields, scope })
   }
-  const settingsForm = (tab: Exclude<TabKey, 'webhooks'>, children: ReactNode) => (
-    <form
-      id={`settings-form-${tab}`}
-      noValidate
-      onSubmit={event => {
-        event.preventDefault()
-        save()
-      }}
-    >
-      {children}
-    </form>
-  )
-  const fieldError = (key: ValidatedDraftKey) => {
-    const message = validationErrors[key]
-    return message ? t(message) : undefined
-  }
+  const discardAll = () => { const next = draftFrom(data.configured); setDraft(next); setDraftStored(storeDraft(draftStorageKey, next, data.configured)); setValidationErrors({}); setInlineError(null); setLastResult(null); setRestored(false) }
 
-  const tabs = [
-    {
-      key: 'basic',
-      label: t('settings.basic'),
-      icon: <Icon name="tune" size="sm" />,
-      content: settingsForm('basic', section(t('settings.basic'), fields(<>
-        <Field>
-          <FieldLabel>{fieldLabel('server.host')}</FieldLabel>
-          <Input value={data.configured.server.host} readOnly />
-          {(fieldHint('server.host')) && <FieldDescription>{fieldHint('server.host')}</FieldDescription>}
-        </Field>
-        <Field>
-          <FieldLabel>{fieldLabel('server.port')}</FieldLabel>
-          <Input value={String(data.configured.server.port)} readOnly />
-          {(fieldHint('server.port')) && <FieldDescription>{fieldHint('server.port')}</FieldDescription>}
-        </Field>
-        <Field disabled={isDisabled('server.log_level')}>
-          <FieldLabel>{fieldLabel('server.log_level')}</FieldLabel>
-          <NativeSelect
-            value={draft.logLevel}
-            onChange={event => updateDraft('logLevel', event.target.value as SettingsDraft['logLevel'])}
-            disabled={isDisabled('server.log_level')}
-          >
-            <option value="debug">debug</option>
-            <option value="info">info</option>
-            <option value="warn">warn</option>
-            <option value="error">error</option>
-          </NativeSelect>
-          {(fieldHint('server.log_level')) && <FieldDescription>{fieldHint('server.log_level')}</FieldDescription>}
-        </Field>
-      </>))),
-    },
-    {
-      key: 'cache',
-      label: t('settings.cachePolicy'),
-      icon: <Icon name="cached" size="sm" />,
-      content: settingsForm('cache', section(t('settings.cachePolicy'), fields(<>
-        <Field invalid={Boolean(fieldError('maxSizeGB'))} disabled={isDisabled('cache.max_size_gb')}>
-          <FieldLabel>{fieldLabel('cache.max_size_gb')}</FieldLabel>
-          <Input aria-invalid={Boolean(fieldError('maxSizeGB')) || undefined} id="setting-cache-max-size" type="number" min={0} step={1} required value={draft.maxSizeGB} onChange={event => updateDraft('maxSizeGB', event.target.value)} disabled={isDisabled('cache.max_size_gb')} />
-          {(fieldError('maxSizeGB')) ? <FieldError match>{fieldError('maxSizeGB')}</FieldError> : <FieldDescription>{fieldHint('cache.max_size_gb', t('settings.cacheSizeAutomaticHint'))}</FieldDescription>}
-          {data.cache_runtime && (
-            <div data-settings-cache-runtime className="mt-1 space-y-1 text-[13px] leading-relaxed text-muted-foreground">
-              <p>{t(data.cache_runtime.automatic ? 'settings.cacheRuntimeAutomatic' : 'settings.cacheRuntimeFixed', { size: formatBytes(data.cache_runtime.effective_max_bytes) })}</p>
-              {data.cache_runtime.shares.map(share => (
-                <p key={share.adapter_type} data-settings-cache-share={share.adapter_type}>
-                  {t('settings.cacheShareUsage', { ecosystem: ecosystemLabel(share.adapter_type), percent: share.percent, used: formatBytes(share.used_bytes), max: formatBytes(share.max_bytes) })}
-                </p>
-              ))}
-            </div>
-          )}
-        </Field>
-        <Field invalid={Boolean(fieldError('lruThreshold'))} disabled={isDisabled('cache.lru_threshold')}>
-          <FieldLabel>{fieldLabel('cache.lru_threshold')}</FieldLabel>
-          <Input aria-invalid={Boolean(fieldError('lruThreshold')) || undefined} id="setting-cache-lru-threshold" type="number" min={1} max={100} step={1} required value={draft.lruThreshold} onChange={event => updateDraft('lruThreshold', event.target.value)} disabled={isDisabled('cache.lru_threshold')} />
-          {(fieldError('lruThreshold')) ? <FieldError match>{fieldError('lruThreshold')}</FieldError> : (fieldHint('cache.lru_threshold')) ? <FieldDescription>{fieldHint('cache.lru_threshold')}</FieldDescription> : null}
-        </Field>
-        <Field invalid={Boolean(fieldError('metadataTTL'))} disabled={isDisabled('cache.metadata_ttl')}>
-          <FieldLabel>{fieldLabel('cache.metadata_ttl')}</FieldLabel>
-          <Input aria-invalid={Boolean(fieldError('metadataTTL')) || undefined} className="font-mono" id="setting-cache-metadata-ttl" required value={draft.metadataTTL} onChange={event => updateDraft('metadataTTL', event.target.value)} disabled={isDisabled('cache.metadata_ttl')} />
-          {(fieldError('metadataTTL')) ? <FieldError match>{fieldError('metadataTTL')}</FieldError> : (fieldHint('cache.metadata_ttl', t('settings.metadataTTLHint'))) ? <FieldDescription>{fieldHint('cache.metadata_ttl', t('settings.metadataTTLHint'))}</FieldDescription> : null}
-        </Field>
-      </>))),
-    },
-    {
-      key: 'storage',
-      label: t('settings.storageBackend'),
-      icon: <Icon name="database" size="sm" />,
-      content: settingsForm('storage', section(t('settings.storageBackend'), fields(<>
-        <Field>
-          <FieldLabel>{fieldLabel('storage.type')}</FieldLabel>
-          <Input value={data.configured.storage.type} readOnly />
-          {(fieldHint('storage.type')) && <FieldDescription>{fieldHint('storage.type')}</FieldDescription>}
-        </Field>
-        <Field>
-          <FieldLabel>{fieldLabel('storage.path')}</FieldLabel>
-          <Input className="font-mono" value={data.configured.storage.path} readOnly />
-          {(fieldHint('storage.path')) && <FieldDescription>{fieldHint('storage.path')}</FieldDescription>}
-        </Field>
-        <Field>
-          <FieldLabel>{fieldLabel('database.driver')}</FieldLabel>
-          <Input value={data.configured.database.driver} readOnly />
-          {(fieldHint('database.driver')) && <FieldDescription>{fieldHint('database.driver')}</FieldDescription>}
-        </Field>
-      </>))),
-    },
-    {
-      key: 'auth',
-      label: t('settings.authSecurity'),
-      icon: <Icon name="shield" size="sm" />,
-      content: settingsForm('auth', section(t('settings.authSecurity'), fields(
-        <Field invalid={Boolean(fieldError('tokenTTL'))} disabled={isDisabled('auth.token_ttl')}>
-          <FieldLabel>{fieldLabel('auth.token_ttl')}</FieldLabel>
-          <Input aria-invalid={Boolean(fieldError('tokenTTL')) || undefined} className="font-mono" id="setting-auth-token-ttl" required value={draft.tokenTTL} onChange={event => updateDraft('tokenTTL', event.target.value)} disabled={isDisabled('auth.token_ttl')} />
-          {(fieldError('tokenTTL')) ? <FieldError match>{fieldError('tokenTTL')}</FieldError> : (fieldHint('auth.token_ttl', t('settings.sessionHint'))) ? <FieldDescription>{fieldHint('auth.token_ttl', t('settings.sessionHint'))}</FieldDescription> : null}
-        </Field>
-      ))),
-    },
-    {
-      key: 'publicAccess',
-      label: t('publicClients.tab'),
-      icon: <Icon name="public" size="sm" />,
-      content: <div className="min-w-0 pt-5 md:pt-0"><PublicClientsSettings /></div>,
-    },
-    {
-      key: 'webhooks',
-      label: t('settings.webhooks'),
-      icon: <Icon name="notifications" size="sm" />,
-      content: <div className="min-w-0 pt-5 md:pt-0"><WebhookTab /></div>,
-    },
-  ]
-
-  return (
-    <AdminPage
-      description={t('settings.subtitle')}
-      actions={(
-        <Button type="submit" form={`settings-form-${activeTab}`} size="sm" aria-busy={updateMutation.isPending || undefined} disabled={globallyReadOnly || updateMutation.isPending}>
-          <Icon name="save" size="sm" />
-          {updateMutation.isPending ? t('saving') : t('settings.saveAll')}
-        </Button>
+  return page(
+    <div className="min-w-0 space-y-3">
+      <SettingsNotices
+        data={data}
+        dirtyCount={changedFields.length}
+        draftNote={t(!draftStored ? 'settings.draftNotStored' : restored ? 'settings.draftRestored' : 'settings.draftRetained')}
+        onReview={() => setReviewOpen(true)}
+        onDiscard={discardAll}
+        discardDisabled={updateMutation.isPending}
+        stale={settingsQuery.isError ? `${t('settings.stale')} ${mutationErrorMessage(settingsQuery.error, t('settings.stale'))}` : null}
+        refreshing={settingsQuery.isFetching}
+        onRefresh={() => settingsQuery.refetch()}
+        inlineError={!reviewOpen ? inlineError : null}
+        lastResult={lastResult}
+        canWrite={canWrite}
+      />
+      {renderTabs(
+        <SettingsForms
+          tab={activeTab}
+          data={data}
+          draft={draft}
+          baseDraft={baseDraft!}
+          errors={validationErrors}
+          readOnly={globallyReadOnly}
+          pending={updateMutation.isPending}
+          savingScope={savingScope}
+          onChange={updateDraft}
+          onReset={resetFields}
+          onSave={save}
+        />,
+        marked,
       )}
-    >
-    <div className="min-w-0 space-y-4">
-      {dirty && <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--border)] bg-[var(--muted)] p-4">
-        <div><p className="text-[14px] font-medium">{t('settings.dirtyCount', { count: changedFields.length })}</p><p className="mt-1 text-[13px] text-[var(--muted-foreground)]">{t(!draftStored ? 'settings.draftNotStored' : restored ? 'settings.draftRestored' : 'settings.draftRetained')}</p></div>
-        <div className="flex gap-2"><Button variant="outline" onClick={() => setReviewOpen(true)}>{t('settings.reviewChanges')}</Button><Button variant="ghost" disabled={updateMutation.isPending} onClick={() => { setDraft(draftFrom(data.configured)); setValidationErrors({}); setInlineError(null); setLastResult(null); setRestored(false) }}>{t('settings.discardChanges')}</Button></div>
-      </div>}
-      {settingsQuery.isError && settingsQuery.data && (
-        <StaleDataNotice
-          message={`${t('settings.stale')} ${mutationErrorMessage(settingsQuery.error, t('settings.stale'))}`}
-          refreshing={settingsQuery.isFetching}
-          onRefresh={() => settingsQuery.refetch()}
-        />
-      )}
-      {inlineError && !reviewOpen && <Alert variant={"destructive"}><AlertTitle>{t('settings.saveError')}</AlertTitle><AlertDescription>{inlineError}</AlertDescription></Alert>}
-      {lastResult && (
-        <div className="space-y-2">
-          {resultList(t('settings.appliedNowTitle'), lastResult.applied_now, 'success')}
-          {resultList(t('settings.blockedOverrideTitle'), lastResult.blocked_by_override, 'warning')}
-        </div>
-      )}
-      {data.pending_restart.length > 0 && (
-        <Alert variant={"warning"}><AlertTitle>{lastResult?.restart_required.length ? t('settings.restartRequiredTitle') : t('settings.pendingRestartTitle')}</AlertTitle><AlertDescription>
-          {t('settings.pendingRestartField', { fields: formatFieldList(data.pending_restart) })}
-        </AlertDescription></Alert>
-      )}
-      {!canWrite && <Alert variant={"warning"}><AlertDescription>{t('settings.readOnlyPrincipal')}</AlertDescription></Alert>}
-      {!data.config_writable && (
-        <Alert variant={"warning"}><AlertTitle>{t('settings.configReadOnlyTitle')}</AlertTitle><AlertDescription>
-          {t('settings.configReadOnlyBody')}
-        </AlertDescription></Alert>
-      )}
-      {(
-        <div className="flex min-w-0 items-start gap-2 border-b border-[var(--border)] pb-3 text-[12px] text-[var(--muted-foreground)]">
-          <Icon name="info" size="sm" className="mt-0.5 shrink-0" />
-          <span>{t('settings.hotReloadNote')}</span>
-        </div>
-      )}
-        <Tabs value={activeTab} onValueChange={value => setActiveTab(value as TabKey)} orientation={desktopTabs ? 'vertical' : 'horizontal'} className="data-[orientation=vertical]:grid data-[orientation=vertical]:grid-cols-[180px_minmax(0,1fr)] data-[orientation=vertical]:items-start data-[orientation=vertical]:gap-6">
-          <TabsList aria-label={t('settings.tabsLabel')} activateOnFocus variant="default" className="data-[orientation=vertical]:w-full">
-            {tabs.map(item => <TabsTrigger key={item.key} value={item.key}>{item.icon}{item.label}{changedFields.some(key => (key === 'logLevel' ? 'basic' : validationLocations[key].tab) === item.key) ? ' ·' : ''}</TabsTrigger>)}
-          </TabsList>
-          <div className="min-w-0">
-            {tabs.map(item => <TabsContent key={item.key} value={item.key}>{item.content}</TabsContent>)}
-          </div>
-        </Tabs>
-      <Dialog open={reviewOpen} onOpenChange={setReviewOpen}>
-        <DialogContent className="max-w-xl"><DialogTitle>{t('settings.reviewChanges')}</DialogTitle>
-          <p className="text-[13px] text-[var(--muted-foreground)]">{t('settings.reviewHint')}</p>
-          {inlineError && <Alert variant="destructive"><AlertDescription>{inlineError}</AlertDescription></Alert>}
-          <dl className="divide-y divide-[var(--border)]">{changedFields.map(key => <div key={key} className="py-3"><dt className="text-[14px] font-medium">{fieldLabel(draftPaths[key])}</dt><dd className="mt-1 break-all font-mono text-[13px]">{baseDraft?.[key]} → {draft[key]}</dd><dd className="mt-1 text-[12px] text-[var(--muted-foreground)]">{data.overrides[draftPaths[key]] ? t('settings.envOverride', { variable: data.overrides[draftPaths[key]] }) : key === 'logLevel' ? t('settings.appliedNowTitle') : t('settings.requiresRestart')}</dd></div>)}</dl>
-          <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setReviewOpen(false)}>{t('common.close')}</Button><Button disabled={globallyReadOnly || updateMutation.isPending} onClick={save}>{t('settings.saveAll')}</Button></div>
-        </DialogContent>
-      </Dialog>
-    </div>
-    </AdminPage>
+      <SettingsReviewDialog
+        open={reviewOpen}
+        onOpenChange={setReviewOpen}
+        data={data}
+        changed={changedFields}
+        base={baseDraft!}
+        draft={draft}
+        error={inlineError}
+        saveDisabled={globallyReadOnly || updateMutation.isPending}
+        onSave={() => save('all')}
+      />
+    </div>,
+    <Button type="button" variant="outline" size="sm" aria-busy={savingScope === 'all' || undefined} disabled={globallyReadOnly || updateMutation.isPending} onClick={() => save('all')}>
+      <Icon name="save" size="sm" />
+      {savingScope === 'all' ? t('saving') : t('settings.saveAll')}
+    </Button>,
   )
 }

@@ -81,7 +81,7 @@
 .up-details[open] { flex-basis: 100%; }
 .up-details > summary {
   display: inline-flex; align-items: center; gap: 2px; width: fit-content; cursor: pointer;
-  border-radius: var(--ui-radius-sm, 4px); color: var(--brand-text); font-weight: 500;
+  border-radius: var(--ui-radius-sm); color: var(--brand-text); font-weight: 500;
 }
 .up-details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .up-details > ul { margin: 4px 0 0; padding: 0 0 0 10px; list-style: none; box-shadow: inset 1px 0 0 var(--divider); color: var(--foreground-2); }
