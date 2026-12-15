@@ -2,12 +2,14 @@ import { mergeProps } from '@base-ui/react/merge-props'
 import { useRender } from '@base-ui/react/use-render'
 import { cn } from '@/lib/utils'
 
-// The Admin panel (spec §6 "Panel"). One edge per surface: no border line;
-// `--shadow-card` carries the edge (light: a 4% ink ring plus E1; dark: the
-// hairline ring). In forced colours the ring and shadow vanish, so the panel
-// draws a CanvasText outline instead. `overflow: hidden` keeps a flush
-// table's head band and row hovers inside the radius. Card is Admin-only;
-// callers that do not use the header/content parts set their own padding.
+// The Admin panel (spec §6 "Panel"). One edge per surface and no CSS border:
+// `--shadow-card` draws the edge (light: a 10% ink ring, the light 1px line
+// that sets the white panel off the white page, with E1 along its lower side;
+// dark: the hairline ring). In forced colours the ring and shadow vanish, so
+// the panel draws a CanvasText outline instead. `overflow: hidden` keeps a
+// flush table's head band and row hovers inside the radius. Card is
+// Admin-only; callers that do not use the header/content parts set their own
+// padding.
 function Card({ className, render, ...props }: useRender.ComponentProps<'div'>) {
   return useRender({
     defaultTagName: 'div', render, state: { slot: 'card' },

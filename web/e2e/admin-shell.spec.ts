@@ -425,9 +425,15 @@ test('the theme control in the bar cycles the Admin canvas and its stored prefer
   await expect(page.locator('.page-wash')).toHaveCount(0)
   await expect(shell).toHaveCSS('position', 'relative')
   await expect(shell).toHaveCSS('z-index', '1')
-  // The Admin canvas (--background) sits under the panel-coloured bar.
-  await expect(shell).toHaveCSS('background-color', 'rgb(237, 240, 244)')
+  // The light Admin canvas (--background) is white like the bar, so the bar's
+  // --border hairline is what keeps the two apart.
+  await expect(shell).toHaveCSS('background-color', 'rgb(255, 255, 255)')
   await expect(bar).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+  await expect(bar).toHaveCSS('box-shadow', 'rgb(217, 221, 227) 0px -1px 0px 0px inset')
+  // A white panel's ring and E1 are all that set it off the white page, and
+  // the header bar's rule stays lighter than that ring.
+  await expect(page.locator('[data-slot="card"]').first()).toHaveCSS('box-shadow', /rgba\(16, 24, 40, 0\.1\) 0px 0px 0px 1px, rgba\(16, 24, 40, 0\.08\) 0px 1px 3px 0px, rgba\(16, 24, 40, 0\.04\) 0px 1px 2px 0px$/)
+  await expect(page.locator('[data-slot="card-header"]').first()).toHaveCSS('box-shadow', /rgb\(239, 241, 244\) 0px -1px 0px 0px inset$/)
   await expect(bar.getByRole('link', { name: '开发者门户' })).toHaveAttribute('href', '/')
   await expect(bar.locator('[data-language-toggle="admin"]')).toBeVisible()
 

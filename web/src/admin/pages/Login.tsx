@@ -177,7 +177,9 @@ export default function Login() {
           </p>
         </header>
 
-        <Card className="p-5">
+        {/* Alone on the white page, the sign-in card lifts like a popover
+            (ring + E2) rather than a panel (E1); dark keeps the panel ring. */}
+        <Card className="p-5 shadow-[var(--panel-edge),var(--shadow-pop)] dark:shadow-[var(--shadow-card)]">
         <form onSubmit={handleSubmit} className="space-y-4" aria-busy={loading || undefined} aria-labelledby="local-sign-in">
           <h2 id="local-sign-in" className="text-[15px] leading-6 font-semibold">{t('login.localSignIn')}</h2>
           <Field>

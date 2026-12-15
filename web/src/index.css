@@ -633,15 +633,18 @@ html.dark[data-surface='portal'] {
   --eco-tint-go: #0098c3;
   --eco-tint-conda: #3ba02a;
   --eco-tint-huggingface: #b28700;
-  /* Surfaces: canvas < panel. */
-  --background: #edf0f4;
+  /* Surfaces: a white page under white panels. A panel stands off the page
+     by its edge and lift (Elevation below), never by a tinted canvas. */
+  --background: #ffffff;
   --card: #ffffff;
   --muted: #f6f7f9;
   --chip: #f0f2f5;
   --accent: #f3f5f7; /* shadcn's hover surface; Admin hovers stay neutral */
-  /* Lines: control outline, rules inside panels, secondary button, input. */
+  /* Lines: control outline, rules inside panels, secondary button, input.
+     On the white page a panel's ring is its only edge (1.26:1 at the top),
+     so the rules inside it stay lighter (1.13:1) and the edge leads. */
   --border: #d9dde3;
-  --divider: #e9ecf0;
+  --divider: #eff1f4;
   --border-strong: #c8cdd5;
   --input: #7d848e;
   /* Text: 18.63 / 10.48 / 6.24 on the panel. */
@@ -681,9 +684,15 @@ html.dark[data-surface='portal'] {
   --sev-critical: #a51d1d;
   --sev-high: #e2581f;
   --sev-medium: #c98600;
-  /* Elevation: light panels carry a 4% edge ring plus E1, no border line. */
-  --panel-edge: 0 0 0 1px rgb(16 24 40 / 0.04);
-  --e1: 0 1px 2px rgb(16 24 40 / 0.06), 0 1px 1px rgb(16 24 40 / 0.03);
+  /* Elevation: panels, popovers, selects, dialogs and sheets share one 10%
+     ink ring (--panel-edge), drawn as a shadow rather than a CSS border, and
+     differ only by E level: panels E1; popovers, selects and the sign-in card
+     E2; dialogs and sheets E3. On the white page the ring is a light 1px
+     edge, and E1 darkens its lower side with a 2px shade below. A darker
+     ring reads as a drawn box and a wider E1 smudges the 12px gaps. Toasts
+     keep a --border or tone border with E2; tooltips are E2 on a dark fill. */
+  --panel-edge: 0 0 0 1px rgb(16 24 40 / 0.1);
+  --e1: 0 1px 3px rgb(16 24 40 / 0.08), 0 1px 2px rgb(16 24 40 / 0.04);
   --e2: 0 4px 12px rgb(16 24 40 / 0.08), 0 1px 3px rgb(16 24 40 / 0.06);
   --e3: 0 16px 48px rgb(16 24 40 / 0.16);
   --scrim: rgb(10 12 16 / 0.4);
