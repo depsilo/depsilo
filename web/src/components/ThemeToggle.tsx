@@ -53,6 +53,8 @@ export default function ThemeToggle({ labeled = false, variant = 'default' }: Th
   }
 
   if (labeled) {
+    // The Admin's 12px label sits on its 18px line, not the button's 20px.
+    const labelText = variant === 'admin' ? 'text-[12px] leading-[18px] font-[600]' : 'text-[12px] font-[600]'
     return (
       <Button variant={variant === 'admin' ? 'ghost' : 'outline'}
         type="button"
@@ -65,8 +67,8 @@ export default function ThemeToggle({ labeled = false, variant = 'default' }: Th
           : 'h-[40px] min-w-[40px] gap-1.5 px-2.5 text-muted-foreground'}
       >
         <Icon name={ICONS[theme]} size="sm" />
-        <span className="text-[12px] font-[600] sm:hidden">{LABELS[theme]}</span>
-        <span className="hidden text-[12px] font-[600] sm:inline">
+        <span className={`${labelText} sm:hidden`}>{LABELS[theme]}</span>
+        <span className={`hidden ${labelText} sm:inline`}>
           {visibleLabel}
         </span>
       </Button>

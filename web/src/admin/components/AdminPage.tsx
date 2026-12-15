@@ -18,6 +18,12 @@ interface AdminPageProps {
   titleAccessory?: ReactNode
   actions?: ReactNode
   width?: AdminPageWidth
+  /**
+   * `false` keeps the workspace's sub-page tabs out of the band, so the title
+   * shows instead: for a view of a route the operator cannot use (the
+   * administrator-required state), whose siblings they cannot open either.
+   */
+  workspaceTabs?: boolean
 }
 
 const widthClasses: Record<AdminPageWidth, string> = {
@@ -43,6 +49,7 @@ export default function AdminPage({
   titleAccessory,
   actions,
   width = 'fluid',
+  workspaceTabs: showWorkspaceTabs = true,
 }: AdminPageProps) {
   const { t } = useTranslation()
   const location = useLocation()
@@ -50,7 +57,7 @@ export default function AdminPage({
   const resolvedTitle = title === false
     ? undefined
     : (title ?? (activeRoute ? t(activeRoute.titleKey) : undefined))
-  const workspaceTabs = resolveWorkspaceNavigation(location.pathname)
+  const workspaceTabs = showWorkspaceTabs ? resolveWorkspaceNavigation(location.pathname) : undefined
   const hasBand = Boolean(workspaceTabs || resolvedTitle || titleLeading || titleAccessory || actions)
   const hasHeader = hasBand || Boolean(description)
 

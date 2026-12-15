@@ -120,6 +120,18 @@ test('a batch latency failure stays non-blocking and can be retried', async ({ p
   await expect(page.getByText('source-1', { exact: true })).toBeVisible()
   const warning = page.locator('[data-upstream-history-error]')
   await expect(warning).toContainText('延迟历史暂时无法加载')
+  // The notice's action keeps a secondary button's ink, not the notice's
+  // muted text.
+  const inks = await warning.getByRole('button', { name: '重试' }).evaluate(button => {
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--foreground)'
+    document.body.append(probe)
+    const foreground = getComputedStyle(probe).color
+    probe.remove()
+    return { action: getComputedStyle(button).color, notice: getComputedStyle(button.closest('[data-notice]')!).color, foreground }
+  })
+  expect(inks.action).toBe(inks.foreground)
+  expect(inks.notice).not.toBe(inks.foreground)
   await warning.getByRole('button', { name: '重试' }).click()
   await expect(warning).toHaveCount(0)
   const heartbeat = page.locator('[data-upstream-heartbeat]')

@@ -143,6 +143,30 @@ test('desktop adaptive layout keeps a large ecosystem operable and exposes routi
   await expectNoDocumentOverflow(page)
 })
 
+test('each ecosystem panel in the masonry contains its rows\' screen-reader text', async ({ page }) => {
+  // WebKit lays an absolutely positioned descendant of a multi-column box out
+  // in the column flow when no ancestor inside it is positioned, and the page
+  // gains a long empty scroll; each panel is that ancestor for its rows.
+  const upstreams = ['pypi', 'npm', 'apt', 'go'].map((adapter_type, index) => makeUpstream(index + 1, { adapter_type, name: `${adapter_type}-mirror` }))
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await setUiPreferences(page, 'light', 'en')
+  await mockAdminApi(page, {
+    'GET /api/v1/admin/upstreams': listResponse(upstreams),
+  })
+
+  await page.goto('/admin/upstreams')
+
+  const masonry = page.locator('[data-upstream-panel-layout="masonry"]')
+  await expect(masonry.locator('[data-upstream-group]')).toHaveCount(4)
+  await expect(masonry).toHaveCSS('column-count', '2')
+  const hidden = await masonry.evaluate(element => [...element.querySelectorAll<HTMLElement>('.sr-only')].map(text => {
+    const panel = text.closest('[data-upstream-group]')
+    return { text: text.textContent, contained: !!panel && !!text.offsetParent && panel.contains(text.offsetParent) }
+  }))
+  expect(hidden.length).toBeGreaterThanOrEqual(4)
+  expect(hidden.filter(text => !text.contained)).toEqual([])
+})
+
 test('mobile actions, status filters, and search remain explicit and overflow-free', async ({ page }) => {
   const upstreams = [
     makeUpstream(1, {
@@ -178,10 +202,26 @@ test('mobile actions, status filters, and search remain explicit and overflow-fr
 
   await page.goto('/admin/upstreams')
 
+  // A phone row keeps the whole name: the row icons join the endpoint on
+  // the second line instead of taking the name's width. Its status word is
+  // capitalised like the health filter's.
+  await expect(page.locator('[data-upstream-row]')).toHaveCount(4)
+  await expect(page.locator('[data-upstream-row][data-upstream-status="healthy"] .up-row-status')).toHaveText('Healthy')
+  await expect(page.locator('[data-upstream-row][data-upstream-status="failed"] .up-row-status')).toHaveText('Failed')
+  for (const name of await page.locator('[data-upstream-row] .up-row-name').all()) {
+    expect(await name.evaluate(element => element.scrollWidth - element.clientWidth), await name.innerText()).toBeLessThanOrEqual(1)
+  }
+
   for (const name of ['Check all', 'Add upstream']) {
     const bounds = await page.getByRole('button', { name, exact: true }).boundingBox()
     expect(bounds?.height).toBeGreaterThanOrEqual(40)
   }
+
+  // The switching-rule help stays beside the 2-column filter, not alone on a line.
+  const filterBox = await page.getByRole('group', { name: 'Filter upstreams by health' }).boundingBox()
+  const ruleBox = await page.locator('[data-upstream-tier-rule]').boundingBox()
+  expect(ruleBox!.x).toBeGreaterThanOrEqual(filterBox!.x + filterBox!.width)
+  expect(ruleBox!.y).toBeLessThan(filterBox!.y + filterBox!.height)
 
   const filters = page.getByRole('group', { name: 'Filter upstreams by health' }).getByRole('button')
   await expect(filters).toHaveCount(5)
@@ -222,6 +262,45 @@ test('mobile actions, status filters, and search remain explicit and overflow-fr
   await expect(page.locator('[data-upstream-row]')).toHaveCount(4)
   await expect(filters.nth(0)).toHaveAttribute('aria-pressed', 'true')
   await expectNoDocumentOverflow(page)
+})
+
+test('row chips that do not fit leave whole, and a narrow row starts its facts under the endpoint', async ({ page }) => {
+  // Built-in and official chips beside long names, two per ecosystem, so the
+  // badge box is narrower than one chip in half panels and on phones.
+  const names: [string, string][] = [['pypi', 'tuna'], ['pypi', 'official'], ['apt', 'ubuntu-ports'], ['apt', 'debian-security'], ['npm', 'npmmirror'], ['npm', 'registry-npmjs'], ['go', 'goproxy-cn'], ['go', 'proxy-golang']]
+  const upstreams = names.map(([adapter_type, name], index) => makeUpstream(index + 1, {
+    adapter_type, name, url: `https://${name}.example/`, in_use: index % 2 === 0, builtin: true, official: index % 2 === 1,
+  }))
+  await setUiPreferences(page, 'light', 'en')
+  await mockAdminApi(page, { 'GET /api/v1/admin/upstreams': listResponse(upstreams) })
+
+  for (const width of [360, 390, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/admin/upstreams')
+    await expect(page.locator('[data-upstream-row]')).toHaveCount(upstreams.length)
+    // A flex line keeps its first item, so without a zero-width lead item the
+    // first chip would show only the part that fits.
+    const chips = await page.locator('[data-upstream-badges]').evaluateAll(boxes => boxes.flatMap(box => {
+      const edge = box.getBoundingClientRect()
+      return [...box.children].map(chip => {
+        const r = chip.getBoundingClientRect()
+        const inside = r.left >= edge.left - 0.5 && r.right <= edge.right + 0.5 && r.top >= edge.top - 0.5 && r.bottom <= edge.bottom + 0.5
+        const outside = r.left >= edge.right - 0.5 || r.top >= edge.bottom - 0.5
+        return inside ? 'whole' : outside ? 'hidden' : `cut: ${box.closest('[data-upstream-row]')?.querySelector('.up-row-name')?.textContent} ${chip.textContent}`
+      })
+    }))
+    expect(chips.filter(state => state.startsWith('cut')), `${width}px`).toEqual([])
+    if (width === 390) expect(chips, 'some chips fit on a phone').toContain('whole')
+  }
+
+  // 1280 shows rows wider than 560px (facts under the name); 390 narrow rows.
+  for (const [width, under] of [[390, '.up-row-url'], [1280, '.up-row-name']] as const) {
+    await page.setViewportSize({ width, height: 900 })
+    const offsets = await page.locator('[data-upstream-row]').evaluateAll((rows, selector) => rows.map(row => Math.round(
+      row.querySelector('.up-row-facts')!.getBoundingClientRect().left - row.querySelector(selector)!.getBoundingClientRect().left,
+    )), under)
+    expect([...new Set(offsets)], `${width}px facts under ${under}`).toEqual([0])
+  }
 })
 
 test('editing probe intervals faithfully displays Go durations and preserves custom intervals', async ({ page }) => {
@@ -354,7 +433,7 @@ test('changing the URL, proxy or name of an existing npm upstream warns that loc
   await address.fill(' https://registry.npmjs.org ')
   await expect(hint).toHaveCount(0)
   // Signed tarball URLs also carry the upstream's own proxy and its name.
-  const proxy = dialog.getByLabel('HTTP Proxy (optional)', { exact: true })
+  const proxy = dialog.getByLabel('HTTP proxy (optional)', { exact: true })
   await proxy.fill('http://10.0.0.9:3128')
   await expect(hint).toHaveText(message)
   await expect(proxy).toHaveAccessibleDescription(/invalidates lockfiles generated through Depsilo/)
@@ -703,7 +782,7 @@ test('invalid upstream and proxy schemes expose associated errors without an API
   const name = dialog.getByLabel('Name', { exact: true })
   await name.fill('源'.repeat(43))
   const upstreamUrl = dialog.getByLabel('URL', { exact: true })
-  const proxyUrl = dialog.getByLabel('HTTP Proxy (optional)', { exact: true })
+  const proxyUrl = dialog.getByLabel('HTTP proxy (optional)', { exact: true })
   await upstreamUrl.fill('https://registry.example/simple?token=secret')
   await proxyUrl.fill('socks5://127.0.0.1:1080')
   await dialog.getByRole('button', { name: 'Save', exact: true }).click()

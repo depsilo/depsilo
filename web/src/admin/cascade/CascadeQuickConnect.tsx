@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { AdminPanel, PanelLink } from '@/admin/components/AdminPanel'
 import { Notice } from '@/admin/components/Notice'
+import StepCode from '@/admin/connect/StepCode'
 import { getAdminRouteHref } from '@/admin/routes'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Button } from '@/components/ui/button'
@@ -10,7 +11,6 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import CodeBlock from '@/portal/components/CodeBlock'
 import { adminApi } from '@/lib/api'
 import { getApiError } from '@/lib/apiError'
 import type { AdminCascadeJoinResponse, AdminCascadePairingResponse } from '@/lib/adminApi.types'
@@ -141,7 +141,7 @@ export default function CascadeQuickConnect({ canWrite, onChanged }: CascadeQuic
           <div className="space-y-2" data-cascade-pairing-code>
             {pairing.enabled_now && <Notice tone="ok">{t('cascade.pairing.enabledNow')}</Notice>}
             {pairing.restart_required && <Notice tone="warning">{t('cascade.pendingRestart')}</Notice>}
-            <CodeBlock filename={t('cascade.pairing.codeLabel')} copyName={t('cascade.pairing.codeLabel')} code={pairing.code} />
+            <StepCode key={pairing.code} caption={t('cascade.pairing.codeLabel')} copyName={t('cascade.pairing.codeLabel')} code={pairing.code} />
             <p className="text-[12px] leading-[18px] text-muted-foreground">{t('cascade.pairing.codeSecret')}</p>
           </div>
         )}

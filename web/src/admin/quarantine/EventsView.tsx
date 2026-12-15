@@ -85,7 +85,7 @@ export default function EventsView(props: EventsViewProps) {
                   <TableCell className="font-mono text-[12px] leading-[18px] text-foreground-2">{event.version}</TableCell>
                   <TableCell><EcosystemName ecosystem={event.ecosystem} muted /></TableCell>
                   <TableCell className="max-w-[28rem] text-[12px] leading-[18px] whitespace-normal text-muted-foreground">{event.reason}</TableCell>
-                  <TableCell className="font-mono text-[12px] leading-[18px] whitespace-nowrap text-muted-foreground">{event.client_ip || '—'}</TableCell>
+                  <TableCell className={`text-[12px] leading-[18px] whitespace-nowrap text-muted-foreground ${event.client_ip ? 'font-mono' : ''}`}>{event.client_ip || '—'}</TableCell>
                   <TableCell className="w-10 pl-0 text-right">
                     <Button variant="ghost" size="icon-xs" aria-label={t('quarantine.eventDetails')} title={t('quarantine.eventDetails')} onClick={() => setSelected(event)}>
                       <Icon name="chevron_right" size="sm" />

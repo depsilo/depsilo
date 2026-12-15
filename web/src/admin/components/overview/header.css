@@ -86,7 +86,8 @@
 @container overview (max-width: 439px) {
   .ov .admin-page-band { grid-template-areas: 'title acts' 'cap cap' 'range range'; }
   .ov .admin-page-band-start { display: contents; }
-  .ov .admin-page-heading { grid-area: title; line-height: 44px; }
+  /* The title keeps 16/24 and fills the 44px row the band start held. */
+  .ov .admin-page-heading { grid-area: title; padding-block: 10px; }
   .ov .ov-capsule { grid-area: cap; max-width: none; justify-self: stretch; }
   .ov .ov-range > * { padding-inline: 6px; }
 }

@@ -284,12 +284,12 @@ export default function UpstreamUpdates() {
       description={t('upstreamUpdates.subtitle')}
       actions={(<>
         {query.dataUpdatedAt > 0 && (
-          <span className="text-[12px] tabular-nums text-muted-foreground" data-refresh-updated>
+          <span className="text-[12px] leading-[18px] tabular-nums text-muted-foreground" data-refresh-updated>
             {t('filters.updatedAt', { time: formatClock(new Date(query.dataUpdatedAt).toISOString(), 'time') })}
           </span>
         )}
         {query.data && (
-          <span className="text-[12px] text-muted-foreground" data-upstream-updates-status role="status" aria-live="polite" aria-atomic="true">
+          <span className="text-[12px] leading-[18px] text-muted-foreground" data-upstream-updates-status role="status" aria-live="polite" aria-atomic="true">
             {summaryStatus}
           </span>
         )}

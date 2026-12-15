@@ -35,8 +35,8 @@ export function CheckResults({ open, onOpenChange, records }: {
             return (
               <section key={record.upstream.id} data-upstream-check-result={record.upstream.id} className="space-y-2 py-4 first:pt-0 last:pb-0">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h3 className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 font-semibold"><span className="min-w-0 break-words">{record.upstream.name}</span><span className="text-[12px] font-normal text-muted-foreground">{record.upstream.adapter_type}</span></h3>
-                  <time dateTime={time} className="text-[12px] tabular-nums text-muted-foreground">{formatter.format(new Date(time))}</time>
+                  <h3 className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-[13px] leading-5 font-semibold"><span className="min-w-0 break-words">{record.upstream.name}</span><span className="text-[12px] leading-[18px] font-normal text-muted-foreground">{record.upstream.adapter_type}</span></h3>
+                  <time dateTime={time} className="text-[12px] leading-[18px] tabular-nums text-muted-foreground">{formatter.format(new Date(time))}</time>
                 </div>
                 <p className="flex items-center gap-2">
                   <HealthMark status={probe ? probe.healthy ? 'healthy' : 'failed' : 'unknown'} />

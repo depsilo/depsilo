@@ -80,7 +80,7 @@ export default function RuleTestResult({ result }: { result: RuleTestResponse })
                   {specificity && (
                     <details className="text-[12px] leading-[18px] text-muted-foreground">
                       <summary className="stripe-focus-ring cursor-pointer">{t('rules.rankingDetails')}</summary>
-                      <p className="mt-1 break-words" data-rule-test-specificity>{t('rules.specificity')}: <span className="font-mono">{specificity}</span></p>
+                      <p className="mt-1 break-words" data-rule-test-specificity>{t('rules.specificity')}: <span className="tabular-nums text-foreground-2">{specificity}</span></p>
                     </details>
                   )}
                 </li>

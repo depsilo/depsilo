@@ -1,12 +1,12 @@
 import { useTranslation } from 'react-i18next'
 
+import RankBar from '@/admin/components/RankBar'
 import { ecosystemLabel } from '@/admin/operatorEcosystems'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { PLACEHOLDER } from '@/lib/numberFormat'
 import type { FetchRow } from '@/lib/overviewUpstreams'
 
 import { useResolveText } from '../format'
-import RankBar from './RankBar'
 
 /**
  * The Fetches by upstream compact table (R-MOD-27, R-MOD-28, R-MOD-31):
@@ -47,7 +47,7 @@ export default function FetchesTable({ rows }: { rows: readonly FetchRow[] }) {
                 )}
               </TableCell>
               <TableCell numeric className="ov-fetches-bytes">{row.bytes}</TableCell>
-              {bars && <TableCell className="ov-fetches-bar">{row.rank !== null && <RankBar ratio={row.rank} />}</TableCell>}
+              {bars && <TableCell className="ov-fetches-bar">{row.rank !== null && <RankBar ratio={row.rank} tone="fetched" />}</TableCell>}
               <TableCell numeric>{row.requests}</TableCell>
               <TableCell numeric data-optional="" data-empty={row.latency === PLACEHOLDER || undefined}>
                 {row.latency === PLACEHOLDER ? (

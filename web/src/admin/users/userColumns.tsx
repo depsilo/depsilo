@@ -30,7 +30,7 @@ export function userColumns({ t, canWrite, isSelf, toggling, onEdit, onToggle }:
     {
       key: 'username', label: t('users.user'), render: (_v: unknown, row: UserRow) => (
         <span className="flex min-w-0 items-center gap-2">
-          <span aria-hidden="true" className="flex size-6 flex-none items-center justify-center rounded-[var(--ui-radius-sm)] bg-[var(--brand-soft)] text-[12px] font-semibold text-[var(--brand-text)]">
+          <span aria-hidden="true" className="flex size-6 flex-none items-center justify-center rounded-[var(--ui-radius-sm)] bg-[var(--brand-soft)] text-[12px] leading-[18px] font-semibold text-[var(--brand-text)]">
             {row.username?.[0]?.toUpperCase() || '?'}
           </span>
           <span className="truncate font-medium text-foreground">{row.username}</span>

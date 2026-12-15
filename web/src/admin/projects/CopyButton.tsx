@@ -13,7 +13,7 @@ export default function CopyButton({ text, label }: { text: string; label: strin
   async function handleClick() {
     if (await copyText(text)) {
       showCopied()
-      toast.show({ tone: 'success', message: t('copied') })
+      toast.show({ tone: 'success', message: t('common.copied') })
     } else toast.show({ tone: 'danger', message: t('projects.copyFailed') })
   }
   return <CopyIconButton label={label} copied={copied} onCopy={() => { void handleClick() }} />

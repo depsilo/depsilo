@@ -41,7 +41,7 @@ export default function AdminVersionBadge({ version }: { version?: string }) {
         </button>
       )} />
       <TooltipContent>{(
-        <span className="block max-w-[260px] space-y-1 break-all leading-relaxed">
+        <span className="block max-w-[260px] space-y-1 break-all">
           {pending ? t('loading') : fields.map(([name, value]) => (
             <span key={name} className="block">
               <span className="font-semibold">{name}: </span>

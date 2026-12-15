@@ -94,13 +94,15 @@ export function AttentionLine({ layout, view }: { layout: Layout; view: View }) 
     <div className="ov-att-line" data-dashboard-attention="" data-attention-form="compact" data-attention-item={first.kind} data-attention-tone={first.tone}>
       <Icon name="info" size="sm" />
       <span className="ov-att-line-title">{title}</span>
-      <span className="ov-sep" aria-hidden="true">·</span>
-      {actions}
+      {/* Each separator travels with the link after it: a wrapped line never ends in a lone dot. */}
+      <span className="ov-att-line-act"><span className="ov-sep" aria-hidden="true">·</span>{actions}</span>
       {layout.hidden.length > 0 && (
         <>
           <span className="ov-muted">{t('overview.attentionMoreCompact', { count: layout.hidden.length })}</span>
-          <span className="ov-sep" aria-hidden="true">·</span>
-          <PanelLink to={getAdminRouteHref('attention')}>{t('overview.attentionAll')}</PanelLink>
+          <span className="ov-att-line-act">
+            <span className="ov-sep" aria-hidden="true">·</span>
+            <PanelLink to={getAdminRouteHref('attention')}>{t('overview.attentionAll')}</PanelLink>
+          </span>
         </>
       )}
     </div>

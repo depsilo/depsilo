@@ -1,10 +1,8 @@
 import type { ComponentProps, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
 
-import Icon from '@/components/Icon'
-import QueryErrorState from '@/components/QueryErrorState'
-import { Badge } from '@/components/ui/badge'
+import { PanelChip as SharedPanelChip, PanelLink as SharedPanelLink } from '@/admin/components/AdminPanel'
+import { PanelError as SharedPanelError } from '@/admin/components/PanelState'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
@@ -44,32 +42,36 @@ export function Panel({ title, chip, extra, action, flush, className, bodyClassN
   )
 }
 
-/** The neutral scope chip of a panel header (`--chip` fill, 12/18 500, tabular). */
+/**
+ * The scope chip of a panel header: the Admin's PanelChip. `.ov-chip` stays
+ * because the activity panel's tests find the chip by it. It is the first
+ * part of the header bar to give way: its text ends in an ellipsis before
+ * the title is cut (overview.css).
+ */
 export function PanelChip({ children, tone }: { children: ReactNode; tone?: 'warning' | 'danger' }) {
-  const variant = tone === 'danger' ? 'destructive' : tone === 'warning' ? 'warning' : 'neutral'
-  return <Badge variant={variant} className="ov-chip tabular-nums">{children}</Badge>
+  return <SharedPanelChip tone={tone} className="ov-chip"><span className="ov-chip-text">{children}</span></SharedPanelChip>
 }
 
-/** The header action: 12/18 500 accent text and a 14px chevron. */
+/**
+ * The header action: the Admin's PanelLink. `.ov-link` keeps it with the
+ * Overview's other text links, which the Attention rows restyle.
+ */
 export function PanelLink({ to, children, onClick }: { to: string; children: ReactNode; onClick?: () => void }) {
-  return (
-    <Link to={to} onClick={onClick} className="ov-link">
-      {children}
-      <Icon name="chevron_right" size="sm" />
-    </Link>
-  )
+  return <SharedPanelLink to={to} onClick={onClick} className="ov-link">{children}</SharedPanelLink>
 }
 
-/** A failed initial read inside a panel body (R-IA-10). `message` overrides the generic phrase. */
+/**
+ * A failed initial read inside a panel body (R-IA-10): the Admin's PanelError
+ * (a danger Notice with Retry). `message` overrides the generic phrase.
+ */
 export function PanelError({ failure, message }: { failure: PanelFailure; message?: string }) {
   const { t } = useTranslation()
   return (
-    <div className="ov-panel-error" data-query-state="error">
-      <QueryErrorState
-        message={failure.permission ? t('common.permissionDenied') : (message ?? t('overview.statisticsUnavailable'))}
-        onRetry={failure.onRetry}
-      />
-    </div>
+    <SharedPanelError
+      className="ov-panel-error"
+      message={failure.permission ? t('common.permissionDenied') : (message ?? t('overview.statisticsUnavailable'))}
+      onRetry={failure.onRetry}
+    />
   )
 }
 

@@ -9,13 +9,16 @@ import { cn } from '@/lib/utils'
 //
 // Padding, leading and the neutral fills read the --ui-badge-* tokens
 // (index.css). Their :root values are the badge as the Portal and Setup draw
-// it; the Admin scope re-points them to the spec's chip (§6): 20px, padding
-// 0 6, 12/18 500 (tabular through the Admin body), and no ring, with the
+// it; the Admin scope (admin/admin-theme.css) re-points them to the spec's
+// chip (§6): 20px, padding
+// 0 6, 12/18 500, and no ring, with the
 // neutral variants (default, neutral, secondary) on `--chip` in
 // `--foreground-2`. The tones (success, warning, destructive) keep their soft
-// fill and text colour; outline keeps its ring as the one bordered chip.
+// fill and text colour; outline keeps its ring as the one bordered chip. A
+// chip that holds a count (PanelChip) sets tabular figures itself. The
+// transition reads --ui-transition-duration (150ms; the Admin's 120ms).
 const badgeVariants = cva(
-  'group/badge inline-flex h-5 w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-md border px-[var(--ui-badge-px)] py-[var(--ui-badge-py)] text-xs leading-[var(--ui-badge-leading)] font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 [&>svg]:pointer-events-none [&>svg]:size-3!',
+  'group/badge inline-flex h-5 w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-md border px-[var(--ui-badge-px)] py-[var(--ui-badge-py)] text-xs leading-[var(--ui-badge-leading)] font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow] duration-[var(--ui-transition-duration)] ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 [&>svg]:pointer-events-none [&>svg]:size-3!',
   {
     variants: {
       variant: {

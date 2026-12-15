@@ -4,10 +4,13 @@
 .up-group-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .up-group-title > svg { flex: none; }
 
-/* Ecosystem panels in two masonry columns from 960px of content width. */
+/* Ecosystem panels in two masonry columns from 960px of content width. Each
+   panel is the containing block of its rows' absolutely positioned
+   screen-reader text: without one, WebKit places that text in the column
+   flow far below the panels and the page gains a long empty scroll. */
 .up-masonry-frame { container: up-masonry / inline-size; min-width: 0; }
 .up-masonry { column-gap: 12px; margin-bottom: -12px; }
-.up-masonry > .admin-panel { height: auto; margin-bottom: 12px; break-inside: avoid; }
+.up-masonry > .admin-panel { position: relative; height: auto; margin-bottom: 12px; break-inside: avoid; }
 @container up-masonry (min-width: 960px) {
   .up-masonry:not([data-single]) { columns: 2; }
 }
@@ -22,7 +25,7 @@
 }
 
 /* One Upstream: a 32px head line, then one muted facts line under the name. */
-.up-row { container: up-row / inline-size; min-width: 0; padding: 2px 0 6px; box-shadow: inset 0 -1px 0 var(--divider); --up-indent: 84px; }
+.up-row { container: up-row / inline-size; min-width: 0; padding: 2px 0 6px; box-shadow: inset 0 -1px 0 var(--divider); }
 .up-items > .up-row:last-child { box-shadow: none; }
 /* In columns the last row of every column may sit on the panel's edge. */
 .up-items[data-upstream-item-grid='auto-fill'] > .up-row { box-shadow: inset 0 -1px 0 var(--divider); }
@@ -42,8 +45,11 @@
 .up-row-badges > [data-slot='badge'] { flex: none; }
 .up-role-in-use { background: var(--brand-soft); color: var(--brand-text); }
 /* Badges are the first to give way: a chip that does not fit wraps out of
-   view whole, never half clipped (as the fleet row). */
+   view whole, never half clipped (as the fleet row). A flex line always
+   keeps its first item, so a zero-width first item (its -4px margin cancels
+   the gap) lets even the first chip leave the line. */
 .up-row-badges { display: flex; flex: 1 1 0; flex-wrap: wrap; gap: 4px; min-width: 0; height: 20px; overflow: hidden; }
+.up-row-badges::before { content: ''; flex: none; width: 0; height: 20px; margin-right: -4px; }
 .up-badge { border-color: var(--divider); color: var(--muted-foreground); }
 .up-badge[data-upstream-badge='forwards_credentials'] { border-color: transparent; color: var(--warn-text); }
 .up-row-url {
@@ -60,7 +66,8 @@
 .up-row-lat[data-empty] { color: var(--muted-foreground); }
 .up-row-actions { display: inline-flex; flex: none; align-items: center; gap: 2px; margin-right: -4px; }
 
-.up-row-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-left: var(--up-indent); color: var(--muted-foreground); font-size: 12px; line-height: 18px; }
+/* The facts start under the name: the 76px status column plus the 8px gap. */
+.up-row-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-left: 84px; color: var(--muted-foreground); font-size: 12px; line-height: 18px; }
 .up-row-line { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; }
 .up-row-repos { overflow-wrap: anywhere; }
 .up-row-failure { padding: 2px 0; }
@@ -68,12 +75,22 @@
 .up-row-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; font-variant-numeric: tabular-nums; }
 
 /* A narrow row (phones, a narrow half): the endpoint takes its own line and
-   the strip gives way; the facts line starts at the row edge. */
+   the strip gives way; the facts line starts at the row edge, under the
+   endpoint. A container query styles only the row's descendants, never the
+   .up-row container itself. */
 @container up-row (max-width: 560px) {
-  .up-row { --up-indent: 0px; }
+  .up-row-meta { padding-left: 0; }
   .up-row-head { flex-wrap: wrap; row-gap: 0; }
   .up-row-url { order: 10; flex-basis: 100%; }
   .up-row-beat { display: none; }
+}
+/* A phone row: the row icons (40px targets on touch) join the endpoint on
+   the second line, so the name keeps the first line beside its health and
+   latency. The zero-height ::before breaks the line before the endpoint. */
+@container up-row (max-width: 440px) {
+  .up-row-head::before { content: ''; order: 9; flex-basis: 100%; height: 0; }
+  .up-row-url { flex: 1 1 0; }
+  .up-row-actions { order: 11; }
 }
 
 /* Connection details: an in-row disclosure; open, it takes the full line. */
@@ -94,8 +111,10 @@
 .up-toolbar-note { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; color: var(--muted-foreground); font-size: 12px; line-height: 18px; white-space: nowrap; }
 .up-filter-count { color: var(--muted-foreground); font-weight: 400; font-variant-numeric: tabular-nums; }
 .up-filter [aria-pressed='true'] .up-filter-count { color: inherit; }
+/* A phone: the filter becomes a 2-column grid that keeps the switching-rule
+   help beside it on its line; the search and the note take lines below. */
 @media (max-width: 700px) {
-  .up-filter { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; height: auto; }
+  .up-filter { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1 1 0; min-width: 0; height: auto; }
   .up-filter > button { width: 100%; }
   .up-toolbar-search { max-width: none; flex-basis: 100%; }
   .up-toolbar-note { margin-left: 0; white-space: normal; }

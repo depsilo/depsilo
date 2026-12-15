@@ -35,19 +35,7 @@
 .connection-step-body { display: grid; gap: 8px; }
 .connection-step-lead { margin: 0; color: var(--foreground-2); font-size: 13px; line-height: 20px; }
 .connection-notes-item { display: grid; gap: 8px; }
-/* A step's code: caption and copy on one line, then a sunken mono block. */
-.connection-code { display: grid; min-width: 0; gap: 4px; }
-.connection-code-head { display: flex; min-width: 0; align-items: center; gap: 8px; }
-.connection-code-caption {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--muted-foreground); font-size: 12px; line-height: 18px;
-}
-.connection-code-body {
-  margin: 0; padding: 8px 12px; border-radius: var(--ui-radius-md); background: var(--muted);
-  color: var(--foreground); font-family: var(--font-mono); font-size: 12px; line-height: 18px;
-  white-space: pre-wrap; overflow-wrap: anywhere;
-}
-.connection-code-body:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* A step's code (connect/StepCode.tsx) brings its own rules (StepCode.css). */
 .connection-details { font-size: 12px; line-height: 18px; }
 .connection-details summary {
   display: flex; align-items: center; min-height: 28px; cursor: pointer; color: var(--muted-foreground); font-weight: 500;
@@ -55,7 +43,7 @@
 .connection-details summary:hover { color: var(--foreground); }
 .connection-details p { margin: 6px 0; color: var(--muted-foreground); }
 .connection-details .connection-code { margin: 6px 0; }
-.connection-page summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 3px; }
+.connection-page summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--ui-radius-sm); }
 @media (pointer: coarse), (max-width: 700px) {
   .connection-details summary { min-height: 40px; }
 }
@@ -67,7 +55,7 @@
 }
 .connection-result-title { display: flex; align-items: center; gap: 8px; color: var(--foreground); }
 .connection-result-title > .icon { flex: none; width: 16px; height: 16px; color: var(--muted-foreground); }
-.connection-result-title h3 { margin: 0; font-size: 15px; line-height: 22px; font-weight: 600; }
+.connection-result-title h3 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; }
 .connection-result-success .connection-result-title, .connection-result-success .connection-result-title > .icon { color: var(--ok-text); }
 .connection-result-warning .connection-result-title, .connection-result-warning .connection-result-title > .icon, .connection-warning { color: var(--warn-text); }
 .connection-result-danger .connection-result-title, .connection-result-danger .connection-result-title > .icon { color: var(--danger-text); }
@@ -79,7 +67,6 @@
 .connection-evidence li { display: flex; align-items: center; gap: 8px; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
 .connection-evidence li[data-complete="true"] { color: var(--ok-text); }
 .connection-evidence li > .icon { flex: none; width: 16px; height: 16px; }
-.connection-pending-dot { width: 14px; height: 14px; flex: none; margin: 1px; border: 1px solid var(--border-strong); border-radius: 50%; }
 .connection-event {
   display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0 0 8px;
   font-size: 12px; line-height: 18px;

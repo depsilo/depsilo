@@ -82,3 +82,26 @@ test('Security view selection supports the keyboard without nested tabs', async 
   await expect(page).toHaveURL(/tab=vulnerabilities/)
   await expect(page.getByRole('tablist')).toHaveCount(0)
 })
+
+test('the selected settings tab keeps its look under the pointer', async ({ page }) => {
+  // Reduced motion makes each hover state immediate, so the idle tab's
+  // return to rest shows the pointer has moved on before the reading.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/admin/settings')
+  const tabs = page.getByRole('tablist').getByRole('tab')
+  const [selected, idle] = [tabs.first(), tabs.nth(1)]
+  await expect(selected).toHaveAttribute('aria-selected', 'true')
+  const look = (tab: typeof selected) => tab.evaluate(element => {
+    const style = getComputedStyle(element)
+    return `${style.backgroundColor} ${style.color} ${style.fontWeight}`
+  })
+  await page.mouse.move(1, 1)
+  const [selectedRest, idleRest] = [await look(selected), await look(idle)]
+
+  await idle.hover()
+  await expect.poll(() => look(idle)).not.toBe(idleRest)
+  await selected.hover()
+  await expect.poll(() => look(idle)).toBe(idleRest)
+  expect(await look(selected)).toBe(selectedRest)
+})

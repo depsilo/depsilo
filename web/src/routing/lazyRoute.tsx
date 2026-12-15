@@ -1,8 +1,10 @@
 import {
   Component,
+  createContext,
   Suspense,
   type ComponentType,
   type ReactNode,
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -11,11 +13,25 @@ import { useLocation } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 
-type RouteSurface = 'content' | 'page'
+/** `page`: the route fills the screen; `content`: it renders inside a shell. */
+export type RouteSurface = 'content' | 'page'
 
 interface LazyRouteOptions {
   surface?: RouteSurface
 }
+
+/** The loading and failure views of the lazy routes below a provider. */
+export interface RouteStateViews {
+  Loading: ComponentType<{ surface: RouteSurface }>
+  Failure: ComponentType<{ surface: RouteSurface }>
+}
+
+/**
+ * Lets a surface draw its own route states: AdminApp provides the Admin's.
+ * Without a provider (the app root, the Portal and first-run Setup) the
+ * views below render, unchanged.
+ */
+export const RouteStateViewsContext = createContext<RouteStateViews | null>(null)
 
 /** Route component that can be warmed before the user navigates to it. */
 export type LazyRouteComponent<Props extends object> = ComponentType<Props> & {
@@ -143,12 +159,15 @@ export function lazyRoute<Props extends object>(
 
   function LazyRoute(props: Props) {
     const { pathname } = useLocation()
+    const views = useContext(RouteStateViewsContext)
+    const Failure = views?.Failure ?? RouteFailure
+    const Loading = views?.Loading ?? RouteLoading
     return (
       <RouteErrorCatcher
         pathname={pathname}
-        fallback={<RouteFailure surface={surface} />}
+        fallback={<Failure surface={surface} />}
       >
-        <Suspense fallback={<RouteLoading surface={surface} />}>
+        <Suspense fallback={<Loading surface={surface} />}>
           <RouteContent {...props} />
         </Suspense>
       </RouteErrorCatcher>

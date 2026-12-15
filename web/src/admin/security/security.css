@@ -69,8 +69,9 @@ a.sec-metric:focus-visible { outline: 2px solid var(--focus-ring); outline-offse
 .sec-cap-count { color: var(--muted-foreground); font-weight: 400; font-variant-numeric: tabular-nums; }
 .sec-cap-count[data-tone='warn'], .sec-cap-note[data-tone='warn'] { color: var(--warn-text); }
 .sec-cap-matrix thead th { height: auto; padding-block: 4px; vertical-align: bottom; }
-/* 6px above and below: a cell with its data-state line clears the row rule (32px for one line, 50 for two). */
-.sec-cap-matrix tbody td, .sec-cap-matrix tbody th { vertical-align: top; padding-block: 6px; line-height: 20px; }
+/* 12/18 cells with 7px above and below: a cell with its data-state line clears
+   the row rule (32px for one line, 50 for two). */
+.sec-cap-matrix tbody td, .sec-cap-matrix tbody th { vertical-align: top; padding-block: 7px; line-height: 18px; }
 .sec-cap-cell { display: inline-flex; flex-direction: column; min-width: 0; }
 .sec-cap-note { color: var(--muted-foreground); font-size: 12px; line-height: 18px; white-space: nowrap; }
 .sec-cap-notes {

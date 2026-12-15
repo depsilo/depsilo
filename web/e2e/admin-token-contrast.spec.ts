@@ -26,6 +26,9 @@ const pairs: Array<[foreground: string, background: string, minimum: number]> = 
   ['--focus-ring', '--card', 3],
   ['--focus-ring', '--background', 3],
   ['--tooltip-ink', '--tooltip-bg', 4.5],
+  // The primary button's label, at rest and on its hover fill.
+  ['--primary-foreground', '--primary', 4.5],
+  ['--primary-foreground', '--ui-btn-primary-hover', 4.5],
 ]
 
 /** Each token resolved by the browser (aliases and color-mix included) to opaque sRGB. */

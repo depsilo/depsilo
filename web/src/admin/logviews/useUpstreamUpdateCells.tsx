@@ -9,7 +9,7 @@ import { ecosystemLabel } from '@/admin/operatorEcosystems'
 import { MarkWord } from '@/admin/components/MarkWord'
 import { useListLocale } from '@/admin/components/useListLocale'
 import { isSlow, updateOutcome } from '@/admin/pages/logsOutcome'
-import { formatTime as formatClock } from '@/lib/utils'
+import { cn, formatTime as formatClock } from '@/lib/utils'
 import { formatLatency } from '@/lib/numberFormat'
 import { isAdminEcosystem, type AdminUpstreamUpdateEvent, type UpstreamUpdateResult } from '@/lib/adminApi.types'
 
@@ -85,8 +85,10 @@ export function useUpstreamUpdateCells() {
     )
   }
 
+  // Tabular whether slow or not: the phone list stacks these durations in one
+  // right-aligned column, and its meta line sets no figures of its own.
   const latency = (event: Event, children?: ReactNode) => (
-    <span className={isSlow(event.latency_ms) ? 'lw-slow' : 'tabular-nums'}>{children ?? formatLatency(event.latency_ms, locale)}</span>
+    <span className={cn('tabular-nums', isSlow(event.latency_ms) && 'lw-slow')}>{children ?? formatLatency(event.latency_ms, locale)}</span>
   )
 
   return { locale, resultLabels, outcome, detail, packageLink, source, observation, latency }

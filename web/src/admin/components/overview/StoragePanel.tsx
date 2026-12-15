@@ -53,7 +53,7 @@ export default function StoragePanel({ ctx, runtime, cache, distribution }: Stor
   if (state === 'loading') top = <ListSkeleton rows={ctx.shape === 'sparse' ? 1 : 4} />
   else if (state === 'error') {
     const failure = { permission: getApiError(distribution.error).status === 403, onRetry: () => { void distribution.refetch() } }
-    top = <div className="rs-stor-skeleton"><PanelError failure={failure} message={t('overview.distributionUnavailable')} /></div>
+    top = <PanelError failure={failure} message={t('overview.distributionUnavailable')} />
   } else if (state === 'empty') {
     top = (
       <Empty className="rs-stor-empty" data-storage-empty="">

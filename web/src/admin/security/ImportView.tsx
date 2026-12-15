@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useRef } from 'react'
+import { useRef, useState, type DragEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { AdminPanel } from '@/admin/components/AdminPanel'
@@ -17,6 +17,12 @@ export default function ImportView() {
   const { canWrite } = usePrincipal()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const importInFlightRef = useRef(false)
+  // A file dragged over the drop target marks it. Entering a child fires
+  // dragenter before the target's dragleave, so a depth count keeps the mark
+  // until the file leaves the target itself; while marked, the children take
+  // no pointer events, so a cancelled drag ends on the target and clears it.
+  const [dragOver, setDragOver] = useState(false)
+  const dragDepthRef = useRef(0)
 
   const importMutation = useMutation({
     mutationFn: (formData: FormData) => adminApi.importVulnerabilities(formData),
@@ -38,20 +44,39 @@ export default function ImportView() {
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
+  function handleDragEnter(event: DragEvent<HTMLDivElement>) {
+    if (!event.dataTransfer.types.includes('Files')) return
+    event.preventDefault()
+    dragDepthRef.current += 1
+    setDragOver(true)
+  }
+
+  function handleDragLeave() {
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+    if (dragDepthRef.current === 0) setDragOver(false)
+  }
+
+  function handleDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    event.stopPropagation()
+    dragDepthRef.current = 0
+    setDragOver(false)
+    const file = event.dataTransfer.files[0]
+    if (file) submitImport(file)
+  }
+
   return (
     <AdminPanel title={t('security.offlineImport')} bodyClassName="space-y-3">
       <p className="text-[13px] leading-5 text-foreground-2">{t('security.offlineImportDesc')}</p>
       {canWrite && (
         <div
           data-security-import-dropzone
-          className="flex min-h-32 items-center justify-center rounded-[var(--ui-radius-md)] border border-dashed border-[var(--border-strong)] bg-muted p-4 text-center"
+          data-drag-over={dragOver || undefined}
+          className="flex min-h-32 items-center justify-center rounded-[var(--ui-radius-md)] border border-dashed border-[var(--border-strong)] bg-muted p-4 text-center transition-colors duration-[var(--ui-transition-duration)] data-[drag-over]:border-solid data-[drag-over]:border-[var(--brand)] data-[drag-over]:bg-[var(--brand-soft)] data-[drag-over]:[&_*]:pointer-events-none"
+          onDragEnter={handleDragEnter}
           onDragOver={(event) => { event.preventDefault(); event.stopPropagation() }}
-          onDrop={(event) => {
-            event.preventDefault()
-            event.stopPropagation()
-            const file = event.dataTransfer.files[0]
-            if (file) submitImport(file)
-          }}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
           aria-busy={importMutation.isPending || undefined}
         >
           <Button

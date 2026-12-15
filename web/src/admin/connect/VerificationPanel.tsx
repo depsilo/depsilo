@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 
 import { AdminPanel } from '@/admin/components/AdminPanel'
 import Icon from '@/components/Icon'
+import StatusMark from '@/components/StatusMark'
 import type { OnboardingDeliveryEvent, OnboardingEvent } from '@/lib/adminApi.types'
 import { onboardingOutcomeKind, type OnboardingSession } from '@/lib/onboarding'
 
@@ -47,7 +48,7 @@ export default function VerificationPanel({ result, hint, tone, icon, session, s
             ['cacheConfirmed', Boolean(session?.firstCacheHit)],
           ] as const).map(([label, done]) => (
             <li key={label} data-complete={done}>
-              {done ? <Icon name="check_circle" size="sm" /> : <span className="connection-pending-dot" aria-hidden="true" />}
+              {done ? <Icon name="check_circle" size="sm" /> : <StatusMark kind="unknown" className="m-1" />}
               <span>{t(`onboarding.${label}`)}</span>
               <span className="sr-only">{t(done ? 'onboarding.confirmed' : 'onboarding.notConfirmed')}</span>
             </li>

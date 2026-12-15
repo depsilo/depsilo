@@ -25,10 +25,11 @@
   font-family: var(--font-mono); font-size: 12px; line-height: 18px; color: var(--foreground); overflow-wrap: anywhere;
 }
 .proj-ecosystems { display: flex; flex-wrap: wrap; gap: 4px; }
+/* The chip (spec §6): 20px, radius 6, --chip, 12/18 500 --foreground-2. */
 .proj-ecosystem {
   display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px;
-  border-radius: var(--ui-radius-sm); background: var(--chip); color: var(--foreground);
-  font-size: 12px; line-height: 18px;
+  border-radius: var(--ui-radius-md); background: var(--chip); color: var(--foreground-2);
+  font-size: 12px; line-height: 18px; font-weight: 500;
 }
 .proj-ecosystem-count { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .proj-hint { margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 18px; }

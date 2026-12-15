@@ -19,7 +19,7 @@
   font-size: 13px; line-height: 20px; color: var(--foreground);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
 }
-.rs-rt-v.rs-mono { font-family: var(--font-mono); font-size: 12px; }
+.rs-rt-v.rs-mono { font-family: var(--font-mono); font-size: 12px; line-height: 18px; }
 .rs-rt-u, .rs-rt-aux { color: var(--muted-foreground); font-weight: 400; }
 .rs-rt-none { color: var(--muted-foreground); }
 .rs-rt-badge { margin-left: 6px; vertical-align: 1px; }

@@ -147,6 +147,53 @@ test('sends only dirty settings and renders server-authored restart status', asy
   await expect(page.getByLabel(/元数据刷新间隔/)).toHaveValue('10m')
 })
 
+// Each section saves on its own (保存本节): the request carries that section's
+// fields only, and edits waiting in another section stay in the draft.
+test('a section save sends only its own fields and keeps edits in other sections', async ({ page }) => {
+  const requests: unknown[] = []
+  const logLevelResponse = {
+    ...updateResponse,
+    configured: { ...updateResponse.configured, server: { ...configured.server, log_level: 'debug' as const } },
+    effective: { ...configured, server: { ...configured.server, log_level: 'debug' as const } },
+    changed: ['server.log_level'] as const,
+    applied_now: ['server.log_level'] as const,
+    restart_required: [] as const,
+  }
+  await mockAdminApi(page, {
+    'PUT /api/v1/admin/settings': (request: Request) => {
+      requests.push(request.postDataJSON())
+      return requests.length === 1 ? updateResponse : logLevelResponse
+    },
+  })
+  await page.goto('/admin/settings')
+  const section = page.locator('[data-settings-section]')
+  const saveSection = section.getByRole('button', { name: '保存本节', exact: true })
+
+  // An unsaved edit waits in 基础配置 while 缓存策略 saves its own field.
+  await page.getByLabel(/日志级别/).selectOption('debug')
+  await expect(section).toContainText('本节有未保存的修改')
+  await page.getByRole('tab', { name: /缓存策略/ }).click()
+  await page.getByLabel(/元数据刷新间隔/).fill('10m')
+  await saveSection.click()
+  await expect.poll(() => requests).toEqual([{ cache: { metadata_ttl: '10m' } }])
+  await expect(section).toContainText('本节没有未保存的修改')
+  await expect(page.getByLabel(/元数据刷新间隔/)).toHaveValue('10m')
+
+  // The other section's edit survived the save: counted, marked and still in its field.
+  await expect(page.getByText('1 项待保存变更')).toBeVisible()
+  await expect(page.getByRole('tab', { name: /基础配置 ·/ })).toBeVisible()
+  await page.getByRole('tab', { name: /基础配置/ }).click()
+  await expect(page.getByLabel(/日志级别/)).toHaveValue('debug')
+  await expect(section).toContainText('本节有未保存的修改')
+
+  // Saving that section later sends only its own field.
+  await saveSection.click()
+  await expect.poll(() => requests.length).toBe(2)
+  expect(requests[1]).toEqual({ server: { log_level: 'debug' } })
+  await expect(section).toContainText('本节没有未保存的修改')
+  await expect(page.getByText('1 项待保存变更')).toHaveCount(0)
+})
+
 test('keeps dirty input and never reports success after 422', async ({ page }) => {
   expectHttpFailure(page, { method: 'PUT', pathname: '/api/v1/admin/settings', status: 422 })
   await mockAdminApi(page, {
@@ -171,8 +218,8 @@ test('validates cache constraints locally and focuses the first invalid field', 
   })
   await openCacheSettings(page)
 
-  const maxSize = page.getByLabel(/最大缓存容量|Max Cache Size/)
-  const threshold = page.getByLabel(/清理阈值|Cleanup Threshold/)
+  const maxSize = page.getByLabel(/最大缓存容量|Max cache size/)
+  const threshold = page.getByLabel(/清理阈值|Cleanup threshold/)
   const metadataTTL = page.getByLabel(/元数据刷新间隔|Metadata refresh interval/)
   await maxSize.fill('-1')
   await threshold.fill('101')

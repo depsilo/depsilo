@@ -243,6 +243,16 @@ test('a readonly user sees project details without write or system-management ac
   await expect(page.getByRole('dialog').getByRole('button', { name: '下载 SBOM', exact: true })).toBeEnabled()
 })
 
+test('copying the proxy URL confirms it with a translated notification', async ({ page }) => {
+  await mockPopulatedProject(page)
+  await page.goto('/admin/projects')
+  await page.getByRole('button', { name: `查看 ${projectName}`, exact: true }).click()
+  await page.getByRole('button', { name: '复制代理地址', exact: true }).click()
+  const notification = page.locator('[data-sonner-toast]')
+  await expect(notification).toContainText('已复制')
+  await expect(notification).not.toContainText('copied')
+})
+
 test('project ecosystem filters expose all Operator surfaces without internal aliases', async ({ page }) => {
   await setUiPreferences(page, 'light', 'en')
   await mockPopulatedProject(page)

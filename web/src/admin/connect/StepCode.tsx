@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/button'
 import { useTransientState } from '@/hooks/useTransientFlag'
 import { copyText } from '@/lib/clipboard'
 
+import './StepCode.css'
+
 interface StepCodeProps {
   /** The shell or file the code belongs to (客户端终端, .npmrc …). */
   caption?: string
@@ -19,8 +21,9 @@ interface StepCodeProps {
 }
 
 /**
- * A step's code inside its panel: the caption and an sm outline copy button on
- * one line, then the code as a sunken mono block with no frame of its own.
+ * A step's code inside its panel (connect steps, the cascade pairing code):
+ * the caption and an sm outline copy button on one line, then the code as a
+ * sunken mono block with no frame of its own.
  */
 export default function StepCode({ caption, captionIsFile = false, code, copyLabel, copyName, copyDisabled = false }: StepCodeProps) {
   const { t } = useTranslation()

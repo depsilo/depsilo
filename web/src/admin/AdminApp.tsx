@@ -1,21 +1,24 @@
-import { useEffect, useReducer, useRef, type ReactElement } from 'react'
+import { useEffect, useId, useReducer, useRef, type ComponentProps, type ReactElement } from 'react'
 import { Routes, Route, Navigate, Link, useLocation } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { usePrincipal } from '@/hooks/usePrincipal'
 import { useDocumentSurface } from '@/hooks/useDocumentSurface'
-import QueryErrorState from '@/components/QueryErrorState'
 import Icon from '@/components/Icon'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { TooltipTiming } from '@/components/ui/tooltip'
 import Logo from '@/components/Logo'
 import { useTranslation } from 'react-i18next'
 import { adminApi, AUTH_SESSION_EXPIRED_EVENT } from '@/lib/api'
 import { ONBOARDING_GATE_QUERY_KEY } from '@/lib/onboarding'
 import { readLocalStorage } from '@/lib/storage'
-import { lazyRoute } from '@/routing/lazyRoute'
-import RouteNotFound from '@/routing/RouteNotFound'
+import { lazyRoute, RouteStateViewsContext, type RouteStateViews, type RouteSurface } from '@/routing/lazyRoute'
+import AdminPage from './components/AdminPage'
+import { Notice } from './components/Notice'
+import { PanelEmpty, PanelLoading } from './components/PanelState'
 import { adminRouteComponents } from './lazyRoutes'
 import { ADMIN_LOGIN_PATH, adminAuthRoutes, adminRouteManifest, getAdminRouteHref, resolveAdminRoute, type AdminRouteId } from './routes'
+import './admin-theme.css'
 
 const AuthComplete = lazyRoute(() => import('./pages/AuthComplete'), { surface: 'page' })
 const Login = lazyRoute(() => import('./pages/Login'), { surface: 'page' })
@@ -64,14 +67,16 @@ const routeElements = {
   settings: <Settings />,
 } satisfies Readonly<Record<AdminRouteId, ReactElement>>
 
-function AdminAuthPending() {
-  const { t } = useTranslation()
-
+/**
+ * The full-screen splash before the shell (the session check, a full-screen
+ * route's chunk): the brand tile, the 15/20 wordmark and a 12/18 status line.
+ */
+function AdminSplash({ label, ...rest }: { label: string } & ComponentProps<'main'>) {
   return (
     <main
-      data-admin-auth-state="pending"
       aria-busy="true"
       className="grid min-h-screen place-items-center bg-[var(--background)] p-6"
+      {...rest}
     >
       <div
         role="status"
@@ -84,7 +89,7 @@ function AdminAuthPending() {
         </span>
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="font-[family-name:var(--font-brand)] text-[15px] font-[600] leading-5">Depsilo</span>
-          <span className="text-[12px] leading-4 text-[var(--muted-foreground)]">{t('auth.verifyingSession')}</span>
+          <span className="text-[12px] leading-[18px] text-[var(--muted-foreground)]">{label}</span>
         </span>
         <Icon
           name="progress_activity"
@@ -95,6 +100,65 @@ function AdminAuthPending() {
     </main>
   )
 }
+
+function AdminAuthPending() {
+  const { t } = useTranslation()
+  return <AdminSplash data-admin-auth-state="pending" label={t('auth.verifyingSession')} />
+}
+
+/**
+ * A lazy Admin route whose chunk is in flight. A full-screen route (sign-in,
+ * the shell) shows the splash; a page inside the shell keeps its header band
+ * and loads in a panel, so the band does not jump when the page lands.
+ */
+function AdminRouteLoading({ surface }: { surface: RouteSurface }) {
+  const { t } = useTranslation()
+  if (surface === 'page') return <AdminSplash data-route-state="loading" label={t('loading')} />
+  return (
+    <div data-route-state="loading">
+      <AdminPage>
+        <Card><PanelLoading rows={8} /></Card>
+      </AdminPage>
+    </div>
+  )
+}
+
+/**
+ * A lazy Admin route that failed to load or render: a danger notice with the
+ * reload button, under the page's band inside the shell, or centred with a
+ * 16/24 title when the route fills the screen. The region takes focus so the
+ * failure is announced.
+ */
+function AdminRouteFailure({ surface }: { surface: RouteSurface }) {
+  const { t } = useTranslation()
+  const titleId = useId()
+  const region = useRef<HTMLElement>(null)
+  useEffect(() => { region.current?.focus() }, [])
+  const reload = <Button type="button" variant="outline" size="sm" onClick={() => window.location.reload()}>{t('routeError.reload')}</Button>
+  const regionProps = { ref: region, 'data-route-state': 'error', role: 'alert', 'aria-labelledby': titleId, tabIndex: -1 } as const
+
+  if (surface === 'page') {
+    return (
+      <main className="grid min-h-screen place-items-center bg-[var(--background)] p-6">
+        <section {...regionProps} className="programmatic-focus-target flex w-full max-w-[420px] flex-col gap-3">
+          <h1 id={titleId} className="m-0 text-[16px] leading-6 font-semibold text-foreground">{t('routeError.title')}</h1>
+          <Notice tone="danger" role="none" action={reload}>{t('routeError.hint')}</Notice>
+        </section>
+      </main>
+    )
+  }
+  return (
+    <AdminPage>
+      <section {...regionProps} className="programmatic-focus-target">
+        <Notice tone="danger" role="none" title={<span id={titleId}>{t('routeError.title')}</span>} action={reload}>
+          {t('routeError.hint')}
+        </Notice>
+      </section>
+    </AdminPage>
+  )
+}
+
+const adminRouteStateViews: RouteStateViews = { Loading: AdminRouteLoading, Failure: AdminRouteFailure }
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { t } = useTranslation()
@@ -125,8 +189,14 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
   if (isPending) return <AdminAuthPending />
   if (isError || !principal) {
     return (
-      <main className="grid min-h-screen place-items-center p-4">
-        <QueryErrorState message={t('auth.principalLoadError')} onRetry={() => { void refetch() }} />
+      <main data-admin-auth-state="error" className="grid min-h-screen place-items-center bg-[var(--background)] p-6">
+        <Notice
+          tone="danger"
+          className="w-full max-w-[420px]"
+          action={<Button type="button" variant="outline" size="sm" onClick={() => { void refetch() }}>{t('common.retry')}</Button>}
+        >
+          {t('auth.principalLoadError')}
+        </Notice>
       </main>
     )
   }
@@ -137,15 +207,49 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
   return <>{children}</>
 }
 
+/**
+ * A route state inside the shell that has no page of its own (an unknown
+ * address, a route the operator may not open): the title in the page band,
+ * then one panel saying why with the way back. The region takes focus so the
+ * state is announced.
+ */
+function AdminRouteState({ title, icon, hint, back, ...rest }: {
+  title: string
+  icon: ComponentProps<typeof PanelEmpty>['icon']
+  hint: string
+  back: string
+  'data-route-state'?: string
+  'data-admin-access'?: string
+}) {
+  const titleId = useId()
+  const region = useRef<HTMLElement>(null)
+  useEffect(() => { region.current?.focus() }, [])
+  return (
+    <section ref={region} tabIndex={-1} aria-labelledby={titleId} className="programmatic-focus-target" {...rest}>
+      {/* No sub-page tabs: an unknown address has none, and an operator who
+          may not open a route may not open its siblings either. */}
+      <AdminPage title={<span id={titleId}>{title}</span>} workspaceTabs={false}>
+        <Card>
+          <PanelEmpty
+            className="min-h-40"
+            icon={icon}
+            title={hint}
+            action={<Button render={<Link to={getAdminRouteHref('dashboard')} />} nativeButton={false} role="link">{back}</Button>}
+          />
+        </Card>
+      </AdminPage>
+    </section>
+  )
+}
+
+function AdminNotFound() {
+  const { t } = useTranslation()
+  return <AdminRouteState data-route-state="not-found" title={t('notFound.title')} icon="search" hint={t('notFound.hint')} back={t('notFound.adminAction')} />
+}
+
 function SystemAccessDenied() {
   const { t } = useTranslation()
-  const section = useRef<HTMLElement>(null)
-  useEffect(() => { section.current?.focus() }, [])
-  return <section ref={section} tabIndex={-1} aria-labelledby="system-access-title" data-admin-access="denied" className="programmatic-focus-target max-w-2xl space-y-4 py-6">
-    <h1 id="system-access-title" className="text-2xl font-semibold">{t('nav.systemAccessTitle')}</h1>
-    <p className="text-sm leading-6 text-muted-foreground">{t('nav.systemAccessHint')}</p>
-    <Button render={<Link to={getAdminRouteHref('dashboard')} />} nativeButton={false} role="link">{t('nav.backToOverview')}</Button>
-  </section>
+  return <AdminRouteState data-admin-access="denied" title={t('nav.systemAccessTitle')} icon="shield_lock" hint={t('nav.systemAccessHint')} back={t('nav.backToOverview')} />
 }
 
 function RequireAdministrator({ children }: { children: React.ReactNode }) {
@@ -155,28 +259,30 @@ function RequireAdministrator({ children }: { children: React.ReactNode }) {
 
 export default function AdminApp() {
   // Every Admin route, sign-in and auth completion included, renders in the
-  // Admin language (index.css). First-run Setup also lives under /admin/*,
+  // Admin language (admin-theme.css). First-run Setup also lives under /admin/*,
   // but SetupGate renders it instead of AdminApp, so it keeps :root.
   useDocumentSurface('admin')
 
   return (
-    <TooltipTiming delay={300} sideOffset={4}>
-      <Routes>
-        <Route path={adminAuthRoutes.login} element={<Login />} />
-        <Route path={adminAuthRoutes.complete} element={<AuthComplete />} />
-        <Route
-          element={
-            <RequireAuth>
-              <AdminShell />
-            </RequireAuth>
-          }
-        >
-          {adminRouteManifest.map(route => route.index
-            ? <Route key={route.id} index element={routeElements[route.id]} />
-            : <Route key={route.id} path={route.path} element={route.requiresAdmin ? <RequireAdministrator>{routeElements[route.id]}</RequireAdministrator> : routeElements[route.id]} />)}
-          <Route path="*" element={<RouteNotFound area="admin" />} />
-        </Route>
-      </Routes>
-    </TooltipTiming>
+    <RouteStateViewsContext value={adminRouteStateViews}>
+      <TooltipTiming delay={300} sideOffset={4}>
+        <Routes>
+          <Route path={adminAuthRoutes.login} element={<Login />} />
+          <Route path={adminAuthRoutes.complete} element={<AuthComplete />} />
+          <Route
+            element={
+              <RequireAuth>
+                <AdminShell />
+              </RequireAuth>
+            }
+          >
+            {adminRouteManifest.map(route => route.index
+              ? <Route key={route.id} index element={routeElements[route.id]} />
+              : <Route key={route.id} path={route.path} element={route.requiresAdmin ? <RequireAdministrator>{routeElements[route.id]}</RequireAdministrator> : routeElements[route.id]} />)}
+            <Route path="*" element={<AdminNotFound />} />
+          </Route>
+        </Routes>
+      </TooltipTiming>
+    </RouteStateViewsContext>
   )
 }

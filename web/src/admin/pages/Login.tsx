@@ -153,15 +153,15 @@ export default function Login() {
             to="/"
             aria-label="Depsilo"
             onClick={cancelLoginForPortalNavigation}
-            className="stripe-focus-ring inline-flex min-h-[40px] items-center gap-2 rounded-md text-[var(--foreground)] no-underline transition-opacity duration-150 hover:opacity-75"
+            className="stripe-focus-ring inline-flex min-h-[40px] items-center gap-2 rounded-md text-[var(--foreground)] no-underline transition-opacity duration-[120ms] hover:opacity-75"
           >
             <Logo size={28} />
-            <span className="font-[family-name:var(--font-brand)] text-[16px] font-[600]">Depsilo</span>
+            <span className="font-[family-name:var(--font-brand)] text-[15px] font-[600] leading-5">Depsilo</span>
           </Link>
           <Link
             to="/"
             onClick={cancelLoginForPortalNavigation}
-            className="stripe-focus-ring inline-flex min-h-[40px] items-center gap-1.5 rounded-md px-2 text-[12px] font-[500] text-[var(--muted-foreground)] no-underline transition-colors duration-150 hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
+            className="stripe-focus-ring inline-flex min-h-[40px] items-center gap-1.5 rounded-md px-2 text-[12px] leading-[18px] font-[500] text-[var(--muted-foreground)] no-underline transition-colors duration-[120ms] hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
           >
             <Icon name="arrow_back" size="sm" />
             {t('login.backToPortal')}
@@ -169,10 +169,10 @@ export default function Login() {
         </div>
 
         <header className="mb-8">
-          <h1 className="m-0 font-display text-[30px] font-[600] leading-[1.1] text-[var(--foreground)]">
+          <h1 className="m-0 text-[24px] font-[600] leading-7 text-[var(--foreground)]">
             {t('login.title')}
           </h1>
-          <p className="mt-2 max-w-[46ch] text-[14px] leading-6 text-[var(--muted-foreground)]">
+          <p className="mt-2 max-w-[46ch] text-[13px] leading-5 text-[var(--muted-foreground)]">
             {t('login.subtitle')}
           </p>
         </header>
@@ -181,7 +181,7 @@ export default function Login() {
             (ring + E2) rather than a panel (E1); dark keeps the panel ring. */}
         <Card className="p-5 shadow-[var(--panel-edge),var(--shadow-pop)] dark:shadow-[var(--shadow-card)]">
         <form onSubmit={handleSubmit} className="space-y-4" aria-busy={loading || undefined} aria-labelledby="local-sign-in">
-          <h2 id="local-sign-in" className="text-[15px] leading-6 font-semibold">{t('login.localSignIn')}</h2>
+          <h2 id="local-sign-in" className="text-[14px] leading-5 font-semibold">{t('login.localSignIn')}</h2>
           <Field>
             <FieldLabel>{t('login.username')}</FieldLabel>
             <Input
@@ -218,7 +218,7 @@ export default function Login() {
           </Button>
         </form>
         {(providers.isPending || providers.isError || Boolean(providers.data?.length)) && <section aria-labelledby="organization-sign-in" className="mt-5 space-y-3 pt-5 shadow-[inset_0_1px_0_var(--divider)]">
-          <h2 id="organization-sign-in" className="text-[15px] leading-6 font-semibold">{t('login.organizationSignIn')}</h2>
+          <h2 id="organization-sign-in" className="text-[14px] leading-5 font-semibold">{t('login.organizationSignIn')}</h2>
           <p className="text-[13px] leading-5 text-muted-foreground">{t('login.existingAccountHint')}</p>
           {providers.isPending ? <p role="status" className="text-[13px] leading-5 text-muted-foreground">{t('account.loadingProviders')}</p>
             : providers.isError ? <Notice tone="warning" action={<Button variant="outline" size="sm" onClick={() => { void providers.refetch() }}>{t('now.refresh')}</Button>}>{t('account.providersUnavailable')}</Notice>

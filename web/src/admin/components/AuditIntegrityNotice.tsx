@@ -102,7 +102,7 @@ export default function AuditIntegrityNotice() {
                 head: report.head_id ?? 0,
                 hash: '',
               }).trimEnd()}
-              {headHash && <> <span className="font-mono text-[12px]">{headHash}</span></>}
+              {headHash && <> <span className="font-mono text-[12px] leading-[18px]">{headHash}</span></>}
             </>}
           {report.base_created_at && !fullyPruned
             ? ` · ${t('auditIntegrity.pruned', { id: report.base_id ?? 0, time: baseTime })}`

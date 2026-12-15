@@ -177,8 +177,16 @@ test('authenticated Admin unknown paths render 404 inside the shell without dash
   await expect(page.locator('[data-admin-shell]')).toBeVisible()
   await expect(page.locator('[data-admin-topbar]')).toHaveCount(1)
   const notFound = page.locator('[data-route-state="not-found"]')
-  await expect(notFound.getByRole('heading', { name: '页面不存在' })).toBeVisible()
+  await expect(notFound.getByRole('heading', { level: 1, name: '页面不存在' })).toBeVisible()
   await expect(notFound).toBeFocused()
+  // The Admin's 404 is a page like any other: the title in the header band
+  // (16/24), one panel saying why, and the way back as a Button.
+  await expect(notFound.locator('[data-admin-page-band] [data-admin-page-title]')).toHaveText('页面不存在')
+  await expect(notFound.locator('[data-admin-page-title]')).toHaveCSS('font-size', '16px')
+  await expect(notFound.locator('[data-admin-page-navigation]')).toHaveCount(0)
+  await expect(notFound.locator('[data-panel-state="empty"]')).toContainText('当前地址没有对应页面')
+  await expect(notFound.getByRole('link', { name: '返回管理总览' })).toHaveAttribute('data-slot', 'button')
+  await expect(notFound).not.toContainText('404')
   expect(dashboardRequests).toBe(0)
   expect(pageModuleRequests).toEqual([])
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations).toEqual([])
@@ -187,6 +195,34 @@ test('authenticated Admin unknown paths render 404 inside the shell without dash
 
   await expect(page).toHaveURL(/\/admin$/)
   await expect.poll(() => dashboardRequests).toBe(1)
+})
+
+test('a failed principal read holds the Admin on a retryable danger notice', async ({ page }) => {
+  let principalRequests = 0
+  await mockAdminApi(page, {
+    'GET /api/v1/auth/me': () => {
+      principalRequests += 1
+      return principalRequests === 1
+        ? { status: 500, body: { code: 'INTERNAL', message: 'fixture principal failure' } }
+        : adminApiDefaults['GET /api/v1/auth/me']
+    },
+  })
+
+  await page.goto('/admin')
+
+  const failure = page.locator('[data-admin-auth-state="error"]')
+  const notice = failure.getByRole('alert')
+  await expect(notice).toContainText('无法加载当前用户信息。')
+  await expect(notice).toHaveAttribute('data-notice', 'danger')
+  await expect(page.locator('[data-slot="alert"]')).toHaveCount(0)
+  await expect(page.locator('[data-admin-shell]')).toHaveCount(0)
+  expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations).toEqual([])
+
+  await notice.getByRole('button', { name: '重试' }).click()
+
+  await expect(page.locator('[data-admin-shell]')).toBeVisible()
+  await expect(failure).toHaveCount(0)
+  expect(principalRequests).toBeGreaterThanOrEqual(2)
 })
 
 test('Admin title derivation follows case-insensitive route matching', async ({ page }) => {

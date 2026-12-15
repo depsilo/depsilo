@@ -53,6 +53,14 @@ export default function UpstreamRow({ upstream, showBeat, showPriority, shortFai
   const noLatency = status === 'failed' || upstream.has_observations === false
     || (upstream.has_observations === undefined && upstream.avg_latency_ms <= 1)
   const latency = noLatency ? '—' : `${upstream.avg_latency_ms} ms`
+  // The row's status word reads like the page's health filter (Healthy, not
+  // the Monitor's in-sentence "healthy"); the Chinese words are the same.
+  const statusWord = {
+    healthy: t('upstreams.statusHealthy'),
+    degraded: t('upstreams.statusDegraded'),
+    failed: t('upstreams.statusFailed'),
+    unknown: t('monitor.unknown'),
+  }[status]
   const endpoint = upstreamEndpointLabel(upstream.url ?? '')
   const probe = upstream.probeMode === 'active' && upstream.workerRunning === false
     ? t('upstreams.probeStopped')
@@ -68,7 +76,7 @@ export default function UpstreamRow({ upstream, showBeat, showPriority, shortFai
       className="up-row"
     >
       <div className="up-row-head">
-        <span className="up-row-status"><HealthMark status={status} />{t(`monitor.${status}`)}</span>
+        <span className="up-row-status"><HealthMark status={status} />{statusWord}</span>
         <span className="up-row-ident">
           <span className="up-row-name" title={upstream.name}>{upstream.name}</span>
           {role && (

@@ -2,7 +2,8 @@
 //
 // Spacing, the icon bubble and the type read the --ui-empty-* tokens
 // (index.css): their :root values draw the empty state as the Portal always
-// has, and the Admin scope re-points them (spec §6 and §9.2) to a quiet one:
+// has, and the Admin scope (admin/admin-theme.css) re-points them (spec §6
+// and §9.2) to a quiet one:
 // a centred 20px `--muted-foreground` icon with no bubble, a 13/20
 // `--foreground-2` phrase, an optional 12/18 sub-line, and `flex: 1` with a
 // 72px minimum so it fills the slack it replaces. The glyph size is

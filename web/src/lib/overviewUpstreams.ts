@@ -19,7 +19,11 @@ export interface FleetCounts {
   down: number
   /** Members not in use, reachable or not. */
   standby: number
-  /** 13 在用 · 15 备用, or 12 在用 · 1 不可用 · 15 备用; null with no Upstream. */
+  /**
+   * 13 在用 · 15 备用, or 1 不可用 · 12 在用 · 15 备用: a down count leads, so a
+   * chip too narrow for the whole line cuts the standbys, never the problem.
+   * Null with no Upstream.
+   */
   label: TextRef | null
 }
 

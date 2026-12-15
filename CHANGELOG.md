@@ -5,24 +5,37 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+- `GET /api/v1/admin/dashboard` reports `offline: true` in isolated mode,
+  and the Admin Overview's status capsule then adds Isolated mode after the
+  service status.
+- Each Settings section has its own Reset and Save section, beside a note
+  saying whether the section has unsaved edits. Saving a section sends only
+  its fields, and edits waiting in other sections stay in the draft, still
+  counted and marked on their tabs; Save all changes still saves them all.
+- A Skip to main content link before the Admin top bar takes keyboard users
+  straight to the page.
+- Dragging a file over the drop target of the Security page's offline import
+  highlights the target.
+
 ### Changed
-- The Overview's saving is no longer empty for a period that starts before
-  the instance's database was created: metering starts with the database, so
-  the period already holds every recorded request. A period without a cache
-  hit saved 0, instead of the difference that rewritten metadata leaves
-  between bytes served and bytes read. The change against the previous
-  period is still left out while that period began before the database.
-  `GET /api/v1/admin/dashboard` reports `offline: true` in isolated mode, and
-  its `origin_coverage.window_complete` now equals `measured`.
 - The Admin, its sign-in page included, uses a new visual language: white
   panels on a white page, each set off by a light 1px edge and a soft shadow
   (dark panels with a hairline edge on a near-black page in the dark theme),
-  Inter for every heading, neutral tracking, tabular numerals, and 4/6/8/12px
-  radii. The Portal and first-run Setup look exactly as before.
+  Inter for every heading, neutral tracking, tabular numerals in figures, and
+  4/6/8/12px radii. Controls (buttons, toggles, tabs, fields, selects,
+  checkboxes, switches, table rows and chips) change colour over 120ms,
+  buttons no longer shift when pressed, icons inside controls and notices
+  are 16px, and keyboard focus keeps a control's corners. A notification's
+  close button is 24px. The live status dot pulses once every 2 seconds, the
+  only animation that keeps running on a settled page, and an indeterminate
+  transfer bar beside it holds still. An upstream's heartbeat detail is
+  drawn like the other tooltips. The Portal and first-run Setup look exactly
+  as before.
 - The Admin navigation moved from the left rail to a 48px top bar: the six
   workspaces as tabs, then the Developer Portal link, language, theme, instance
   management and an account menu. Narrow windows move the tabs into a menu
-  sheet. The rail's collapse preference is gone.
+  sheet.
 - The Admin Overview is rebuilt around key data first: the service status
   and range sit in the header band, open problems lead the page, then eight
   KPI tiles, request activity beside the live readouts and recent requests,
@@ -33,26 +46,67 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   the Upstreams page for its ecosystem. Open-problem titles, details and the
   line naming further problems wrap instead of being cut, and name at most
   three ecosystems or problems before counting the rest. A malicious-package
-  list in warn mode is described as warning rather than blocking. The
-  cache-usage tile and the storage panel follow the live cache composition
-  when the sampled inventory, refreshed every 15 seconds, still says the
-  cache is empty or still counts a cache that was just emptied.
+  list in warn mode reads Warn, and its notes speak of warnings rather than
+  blocking. The cache-usage tile and the storage panel follow the live cache
+  composition when the sampled inventory, refreshed every 15 seconds, still
+  says the cache is empty or still counts a cache that was just emptied.
+- The Overview's tiles run Saved, Hit rate, Downloads, Upstream, Fetch time,
+  Wait saved, Failures and Cache usage. In English, Traffic saved is now
+  Saved, Client downloads Downloads, Origin traffic Upstream, Wait avoided
+  Wait saved and Errors Failures; the Largest packages and Origin fetches
+  panels are Top packages by traffic and Fetches by upstream, and a
+  request's details say Upstream fetches and Upstream bytes. Avg. response,
+  which showed the hit and fetch averages side by side, is now Fetch time:
+  the average time of the requests that went to an Upstream and its change
+  from the previous period, with the cache hits' time as a note. Several
+  Chinese labels change to match.
 - Every other Admin page follows the new visual language: each list sits in
   one panel with its toolbar, table and pager, readouts and forms sit in
   panels with aligned label and value rows, figures use tabular numerals,
-  and monospace is kept for versions, hosts, addresses, tokens and URLs.
-  Upstreams lays ecosystems out in two columns on wide windows with one
-  compact row per upstream, Security shows runtime capabilities as one table
-  of ecosystems by capability, and Cache objects puts the storage overview,
-  download tasks and largest packages beside the cache entries. On phones,
-  the access and audit logs list entries as rows that open their details,
-  and list tables keep their row actions in view. English labels use
-  sentence case.
-- The access log names a request's outcome as the Overview does, so a 403
-  reads as blocked instead of unknown, and its filter is labelled as what it
-  filters by, the cache result (hit, miss, not recorded).
+  and monospace is kept for machine identifiers such as versions, hosts,
+  addresses, hashes, tokens and URLs. Upstreams lays ecosystems out in two
+  columns on wide windows with one compact row per upstream, whose chips
+  drop out whole when the row is too narrow for them (on phones a row's
+  actions move to its second line, so the name is not cut), Security
+  shows runtime capabilities as one table of ecosystems by capability and
+  switches its views with a segmented control in the page header instead of
+  a select, and Cache objects puts the storage overview, download tasks and
+  largest packages beside the cache entries. On phones, the access and audit logs
+  list entries as rows that open their details, and list tables keep their
+  row actions in view. English labels use sentence case, and two long
+  English panel titles are shorter: Version snapshots on Cache objects and
+  Upstream egress on Cascade.
+- Admin loading and failure states follow the new visual language too. An
+  unknown Admin address shows Page not found in the page's header band with
+  a button back to the Overview, and a read-only user who opens a
+  system-management page sees Administrator access required the same way.
+  A page that fails to load, a failed read on the Overview and a signed-in
+  user who cannot be loaded show a red notice with Refresh page or Retry
+  instead of a boxed alert. While a page loads, its header band and tabs
+  already show above a loading panel, so the page does not jump when it
+  arrives.
+- The access log's filter is labelled as what it filters by, the cache
+  result (hit, miss, not recorded).
 - The Needs attention page lists the same open problems, in the same words
   and order, as the Overview's open-problems panel.
+
+### Fixed
+- The Overview's saving is no longer empty for a period that starts before
+  the instance's database was created: metering starts with the database, so
+  the period already holds every recorded request, and
+  `GET /api/v1/admin/dashboard` reports `origin_coverage.window_complete`
+  equal to `measured`. A period without a cache hit now saves 0, instead of
+  the difference that rewritten metadata leaves between bytes served and
+  bytes read. The change against the previous period is still left out while that
+  period began before the database.
+- The access log names a request's outcome as the Overview does, so a 403
+  reads as blocked instead of unknown.
+- Copying a project's proxy URL or token confirms with Copied (已复制)
+  instead of the untranslated word copied.
+
+### Removed
+- The Admin rail's collapse preference, kept per browser, is gone with the
+  rail.
 
 ## [0.16.0] - 2026-12-12
 

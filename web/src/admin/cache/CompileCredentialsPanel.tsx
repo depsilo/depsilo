@@ -55,7 +55,7 @@ export default function CompileCredentialsPanel({ query, now, filter, onFilterCh
 
   const columns = [
     { key: 'name', label: t('name'), render: (value: unknown) => <span className="font-medium text-foreground">{value as string}</span> },
-    { key: 'namespace', label: t('compileCache.namespace'), render: (value: unknown) => <code className="font-mono text-[12px] text-foreground-2">{value as string}</code> },
+    { key: 'namespace', label: t('compileCache.namespace'), render: (value: unknown) => <code className="font-mono text-[12px] leading-[18px] text-foreground-2">{value as string}</code> },
     {
       key: 'permissions',
       label: t('compileCache.permissions'),

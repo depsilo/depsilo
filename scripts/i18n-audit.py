@@ -4,8 +4,9 @@ i18n consistency audit for Depsilo's frontend.
 
 Walks `web/src/` and reports:
 
-  1. Keys referenced via `t('ns.key')` in TSX/TS but NOT defined in
-     either zh.ts or en.ts  (these render as raw key strings in the UI).
+  1. Keys referenced via `t('ns.key')` or a top-level `t('key')` in
+     TSX/TS but NOT defined in either zh.ts or en.ts  (these render as
+     raw key strings in the UI).
   2. Keys defined in zh.ts but missing from en.ts  (translation drift).
   3. Keys defined in en.ts but missing from zh.ts  (translation drift).
   4. Duplicate keys within the same namespace in zh.ts / en.ts.
@@ -124,7 +125,10 @@ def placeholders(s: str) -> frozenset[str]:
 
 
 def collect_used(roots: list[str]) -> dict[str, list[str]]:
-    """Return {key: [files...]} for every `t('ns.key')` call found."""
+    """Return {key: [files...]} for every `t('ns.key')` or `t('key')` call
+    found. A top-level shortcut such as t('loading') must name a top-level
+    key: t('copied') once rendered the raw word because only common.copied
+    exists."""
     used: dict[str, list[str]] = {}
     pat = re.compile(r"""\bt\(\s*['"]([a-zA-Z_][a-zA-Z0-9_.]*)['"]""")
     for root in roots:
@@ -133,11 +137,7 @@ def collect_used(roots: list[str]) -> dict[str, list[str]]:
                 with open(path, encoding="utf-8") as f:
                     src = f.read()
                 for m in pat.finditer(src):
-                    key = m.group(1)
-                    if "." not in key:
-                        # Skip top-level shortcuts like t('loading')
-                        continue
-                    used.setdefault(key, []).append(os.path.relpath(path, WEB_SRC))
+                    used.setdefault(m.group(1), []).append(os.path.relpath(path, WEB_SRC))
     return used
 
 
@@ -171,7 +171,7 @@ def main() -> int:
     print(f"  files scanned: TSX/TS under {os.path.relpath(WEB_SRC, REPO_ROOT)}")
     print(f"  zh.ts:   {len(zh)} keys")
     print(f"  en.ts:   {len(en)} keys")
-    print(f"  used:    {len(used)} distinct dot-keys via t(...)")
+    print(f"  used:    {len(used)} distinct keys via t(...)")
     print()
 
     if zh_dups:

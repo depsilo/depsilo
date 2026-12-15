@@ -61,7 +61,11 @@
 
 /* Shared panel parts (Panel.tsx). */
 .ov-panel { height: 100%; }
-.ov-panel-head .ov-chip { flex: none; }
+/* A header bar gives way chip first: the title keeps its whole width, and a
+   scope chip that does not fit (English at phone width) ends in an ellipsis. */
+.ov-panel-head > [data-slot='card-title'] { flex: none; }
+.ov-panel-head > .ov-chip { flex: 0 1 auto; min-width: 0; }
+.ov-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-link {
   display: inline-flex;
   align-items: center;
@@ -77,7 +81,10 @@
 .ov-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .ov-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .ov-link .icon { width: 14px; height: 14px; }
+/* A failed read (PanelError): a padded body already insets it; directly in a
+   flush body (tables) it takes the panel's 12px. */
 .ov-panel-error { padding: 4px 0; }
+[data-flush] > .ov-panel-error { padding: 12px; }
 .ov-skeleton-rows { display: flex; flex-direction: column; gap: 0; }
 .ov-skeleton-row { height: calc(var(--ui-row, 24px) - 8px); margin-block: 4px; }
 

@@ -110,7 +110,7 @@ test('changing where a built-in points asks for confirmation before it stops fol
 
   // A proxy is how Depsilo reaches the row: the built-in stays managed.
   await page.getByRole('button', { name: 'Edit tuna', exact: true }).first().click()
-  await dialog.getByLabel('HTTP Proxy (optional)', { exact: true }).fill('http://10.0.0.9:3128')
+  await dialog.getByLabel('HTTP proxy (optional)', { exact: true }).fill('http://10.0.0.9:3128')
   await expect(dialog.locator('[data-upstream-detach-hint]')).toHaveCount(0)
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
 

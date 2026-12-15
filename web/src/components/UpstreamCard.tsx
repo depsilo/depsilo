@@ -240,7 +240,7 @@ export function HeartbeatBar({ upstream, showEmptyLabel = false }: { upstream: U
           role="status"
           aria-live="polite"
           aria-atomic="true"
-          className="hb-detail absolute bottom-full mb-1 px-2 py-1 rounded-sm text-[13px] tabular-nums whitespace-nowrap pointer-events-none z-10"
+          className="hb-detail absolute bottom-full mb-1 px-2 py-1 rounded-sm text-[13px] font-mono whitespace-nowrap pointer-events-none z-10"
           style={{ left: tooltipLeft, transform: tooltipTransform }}
         >
           {activeDetail}

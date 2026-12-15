@@ -110,4 +110,14 @@ test('a failed first load keeps every block in place with its own error', async 
   await expect(page.locator('[data-dashboard-status]')).toHaveAttribute('data-health', 'unknown')
   await expect(page.locator('main')).not.toContainText(/\b0\s*B\b/)
   await expect(page.locator('[data-dashboard-onboarding]')).toHaveCount(0)
+
+  // Each failed read is the Admin's danger Notice with Retry (PanelError),
+  // the same as on every other page, never the bordered Alert.
+  await expect(page.locator('main [data-slot="alert"]')).toHaveCount(0)
+  const failures = await page.locator('main [data-query-state="error"]').all()
+  expect(failures.length).toBeGreaterThanOrEqual(4)
+  for (const failure of failures) {
+    await expect(failure.getByRole('alert')).toHaveAttribute('data-notice', 'danger')
+    await expect(failure.getByRole('button', { name: '重试' })).toBeVisible()
+  }
 })

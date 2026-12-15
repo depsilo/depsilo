@@ -10,7 +10,8 @@ import { cn } from '@/lib/utils'
 // positioned wrapper, so the select stretches to the row and caller sizing
 // classes (min-h-10, sm:w-auto) keep working.
 //
-// Height, fill and focus halo read the control tokens (index.css):
+// Height, fill and focus halo read the control tokens (:root in index.css,
+// the Admin's values in admin/admin-theme.css):
 // 40px on the Portal and Setup; md 32 in the Admin, or sm 28 for toolbars
 // with `controlSize="sm"` (both 40 on touch).
 // `min-h-full` lets a caller's wrapper height (min-h-10) still size the
@@ -40,7 +41,7 @@ function NativeSelect({ className, id, name, value, defaultValue, disabled, cont
         data-slot="native-select"
         className={cn(
           controlSize === 'sm' ? 'h-[var(--ui-field-h-sm)]' : 'h-[var(--ui-field-h)]',
-          'col-start-1 row-start-1 min-h-full w-full min-w-0 cursor-pointer appearance-none rounded-md border border-input bg-[var(--ui-field-bg)] py-1 pr-8 pl-3 text-base text-foreground transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-[color:var(--ui-focus-halo)] disabled:pointer-events-none disabled:cursor-not-allowed aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-[var(--ui-field-bg)] dark:hover:bg-[var(--ui-field-hover-bg)] dark:aria-invalid:border-destructive/50 [&_option]:bg-popover [&_option:enabled]:text-popover-foreground [&_optgroup]:bg-popover [&_optgroup:enabled]:text-popover-foreground',
+          'col-start-1 row-start-1 min-h-full w-full min-w-0 cursor-pointer appearance-none rounded-md border border-input bg-[var(--ui-field-bg)] py-1 pr-8 pl-3 text-base text-foreground transition-colors duration-[var(--ui-transition-duration)] outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-[color:var(--ui-focus-halo)] disabled:pointer-events-none disabled:cursor-not-allowed aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-[var(--ui-field-bg)] dark:hover:bg-[var(--ui-field-hover-bg)] dark:aria-invalid:border-destructive/50 [&_option]:bg-popover [&_option:enabled]:text-popover-foreground [&_optgroup]:bg-popover [&_optgroup:enabled]:text-popover-foreground',
         )}
       />
       <ChevronDown

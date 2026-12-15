@@ -28,7 +28,9 @@ function TableContainer({ label, minWidth = 720, children, className, ...props }
 
 // shadcn/ui Table. The scroll container is deliberately not part of `Table`:
 // data tables in this app are wrapped in `TableContainer`, which owns the
-// labelled, focusable region the accessibility contract depends on.
+// labelled, focusable region the accessibility contract depends on. Tabular
+// figures go on figure cells only (`numeric`, the time columns): Inter's
+// tabular set also widens the hyphens and digits in names and versions.
 function Table({ className, density = 'default', ...props }: React.ComponentProps<'table'> & { density?: TableDensity }) {
   return (
     <DensityContext.Provider value={density}>
@@ -36,7 +38,7 @@ function Table({ className, density = 'default', ...props }: React.ComponentProp
         data-slot="table"
         data-density={density}
         className={cn(
-          'w-full caption-bottom tabular-nums',
+          'w-full caption-bottom',
           density === 'compact' ? 'text-[12px] leading-[18px]' : 'text-[13px] leading-5',
           className,
         )}
@@ -86,7 +88,7 @@ function TableRow({ className, ...props }: React.ComponentProps<'tr'>) {
     <tr
       data-slot="table-row"
       className={cn(
-        'transition-colors motion-reduce:transition-none data-[state=selected]:bg-accent',
+        'transition-colors duration-[var(--ui-transition-duration)] motion-reduce:transition-none data-[state=selected]:bg-accent',
         section === 'body' && 'hover:bg-accent',
         'data-[aggregate]:[&>*]:font-normal data-[aggregate]:[&>*]:text-muted-foreground',
         className,

@@ -1,0 +1,378 @@
+/* The Admin's theme layer: the Control room language (spec dir-b §3-6).
+
+   AdminApp imports this file, so it ships with the lazily loaded Admin chunk
+   and stays out of the initial assets the Portal and first-run Setup load
+   (docs/development/frontend-components.md). index.css keeps the shared
+   theme: `:root` holds what the Portal and Setup render, and every rule here
+   re-points it under `:root[data-surface='admin']`, which AdminApp sets on
+   <html> while it is mounted.
+
+   These blocks moved here verbatim from index.css. Each outranks every
+   index.css rule it competes with (a `:root`, `html.dark` or
+   `[data-theme]` block, or a bare class) by specificity, not by source
+   order, so loading after index.css changes no outcome; and the AdminApp
+   chunk loads before any Admin page stylesheet, which still follows it. */
+
+/* ── Admin surface: the Control room language ─────────────
+   AdminApp sets data-surface="admin" on <html> while it is mounted, so the
+   Admin, its sign-in page, and every Base UI portal read these values; the
+   Portal and first-run Setup keep :root. Literal colours are written per
+   theme; the aliases below them are written once, because var() resolves on
+   <html> against whichever theme block supplied the literal. Contrast is
+   measured against --card (the panel). */
+:root[data-surface='admin'] {
+  /* Ecosystem logos redrawn for 3:1 on the panel (ECO_TINT in
+     EcosystemIcon.tsx). Undefined names keep the brand colour. */
+  --eco-tint-go: #0098c3;
+  --eco-tint-conda: #3ba02a;
+  --eco-tint-huggingface: #b28700;
+  /* Surfaces: a white page under white panels. A panel stands off the page
+     by its edge and lift (Elevation below), never by a tinted canvas. */
+  --background: #ffffff;
+  --card: #ffffff;
+  --muted: #f6f7f9;
+  --chip: #f0f2f5;
+  --accent: #f3f5f7; /* shadcn's hover surface; Admin hovers stay neutral */
+  /* Lines: control outline, rules inside panels, secondary button, input.
+     On the white page a panel's ring is its only edge (1.26:1 at the top),
+     so the rules inside it stay lighter (1.13:1) and the edge leads. */
+  --border: #d9dde3;
+  --divider: #eff1f4;
+  --border-strong: #c8cdd5;
+  --input: #7d848e;
+  /* Text: 18.63 / 10.48 / 6.24 on the panel. */
+  --foreground: #0f1319;
+  --foreground-2: #394049;
+  --muted-foreground: #5a616d;
+  /* Interaction accent; the filled primary keeps white on Deep Blue, and
+     its hover fill keeps white at 4.5:1 too (6.90 here). */
+  --brand: #2b5fda;
+  --brand-soft: #e9effc;
+  --brand-border: #b6c8f2;
+  --brand-text: #2452c6;
+  --primary: #2b5fda;
+  --primary-hover: #2251c4;
+  --primary-foreground: #ffffff;
+  --focus-ring: #2b5fda;
+  /* Data series and chart neutrals. */
+  --viz-hit: #15a046;
+  --viz-fetched: #2b5fda;
+  --viz-neutral: #6e7581;
+  --viz-mark: #b3b9c2;
+  --viz-track: #e7eaee;
+  --viz-grid: #edf0f3;
+  --viz-axis: #b9bfc8;
+  /* Status: --ok / --warn / --danger are marks (3:1), -text is text (4.5:1). */
+  --ok: #006d5b;
+  --ok-fill: #e5f3ef;
+  --ok-border: #a6d8ca;
+  --warn: #d66a00;
+  --warn-text: #ad4a00;
+  --warn-fill: #fdf3e4;
+  --warn-border: #f2c88f;
+  --danger: #e7000b;
+  --danger-text: #c10007;
+  --danger-fill: #fdeded;
+  --danger-border: #f1b3b3;
+  /* Severity ramp: never text. */
+  --sev-critical: #a51d1d;
+  --sev-high: #e2581f;
+  --sev-medium: #c98600;
+  /* Elevation: panels, popovers, selects, dialogs and sheets share one 10%
+     ink ring (--panel-edge), drawn as a shadow rather than a CSS border, and
+     differ only by E level: panels E1; popovers, selects and the sign-in card
+     E2; dialogs and sheets E3. On the white page the ring is a light 1px
+     edge, and E1 darkens its lower side with a 2px shade below. A darker
+     ring reads as a drawn box and a wider E1 smudges the 12px gaps. Toasts
+     keep a --border or tone border with E2; tooltips are E2 on a dark fill. */
+  --panel-edge: 0 0 0 1px rgb(16 24 40 / 0.1);
+  --e1: 0 1px 3px rgb(16 24 40 / 0.08), 0 1px 2px rgb(16 24 40 / 0.04);
+  --e2: 0 4px 12px rgb(16 24 40 / 0.08), 0 1px 3px rgb(16 24 40 / 0.06);
+  --e3: 0 16px 48px rgb(16 24 40 / 0.16);
+  --scrim: rgb(10 12 16 / 0.4);
+  --tooltip-bg: #11151b;
+  --tooltip-ink: #f2f4f7;
+
+  /* Aliases, shared by both themes. */
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --accent-foreground: var(--foreground);
+  --destructive: var(--danger-text);
+  --ring: var(--focus-ring);
+  --ok-text: var(--ok);
+  --hit: var(--viz-hit);
+  --on-hit: var(--ok-text);
+  --grid: var(--viz-grid);
+  --sev-low: var(--viz-neutral);
+  --sev-unknown: var(--viz-mark);
+  --shadow-card: var(--panel-edge), var(--e1);
+  --shadow-surface: var(--shadow-card);
+  --shadow-pop: var(--e2);
+  --shadow-dialog: var(--e3);
+
+  /* Radii 4 / 6 / 8 / 12: bars and pips, controls, panels, dialogs. */
+  --ui-radius-sm: 4px;
+  --ui-radius-md: 6px;
+  --ui-radius-lg: 8px;
+  --ui-radius-xl: 12px;
+  --radius: var(--ui-radius-lg);
+  --r-sm: var(--ui-radius-sm);
+  --r-md: var(--ui-radius-md);
+  --r-tag: var(--ui-radius-md);
+  --r-card: var(--ui-radius-lg);
+  --r-shell: var(--ui-radius-lg);
+
+  /* Dimensions at a fine pointer; the touch block below raises them. */
+  --ui-control-xs: 24px;
+  --ui-control-sm: 28px;
+  --ui-control-md: 32px;
+  --ui-control-lg: 40px;
+  --ui-target: 24px;
+  --ui-row: 24px;
+  --ui-row-default: 32px;
+  --ui-row-two: 48px;
+  --ui-head: 28px;
+  --ui-head-default: 32px;
+  --ui-panel-head: 36px;
+  --ui-gap: 12px;
+  --ui-pad: 12px;
+
+  /* Type: Inter for every role; Inter Tight is the wordmark's alone. */
+  --font-display: var(--font-sans);
+}
+
+/* The light Admin block outranks the base dark block, so dark restates every
+   literal colour; the aliases above follow. */
+:root[data-surface='admin'][data-theme='dark'],
+html.dark[data-surface='admin'] {
+  /* Dark ecosystem tints; `initial` drops a light-only tint, so that logo
+     keeps its brand colour. */
+  --eco-tint-go: #00add8;
+  --eco-tint-conda: initial;
+  --eco-tint-huggingface: initial;
+  --eco-tint-nuget: #9a85f0;
+  --eco-tint-alpine: #5aa9d6;
+  --eco-tint-maven: #d0273d;
+  --background: #0b0d11;
+  --card: #15181d;
+  --muted: #111419;
+  --chip: #1f232a;
+  --accent: #1d2128;
+  --border: #2b3038;
+  --divider: #22262d;
+  --border-strong: #3a4049;
+  --input: #6b727d;
+  --foreground: #e8eaee;
+  --foreground-2: #c0c5cd;
+  --muted-foreground: #959ba6;
+  --brand: #6b93f7;
+  --brand-soft: #162344;
+  --brand-border: #2c4386;
+  --brand-text: #a8c1fb;
+  --primary: #2b5fda;
+  /* Lighter on hover on the near-black page, still white at 4.86:1. */
+  --primary-hover: #3a6ae0;
+  --primary-foreground: #ffffff;
+  --focus-ring: #6b93f7;
+  --viz-hit: #1fae52;
+  --viz-fetched: #4f7df0;
+  --viz-neutral: #868c97;
+  --viz-mark: #4b515b;
+  --viz-track: #252a31;
+  --viz-grid: #1f2329;
+  --viz-axis: #3f4550;
+  --ok: #2dd4bf;
+  --ok-fill: #0e2a26;
+  --ok-border: #1b574d;
+  --warn: #ffb900;
+  --warn-text: #f6c453;
+  --warn-fill: #2a1e0c;
+  --warn-border: #5d4114;
+  --danger: #ff6467;
+  --danger-text: #ff8f8f;
+  --danger-fill: #2d1416;
+  --danger-border: #642628;
+  --sev-critical: #e5484d;
+  --sev-high: #ff9b45;
+  --sev-medium: #ffe066;
+  /* Dark panels keep a hairline ring: a shadow does not read on near-black. */
+  --panel-edge: 0 0 0 1px var(--border);
+  --e1: 0 0 0 0 transparent;
+  --e2: 0 8px 24px rgb(0 0 0 / 0.5);
+  --e3: 0 16px 48px rgb(0 0 0 / 0.6);
+  --scrim: rgb(0 0 0 / 0.6);
+  --tooltip-bg: #e8eaee;
+  --tooltip-ink: #0f1319;
+}
+
+/* Coarse pointers and phones: every control at its touch size. */
+@media (pointer: coarse), (max-width: 700px) {
+  :root[data-surface='admin'] {
+    --ui-control-xs: 40px;
+    --ui-control-sm: 40px;
+    --ui-control-md: 40px;
+    --ui-control-lg: 44px;
+    --ui-target: 40px;
+    --ui-row: 28px;
+    --ui-row-default: 40px;
+    --ui-panel-head: 44px;
+  }
+}
+
+/* Admin: xs/sm/md/lg 24/28/32/40 (40/40/40/44 on touch, set on --ui-control-*
+   above), 13/20 controls, panel-filled fields with the 3:1 --input
+   ring, a secondary button on the panel with the --border-strong ring, and
+   the 2px focus outline alone (no halo). One block serves both themes: every
+   value is a role the theme blocks above restate. */
+:root[data-surface='admin'] {
+  --ui-btn-xs: var(--ui-control-xs);
+  --ui-btn-sm: var(--ui-control-sm);
+  --ui-btn-md: var(--ui-control-md);
+  --ui-btn-lg: var(--ui-control-lg);
+  --ui-btn-icon-xs: var(--ui-control-xs);
+  --ui-btn-icon-sm: var(--ui-control-sm);
+  --ui-btn-icon: var(--ui-control-md);
+  --ui-btn-icon-lg: var(--ui-control-lg);
+  --ui-btn-text: 13px;
+  /* 13/20 from sm up; outside the Admin the sm button sets no line height. */
+  --ui-btn-leading: 20px;
+  --ui-btn-leading-sm: 20px;
+  --ui-btn-gap: 8px;
+  --ui-btn-gap-sm: 8px;
+  /* Ghost buttons: --brand-text labels, --foreground-2 icon glyphs. Only the
+     Admin defines these; elsewhere the colour inherits. */
+  --ui-btn-ghost-fg: var(--brand-text);
+  --ui-btn-ghost-icon-fg: var(--foreground-2);
+  /* The secondary button: --foreground text on the panel with the
+     --border-strong ring, also inside a Notice's --foreground-2 copy. Only
+     the Admin defines the text colour; elsewhere it inherits. */
+  --ui-btn-outline-fg: var(--foreground);
+  --ui-btn-outline-bg: var(--card);
+  --ui-btn-outline-border: var(--border-strong);
+  --ui-btn-outline-hover: var(--accent);
+  --ui-btn-primary-hover: var(--primary-hover);
+  /* A ghost hover is the --accent hover surface in both themes, and a press
+     does not move the button. */
+  --ui-btn-ghost-hover: var(--accent);
+  --ui-btn-press: 0px;
+
+  /* Motion (spec §5): 120ms colour and background transitions only. */
+  --ui-transition-property: color, background-color, border-color;
+  --ui-transition-duration: 120ms;
+
+  --ui-focus-halo: transparent;
+
+  --ui-field-h: var(--ui-control-md);
+  --ui-field-h-sm: var(--ui-control-sm);
+  --ui-field-bg: var(--card);
+  --ui-field-hover-bg: var(--card);
+  --ui-field-disabled-bg: var(--muted);
+  --ui-field-text: 13px;
+
+  /* Tooltip 12/18, padding 6 8, max 280, E2 (spec §6). Colours come from
+     --tooltip-bg / --tooltip-ink. */
+  --ui-tooltip-text: 12px;
+  --ui-tooltip-leading: 18px;
+  --ui-tooltip-py: 6px;
+  --ui-tooltip-px: 8px;
+  --ui-tooltip-max: 280px;
+  --ui-tooltip-shadow: var(--shadow-pop);
+}
+
+/* Admin: the 20px chip (padding 0 6, 12/18, no ring, --chip in
+   --foreground-2) and the quiet empty state (20px --muted-foreground glyph,
+   no bubble, 13/20 --foreground-2 phrase, 12/18 sub-line, 72px minimum). */
+:root[data-surface='admin'] {
+  --ui-badge-px: 6px;
+  --ui-badge-py: 0px;
+  --ui-badge-leading: 18px;
+  --ui-badge-border: transparent;
+  --ui-badge-bg: var(--chip);
+  --ui-badge-fg: var(--foreground-2);
+  --ui-badge-neutral-bg: var(--chip);
+  --ui-badge-neutral-fg: var(--foreground-2);
+
+  --ui-empty-min-h: 72px;
+  --ui-empty-pad: 12px;
+  --ui-empty-gap: 8px;
+  --ui-empty-header-gap: 2px;
+  --ui-empty-media-mb: 4px;
+  --ui-empty-icon-box: auto;
+  --ui-empty-icon-bg: transparent;
+  --ui-empty-icon-fg: var(--muted-foreground);
+  --ui-empty-glyph: 20px;
+  --ui-empty-title-size: 13px;
+  --ui-empty-title-leading: 20px;
+  --ui-empty-title-weight: 400;
+  --ui-empty-title-fg: var(--foreground-2);
+  --ui-empty-desc-size: 12px;
+  --ui-empty-desc-leading: 18px;
+}
+
+/* Admin type: five sizes on a 13/20 body and neutral tracking everywhere.
+   Machine identifiers keep the mono face (.mono, font-mono); numbers (.num)
+   stay in Inter. Tabular numerals go on figures only (tiles, tables, chips,
+   readouts, axes, times), never on the body: Inter's tabular set also
+   widens the hyphen, so "Sign-in" would read "Sign - in". */
+:root[data-surface='admin'],
+:root[data-surface='admin'] body {
+  line-height: calc(20 / 13);
+}
+:root[data-surface='admin'] body,
+:root[data-surface='admin'] body * {
+  letter-spacing: 0;
+}
+:root[data-surface='admin'] :is(.num, [data-tabular]) {
+  font-family: var(--font-sans);
+}
+
+/* Icons inside controls, search fields and notices are 16px (spec §6). The
+   unlayered .icon and .icon-sm rules in index.css outrank Button's layered
+   size-4; this rule has their weight (the scope sits in :where()) and wins
+   by loading later, so a page's own icon rule still wins, and a large glyph
+   keeps its size. */
+:where(:root[data-surface='admin'] :is(button, [role='button'], [data-slot='button'], [data-slot='search-field'], [data-notice])) .icon:where(:not(.icon-lg)) {
+  font-size: 16px;
+}
+
+/* Motion (spec §5): the live dot pulses once every 2s, the Admin's only
+   endless animation. A row that shows work in progress (a running transfer,
+   a blocklist sync) carries that same mark, so an indeterminate progress bar
+   beside it holds still. Reduced motion stops the dot (index.css). */
+:root[data-surface='admin'] .dot-live {
+  animation-duration: 2s;
+}
+:root[data-surface='admin'] [data-slot='progress-indicator'][data-indeterminate] {
+  animation: none;
+}
+
+/* An upstream heartbeat's beat detail (components/heartbeat.css) drawn as a
+   tooltip (spec §6): tooltip colours, 12/18 sans with tabular figures,
+   padding 6 8, radius 6 and E2. The Portal keeps its inverted mono label. */
+:root[data-surface='admin'] .hb-detail {
+  padding: var(--ui-tooltip-py) var(--ui-tooltip-px);
+  border-radius: var(--ui-radius-md);
+  background: var(--tooltip-bg);
+  color: var(--tooltip-ink);
+  box-shadow: var(--ui-tooltip-shadow);
+  font-family: var(--font-sans);
+  font-size: var(--ui-tooltip-text);
+  line-height: var(--ui-tooltip-leading);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A toast's close control (components/Toast.tsx; Sonner's own is a 20px
+   circle) draws 24px, and its hit area reaches --ui-target: 40px on touch. */
+:root[data-surface='admin'] [data-sonner-toast] [data-close-button] {
+  width: 24px;
+  height: 24px;
+}
+:root[data-surface='admin'] [data-sonner-toast] [data-close-button]::after {
+  content: '';
+  position: absolute;
+  /* From the padding box, 1px inside the border: 24px, or 40px on touch. */
+  inset: calc((22px - var(--ui-target)) / 2);
+}

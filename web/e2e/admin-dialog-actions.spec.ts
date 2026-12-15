@@ -149,7 +149,7 @@ const deleteRecoveryCases = [
       total: 1,
     },
     triggerName: /删除 release-service|Delete release-service/,
-    dialogName: /删除项目|Delete Project/,
+    dialogName: /删除项目|Delete project\?/,
     context: 'release-service',
     failure: 'Project storage is temporarily unavailable',
   },

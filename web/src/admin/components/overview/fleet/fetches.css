@@ -15,12 +15,11 @@
 .ov-fetches-bytes { color: var(--foreground); font-weight: 500; }
 tr[data-aggregate] > .ov-fetches-bytes { font-weight: 400; color: var(--muted-foreground); }
 
-/* Rank bar: its own cell after the number it draws, 30px under a 430px table, 72 above. */
+/* Rank bar (the shared RankBar, fetched tone): its own cell after the number
+   it draws, 30px under a 430px table, 72 above. */
 .ov-fetches-bar { width: 1px; padding-left: 6px; padding-right: 0; }
-.ov-rank { display: block; width: 30px; }
-.ov-rank-track { fill: var(--viz-track); }
-.ov-rank-fill { fill: var(--viz-fetched); }
-@container table (min-width: 430px) { .ov-rank { width: 72px; } }
+.ov-fetches-bar .admin-rank { width: 30px; min-width: 0; }
+@container table (min-width: 430px) { .ov-fetches-bar .admin-rank { width: 72px; } }
 @container table (max-width: 400px) {
   .ov-fetches-bar { width: 0; padding: 0; }
   .ov-fetches-bar > * { display: none; }

@@ -86,9 +86,10 @@ export default function SourceList({ sources, onConfigure }: SourceListProps) {
         data-grid-align="start"
       >
         {sources.length === 0 ? (
+          // A heading in the empty phrase's own type (13/20 --foreground-2), not the base 17px h3.
           <PanelEmpty
             icon="key"
-            title={<h3>{t('authentication.emptyTitle')}</h3>}
+            title={<h3 className="[font:inherit] [color:inherit]">{t('authentication.emptyTitle')}</h3>}
             hint={t('authentication.emptyHint')}
           />
         ) : (

@@ -86,10 +86,12 @@ function TabsTrigger({ className, children, ...props }: TabsPrimitive.Tab.Props)
     <TabsPrimitive.Tab
       data-slot="tabs-trigger"
       className={cn(
-        "relative inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap transition-[color,background-color,box-shadow] duration-[120ms] outline-none select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap transition-[color,background-color,box-shadow] duration-[var(--ui-transition-duration)] outline-none select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         // default: segmented items (horizontal) or a selectable list (vertical).
         'group-data-[variant=default]/tabs-list:rounded-sm group-data-[variant=default]/tabs-list:px-2.5 group-data-[variant=default]/tabs-list:text-[13px] group-data-[variant=default]/tabs-list:leading-5 group-data-[variant=default]/tabs-list:font-medium group-data-[variant=default]/tabs-list:text-foreground-2',
-        'group-data-[variant=default]/tabs-list:hover:bg-accent group-data-[variant=default]/tabs-list:hover:text-foreground',
+        // Only an idle item takes the hover fill: the selected one keeps its
+        // brand-soft look under the pointer, as a segmented item does.
+        'group-data-[variant=default]/tabs-list:not-data-active:hover:bg-accent group-data-[variant=default]/tabs-list:not-data-active:hover:text-foreground',
         'group-data-[variant=default]/tabs-list:data-active:bg-brand-soft group-data-[variant=default]/tabs-list:data-active:font-semibold group-data-[variant=default]/tabs-list:data-active:text-brand-text group-data-[variant=default]/tabs-list:data-active:shadow-[inset_0_0_0_1px_var(--brand-border)]',
         'group-data-horizontal/tabs:group-data-[variant=default]/tabs-list:h-full group-data-horizontal/tabs:group-data-[variant=default]/tabs-list:min-w-[var(--ui-seg-item-min)]',
         'group-data-vertical/tabs:w-full group-data-vertical/tabs:min-h-[var(--ui-btn-md)] group-data-vertical/tabs:justify-start',

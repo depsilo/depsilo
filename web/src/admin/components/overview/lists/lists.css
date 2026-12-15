@@ -32,9 +32,10 @@ tr[data-aggregate] > .ls-primary { color: var(--muted-foreground); font-weight: 
 .ls-rank-fetched { fill: var(--viz-fetched); }
 .ls-rank-gap { fill: var(--card); }
 @container table (min-width: 430px) { .ls-rank { width: 72px; } }
-/* Ecosystems carries seven columns: its bar keeps 30px up to 480px so the
-   ecosystem name (Hugging Face) is not cut at 1280. */
-@container table (min-width: 430px) and (max-width: 479px) { .ls-tw[data-many-columns] .ls-rank { width: 30px; } }
+/* Ecosystems carries seven columns: its bar keeps 30px up to 500px so the
+   ecosystem name (Hugging Face) is not cut at 1024, 1280 or 1366, in English
+   (longer heads) too. */
+@container table (min-width: 430px) and (max-width: 499px) { .ls-tw[data-many-columns] .ls-rank { width: 30px; } }
 @container table (max-width: 400px) {
   .ls-bar { width: 0; padding: 0; }
   .ls-bar > * { display: none; }

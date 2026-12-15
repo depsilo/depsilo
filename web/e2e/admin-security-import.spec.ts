@@ -71,3 +71,41 @@ test('security import shows the server-safe failure message', async ({ page }) =
   await expect(page.getByRole('alert')).toContainText('only valid OSV JSON can be imported')
   await expect(page.getByText(/已导入 \d+ 条漏洞|\d+ vulnerabilities imported/)).toHaveCount(0)
 })
+
+test('security import marks the drop target while a file is over it', async ({ page }) => {
+  let importCalls = 0
+  await mockAdminApi(page, {
+    'POST /api/v1/admin/security/import': () => {
+      importCalls += 1
+      return { imported: 1, received: 1, packages: 1, duplicates: 0, skipped: 0 }
+    },
+  })
+  const dropzone = await openSecurityImport(page)
+  const drag = (type: string, on: 'zone' | 'button') => page.evaluate(({ type, on }) => {
+    const zone = document.querySelector<HTMLElement>('[data-security-import-dropzone]')
+    const target = on === 'zone' ? zone : zone?.querySelector('button')
+    if (!target) throw new Error(`security import ${on} not found`)
+    const transfer = new DataTransfer()
+    transfer.items.add(new File(['[]'], 'advisories.json', { type: 'application/json' }))
+    target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }))
+  }, { type, on })
+
+  await expect(dropzone).not.toHaveAttribute('data-drag-over')
+  await expect(dropzone).toHaveCSS('border-top-style', 'dashed')
+  await drag('dragenter', 'zone')
+  await expect(dropzone).toHaveAttribute('data-drag-over', 'true')
+  await expect(dropzone).toHaveCSS('border-top-style', 'solid')
+
+  // Moving onto the button inside enters it before leaving the target, so
+  // the mark stays until the file leaves the target itself.
+  await drag('dragenter', 'button')
+  await drag('dragleave', 'zone')
+  await expect(dropzone).toHaveAttribute('data-drag-over', 'true')
+  await drag('dragleave', 'button')
+  await expect(dropzone).not.toHaveAttribute('data-drag-over')
+
+  await drag('dragenter', 'zone')
+  await drag('drop', 'zone')
+  await expect(dropzone).not.toHaveAttribute('data-drag-over')
+  await expect.poll(() => importCalls).toBe(1)
+})

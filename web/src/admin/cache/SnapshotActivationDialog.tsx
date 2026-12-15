@@ -42,7 +42,7 @@ export default function SnapshotActivationDialog({ target, detail, pending, erro
               {data.items.map(item => (
                 <li key={item.id} className="py-1! text-[12px] leading-[18px] break-all">
                   <span className="text-muted-foreground">{ecosystemLabel(item.ecosystem)} · </span>
-                  <code className="font-mono text-foreground">{item.package}@{item.version}</code>
+                  <span className="text-foreground">{item.package}</span><span className="font-mono text-foreground-2">@{item.version}</span>
                 </li>
               ))}
             </ul>

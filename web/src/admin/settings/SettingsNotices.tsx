@@ -102,7 +102,7 @@ export function SettingsReviewDialog({ open, onOpenChange, data, changed, base, 
             return (
               <div key={key} className="grid gap-0.5 py-2 shadow-[inset_0_-1px_0_var(--divider)] last:shadow-none">
                 <dt className="text-[13px] leading-5 font-medium">{t(`settings.fields.${path}`)}</dt>
-                <dd className="font-mono text-[12px] leading-[18px] break-all">{base[key]} → {draft[key]}</dd>
+                <dd className="text-[12px] leading-[18px] tabular-nums break-all">{base[key]} → {draft[key]}</dd>
                 <dd className="text-[12px] leading-[18px] text-muted-foreground">{data.overrides[path] ? t('settings.envOverride', { variable: data.overrides[path] }) : key === 'logLevel' ? t('settings.appliedNowTitle') : t('settings.requiresRestart')}</dd>
               </div>
             )

@@ -10,7 +10,7 @@ export default function AuthenticationImpact({ data, pending, retry }: { data?: 
   if (pending) return <p role="status" className="text-[13px] leading-5 text-muted-foreground">{t('authentication.impactLoading')}</p>
   if (!data) return <PanelError className="p-0" message={t('authentication.impactError')} onRetry={retry} />
   return <section className="space-y-2 rounded-[var(--ui-radius-md)] bg-muted px-3 py-2 text-[13px] leading-5" aria-label={t('authentication.impactTitle')}>
-    <h3 className="font-semibold text-foreground">{t('authentication.impactTitle')}</h3>
+    <h3 className="text-[13px] leading-5 font-semibold text-foreground">{t('authentication.impactTitle')}</h3>
     <KeyValueList items={(['bound_user_count', 'dependent_managed_user_count', 'active_session_count'] as const).map(key => ({ id: key, label: t(`authentication.impact.${key}`), value: data[key] }))} />
     {data.users.length > 0 && <details className="group/impact">
       <summary className="flex min-h-7 cursor-pointer list-none items-center gap-1 rounded-[var(--ui-radius-sm)] font-medium focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"><Icon name="chevron_right" size="sm" className="text-muted-foreground transition-transform group-open/impact:rotate-90 motion-reduce:transition-none" /><span>{t('authentication.affectedUsers')}</span></summary>

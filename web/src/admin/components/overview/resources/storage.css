@@ -40,5 +40,3 @@
 .rs-disk[data-tone='warning'] .rs-disk-used b { color: var(--warn-text); font-weight: 600; }
 .rs-disk[data-tone='danger'] .rs-disk-glyph,
 .rs-disk[data-tone='danger'] .rs-disk-used b { color: var(--danger-text); font-weight: 600; }
-
-.rs-stor-skeleton { padding: 0 12px; }

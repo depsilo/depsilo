@@ -86,7 +86,7 @@ const darkColorIcons = new Set(['cargo', 'crates', 'go', 'goproxy'])
 // and on the row hover. Brand colours that miss are redrawn at the same OKLCH
 // hue and chroma with only the lightness moved; every other logo keeps its
 // brand colour, and Go keeps it in dark (6.75:1), unlike the fallback above.
-// A tinted logo's CSS `fill` reads its --eco-tint-* token (index.css) and
+// A tinted logo's CSS `fill` reads its --eco-tint-* token (admin-theme.css) and
 // falls back to the colour the `fill` attribute already carries. Only the
 // Admin scope defines the tokens, so the Portal and Setup keep today's
 // colours. Cargo and crates stay `currentColor` in dark through the fallback.

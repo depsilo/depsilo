@@ -1,6 +1,6 @@
 import { useLayoutEffect } from 'react'
 
-/** The product surfaces that restyle the document through index.css. */
+/** The product surfaces that restyle the document: the Portal through index.css, the Admin through admin/admin-theme.css. */
 export type DocumentSurface = 'portal' | 'admin'
 
 /**

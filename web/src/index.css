@@ -570,6 +570,12 @@ pre, code {
 :focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+}
+/* Outside the Admin the ring also rounds its element to --r-sm. Admin
+   controls keep their own corners under keyboard focus (its --r-sm is the
+   4px of bars and pips), so the rule skips the Admin; :where() keeps it at
+   the weight of a bare :focus-visible. */
+:where(:root:not([data-surface='admin'])) :focus-visible {
   border-radius: var(--r-sm);
 }
 .stripe-focus-ring:focus-visible {
@@ -620,219 +626,17 @@ html.dark[data-surface='portal'] {
   --code-accent: #7ba7f5;
 }
 
-/* ── Admin surface: the Control room language ─────────────
-   AdminApp sets data-surface="admin" on <html> while it is mounted, so the
-   Admin, its sign-in page, and every Base UI portal read these values; the
-   Portal and first-run Setup keep :root. Literal colours are written per
-   theme; the aliases below them are written once, because var() resolves on
-   <html> against whichever theme block supplied the literal. Contrast is
-   measured against --card (the panel). */
-:root[data-surface='admin'] {
-  /* Ecosystem logos redrawn for 3:1 on the panel (ECO_TINT in
-     EcosystemIcon.tsx). Undefined names keep the brand colour. */
-  --eco-tint-go: #0098c3;
-  --eco-tint-conda: #3ba02a;
-  --eco-tint-huggingface: #b28700;
-  /* Surfaces: a white page under white panels. A panel stands off the page
-     by its edge and lift (Elevation below), never by a tinted canvas. */
-  --background: #ffffff;
-  --card: #ffffff;
-  --muted: #f6f7f9;
-  --chip: #f0f2f5;
-  --accent: #f3f5f7; /* shadcn's hover surface; Admin hovers stay neutral */
-  /* Lines: control outline, rules inside panels, secondary button, input.
-     On the white page a panel's ring is its only edge (1.26:1 at the top),
-     so the rules inside it stay lighter (1.13:1) and the edge leads. */
-  --border: #d9dde3;
-  --divider: #eff1f4;
-  --border-strong: #c8cdd5;
-  --input: #7d848e;
-  /* Text: 18.63 / 10.48 / 6.24 on the panel. */
-  --foreground: #0f1319;
-  --foreground-2: #394049;
-  --muted-foreground: #5a616d;
-  /* Interaction accent; the filled primary keeps white on Deep Blue. */
-  --brand: #2b5fda;
-  --brand-hover: #2251c4;
-  --brand-soft: #e9effc;
-  --brand-border: #b6c8f2;
-  --brand-text: #2452c6;
-  --primary: #2b5fda;
-  --primary-foreground: #ffffff;
-  --focus-ring: #2b5fda;
-  /* Data series and chart neutrals. */
-  --viz-hit: #15a046;
-  --viz-fetched: #2b5fda;
-  --viz-neutral: #6e7581;
-  --viz-mark: #b3b9c2;
-  --viz-track: #e7eaee;
-  --viz-grid: #edf0f3;
-  --viz-axis: #b9bfc8;
-  /* Status: --ok / --warn / --danger are marks (3:1), -text is text (4.5:1). */
-  --ok: #006d5b;
-  --ok-fill: #e5f3ef;
-  --ok-border: #a6d8ca;
-  --warn: #d66a00;
-  --warn-text: #ad4a00;
-  --warn-fill: #fdf3e4;
-  --warn-border: #f2c88f;
-  --danger: #e7000b;
-  --danger-text: #c10007;
-  --danger-fill: #fdeded;
-  --danger-border: #f1b3b3;
-  /* Severity ramp: never text. */
-  --sev-critical: #a51d1d;
-  --sev-high: #e2581f;
-  --sev-medium: #c98600;
-  /* Elevation: panels, popovers, selects, dialogs and sheets share one 10%
-     ink ring (--panel-edge), drawn as a shadow rather than a CSS border, and
-     differ only by E level: panels E1; popovers, selects and the sign-in card
-     E2; dialogs and sheets E3. On the white page the ring is a light 1px
-     edge, and E1 darkens its lower side with a 2px shade below. A darker
-     ring reads as a drawn box and a wider E1 smudges the 12px gaps. Toasts
-     keep a --border or tone border with E2; tooltips are E2 on a dark fill. */
-  --panel-edge: 0 0 0 1px rgb(16 24 40 / 0.1);
-  --e1: 0 1px 3px rgb(16 24 40 / 0.08), 0 1px 2px rgb(16 24 40 / 0.04);
-  --e2: 0 4px 12px rgb(16 24 40 / 0.08), 0 1px 3px rgb(16 24 40 / 0.06);
-  --e3: 0 16px 48px rgb(16 24 40 / 0.16);
-  --scrim: rgb(10 12 16 / 0.4);
-  --tooltip-bg: #11151b;
-  --tooltip-ink: #f2f4f7;
-
-  /* Aliases, shared by both themes. */
-  --card-foreground: var(--foreground);
-  --popover: var(--card);
-  --popover-foreground: var(--foreground);
-  --secondary: var(--muted);
-  --secondary-foreground: var(--foreground);
-  --accent-foreground: var(--foreground);
-  --destructive: var(--danger-text);
-  --ring: var(--focus-ring);
-  --ok-text: var(--ok);
-  --hit: var(--viz-hit);
-  --on-hit: var(--ok-text);
-  --grid: var(--viz-grid);
-  --sev-low: var(--viz-neutral);
-  --sev-unknown: var(--viz-mark);
-  --shadow-card: var(--panel-edge), var(--e1);
-  --shadow-surface: var(--shadow-card);
-  --shadow-pop: var(--e2);
-  --shadow-dialog: var(--e3);
-
-  /* Radii 4 / 6 / 8 / 12: bars and pips, controls, panels, dialogs. */
-  --ui-radius-sm: 4px;
-  --ui-radius-md: 6px;
-  --ui-radius-lg: 8px;
-  --ui-radius-xl: 12px;
-  --radius: var(--ui-radius-lg);
-  --r-sm: var(--ui-radius-sm);
-  --r-md: var(--ui-radius-md);
-  --r-tag: var(--ui-radius-md);
-  --r-card: var(--ui-radius-lg);
-  --r-shell: var(--ui-radius-lg);
-
-  /* Dimensions at a fine pointer; the touch block below raises them. */
-  --ui-control-xs: 24px;
-  --ui-control-sm: 28px;
-  --ui-control-md: 32px;
-  --ui-control-lg: 40px;
-  --ui-target: 24px;
-  --ui-row: 24px;
-  --ui-row-default: 32px;
-  --ui-row-two: 48px;
-  --ui-head: 28px;
-  --ui-head-default: 32px;
-  --ui-panel-head: 36px;
-  --ui-gap: 12px;
-  --ui-pad: 12px;
-
-  /* Type: Inter for every role; Inter Tight is the wordmark's alone. */
-  --font-display: var(--font-sans);
-}
-
-/* The light Admin block outranks the base dark block, so dark restates every
-   literal colour; the aliases above follow. */
-:root[data-surface='admin'][data-theme='dark'],
-html.dark[data-surface='admin'] {
-  /* Dark ecosystem tints; `initial` drops a light-only tint, so that logo
-     keeps its brand colour. */
-  --eco-tint-go: #00add8;
-  --eco-tint-conda: initial;
-  --eco-tint-huggingface: initial;
-  --eco-tint-nuget: #9a85f0;
-  --eco-tint-alpine: #5aa9d6;
-  --eco-tint-maven: #d0273d;
-  --background: #0b0d11;
-  --card: #15181d;
-  --muted: #111419;
-  --chip: #1f232a;
-  --accent: #1d2128;
-  --border: #2b3038;
-  --divider: #22262d;
-  --border-strong: #3a4049;
-  --input: #6b727d;
-  --foreground: #e8eaee;
-  --foreground-2: #c0c5cd;
-  --muted-foreground: #959ba6;
-  --brand: #6b93f7;
-  --brand-hover: #86a7f9;
-  --brand-soft: #162344;
-  --brand-border: #2c4386;
-  --brand-text: #a8c1fb;
-  --primary: #2b5fda;
-  --primary-foreground: #ffffff;
-  --focus-ring: #6b93f7;
-  --viz-hit: #1fae52;
-  --viz-fetched: #4f7df0;
-  --viz-neutral: #868c97;
-  --viz-mark: #4b515b;
-  --viz-track: #252a31;
-  --viz-grid: #1f2329;
-  --viz-axis: #3f4550;
-  --ok: #2dd4bf;
-  --ok-fill: #0e2a26;
-  --ok-border: #1b574d;
-  --warn: #ffb900;
-  --warn-text: #f6c453;
-  --warn-fill: #2a1e0c;
-  --warn-border: #5d4114;
-  --danger: #ff6467;
-  --danger-text: #ff8f8f;
-  --danger-fill: #2d1416;
-  --danger-border: #642628;
-  --sev-critical: #e5484d;
-  --sev-high: #ff9b45;
-  --sev-medium: #ffe066;
-  /* Dark panels keep a hairline ring: a shadow does not read on near-black. */
-  --panel-edge: 0 0 0 1px var(--border);
-  --e1: 0 0 0 0 transparent;
-  --e2: 0 8px 24px rgb(0 0 0 / 0.5);
-  --e3: 0 16px 48px rgb(0 0 0 / 0.6);
-  --scrim: rgb(0 0 0 / 0.6);
-  --tooltip-bg: #e8eaee;
-  --tooltip-ink: #0f1319;
-}
-
-/* Coarse pointers and phones: every control at its touch size. */
-@media (pointer: coarse), (max-width: 700px) {
-  :root[data-surface='admin'] {
-    --ui-control-xs: 40px;
-    --ui-control-sm: 40px;
-    --ui-control-md: 40px;
-    --ui-control-lg: 44px;
-    --ui-target: 40px;
-    --ui-row: 28px;
-    --ui-row-default: 40px;
-    --ui-panel-head: 44px;
-  }
-}
+/* ── Admin surface ─────────────────────────────────────────
+   The Admin's language re-points these tokens under
+   :root[data-surface='admin'] in admin/admin-theme.css, which loads with
+   the Admin chunk; the Portal and first-run Setup read :root here. */
 
 /* Control tokens: the sizes and surfaces that Button, Input, NativeSelect,
    Textarea, Field, SearchField, Toggle and the segmented control read.
 
    :root holds today's computed values, so the Portal and first-run Setup
-   render exactly as before; `:root[data-surface='admin']` points the same
-   names at the Control room scale (spec dir-b §5, §6; brief R-VIS-17,
+   render exactly as before; `:root[data-surface='admin']` (admin-theme.css)
+   points the same names at the Control room scale (spec dir-b §5, §6; brief R-VIS-17,
    R-SYS-2..4). Component files read these names and never a [data-surface]
    selector. Custom properties only: nothing here styles an element.
 
@@ -862,6 +666,20 @@ html.dark[data-surface='admin'] {
   --ui-btn-outline-border: var(--border);
   --ui-btn-outline-hover: var(--accent);
   --ui-btn-primary-hover: color-mix(in oklab, var(--primary) 90%, transparent);
+  /* The ghost hover fill (dark: accent/50) and the 1px press nudge. */
+  --ui-btn-ghost-hover: var(--accent);
+  --ui-btn-press: 1px;
+  /* Line height of the default, md and lg buttons: text-sm's ratio, which
+     the label's own children inherit as a ratio. The sm button sets none, so
+     it inherits; only the Admin defines --ui-btn-leading-sm. */
+  --ui-btn-leading: var(--text-sm--line-height);
+
+  /* What a control (Button, Toggle, Switch) transitions, and for how long.
+     Fields, selects, checkboxes, table rows, badges, tabs, segmented items
+     and the switch thumb keep their own property lists and read the
+     duration alone. */
+  --ui-transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+  --ui-transition-duration: 150ms;
 
   /* The 3px focus halo drawn around the focus ring colour (ring-ring/50). */
   --ui-focus-halo: color-mix(in oklab, var(--ring) 50%, transparent);
@@ -902,54 +720,10 @@ html.dark {
   --ui-btn-outline-bg: color-mix(in oklab, var(--input) 30%, transparent);
   --ui-btn-outline-border: var(--input);
   --ui-btn-outline-hover: color-mix(in oklab, var(--input) 50%, transparent);
+  --ui-btn-ghost-hover: color-mix(in oklab, var(--accent) 50%, transparent);
   --ui-field-bg: color-mix(in oklab, var(--input) 30%, transparent);
   --ui-field-hover-bg: color-mix(in oklab, var(--input) 50%, transparent);
   --ui-field-disabled-bg: color-mix(in oklab, var(--input) 80%, transparent);
-}
-
-/* Admin: xs/sm/md/lg 24/28/32/40 (40/40/40/44 on touch, set on --ui-control-*
-   above), 13/20 controls, panel-filled fields with the 3:1 --input
-   ring, a secondary button on the panel with the --border-strong ring, and
-   the 2px focus outline alone (no halo). One block serves both themes: every
-   value is a role the theme blocks above restate. */
-:root[data-surface='admin'] {
-  --ui-btn-xs: var(--ui-control-xs);
-  --ui-btn-sm: var(--ui-control-sm);
-  --ui-btn-md: var(--ui-control-md);
-  --ui-btn-lg: var(--ui-control-lg);
-  --ui-btn-icon-xs: var(--ui-control-xs);
-  --ui-btn-icon-sm: var(--ui-control-sm);
-  --ui-btn-icon: var(--ui-control-md);
-  --ui-btn-icon-lg: var(--ui-control-lg);
-  --ui-btn-text: 13px;
-  --ui-btn-gap: 8px;
-  --ui-btn-gap-sm: 8px;
-  /* Ghost buttons: --brand-text labels, --foreground-2 icon glyphs. Only the
-     Admin defines these; elsewhere the colour inherits. */
-  --ui-btn-ghost-fg: var(--brand-text);
-  --ui-btn-ghost-icon-fg: var(--foreground-2);
-  --ui-btn-outline-bg: var(--card);
-  --ui-btn-outline-border: var(--border-strong);
-  --ui-btn-outline-hover: var(--accent);
-  --ui-btn-primary-hover: var(--brand-hover);
-
-  --ui-focus-halo: transparent;
-
-  --ui-field-h: var(--ui-control-md);
-  --ui-field-h-sm: var(--ui-control-sm);
-  --ui-field-bg: var(--card);
-  --ui-field-hover-bg: var(--card);
-  --ui-field-disabled-bg: var(--muted);
-  --ui-field-text: 13px;
-
-  /* Tooltip 12/18, padding 6 8, max 280, E2 (spec §6). Colours come from
-     --tooltip-bg / --tooltip-ink. */
-  --ui-tooltip-text: 12px;
-  --ui-tooltip-leading: 18px;
-  --ui-tooltip-py: 6px;
-  --ui-tooltip-px: 8px;
-  --ui-tooltip-max: 280px;
-  --ui-tooltip-shadow: var(--shadow-pop);
 }
 
 /* Display tokens: Badge and Empty, shared with the Portal and Setup. As with
@@ -987,36 +761,6 @@ html.dark {
   --ui-empty-desc-leading: 1.625;
 }
 
-/* Admin: the 20px chip (padding 0 6, 12/18, no ring, --chip in
-   --foreground-2) and the quiet empty state (20px --muted-foreground glyph,
-   no bubble, 13/20 --foreground-2 phrase, 12/18 sub-line, 72px minimum). */
-:root[data-surface='admin'] {
-  --ui-badge-px: 6px;
-  --ui-badge-py: 0px;
-  --ui-badge-leading: 18px;
-  --ui-badge-border: transparent;
-  --ui-badge-bg: var(--chip);
-  --ui-badge-fg: var(--foreground-2);
-  --ui-badge-neutral-bg: var(--chip);
-  --ui-badge-neutral-fg: var(--foreground-2);
-
-  --ui-empty-min-h: 72px;
-  --ui-empty-pad: 12px;
-  --ui-empty-gap: 8px;
-  --ui-empty-header-gap: 2px;
-  --ui-empty-media-mb: 4px;
-  --ui-empty-icon-box: auto;
-  --ui-empty-icon-bg: transparent;
-  --ui-empty-icon-fg: var(--muted-foreground);
-  --ui-empty-glyph: 20px;
-  --ui-empty-title-size: 13px;
-  --ui-empty-title-leading: 20px;
-  --ui-empty-title-weight: 400;
-  --ui-empty-title-fg: var(--foreground-2);
-  --ui-empty-desc-size: 12px;
-  --ui-empty-desc-leading: 18px;
-}
-
 /* Touch: segments reach 40x40 inside a 44px track (spec §6). */
 @media (pointer: coarse), (max-width: 700px) {
   :root {
@@ -1026,22 +770,6 @@ html.dark {
     --ui-seg-item-md: 40px;
     --ui-seg-item-min: 40px;
   }
-}
-
-/* Admin type: five sizes on a 13/20 body, neutral tracking everywhere, and
-   tabular numerals so live values never shift. Machine identifiers keep the
-   mono face (.mono, font-mono); numbers (.num) stay in Inter. */
-:root[data-surface='admin'],
-:root[data-surface='admin'] body {
-  line-height: calc(20 / 13);
-  font-variant-numeric: tabular-nums;
-}
-:root[data-surface='admin'] body,
-:root[data-surface='admin'] body * {
-  letter-spacing: 0;
-}
-:root[data-surface='admin'] :is(.num, [data-tabular]) {
-  font-family: var(--font-sans);
 }
 
 /* Quick Start precision workbench. The rail is one control surface rather

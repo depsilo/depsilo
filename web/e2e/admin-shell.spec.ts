@@ -9,6 +9,7 @@ const legacyAdminHrefs = [
   '/admin/indexes',
   '/admin/compile-cache',
   '/admin/upstreams',
+  '/admin/cascade',
   '/admin/upstream-updates',
   '/admin/quarantine',
   '/admin/rules',
@@ -20,7 +21,7 @@ const legacyAdminHrefs = [
 
 const workspaceNavigation = [
   { id: 'overview', label: 'Overview', href: '/admin', routes: ['/admin'] },
-  { id: 'upstreams', label: 'Upstreams', href: '/admin/upstreams', routes: ['/admin/upstreams'] },
+  { id: 'upstreams', label: 'Upstreams', href: '/admin/upstreams', routes: ['/admin/upstreams', '/admin/cascade'] },
   { id: 'cache', label: 'Cache', href: '/admin/cache', routes: ['/admin/cache', '/admin/indexes', '/admin/compile-cache'] },
   { id: 'logs', label: 'Logs', href: '/admin/logs', routes: ['/admin/logs', '/admin/upstream-updates', '/admin/audit'] },
   { id: 'security', label: 'Security', href: '/admin/security', routes: ['/admin/security', '/admin/quarantine', '/admin/rules'] },
@@ -381,7 +382,6 @@ test('narrow Sheet selects a workspace and page tabs select its destination', as
   await expect(page).toHaveURL(/\/admin\/logs$/)
 
   const auditLogs = page.locator('[data-admin-page-navigation="logs"]').getByRole('link', { name: '审计日志', exact: true })
-  await auditLogs.scrollIntoViewIfNeeded()
   await auditLogs.click()
   await expect(page).toHaveURL(/\/admin\/audit$/)
   await trigger.click()

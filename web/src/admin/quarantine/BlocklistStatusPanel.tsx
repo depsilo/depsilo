@@ -60,7 +60,7 @@ export default function BlocklistStatusPanel({ status, actions, syncError, reque
               rowProps: { 'data-blocklist-proxy': status.proxy_source || 'none' },
               value: !status.proxy_source ? '—' : !viaProxy ? t('quarantine.blocklist.proxy_none') : (
                 <span className="flex min-w-0 items-baseline gap-2">
-                  <span className="min-w-0 truncate font-mono text-[12px] text-foreground-2" title={status.proxy || undefined}>{status.proxy || '—'}</span>
+                  <span className={`min-w-0 truncate text-[12px] text-foreground-2${status.proxy ? ' font-mono' : ''}`} title={status.proxy || undefined}>{status.proxy || '—'}</span>
                   <span className="flex-none text-[12px] text-muted-foreground">{t(`quarantine.blocklist.proxy_via.${status.proxy_source}`)}</span>
                 </span>
               ),

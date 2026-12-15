@@ -24,6 +24,8 @@
 }
 .ov-notice { min-height: 24px; color: var(--foreground-2); }
 .ov-att-line { min-height: 28px; gap: 8px; color: var(--foreground); }
+/* A separator and the link after it wrap as one, so no line ends in a dot. */
+.ov-att-line-act { display: inline-flex; flex: none; align-items: center; gap: 8px; white-space: nowrap; }
 .ov-notice > .icon, .ov-att-line > .icon { width: 16px; height: 16px; flex: none; color: var(--brand-text); }
 .ov-notice[data-tone='warning'] > .icon { color: var(--warn-text); }
 .ov-notice-scope { flex: none; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }

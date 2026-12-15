@@ -120,12 +120,20 @@ async function expectTileValue(tile: Locator, expected: string) {
   await expect.poll(() => tileValue(tile)).toBe(expected)
 }
 
-async function reviewViewport(page: Page, scenario: string, width: number, height: number) {
+/**
+ * `kpis`: whether the scenario shows the KPI band. With no request evidence
+ * the connection guide replaces it (R-STATE-2, OWNER Q4), so the band must be
+ * absent there and present everywhere else; neither case passes silently.
+ */
+async function reviewViewport(page: Page, scenario: string, width: number, height: number, { kpis }: { kpis: boolean }) {
   await page.setViewportSize({ width, height })
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
   await expect(page.locator('[data-dashboard-storage]')).toBeVisible()
   const cache = page.locator('[data-dashboard-kpis] [data-tile="cache-usage"]')
-  if (await cache.count() > 0) {
+  if (!kpis) {
+    await expect(page.locator('[data-dashboard-kpis]')).toHaveCount(0)
+  } else {
+    await expect(cache).toHaveCount(1)
     // Every tile is 96px at every width and its label stays whole on one
     // line rather than collapsing into "缓存…" (R-KPI-2, R-TEST-5).
     const label = cache.locator('.kpi-label > span')
@@ -191,7 +199,7 @@ test('Overview with no usage evidence offers a real connection flow without inve
   await expect(page.locator('main')).not.toContainText('n=0')
 
   for (const viewport of [{ width: 1440, height: 900 }, { width: 1920, height: 1080 }, { width: 390, height: 844 }, { width: 320, height: 800 }]) {
-    await reviewViewport(page, 'initialization-dark', viewport.width, viewport.height)
+    await reviewViewport(page, 'initialization-dark', viewport.width, viewport.height, { kpis: false })
   }
   await connect.click()
   await expect(page).toHaveURL(/\/admin\/connect$/)
@@ -215,8 +223,8 @@ test('Overview first-use guidance follows durable history and never regresses af
   await expect(guide.getByRole('heading')).toHaveText('等待首次依赖下载')
   await expect(guide.getByRole('link', { name: '接入客户端', exact: true })).toHaveAttribute('href', '/admin/connect')
   await expect(guide).not.toContainText('历史记录不完整，无法确认是否首次使用')
-  await reviewViewport(page, 'first-use-dark', 1440, 900)
-  await reviewViewport(page, 'first-use-dark', 390, 844)
+  await reviewViewport(page, 'first-use-dark', 1440, 900, { kpis: false })
+  await reviewViewport(page, 'first-use-dark', 390, 844, { kpis: false })
   await page.setViewportSize({ width: 1440, height: 900 })
 
   unavailable = true
@@ -358,7 +366,7 @@ test('Overview preserves a failed storage readiness check before connection guid
   const guide = page.locator('[data-dashboard-onboarding]')
   await expect(guide).toContainText('下载服务未就绪，请先处理数据库或存储问题。')
   await expect(guide.getByRole('link', { name: '接入客户端', exact: true })).toHaveAttribute('href', '/admin/connect')
-  await reviewViewport(page, 'storage-unavailable-dark', 1440, 900)
+  await reviewViewport(page, 'storage-unavailable-dark', 1440, 900, { kpis: false })
   await guide.getByRole('button', { name: '查看状态详情' }).click()
   const details = page.getByRole('dialog', { name: '服务状态详情' })
   await expect(details).toContainText('缓存存储健康检查失败')
@@ -454,12 +462,12 @@ test('Overview populated benefits, download path and recent requests fit desktop
   await expect(page.locator('[data-recent-request-id]')).toHaveCount(3)
   await expect(page.locator('[data-dashboard-onboarding]')).toHaveCount(0)
   for (const viewport of [{ width: 1440, height: 900 }, { width: 1920, height: 1080 }, { width: 390, height: 844 }, { width: 320, height: 800 }]) {
-    await reviewViewport(page, 'populated-dark', viewport.width, viewport.height)
+    await reviewViewport(page, 'populated-dark', viewport.width, viewport.height, { kpis: true })
   }
   await setUiPreferences(page, 'light', 'zh')
   await page.reload()
   await expectTileValue(benefits.locator('[data-tile="hit-rate"]'), '92.0%')
-  await reviewViewport(page, 'populated-light', 1440, 900)
+  await reviewViewport(page, 'populated-light', 1440, 900, { kpis: true })
 })
 
 // The Overview must distinguish "never collected" from a measured zero, and a
@@ -607,9 +615,9 @@ test('Overview opens grouped upstream checks in one click without repeating bann
   // says 不可用 (spec §8 trouble).
   const fleet = page.locator('[data-dashboard-upstreams]')
   await expect(fleet).toContainText('1 不可用')
-  await reviewViewport(page, 'refined-overview-dark', 1440, 900)
-  await reviewViewport(page, 'refined-overview-wide', 1920, 1080)
-  await reviewViewport(page, 'refined-overview-mobile', 320, 800)
+  await reviewViewport(page, 'refined-overview-dark', 1440, 900, { kpis: false })
+  await reviewViewport(page, 'refined-overview-wide', 1920, 1080, { kpis: false })
+  await reviewViewport(page, 'refined-overview-mobile', 320, 800, { kpis: false })
   await page.setViewportSize({ width: 1440, height: 900 })
 
   await status.focus()
@@ -620,7 +628,7 @@ test('Overview opens grouped upstream checks in one click without repeating bann
   // The check mirrors the B2 item: down with no member to fall back to is danger.
   await expect(attention.locator('[data-attention-item]')).toHaveAttribute('data-attention-tone', 'danger')
   await expect(upstreamCheck).toHaveAttribute('data-check-tone', 'danger')
-  await expect(upstreamCheck).toContainText('0 在用 · 1 不可用 · 0 备用')
+  await expect(upstreamCheck).toContainText('1 不可用 · 0 在用 · 0 备用')
   await expect(details.locator('[data-upstream-health-id]')).toHaveCount(1)
   const upstream = details.locator('[data-upstream-health-id="42"]')
   await expect(upstream).toContainText('official')

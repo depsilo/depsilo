@@ -482,7 +482,7 @@ test('Overview surfaces a degraded upstream as an actionable centered dialog', a
   await expect(dialog).toContainText('1 个上游需关注 · 1 项异常检查')
   await expect(dialog.locator('[data-upstream-health-id="1"]')).toContainText('npm · #1')
   // The checks row counts the fleet the item mirrors.
-  await expect(dialog.locator('[data-check="upstreams"]')).toContainText('1 在用 · 1 不可用')
+  await expect(dialog.locator('[data-check="upstreams"]')).toContainText('1 不可用 · 1 在用')
   await expect(dialog.getByRole('link', { name: '查看上游' })).toHaveAttribute('href', '/admin/upstreams')
   await expect(page.locator('[data-slot="sheet-content"]')).toHaveCount(0)
 

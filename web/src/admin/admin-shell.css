@@ -1,6 +1,7 @@
 /* Admin shell: the 48px top bar, the content column, and the page header band.
-   Colours, radii and control sizes come from the Admin tokens in index.css
-   (html[data-surface='admin']); this file keeps only layout and anatomy. */
+   Colours, radii and control sizes come from the Admin tokens in
+   admin-theme.css (html[data-surface='admin']); this file keeps only layout
+   and anatomy. */
 
 [data-admin-shell] {
   --admin-bar-height: 48px;
@@ -155,16 +156,14 @@ html:has([data-admin-shell]) { scroll-padding-top: calc(var(--admin-bar-height, 
 
 /* ── Right cluster ── */
 .admin-topbar-end { display: flex; align-items: center; gap: 4px; margin-left: auto; }
-.admin-topbar-end > *,
-.admin-topbar-control {
+.admin-topbar-end > * {
   position: relative;
   height: var(--admin-bar-control);
   min-height: var(--admin-bar-control);
   min-width: var(--admin-bar-control);
 }
 /* Controls draw 32px on a fine pointer; the hit area still reaches 40px. */
-.admin-topbar-end > *::after,
-.admin-topbar-control::after {
+.admin-topbar-end > *::after {
   content: '';
   position: absolute;
   inset: calc((var(--admin-bar-control) - 40px) / 2);
@@ -173,8 +172,7 @@ html:has([data-admin-shell]) { scroll-padding-top: calc(var(--admin-bar-height, 
 }
 .admin-topbar-end [data-icon-button],
 .admin-topbar-end [data-language-toggle] { width: var(--admin-bar-control); padding: 0; }
-.admin-topbar-end .icon,
-.admin-topbar-control .icon { font-size: 16px; }
+.admin-topbar-end .icon { font-size: 16px; }
 .admin-portal-link {
   display: inline-flex;
   align-items: center;
@@ -224,7 +222,7 @@ html:has([data-admin-shell]) { scroll-padding-top: calc(var(--admin-bar-height, 
   box-shadow: inset 0 0 0 1px var(--divider);
   color: var(--foreground-2);
   font-size: 12px;
-  line-height: 16px;
+  line-height: 18px;
   font-weight: 600;
 }
 .admin-avatar-button:hover .admin-avatar,

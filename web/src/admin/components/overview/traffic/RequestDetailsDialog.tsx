@@ -7,8 +7,8 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
 import EcosystemIcon from '@/components/EcosystemIcon'
 import Icon from '@/components/Icon'
-import QueryErrorState from '@/components/QueryErrorState'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { PanelError } from '@/admin/components/PanelState'
 import { getAdminRouteHref } from '@/admin/routes'
 import { isAdminEcosystem } from '@/lib/adminApi.types'
 import { adminApi } from '@/lib/api'
@@ -42,7 +42,8 @@ export default function RequestDetailsDialog({ logId, onClose }: RequestDetailsD
     body = <Skeleton className="rq-skeleton" />
   } else if (query.isError && !detail) {
     body = (
-      <QueryErrorState
+      <PanelError
+        className="p-0"
         message={getApiError(query.error).status === 403 ? t('common.permissionDenied') : getApiError(query.error).message}
         onRetry={() => { void query.refetch() }}
       />

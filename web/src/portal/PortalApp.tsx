@@ -365,7 +365,7 @@ export default function PortalApp() {
         <Routes>
           <Route index element={<QuickStart pytorchIndexPath={pytorchIndexPath} />} />
           <Route path="monitor" element={<Monitor />} />
-          <Route path="*" element={<RouteNotFound area="portal" />} />
+          <Route path="*" element={<RouteNotFound />} />
         </Routes>
       </main>
     </div>

@@ -116,7 +116,7 @@ test('formats English setting field lists without Chinese punctuation', async ({
   await page.goto('/admin/settings')
 
   const restartCopy = page.getByText(
-    /^Configured values waiting for a restart: Max Cache Size \(GB\) and Metadata refresh interval$/,
+    /^Configured values waiting for a restart: Max cache size \(GB\) and Metadata refresh interval$/,
   )
   await expect(restartCopy).toBeVisible()
   expect(await restartCopy.textContent()).not.toContain('、')

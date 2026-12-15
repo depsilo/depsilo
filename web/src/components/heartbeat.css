@@ -38,4 +38,7 @@
 .hb-beat[data-heartbeat-height='18'] > .hb-bar { height: 18px; }
 .hb-beat[data-heartbeat-height='24'] > .hb-bar { height: 24px; }
 
+/* The beat's detail: an inverted mono label (the element's utilities set its
+   size and padding). The Admin redraws it as a tooltip in
+   admin/admin-theme.css. */
 .hb-detail { background: var(--foreground); color: var(--background); }

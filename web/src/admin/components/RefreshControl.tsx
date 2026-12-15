@@ -20,7 +20,7 @@ export default function RefreshControl({ updatedAt, fetching, onRefresh }: Props
   return (
     <span data-refresh-control className="inline-flex items-center gap-2">
       {updatedAt > 0 && (
-        <span className="text-[12px] tabular-nums text-muted-foreground" data-refresh-updated>
+        <span className="text-[12px] leading-[18px] tabular-nums text-muted-foreground" data-refresh-updated>
           {t('filters.updatedAt', { time: formatTime(new Date(updatedAt).toISOString(), 'time') })}
         </span>
       )}

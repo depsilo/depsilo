@@ -27,7 +27,7 @@ export const segmentedTrackVariants = cva(
 export const segmentedItemVariants = cva(
   [
     'inline-grid min-h-0 shrink-0 cursor-pointer place-items-center rounded-sm border-0 bg-transparent font-medium whitespace-nowrap text-foreground-2',
-    'min-w-[var(--ui-seg-item-min)] transition-[color,background-color,box-shadow] duration-[120ms] outline-none select-none',
+    'min-w-[var(--ui-seg-item-min)] transition-[color,background-color,box-shadow] duration-[var(--ui-transition-duration)] outline-none select-none',
     'hover:bg-accent hover:text-foreground',
     'aria-pressed:bg-brand-soft aria-pressed:font-semibold aria-pressed:text-brand-text aria-pressed:shadow-[inset_0_0_0_1px_var(--brand-border)]',
     // Inside a scrolling track an outset ring would be clipped.

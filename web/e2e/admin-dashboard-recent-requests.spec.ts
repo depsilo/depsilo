@@ -120,3 +120,37 @@ test('request rows open a centered detail dialog that closes with Escape', async
   await expect(dialog).toHaveCount(0)
   await expect(row).toBeFocused()
 })
+
+test('a failed detail read shows the danger notice with Retry, then the details', async ({ page }) => {
+  let detailRequests = 0
+  await mockAdminApi(page, {
+    'GET /api/v1/admin/logs': {
+      items: [log({ id: 1, package_name: 'requests' })],
+      total: 1,
+      page: 1,
+      page_size: 5,
+    },
+    'GET /api/v1/admin/logs/1': () => {
+      detailRequests += 1
+      return detailRequests === 1
+        ? { status: 500, body: { code: 'INTERNAL', message: 'fixture detail failure' } }
+        : detail
+    },
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/admin')
+  await page.locator('[data-recent-request-id="1"]').click()
+
+  // The failed read is the Admin's danger Notice (PanelError), not the
+  // bordered Alert, and Retry reads the request again.
+  const dialog = page.locator('[data-slot="dialog-content"]')
+  const failure = dialog.locator('[data-query-state="error"]')
+  await expect(failure.getByRole('alert')).toContainText('fixture detail failure')
+  await expect(failure.getByRole('alert')).toHaveAttribute('data-notice', 'danger')
+  await expect(dialog.locator('[data-slot="alert"]')).toHaveCount(0)
+
+  await failure.getByRole('button', { name: '重试' }).click()
+  await expect(dialog).toContainText('req-fixture-1')
+  await expect(failure).toHaveCount(0)
+  expect(detailRequests).toBe(2)
+})

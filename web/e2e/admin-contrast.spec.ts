@@ -202,17 +202,19 @@ test('activity columns count each client request once and span the card', async 
   await expect(card.locator('.ov-chip')).toHaveText('请求 · 每格 5 分钟')
   expect(await columnRequests(columns)).toEqual([12, 13, 14, 15])
 
-  // Column heights are in proportion to requests (12 against 15), and hits and
-  // fetched split each column in proportion.
-  const heights: number[] = []
-  for (const index of [0, 3]) {
+  // The count axis rounds 15 up to 20 so its middle tick stays whole (countAxis).
+  // Each column stands on the base and is its exact share of that top, the gap
+  // between its segments included; hits and fetched split it in proportion.
+  await expect(card.locator('.act-svg text.act-label').filter({ hasText: /^20$/ })).toHaveCount(1)
+  for (const [index, requests] of [[0, 12], [3, 15]] as const) {
     const column = columns.nth(index)
-    const hit = (await column.locator('.act-hit').boundingBox())!.height
-    const miss = (await column.locator('.act-fetched').boundingBox())!.height
-    heights.push(hit + miss)
-    expect(hit / miss).toBeCloseTo(points[index].hits / points[index].misses, 0)
+    const plot = (await column.locator('.act-slot').boundingBox())!
+    const hit = (await column.locator('.act-hit').boundingBox())!
+    const fetched = (await column.locator('.act-fetched').boundingBox())!
+    expect(hit.y + hit.height).toBeCloseTo(plot.y + plot.height, 0)
+    expect((hit.y + hit.height - fetched.y) / plot.height).toBeCloseTo(requests / 20, 2)
+    expect(hit.height / fetched.height).toBeCloseTo(points[index].hits / points[index].misses, 0)
   }
-  expect(heights[0] / heights[1]).toBeCloseTo(12 / 15, 1)
 
   const chartBox = (await chart.boundingBox())!
   const cardBox = (await card.boundingBox())!
