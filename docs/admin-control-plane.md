@@ -158,7 +158,7 @@ oldest retained rollup day, because archived days carry no dates.
 ## Clients from public networks
 
 `GET /api/v1/admin/dashboard` reports `public_clients` independently of the
-selected range, and the Overview's Attention card reads it there; the read
+selected range, where the Overview's Needs attention panel reads it; the read
 route `GET /api/v1/admin/public-clients` returns the same object on its own.
 `networks` lists up to 32 public networks, an IPv4 /24 or an IPv6 /48 each,
 that requests came from since the process started, most recently seen first,
@@ -275,7 +275,7 @@ readability; its result does not validate client credentials. Trial returns an
 authorization URL for an isolated browser flow; completion reports authentication
 and mapped role, never creates users/bindings/sessions or returns a new Admin JWT.
 Starting and completing a trial require the same current local password
-administrator session and unchanged credential version; API Tokens can check
+administrator session and unchanged credential version; API tokens can check
 configuration but cannot run browser trials.
 The UI requires saving a clean form before trial, so no secret draft must survive
 a cross-site navigation. A disabled saved source can be tested before enablement.
@@ -383,7 +383,7 @@ accepted too. It refuses an isolated instance with `409 OFFLINE`, a disabled
 blocklist with `409 BLOCKLIST_DISABLED`, an ecosystem this instance does not
 serve (or an instance that serves none) with `409 NOT_SERVED`, a name outside
 the dataset with `400 UNKNOWN_ECOSYSTEM`, and a request during shutdown with
-`503 SERVER_SHUTTING_DOWN`. The Malware blocklist view of Quarantine & Blocking
+`503 SERVER_SHUTTING_DOWN`. The Malware blocklist view of Quarantine & blocking
 shows the status and offers Sync now, per-ecosystem Download now or Retry now,
 and Full check behind a confirmation.
 

@@ -262,12 +262,12 @@ code `NPM_UNSIGNED_TARBALL`, and npm prints the message that comes with it:
 npm error 404 Not Found - GET http://127.0.0.1:23333/npm/left-pad/-/left-pad-1.3.0.tgz - The lockfile or client asked for a tarball URL that was not issued by this Depsilo. ...
 ```
 
-The refused request is listed under Access Logs in Admin with status `404`.
+The refused request is listed under Access logs in Admin with status `404`.
 
 An install that bypasses Depsilo prints no error and sends Depsilo no request,
 so Depsilo neither caches the packages nor applies package rules to them. An
 install without a `404` is therefore no proof that it went through Depsilo.
-After an install with an empty client cache, confirm that Access Logs list its
+After an install with an empty client cache, confirm that Access logs list its
 tarball requests.
 
 For npm, point the registry at Depsilo, then run both commands in the project:

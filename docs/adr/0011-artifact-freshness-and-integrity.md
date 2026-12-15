@@ -88,7 +88,9 @@ an explicit block such as a known-malicious entry or an operator rule.
    carried (reads after a client left, a refresh that outlived its 10-second
    wait, index refreshes, warmup) reach the rollups and Prometheus as
    background traffic. The Overview's saving is net: client downloads minus
-   every upstream byte, never below zero.
+   every upstream byte, never below zero, and 0 for a period without a cache
+   hit, since only a hit avoids an upstream read
+   ([dashboard statistics](../admin-control-plane.md#dashboard-statistics-and-usage)).
 
 ## Consequences
 

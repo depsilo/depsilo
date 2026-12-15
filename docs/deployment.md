@@ -807,7 +807,7 @@ settings can be managed only with a local administrator credential, so a
 lost password locks you out of them.
 
 **Create a second local administrator.** After setup, open System management → Users,
-choose **Add User**, and give the new account the role **Admin**. Keep its
+choose **Add user**, and give the new account the role **Admin**. Keep its
 password apart from the first one. An administrator who signs in through OIDC
 or LDAP does not replace this account: such a session cannot create or edit
 users and cannot change a local password. The rule is stated under
@@ -1091,7 +1091,7 @@ token is enough, because the tools only read. The bootstrap token is only
 for first-run setup and is not a package or MCP credential.
 
 A local administrator creates the token in System management → Users, under **API
-Tokens**, with **Generate Token**. Depsilo shows the token once. To create it
+tokens**, with **Generate token**. Depsilo shows the token once. To create it
 without a browser, sign in and send one more request. Write the credentials
 to `login.json` as `{"username":"<admin-username>","password":"<admin-password>"}`,
 in a file that only you can read:
@@ -1406,7 +1406,7 @@ Depsilo setting. Two other things do:
   address to list is the one Depsilo sees. To find it, make one package
   request through the proxy while the list is empty, for example an install
   with a client set up for the proxy's address. A few seconds later
-  Admin → Access Logs lists the request, and its details show that address
+  Admin → Access logs lists the request, and its details show that address
   as **Client IP**. The server log names it only at log level `debug`, in
   the `client_ip` field of the request's `request` line; at the default
   level, `info`, it writes that line only for a `5xx` answer. For a
@@ -1447,8 +1447,8 @@ warning with the network, the kind of route, and what to do; here without its
 {"level":"warn","msg":"a client from a public network reached this instance: anyone who can reach it can download packages through it at this server's bandwidth cost and read the Portal. Restrict access with a firewall, a VPN or a reverse proxy, or acknowledge the exposure in Admin if it is intended","network":"203.0.113.0/24","route":"package","guide":"docs/deployment.md#instances-reachable-from-the-internet"}
 ```
 
-Admin's Overview and Attention page then show the notice under **Needs
-attention**: what it means for downloads and bandwidth, and the networks the
+Admin's Overview and **Needs attention** page then list the notice among the
+open problems: what it means for downloads and bandwidth, and the networks the
 requests came from, each with the time it was first and last seen, its number
 of requests and what it asked for (packages, the Portal, the API or Admin).
 The record names networks, a /24 for IPv4 and a /48 for IPv6, never client
@@ -1547,9 +1547,11 @@ when it leads its ecosystem or served a request in the last hour, and
 **Standby** otherwise. An unreachable standby Upstream, such as an official
 source that a network in mainland China blocks, neither degrades the service
 status nor fails `depsilo doctor`; an ecosystem without any healthy Upstream
-does both. Nor do the Portal's status band, Admin's Overview and Attention
-page, or **Connect a client** count it as a failing Upstream; the band, the
-Attention page and **Connect a client** show it apart, without a warning. For
+does both. Nor do the Portal's status band, Admin's Overview and **Needs
+attention** page, or **Connect a client** count it as a failing Upstream; the
+band, the **Needs attention** page and **Connect a client** show it apart,
+without a warning, and the Overview's upstream health panel marks it
+**Standby · unreachable**. For
 Hugging Face, **Connect a client** adds that gated or private models need it
 while no reachable Upstream receives client tokens.
 
@@ -2145,7 +2147,7 @@ privately. A proxy that cannot be reached, a registry's own `proxy` and the
 direct path give no hint.
 
 The request ID leads to the details. Every answer carries it in the
-`X-Request-ID` header. Admin → Access Logs shows it in a request's details,
+`X-Request-ID` header. Admin → Access logs shows it in a request's details,
 and the MCP tool `depsilo_recent` explains one request given its
 `request_id`, a policy-blocked request included: a block writes no access-log
 row, so the tool answers from the audit log and says so in `source`. The

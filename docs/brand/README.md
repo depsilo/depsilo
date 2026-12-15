@@ -84,8 +84,9 @@ means to match the brand.
 
 ## Brand and product theme
 
-The product UI takes its colors from the design tokens in `web/src/index.css`,
-including the `--logo-mark` tokens that `Logo.tsx` uses, and those tokens
-evolve independently of this guide. A brand update changes the mark, the
-wordmark, the favicon, the app icons and the brand copy; it does not change
-the product's semantic tokens or page layouts.
+The product UI takes its colors from the design tokens in `web/src/index.css`
+(the Admin re-points them in `web/src/admin/admin-theme.css`), including the
+`--logo-mark` tokens that `Logo.tsx` uses, and those tokens evolve
+independently of this guide. A brand update changes the mark, the wordmark,
+the favicon, the app icons and the brand copy; it does not change the
+product's semantic tokens or page layouts.

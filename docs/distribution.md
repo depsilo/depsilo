@@ -296,7 +296,8 @@ requires `[distribution] enabled = true` and cannot be combined with
   metadata updates do not start. Policy checks use the data last synced before
   the instance was isolated.
 - `/health` and the Admin `GET /api/v1/admin/dashboard` report
-  `"offline": true`, and `/api/v1/stats` reports
+  `"offline": true`, and the Admin Overview's status capsule names the mode
+  after the service status (**Isolated mode**). `/api/v1/stats` reports
   `service.offline: true`, every Upstream with `has_observations: false`, and
   no extra indexes, so the Portal offers no PyTorch index command;
   Upstreams do not count toward its service status. `depsilo status` shows
