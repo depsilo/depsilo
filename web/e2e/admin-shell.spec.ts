@@ -448,7 +448,7 @@ test('the theme control in the bar cycles the Admin canvas and its stored prefer
   await expect(page.locator('[data-slot="card"]').first()).toHaveCSS('box-shadow', /rgba\(16, 24, 40, 0\.1\) 0px 0px 0px 1px, rgba\(16, 24, 40, 0\.08\) 0px 1px 3px 0px, rgba\(16, 24, 40, 0\.04\) 0px 1px 2px 0px$/)
   await expect(page.locator('[data-slot="card-header"]').first()).toHaveCSS('box-shadow', /rgb\(239, 241, 244\) 0px -1px 0px 0px inset$/)
   await expect(bar.getByRole('link', { name: '开发者门户' })).toHaveAttribute('href', '/')
-  await expect(bar.locator('[data-language-toggle="admin"]')).toBeVisible()
+  await expect(bar.locator('[data-language-toggle]')).toBeVisible()
 
   const themeToggle = bar.locator('[data-theme-toggle]')
   await expect(themeToggle).toHaveAccessibleName(/浅色/)
@@ -483,7 +483,7 @@ test('narrow Admin keeps language, theme and the Portal link in the Sheet', asyn
   await page.getByRole('button', { name: 'Open navigation' }).click()
   const drawer = page.getByRole('dialog', { name: 'Admin navigation' })
   const preferences = drawer.locator('[data-admin-preferences]')
-  await expect(preferences.locator('[data-language-toggle="admin"]')).toBeVisible()
+  await expect(preferences.locator('[data-language-toggle]')).toBeVisible()
   const themeToggle = preferences.locator('[data-theme-toggle="labeled"]')
   await expect(themeToggle).toHaveAttribute('aria-label', 'Appearance: Light')
   expect((await themeToggle.innerText()).trim()).toBe('Light')

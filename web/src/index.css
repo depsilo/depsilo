@@ -96,11 +96,6 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
 
   /* Depsilo roles the Admin language reads as utilities (bg-chip,
      text-foreground-2, border-divider, bg-viz-hit, text-warn-text, ...). */
@@ -136,29 +131,35 @@
   --color-sev-medium: var(--sev-medium);
   --color-sev-low: var(--sev-low);
 
-  /* The radius scale reads --ui-radius-*: :root keeps shadcn's derived
-     steps (4.875/6.5/8.125/11.375px), the Admin scope sets 4/6/8/12. */
+  /* The radius scale reads --ui-radius-* (4/6/8/12 on :root). */
   --radius-sm: var(--ui-radius-sm);
   --radius-md: var(--ui-radius-md);
   --radius-lg: var(--ui-radius-lg);
   --radius-xl: var(--ui-radius-xl);
 }
 
-/* ── :root — Instrument LIGHT tokens ──────────────────────
-   These are the LIGHT mode values. Dark lives under
-   [data-theme="dark"] below. The pre-paint script in index.html
-   resolves the stored preference (default: follow the system) and
-   sets data-theme on <html> before first paint, so the tokens are
-   written once and never duplicated under prefers-color-scheme.
+/* ── :root — the console tokens (light) ───────────────────
+   One token set for every page: Quick Start, Status, sign-in, first-run
+   Setup and the management workspaces all read the Control room language
+   (spec dir-b §3-6). Dark lives under [data-theme="dark"] below. The
+   pre-paint script in index.html resolves the stored preference (default:
+   follow the system) and sets data-theme on <html> before first paint, so
+   the tokens are written once and never duplicated under
+   prefers-color-scheme.
 
-   Components use shadcn's role tokens (--background, --card,
-   --muted, --foreground, --muted-foreground, --primary, ...)
-   directly; the Depsilo tokens below cover what shadcn has no
-   role for (brand accent, status, severity, code surfaces). */
+   Literal colours are written per theme; the aliases are written once,
+   because var() resolves on <html> against whichever theme block supplied
+   the literal. Contrast is measured against --card (the panel).
+   Components use shadcn's role tokens (--background, --card, --muted,
+   --foreground, --muted-foreground, --primary, ...) directly; the Depsilo
+   tokens cover what shadcn has no role for (brand accent, status,
+   severity, data series, code surfaces). */
 :root {
   color-scheme: light;
+  /* Type: Inter for every role; Inter Tight is the wordmark's alone. */
   --font-sans: 'Inter Variable', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', sans-serif;
-  --font-display: 'Inter Tight Variable', 'Inter Variable', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', sans-serif;
+  --font-display: var(--font-sans);
+  --font-brand: 'Inter Tight Variable', 'Inter Variable', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
   /* Brand mark (docs/brand): an open blue repository boundary around a green
      cached module. Colour here is identity, not a semantic role. */
@@ -167,111 +168,83 @@
   --logo-mark-accent: #22c55e;
   --logo-mark-accent-deep: #16a34a;
 
-  /* ── shadcn/ui semantic roles: the source of truth ──
-     shadcn's default neutral (zero-chroma) light theme. Everything a vendored
-     component or Tailwind utility reads resolves through these. */
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
+  /* Ecosystem logos redrawn for 3:1 on the panel (ECO_TINT in
+     EcosystemIcon.tsx). Undefined names keep the brand colour. */
+  --eco-tint-go: #0098c3;
+  --eco-tint-conda: #3ba02a;
+  --eco-tint-huggingface: #b28700;
+  /* Surfaces: a white page under white panels. A panel stands off the page
+     by its edge and lift (Elevation below), never by a tinted canvas. */
+  --background: #ffffff;
+  --card: #ffffff;
+  --muted: #f6f7f9;
+  --chip: #f0f2f5;
+  --accent: #f3f5f7; /* shadcn's hover surface; hovers stay neutral */
+  /* Lines: control outline, rules inside panels, secondary button, input.
+     On the white page a panel's ring is its only edge (1.26:1 at the top),
+     so the rules inside it stay lighter (1.13:1) and the edge leads. */
+  --border: #d9dde3;
+  --divider: #eff1f4;
+  --border-strong: #c8cdd5;
+  --input: #7d848e;
+  /* Text: 18.63 / 10.48 / 6.24 on the panel. */
+  --foreground: #0f1319;
+  --foreground-2: #394049;
+  --muted-foreground: #5a616d;
+  /* Interaction accent (selection, links, active navigation). The filled
+     primary keeps white on Deep Blue, and its hover fill keeps white at
+     4.5:1 too (6.90 here). Green survives only as a status. */
+  --brand: #2b5fda;
+  --brand-soft: #e9effc;
+  --brand-border: #b6c8f2;
+  --brand-text: #2452c6;
   --primary: #2b5fda;
-  --primary-foreground: #ffffff;
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  /* Upstream is oklch(0.556 0 0), which clears 4.5:1 on white but only
-     reaches 4.34:1 on the muted surface — and Admin puts secondary text on
-     muted panels. One step darker keeps the neutral read and passes AA on
-     both. */
-  --muted-foreground: oklch(0.52 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --input: oklch(0.922 0 0);
-  --ring: #2b5fda;
-  --radius: 0.625rem;
-
-  /* ── Depsilo product tokens ──
-     Roles shadcn does not define. `--brand*` is the Depsilo Deep Blue interaction accent (selection, links,
-     active navigation) on every surface; green survives only in `--ok*` /
-     `--hit*`, where it is a status. The filled primary keeps white text on
-     Deep Blue in both themes; dark mode lifts link and focus blue so text
-     clears AA on the near-black canvas. */
-
-  --border:        oklch(0.922 0 0);
-  --border-strong: oklch(0.87 0 0);
-
-  --brand:        #2b5fda;
-  --brand-soft:   #ecf2fd;
-  --brand-border: #b9cbf4;
-  --brand-text:   #2b5fda;
-
+  --primary-hover: #2251c4;
   --primary-press: #183ba5;
-
-  /* Chart ramp — shadcn's neutral chart-1..5 scale. */
-  --spec-1: oklch(0.87 0 0);
-  --spec-2: oklch(0.556 0 0);
-  --spec-3: oklch(0.439 0 0);
-  --spec-4: oklch(0.371 0 0);
-
-  /* OK / success / cache hit — Tailwind emerald, kept green because it is
-     product meaning rather than chrome. */
-  --ok:          oklch(0.596 0.145 163.225);
-  --ok-fill:     oklch(0.979 0.021 166.113);
-  --ok-border:   oklch(0.905 0.093 164.15);
-  --ok-text:     oklch(0.508 0.118 165.612);
-
-  /* Warn / slow — Tailwind amber. */
-  --warn:        oklch(0.666 0.179 58.318);
-  --warn-fill:   oklch(0.987 0.022 95.277);
-  --warn-border: oklch(0.924 0.12 95.746);
-  --warn-text:   oklch(0.555 0.163 48.998);
-
-  /* Danger / miss — shadcn's --destructive with an accessible text red. */
-  --danger:        oklch(0.577 0.245 27.325);
-  /* Vulnerability severity: an ordinal scale that steps in lightness as well
-     as hue, so critical, high, and medium stay apart for colour-blind
-     readers (validated with the dataviz checks). Always shown with a label. */
-  --sev-critical:  #a51d1d;
-  --sev-high:      #e2581f;
-  --sev-medium:    #e8a320;
-  --sev-low:       var(--muted-foreground);
-  --sev-unknown:   var(--border-strong);
-  --danger-fill:   oklch(0.936 0.032 17.717);
-  --danger-border: oklch(0.808 0.114 19.571);
-  --danger-text:   oklch(0.505 0.213 27.518);
-  --focus-ring:    #2b5fda;
-
-  /* Status aliases: a cache hit is shown in the OK colour. */
-  --hit:       var(--ok);
-  --on-hit:    var(--ok-text);
-  --grid:      color-mix(in oklab, var(--border) 35%, transparent);
-
-  /* shadcn/ui radius scale: --radius is 0.625rem, so sm/md/lg/xl land on
-     6/8/10/14px. Controls take md, surfaces take xl. */
-  --r-tag:  6px;
-  /* Surfaces take shadcn's --radius-xl (14px); controls take md (8px). */
-  --r-card: 14px;
-  --r-shell: 14px;
-  --r-sm: 6px; --r-md: 8px;
-
-  /* Portal shell geometry. The sticky header rail, the page content column,
-     and the Monitor summary that pins under the header all resolve against
-     these, so they cannot drift apart. */
-  --portal-header-height: 52px;
-  --portal-gutter: clamp(12px, 2vw, 32px);
-  --portal-width: clamp(1280px, 92vw, 1504px);
-
-  /* shadcn/ui elevation: Tailwind's shadow-sm / shadow-md / shadow-lg. */
-  --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.05);
-  --shadow-surface: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
-  --shadow-pop: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
-
-  /* Quick Start's primary configuration is the one intentional inverse
-     surface in the light Portal. Keeping it tokenized prevents a parallel
-     hard-coded palette from leaking into CodeBlock. */
+  --primary-foreground: #ffffff;
+  --focus-ring: #2b5fda;
+  /* Data series and chart neutrals. */
+  --viz-hit: #15a046;
+  --viz-fetched: #2b5fda;
+  --viz-neutral: #6e7581;
+  --viz-mark: #b3b9c2;
+  --viz-track: #e7eaee;
+  --viz-grid: #edf0f3;
+  --viz-axis: #b9bfc8;
+  /* Status: --ok / --warn / --danger are marks (3:1), -text is text (4.5:1). */
+  --ok: #006d5b;
+  --ok-fill: #e5f3ef;
+  --ok-border: #a6d8ca;
+  --warn: #d66a00;
+  --warn-text: #ad4a00;
+  --warn-fill: #fdf3e4;
+  --warn-border: #f2c88f;
+  --danger: #e7000b;
+  --danger-text: #c10007;
+  --danger-fill: #fdeded;
+  --danger-border: #f1b3b3;
+  /* Vulnerability severity: an ordinal ramp that steps in lightness as well
+     as hue, so critical, high and medium stay apart for colour-blind
+     readers. Never text; always shown with a label. */
+  --sev-critical: #a51d1d;
+  --sev-high: #e2581f;
+  --sev-medium: #c98600;
+  /* Elevation: panels, popovers, selects, dialogs and sheets share one 10%
+     ink ring (--panel-edge), drawn as a shadow rather than a CSS border, and
+     differ only by E level: panels E1; popovers, selects and the sign-in card
+     E2; dialogs and sheets E3. On the white page the ring is a light 1px
+     edge, and E1 darkens its lower side with a 2px shade below. A darker
+     ring reads as a drawn box and a wider E1 smudges the 12px gaps. Toasts
+     keep a --border or tone border with E2; tooltips are E2 on a dark fill. */
+  --panel-edge: 0 0 0 1px rgb(16 24 40 / 0.1);
+  --e1: 0 1px 3px rgb(16 24 40 / 0.08), 0 1px 2px rgb(16 24 40 / 0.04);
+  --e2: 0 4px 12px rgb(16 24 40 / 0.08), 0 1px 3px rgb(16 24 40 / 0.06);
+  --e3: 0 16px 48px rgb(16 24 40 / 0.16);
+  --scrim: rgb(10 12 16 / 0.4);
+  --tooltip-bg: #11151b;
+  --tooltip-ink: #f2f4f7;
+  /* CodeBlock's ink tone is the one intentional inverse surface; it is the
+     same in both themes apart from its shadow. */
   --code-bg: oklch(0.141 0.005 285.823);
   --code-header: oklch(0.21 0.006 285.885);
   --code-line: oklch(1 0 0 / 10%);
@@ -281,128 +254,125 @@
   --code-danger: oklch(0.704 0.191 22.216);
   --code-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.3);
 
-  /* Charts follow the same neutral ramp as the rest of the shadcn surface
-     set. */
-  --chart-1: var(--spec-1);
-  --chart-2: var(--spec-2);
-  --chart-3: var(--spec-3);
-  --chart-4: var(--spec-4);
-  --chart-5: var(--muted-foreground);
+  /* Aliases, shared by both themes. */
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --accent-foreground: var(--foreground);
+  --destructive: var(--danger-text);
+  --ring: var(--focus-ring);
+  --ok-text: var(--ok);
+  --sev-low: var(--viz-neutral);
+  --sev-unknown: var(--viz-mark);
+  --shadow-card: var(--panel-edge), var(--e1);
+  --shadow-surface: var(--shadow-card);
+  --shadow-pop: var(--e2);
+  --shadow-dialog: var(--e3);
 
-  /* ── Roles the Admin language adds ──
-     The Admin scope below gives each its own value. These defaults equal
-     what the shared components render today, so a primitive that adopts
-     one leaves the Portal and Setup unchanged. */
-  --font-brand: 'Inter Tight Variable', 'Inter Variable', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', sans-serif;
-  --foreground-2: color-mix(in oklab, var(--foreground) 76%, var(--card));
-  --divider: var(--border);
-  --chip: var(--muted);
-  --panel-edge: 0 0 0 0 transparent;
-  --shadow-dialog: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
-  --scrim: rgb(0 0 0 / 0.5);
-  --tooltip-bg: var(--foreground);
-  --tooltip-ink: var(--background);
-  --ui-radius-sm: calc(var(--radius) * 0.6);
-  --ui-radius-md: calc(var(--radius) * 0.8);
-  --ui-radius-lg: var(--radius);
-  --ui-radius-xl: calc(var(--radius) * 1.4);
-  /* Data series outside the Admin: the Overview's pair and its neutrals. */
-  --viz-hit: #16a34a;
-  --viz-fetched: #2b5fda;
-  --viz-neutral: var(--muted-foreground);
-  --viz-mark: color-mix(in oklab, var(--foreground) 30%, var(--card));
-  --viz-track: color-mix(in oklab, var(--foreground) 9%, var(--card));
-  --viz-grid: color-mix(in oklab, var(--foreground) 8%, var(--card));
-  --viz-axis: color-mix(in oklab, var(--foreground) 24%, var(--card));
+  /* Radii 4 / 6 / 8 / 12: bars and pips, controls, panels, dialogs. */
+  --ui-radius-sm: 4px;
+  --ui-radius-md: 6px;
+  --ui-radius-lg: 8px;
+  --ui-radius-xl: 12px;
+  --radius: var(--ui-radius-lg);
+  --r-sm: var(--ui-radius-sm);
+  --r-md: var(--ui-radius-md);
+  --r-tag: var(--ui-radius-md);
+  --r-card: var(--ui-radius-lg);
+  --r-shell: var(--ui-radius-lg);
+
+  /* Dimensions at a fine pointer; the touch block below raises them. */
+  --ui-control-xs: 24px;
+  --ui-control-sm: 28px;
+  --ui-control-md: 32px;
+  --ui-control-lg: 40px;
+  --ui-target: 24px;
+  --ui-row: 24px;
+  --ui-row-default: 32px;
+  --ui-row-two: 48px;
+  --ui-head: 28px;
+  --ui-head-default: 32px;
+  --ui-panel-head: 36px;
+  --ui-gap: 12px;
+  --ui-pad: 12px;
+
+  /* The Portal header and the Monitor summary that pins under it resolve
+     against these, so they cannot drift apart. */
+  --portal-header-height: 52px;
+  --portal-gutter: clamp(12px, 2vw, 32px);
+  --portal-width: clamp(1280px, 92vw, 1504px);
 }
 
-/* ── Dark mode ─────────────────────────────────────────── */
+/* ── Dark mode ─────────────────────────────────────────────
+   Restates every literal colour of the light block; the aliases there
+   follow. */
 html.dark,
 [data-theme="dark"] {
   color-scheme: dark;
   --logo-mark: #3b82f6;
   --logo-mark-light: #60a5fa;
-  --logo-mark-accent: #22c55e;
-  --logo-mark-accent-deep: #16a34a;
-  /* shadcn/ui semantic roles — neutral dark theme. */
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
+  /* Dark ecosystem tints; `initial` drops a light-only tint, so that logo
+     keeps its brand colour. */
+  --eco-tint-go: #00add8;
+  --eco-tint-conda: initial;
+  --eco-tint-huggingface: initial;
+  --eco-tint-nuget: #9a85f0;
+  --eco-tint-alpine: #5aa9d6;
+  --eco-tint-maven: #d0273d;
+  --background: #0b0d11;
+  --card: #15181d;
+  --muted: #111419;
+  --chip: #1f232a;
+  --accent: #1d2128;
+  --border: #2b3038;
+  --divider: #22262d;
+  --border-strong: #3a4049;
+  --input: #6b727d;
+  --foreground: #e8eaee;
+  --foreground-2: #c0c5cd;
+  --muted-foreground: #959ba6;
+  --brand: #6b93f7;
+  --brand-soft: #162344;
+  --brand-border: #2c4386;
+  --brand-text: #a8c1fb;
   --primary: #2b5fda;
-  --primary-foreground: #ffffff;
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --input: oklch(1 0 0 / 15%);
-  --ring: #6b93f7;
-  --radius: 0.625rem;
-
-  /* Depsilo product tokens — see the light block. */
-  --border:        oklch(1 0 0 / 10%);
-  --border-strong: oklch(1 0 0 / 20%);
-
-  --brand:        #6b93f7;
-  --brand-soft:   #16234a;
-  --brand-border: #2b4090;
-  --brand-text:   #a8c3fb;
-
+  /* Lighter on hover on the near-black page, still white at 4.86:1. */
+  --primary-hover: #3a6ae0;
   --primary-press: #1e47b8;
-
-  --spec-1: oklch(0.87 0 0);
-  --spec-2: oklch(0.556 0 0);
-  --spec-3: oklch(0.439 0 0);
-  --spec-4: oklch(0.371 0 0);
-
-  --ok:          oklch(0.696 0.17 162.48);
-  --ok-fill:     oklch(0.262 0.051 172.552);
-  --ok-border:   oklch(0.432 0.095 166.913);
-  --ok-text:     oklch(0.765 0.177 163.223);
-
-  --warn:        oklch(0.828 0.189 84.429);
-  --warn-fill:   oklch(0.279 0.077 45.635);
-  --warn-border: oklch(0.473 0.137 46.201);
-  --warn-text:   oklch(0.879 0.169 91.605);
-
-  --danger:        oklch(0.704 0.191 22.216);
-  --sev-critical:  #e5484d;
-  --sev-high:      #ff9b45;
-  --sev-medium:    #ffe066;
-  --sev-low:       var(--muted-foreground);
-  --sev-unknown:   var(--border-strong);
-  --danger-fill:   oklch(0.258 0.092 26.042);
-  --danger-border: oklch(0.444 0.177 26.899);
-  --danger-text:   oklch(0.808 0.114 19.571);
-  --focus-ring:    #6b93f7;
-
-  /* Status aliases — same set as the light block. */
-  --hit:       var(--ok);
-  --on-hit:    var(--ok-text);
-  --grid:      color-mix(in oklab, var(--border) 35%, transparent);
-
-  /* Elevation is the same offset/blur system in both themes; dark surfaces
-     get a deeper alpha rather than a coloured halo. */
-  --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.4);
-  --shadow-surface: 0 1px 3px 0 rgb(0 0 0 / 0.5), 0 1px 2px -1px rgb(0 0 0 / 0.5);
-  --shadow-pop: 0 10px 15px -3px rgb(0 0 0 / 0.6), 0 4px 6px -4px rgb(0 0 0 / 0.6);
-
-  --code-bg: oklch(0.141 0.005 285.823);
-  --code-header: oklch(0.21 0.006 285.885);
-  --code-line: oklch(1 0 0 / 10%);
-  --code-fg: oklch(0.985 0 0);
-  --code-muted: oklch(0.705 0.015 286.067);
-  --code-accent: oklch(0.87 0 0);
-  --code-danger: oklch(0.704 0.191 22.216);
-  --code-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.6);
-
+  --primary-foreground: #ffffff;
+  --focus-ring: #6b93f7;
   --viz-hit: #1fae52;
   --viz-fetched: #4f7df0;
+  --viz-neutral: #868c97;
+  --viz-mark: #4b515b;
+  --viz-track: #252a31;
+  --viz-grid: #1f2329;
+  --viz-axis: #3f4550;
+  --ok: #2dd4bf;
+  --ok-fill: #0e2a26;
+  --ok-border: #1b574d;
+  --warn: #ffb900;
+  --warn-text: #f6c453;
+  --warn-fill: #2a1e0c;
+  --warn-border: #5d4114;
+  --danger: #ff6467;
+  --danger-text: #ff8f8f;
+  --danger-fill: #2d1416;
+  --danger-border: #642628;
+  --sev-critical: #e5484d;
+  --sev-high: #ff9b45;
+  --sev-medium: #ffe066;
+  /* Dark panels keep a hairline ring: a shadow does not read on near-black. */
+  --panel-edge: 0 0 0 1px var(--border);
+  --e1: 0 0 0 0 transparent;
+  --e2: 0 8px 24px rgb(0 0 0 / 0.5);
+  --e3: 0 16px 48px rgb(0 0 0 / 0.6);
+  --scrim: rgb(0 0 0 / 0.6);
+  --tooltip-bg: #e8eaee;
+  --tooltip-ink: #0f1319;
+  --code-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.6);
 }
 
 /* ── Body defaults ── */
@@ -412,7 +382,8 @@ html, body {
   font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 400;
-  line-height: 1.5;
+  /* A 13/20 body. */
+  line-height: calc(20 / 13);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -428,6 +399,9 @@ html { overflow-x: hidden; }
 body { overflow-x: clip; }
 #root { overflow-x: clip; }
 * { box-sizing: border-box; }
+/* Neutral tracking everywhere: CJK glyphs have no sidebearings to absorb
+   negative tracking, and the console's small text never takes it. */
+body, body * { letter-spacing: 0; }
 
 @layer base {
   /* Tailwind v4 borders default to currentColor. shadcn/ui's base layer
@@ -441,7 +415,6 @@ body { overflow-x: clip; }
     font-family: var(--font-display);
     color: var(--foreground);
     font-weight: 600;
-    letter-spacing: -0.025em;
     line-height: 1.1;
     margin: 0;
     /* Balanced wrapping prevents an orphaned single word on the second
@@ -449,14 +422,10 @@ body { overflow-x: clip; }
        headlines, "Configure {{name}}", etc. */
     text-wrap: balance;
   }
-  /* Inter Tight is already a tightened cut — stacking aggressive
-     negative tracking on top double-tightens Latin headings (and CJK
-     glyphs have no sidebearings to absorb any of it). Keep display
-     tracking modest. */
-  h1 { font-size: 44px; letter-spacing: -0.028em; line-height: 1.02; }
-  h2 { font-size: 26px; letter-spacing: -0.022em; }
-  h3 { font-size: 17px; letter-spacing: -0.02em; line-height: 1.2; }
-  h4 { font-size: 13px; font-weight: 600; letter-spacing: 0; line-height: 1.3; }
+  h1 { font-size: 44px; line-height: 1.02; }
+  h2 { font-size: 26px; }
+  h3 { font-size: 17px; line-height: 1.2; }
+  h4 { font-size: 13px; font-weight: 600; line-height: 1.3; }
   /* Body copy: pretty wraps to avoid widow/orphan single words at the
      end. Costs nothing on short labels, materially improves long hints
      and modal descriptions. */
@@ -466,21 +435,20 @@ body { overflow-x: clip; }
 /* Browser surfaces belong to the palette too. */
 ::selection { background: var(--primary); color: var(--primary-foreground); }
 
-.num, .mono, [data-tabular] {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-}
+/* Machine identifiers keep the mono face (.mono, font-mono); numbers (.num)
+   stay in Inter. Tabular numerals go on figures only (tiles, tables, chips,
+   readouts, axes, times), never on the body: Inter's tabular set also
+   widens the hyphen, so "Sign-in" would read "Sign - in". */
+.mono { font-family: var(--font-mono); }
+.num, [data-tabular] { font-family: var(--font-sans); }
+.num, .mono, [data-tabular] { font-variant-numeric: tabular-nums; }
 
 /* Code blocks must NOT ligate. Geist Mono's default ligatures fuse `--`
    into an em-dash, which visually eats the space before the next token
-   (e.g. `pip install --no-cache` looks like `pip install—no-cache`).
-   Also reset letter-spacing so inherited negative tracking doesn't shrink
-   inter-character gaps inside snippets. */
+   (e.g. `pip install --no-cache` looks like `pip install—no-cache`). */
 pre, code {
   font-feature-settings: "liga" 0, "calt" 0;
   font-variant-ligatures: none;
-  letter-spacing: 0;
 }
 
 /* ── Inline SVG icons ──
@@ -497,6 +465,14 @@ pre, code {
 }
 .icon-sm { font-size: 18px; }
 .icon-lg { font-size: 24px; }
+/* Icons inside controls, search fields and notices are 16px (spec §6). The
+   unlayered .icon and .icon-sm rules above outrank Button's layered size-4;
+   this rule has their weight (the context sits in :where()) and wins by
+   coming later, so a page's own icon rule still wins, and a large glyph
+   keeps its size. */
+:where(:is(button, [role='button'], [data-slot='button'], [data-slot='search-field'], [data-notice])) .icon:where(:not(.icon-lg)) {
+  font-size: 16px;
+}
 
 /* ── Iridescent utilities ── */
 
@@ -504,8 +480,29 @@ pre, code {
   0%, 100% { box-shadow: 0 0 0 0 currentColor; }
   50%       { box-shadow: 0 0 0 4px transparent; }
 }
+/* Motion (spec §5): the live dot pulses once every 2s, the only endless
+   animation. A row that shows work in progress (a running transfer, a
+   blocklist sync) carries that same mark, so an indeterminate progress bar
+   beside it holds still. Reduced motion stops the dot (below). */
 .dot-live {
-  animation: dotPulse 1.6s ease-in-out infinite;
+  animation: dotPulse 2s ease-in-out infinite;
+}
+[data-slot='progress-indicator'][data-indeterminate] {
+  animation: none;
+}
+
+/* A toast's close control (components/Toast.tsx; Sonner's own is a 20px
+   circle) draws 24px, and its hit area reaches --ui-target: 40px on touch.
+   `html:root` outranks Sonner's injected `[data-styled='true']` rule. */
+html:root [data-sonner-toast] [data-close-button] {
+  width: 24px;
+  height: 24px;
+}
+html:root [data-sonner-toast] [data-close-button]::after {
+  content: '';
+  position: absolute;
+  /* From the padding box, 1px inside the border: 24px, or 40px on touch. */
+  inset: calc((22px - var(--ui-target)) / 2);
 }
 
 /* shadcn/ui Card: one elevation system (border + shadow-sm), never both a
@@ -571,13 +568,6 @@ pre, code {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
-/* Outside the Admin the ring also rounds its element to --r-sm. Admin
-   controls keep their own corners under keyboard focus (its --r-sm is the
-   4px of bars and pips), so the rule skips the Admin; :where() keeps it at
-   the weight of a bare :focus-visible. */
-:where(:root:not([data-surface='admin'])) :focus-visible {
-  border-radius: var(--r-sm);
-}
 .stripe-focus-ring:focus-visible {
   outline-color: var(--focus-ring);
 }
@@ -599,251 +589,131 @@ a:focus:not(:focus-visible) {
   }
 }
 
-/* Portal topbar — equal geometry, distinct semantics. Service information and
-   display preferences share quiet segmented rails; Admin is the sole accented
-   navigation action. Every interactive segment keeps a 40px target. */
-/* ── Portal hover surface ──────────────────────────────────
-   The brand interaction palette (Deep Blue primary, Electric Blue focus,
-   brand text/soft/border) is shared by Portal, Setup, and Admin and lives in
-   the theme blocks above. The Portal alone also tints its hover surface blue;
-   Admin keeps neutral hovers so dense tables and menus stay quiet. Scoped by
-   an attribute on <html> rather than a wrapper class because Base UI
-   dialogs, selects, and tooltips portal into <body>.
-
-   Status stays semantic: --ok / --warn / --danger and the hit colours keep
-   their product meaning and are deliberately not re-tinted here. */
-:root[data-surface='portal'] {
-  /* Brand text on this hover surface measures 4.67:1. */
-  --accent: #e2ebfd;
-  --accent-foreground: #1a3fa6;
-  --code-accent: #7ba7f5;
-}
-
-:root[data-surface='portal'][data-theme='dark'],
-html.dark[data-surface='portal'] {
-  --accent: #1b2440;
-  --accent-foreground: #a8c3fb;
-  --code-accent: #7ba7f5;
-}
-
-/* ── Admin surface ─────────────────────────────────────────
-   The Admin's language re-points these tokens under
-   :root[data-surface='admin'] in admin/admin-theme.css, which loads with
-   the Admin chunk; the Portal and first-run Setup read :root here. */
-
 /* Control tokens: the sizes and surfaces that Button, Input, NativeSelect,
-   Textarea, Field, SearchField, Toggle and the segmented control read.
-
-   :root holds today's computed values, so the Portal and first-run Setup
-   render exactly as before; `:root[data-surface='admin']` (admin-theme.css)
-   points the same names at the Control room scale (spec dir-b §5, §6; brief R-VIS-17,
-   R-SYS-2..4). Component files read these names and never a [data-surface]
-   selector. Custom properties only: nothing here styles an element.
+   Textarea, Field, SearchField, Toggle and the segmented control read (spec
+   dir-b §5, §6): xs/sm/md/lg 24/28/32/40 (40/40/40/44 on touch, set on
+   --ui-control-* above), 13/20 controls, panel-filled fields with the 3:1
+   --input ring, a secondary button on the panel with the --border-strong
+   ring, and the 2px focus outline alone (no halo). One block serves both
+   themes: every value is a role the theme blocks restate. Custom properties
+   only: nothing here styles an element.
 
    Lengths are px: the document's root font size is 13px, while Tailwind's
    spacing (--spacing 4px) and text sizes (--text-sm 14px) are px, so h-10 is
-   40px and text-sm 14px. Max widths keep Tailwind's rem (max-w-xs = 20rem).
-
-   Each dark :root value mirrors the `dark:` utility it replaced, and the
-   components keep their `dark:` classes (now reading these tokens), so the
-   cascade between `dark:` and `focus-visible:` is unchanged. */
+   40px and text-sm 14px. Max widths keep Tailwind's rem (max-w-xs = 20rem). */
 :root {
-  /* Button heights: default 40, sm 40 (36 from 640px), lg 44, icons 40. */
-  --ui-btn-xs: 40px;
-  --ui-btn-sm: 40px;
-  --ui-btn-md: 40px;
-  --ui-btn-lg: 44px;
-  --ui-btn-icon-xs: 40px;
-  --ui-btn-icon-sm: 40px;
-  --ui-btn-icon: 40px;
-  --ui-btn-icon-lg: 40px;
-  /* Text of the default and lg buttons (sm and xs keep their own). */
-  --ui-btn-text: 14px;
-  /* Icon-to-label gap: default, md and lg; sm and xs. */
-  --ui-btn-gap: 6px;
-  --ui-btn-gap-sm: 4px;
-  --ui-btn-outline-bg: var(--background);
-  --ui-btn-outline-border: var(--border);
+  --ui-btn-xs: var(--ui-control-xs);
+  --ui-btn-sm: var(--ui-control-sm);
+  --ui-btn-md: var(--ui-control-md);
+  --ui-btn-lg: var(--ui-control-lg);
+  --ui-btn-icon-xs: var(--ui-control-xs);
+  --ui-btn-icon-sm: var(--ui-control-sm);
+  --ui-btn-icon: var(--ui-control-md);
+  --ui-btn-icon-lg: var(--ui-control-lg);
+  --ui-btn-text: 13px;
+  --ui-btn-leading: 20px;
+  --ui-btn-leading-sm: 20px;
+  --ui-btn-gap: 8px;
+  --ui-btn-gap-sm: 8px;
+  /* Ghost buttons stay neutral (owner, 2026-12-16): --foreground-2 labels and
+     icon glyphs, --foreground on hover. */
+  --ui-btn-ghost-fg: var(--foreground-2);
+  --ui-btn-ghost-icon-fg: var(--foreground-2);
+  /* The secondary button: --foreground text on the panel with the
+     --border-strong ring, also inside a Notice's --foreground-2 copy. */
+  --ui-btn-outline-fg: var(--foreground);
+  --ui-btn-outline-bg: var(--card);
+  --ui-btn-outline-border: var(--border-strong);
   --ui-btn-outline-hover: var(--accent);
-  --ui-btn-primary-hover: color-mix(in oklab, var(--primary) 90%, transparent);
-  /* The ghost hover fill (dark: accent/50) and the 1px press nudge. */
+  --ui-btn-primary-hover: var(--primary-hover);
+  /* A ghost hover is the --accent hover surface in both themes, and a press
+     does not move the button. */
   --ui-btn-ghost-hover: var(--accent);
-  --ui-btn-press: 1px;
-  /* Line height of the default, md and lg buttons: text-sm's ratio, which
-     the label's own children inherit as a ratio. The sm button sets none, so
-     it inherits; only the Admin defines --ui-btn-leading-sm. */
-  --ui-btn-leading: var(--text-sm--line-height);
+  --ui-btn-press: 0px;
 
-  /* What a control (Button, Toggle, Switch) transitions, and for how long.
-     Fields, selects, checkboxes, table rows, badges, tabs, segmented items
-     and the switch thumb keep their own property lists and read the
-     duration alone. */
-  --ui-transition-property: color, background-color, border-color, box-shadow, opacity, transform;
-  --ui-transition-duration: 150ms;
+  /* Motion (spec §5): 120ms colour and background transitions only. Fields,
+     selects, checkboxes, table rows, badges, tabs, segmented items and the
+     switch thumb keep their own property lists and read the duration alone. */
+  --ui-transition-property: color, background-color, border-color;
+  --ui-transition-duration: 120ms;
 
-  /* The 3px focus halo drawn around the focus ring colour (ring-ring/50). */
-  --ui-focus-halo: color-mix(in oklab, var(--ring) 50%, transparent);
+  /* No halo around the focus ring. */
+  --ui-focus-halo: transparent;
 
   /* Inputs, native selects, search fields. */
-  --ui-field-h: 40px;
-  --ui-field-h-sm: 40px;
-  --ui-field-bg: transparent;
-  --ui-field-hover-bg: transparent;
-  --ui-field-disabled-bg: color-mix(in oklab, var(--input) 50%, transparent);
-  /* Field label, description and error text (text-sm). */
-  --ui-field-text: 14px;
+  --ui-field-h: var(--ui-control-md);
+  --ui-field-h-sm: var(--ui-control-sm);
+  --ui-field-bg: var(--card);
+  --ui-field-hover-bg: var(--card);
+  --ui-field-disabled-bg: var(--muted);
+  /* Field label, description and error text. */
+  --ui-field-text: 13px;
 
-  /* Segmented control (Admin only today): track = item + 2px inset each side. */
+  /* Segmented control: track = item + 2px inset each side. */
   --ui-seg-sm: 28px;
   --ui-seg-item-sm: 24px;
   --ui-seg-md: 32px;
   --ui-seg-item-md: 28px;
   --ui-seg-item-min: 0px;
 
-  /* Tooltip: today's 14px, relaxed leading, 8/12 padding, 320 max, no shadow. */
-  --ui-tooltip-text: 14px;
-  --ui-tooltip-leading: 1.625;
-  --ui-tooltip-py: 8px;
-  --ui-tooltip-px: 12px;
-  --ui-tooltip-max: 20rem;
-  --ui-tooltip-shadow: 0 0 #0000;
+  /* Tooltip 12/18, padding 6 8, max 280, E2 (spec §6). Colours come from
+     --tooltip-bg / --tooltip-ink. */
+  --ui-tooltip-text: 12px;
+  --ui-tooltip-leading: 18px;
+  --ui-tooltip-py: 6px;
+  --ui-tooltip-px: 8px;
+  --ui-tooltip-max: 280px;
+  --ui-tooltip-shadow: var(--shadow-pop);
 }
 
-@media (min-width: 40rem) {
-  :root {
-    --ui-btn-sm: 36px;
-  }
-}
-
-/* The dark values the replaced `dark:` utilities computed. */
-html.dark {
-  --ui-btn-outline-bg: color-mix(in oklab, var(--input) 30%, transparent);
-  --ui-btn-outline-border: var(--input);
-  --ui-btn-outline-hover: color-mix(in oklab, var(--input) 50%, transparent);
-  --ui-btn-ghost-hover: color-mix(in oklab, var(--accent) 50%, transparent);
-  --ui-field-bg: color-mix(in oklab, var(--input) 30%, transparent);
-  --ui-field-hover-bg: color-mix(in oklab, var(--input) 50%, transparent);
-  --ui-field-disabled-bg: color-mix(in oklab, var(--input) 80%, transparent);
-}
-
-/* Display tokens: Badge and Empty, shared with the Portal and Setup. As with
-   the control tokens, :root holds today's values and the Admin scope re-points
-   them (spec dir-b §6 chip and empty state; brief R-SYS-4). Tokens a :root
-   block leaves undefined are inherited properties (line height, colour): an
-   undefined var() computes as `unset`, which inherits, exactly as the
-   primitive did before it read the token. */
+/* Display tokens, Badge and Empty (spec dir-b §6): the 20px chip (padding
+   0 6, 12/18, no ring, --chip in --foreground-2) and the quiet empty state
+   (20px --muted-foreground glyph, no bubble, 13/20 --foreground-2 phrase,
+   12/18 sub-line, 72px minimum). */
 :root {
-  /* Badge: 8/2 padding, text-xs leading; the default and secondary variants
-     fill with --secondary, neutral with --muted. */
-  --ui-badge-px: 8px;
-  --ui-badge-py: 2px;
-  --ui-badge-leading: calc(1 / 0.75);
-  --ui-badge-border: var(--border);
-  --ui-badge-bg: var(--secondary);
-  --ui-badge-fg: var(--secondary-foreground);
-  --ui-badge-neutral-bg: var(--muted);
-  --ui-badge-neutral-fg: var(--muted-foreground);
+  --ui-badge-px: 6px;
+  --ui-badge-py: 0px;
+  --ui-badge-leading: 18px;
+  --ui-badge-border: transparent;
+  --ui-badge-bg: var(--chip);
+  --ui-badge-fg: var(--foreground-2);
+  --ui-badge-neutral-bg: var(--chip);
+  --ui-badge-neutral-fg: var(--foreground-2);
 
-  /* Empty: 24 padding, 16 gap, a 32px --muted icon bubble, 14/500 title,
-     13 relaxed description. The glyph follows its own font size (1em). */
-  --ui-empty-min-h: auto;
-  --ui-empty-pad: 24px;
-  --ui-empty-gap: 16px;
-  --ui-empty-header-gap: 8px;
-  --ui-empty-media-mb: 8px;
-  --ui-empty-icon-box: 32px;
-  --ui-empty-icon-bg: var(--muted);
-  --ui-empty-icon-fg: var(--foreground);
-  --ui-empty-glyph: 1em;
-  --ui-empty-title-size: 14px;
-  --ui-empty-title-weight: 500;
-  --ui-empty-desc-size: 13px;
-  --ui-empty-desc-leading: 1.625;
+  --ui-empty-min-h: 72px;
+  --ui-empty-pad: 12px;
+  --ui-empty-gap: 8px;
+  --ui-empty-header-gap: 2px;
+  --ui-empty-media-mb: 4px;
+  --ui-empty-icon-box: auto;
+  --ui-empty-icon-bg: transparent;
+  --ui-empty-icon-fg: var(--muted-foreground);
+  --ui-empty-glyph: 20px;
+  --ui-empty-title-size: 13px;
+  --ui-empty-title-leading: 20px;
+  --ui-empty-title-weight: 400;
+  --ui-empty-title-fg: var(--foreground-2);
+  --ui-empty-desc-size: 12px;
+  --ui-empty-desc-leading: 18px;
 }
 
-/* Touch: segments reach 40x40 inside a 44px track (spec §6). */
+/* Coarse pointers and phones: every control at its touch size, and
+   segments reach 40x40 inside a 44px track (spec §6). */
 @media (pointer: coarse), (max-width: 700px) {
   :root {
+    --ui-control-xs: 40px;
+    --ui-control-sm: 40px;
+    --ui-control-md: 40px;
+    --ui-control-lg: 44px;
+    --ui-target: 40px;
+    --ui-row: 28px;
+    --ui-row-default: 40px;
+    --ui-panel-head: 44px;
     --ui-seg-sm: 44px;
     --ui-seg-item-sm: 40px;
     --ui-seg-md: 44px;
     --ui-seg-item-md: 40px;
     --ui-seg-item-min: 40px;
-  }
-}
-
-/* Quick Start precision workbench. The rail is one control surface rather
-   than a row of detached cards; only the active segment receives lift. */
-.manager-picker-viewport {
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-strong) transparent;
-}
-
-/* Phone ecosystem rail: one sideways-scrolling row keeps the picker to a
-   couple of lines so the configuration pane stays within reach. Padding is
-   inside the scroll box so keyboard focus rings are not clipped. */
-.eco-rail {
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-strong) transparent;
-  overscroll-behavior-x: contain;
-  -webkit-overflow-scrolling: touch;
-}
-.eco-rail::-webkit-scrollbar {
-  height: 6px;
-}
-.eco-rail::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: var(--border-strong);
-}
-.eco-rail::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-/* Code lines that overflow sideways.
-
-   A styled scrollbar is not enough on macOS: Chromium and Safari keep drawing
-   an overlay bar that stays invisible until the reader has already scrolled,
-   so a clipped line just looks like a rendering bug. The scroll-attached
-   shadow fades the edge that still has content behind it, and the
-   locally-attached cover hides it again once the end is reached. */
-.code-scroll {
-  background-color: var(--muted);
-  background-image:
-    linear-gradient(to right, var(--muted) 30%, transparent),
-    linear-gradient(to left, var(--muted) 30%, transparent),
-    linear-gradient(to right, color-mix(in oklab, var(--foreground) 16%, transparent), transparent),
-    linear-gradient(to left, color-mix(in oklab, var(--foreground) 16%, transparent), transparent);
-  background-position: 0 0, 100% 0, 0 0, 100% 0;
-  background-size: 32px 100%, 32px 100%, 14px 100%, 14px 100%;
-  background-repeat: no-repeat;
-  background-attachment: local, local, scroll, scroll;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in oklab, var(--foreground) 30%, transparent) transparent;
-}
-.code-block[data-code-tone='ink'] .code-scroll {
-  background-color: var(--code-bg);
-  background-image:
-    linear-gradient(to right, var(--code-bg) 30%, transparent),
-    linear-gradient(to left, var(--code-bg) 30%, transparent),
-    linear-gradient(to right, color-mix(in oklab, var(--code-fg) 20%, transparent), transparent),
-    linear-gradient(to left, color-mix(in oklab, var(--code-fg) 20%, transparent), transparent);
-  background-position: 0 0, 100% 0, 0 0, 100% 0;
-  background-size: 32px 100%, 32px 100%, 14px 100%, 14px 100%;
-  background-repeat: no-repeat;
-  background-attachment: local, local, scroll, scroll;
-  scrollbar-color: color-mix(in oklab, var(--code-fg) 30%, transparent) transparent;
-}
-@media (hover: hover) {
-  .manager-choice:hover:not([data-active='true']) {
-    background: var(--accent) !important;
-  }
-  .code-block[data-code-tone='ink'] .code-copy-control:hover {
-    background: color-mix(in oklab, var(--code-fg) 8%, transparent) !important;
-    color: var(--code-fg) !important;
-  }
-  .code-block[data-code-tone='light'] .code-copy-control:hover {
-    background: var(--accent) !important;
-    color: var(--foreground) !important;
   }
 }
 
@@ -869,32 +739,6 @@ details[open] > summary:not(.list-none):not(:has(> .icon))::before {
   transform: rotate(45deg);
 }
 
-.config-disclosure > summary::-webkit-details-marker { display: none; }
-.disclosure-chevron {
-  color: var(--muted-foreground);
-  transition: transform 160ms cubic-bezier(0.2, 0, 0, 1), color 140ms ease;
-}
-.config-disclosure[open] > summary .disclosure-chevron {
-  color: var(--foreground);
-  transform: rotate(180deg);
-}
-
-@keyframes managerConfigReveal {
-  from {
-    opacity: 0.72;
-    filter: blur(2px);
-    transform: translateY(3px);
-  }
-  to {
-    opacity: 1;
-    filter: blur(0);
-    transform: translateY(0);
-  }
-}
-.manager-config-swap {
-  animation: managerConfigReveal 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.001ms !important;
@@ -909,15 +753,3 @@ details[open] > summary:not(.list-none):not(:has(> .icon))::before {
   .fade-up { animation: none; }
 }
 
-/* ── Reusable chip / pill ── */
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-tag);
-  font-size: 12px;
-  color: var(--muted-foreground);
-  background: transparent;
-}

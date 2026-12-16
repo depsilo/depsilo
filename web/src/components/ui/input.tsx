@@ -3,11 +3,9 @@ import { cn } from '@/lib/utils'
 
 // shadcn/ui Input. Text stays 16px on touch widths so iOS does not zoom the
 // viewport on focus, then drops to the theme's 14px `text-sm` at `md`.
-// Height, fill and focus halo read the control tokens (:root in index.css,
-// the Admin's values in admin/admin-theme.css):
-// 40px on the Portal and Setup; md 32 in the Admin, or sm 28 for toolbars
-// with `controlSize="sm"` (both 40 on touch). Colour changes take
-// --ui-transition-duration (150ms; the Admin's 120ms).
+// Height, fill and focus halo read the control tokens (:root in index.css):
+// md 32, or sm 28 for toolbars with `controlSize="sm"` (both 40 on touch).
+// Colour changes take --ui-transition-duration (120ms).
 // Preserve explicit accessible names that add context to the visible label.
 function Input({ className, type, controlSize = 'md', ...props }: React.ComponentProps<'input'> & { controlSize?: 'sm' | 'md' }) {
   return (

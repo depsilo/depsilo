@@ -26,7 +26,7 @@ owner.
 | Compiler cache | `internal/compilecache/`, `internal/api/ccache.go`, `internal/api/sccache.go` | compile-cache Go tests | compiler-cache guide |
 | Portal UI | `web/src/portal/` | `web/e2e/portal-*.spec.ts` | [web/AGENTS.md](../../web/AGENTS.md) |
 | Admin UI | `web/src/admin/` | closest Admin Playwright spec; pure logic in `web/unit/` | [web/AGENTS.md](../../web/AGENTS.md), Admin authority guide |
-| Shared UI primitive/theme | `web/src/components/ui/`, `web/src/components/`, `web/src/index.css`, the Admin's values in `web/src/admin/admin-theme.css` | focused browser/accessibility tests | [web/AGENTS.md](../../web/AGENTS.md), [component ownership](frontend-components.md) |
+| Shared UI primitive/theme | `web/src/components/ui/`, `web/src/components/`, `web/src/index.css` (the single `:root` token set) | focused browser/accessibility tests | [web/AGENTS.md](../../web/AGENTS.md), [component ownership](frontend-components.md) |
 | Release/build pipeline | `.github/workflows/`, `.goreleaser.yaml`, `Dockerfile`, scripts | `scripts/test-*.sh` | release verification guide |
 | Real client behavior | `testground/docker-<ecosystem>/` | `make test-docker-<ecosystem>` | testground README |
 

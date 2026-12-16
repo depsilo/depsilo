@@ -1,0 +1,58 @@
+/* Quick Start only (the manager picker, the ecosystem rail, configuration
+   disclosures). It loads with the Quick Start chunk, never the entry
+   stylesheet. */
+
+/* The manager picker. The rail is one control surface rather
+   than a row of detached cards; only the active segment receives lift. */
+.manager-picker-viewport {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+/* Phone ecosystem rail: one sideways-scrolling row keeps the picker to a
+   couple of lines so the configuration pane stays within reach. Padding is
+   inside the scroll box so keyboard focus rings are not clipped. */
+.eco-rail {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.eco-rail::-webkit-scrollbar {
+  height: 6px;
+}
+.eco-rail::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--border-strong);
+}
+.eco-rail::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@media (hover: hover) {
+  .manager-choice:hover:not([data-active='true']) {
+    background: var(--accent) !important;
+  }
+}
+
+.config-disclosure > summary::-webkit-details-marker { display: none; }
+.disclosure-chevron {
+  color: var(--muted-foreground);
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.config-disclosure[open] > summary .disclosure-chevron {
+  color: var(--foreground);
+  transform: rotate(180deg);
+}
+
+/* A swapped configuration enters in 300ms with a short rise and no blur. */
+@keyframes manager-config-reveal {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.manager-config-swap {
+  animation: manager-config-reveal 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .manager-config-swap { animation: none; }
+}

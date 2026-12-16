@@ -572,8 +572,10 @@ test('Portal header groups service and preference controls by purpose', async ({
 
   await expect(endpoint).toBeVisible()
   await expect(status).toBeVisible()
-  await expect(language).toContainText('EN')
-  await expect(theme).toContainText('Light')
+  // The shared toggles: the language control names the language it switches
+  // to, and the theme control is an icon button.
+  await expect(language).toContainText('中')
+  await expect(theme).toBeVisible()
   await expect(admin.locator('.portal-admin-label')).toHaveText('Admin')
 })
 
@@ -587,7 +589,7 @@ test('Portal theme changes recolor theme-sensitive ecosystem icons immediately',
   const goIcon = page.getByRole('button', { name: /^Go\b/ }).locator('svg').first()
   await expect(goIcon).toHaveAttribute('fill', '#00ADD8')
 
-  await page.locator('[data-theme-toggle="portal"]').click()
+  await page.locator('[data-theme-toggle]').click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await expect(goIcon).toHaveAttribute('fill', 'currentColor')
 })
@@ -688,7 +690,7 @@ test('Portal header keeps every visible control in view at 320px', async ({ page
   await expect(status.locator('.portal-status-compact-icon')).toBeVisible()
   await expect(status.locator('.portal-status-dot')).toBeHidden()
 
-  const theme = page.locator('[data-theme-toggle="portal"]')
+  const theme = page.locator('[data-theme-toggle]')
   await expect(theme).toBeVisible()
 
   const admin = page.locator('.portal-admin-link')
@@ -815,70 +817,30 @@ test('Portal header and page content share a left edge on wide displays', async 
   }
 })
 
-test('Portal and Admin share the brand accent; only the Portal tints its hover surface', async ({ page }) => {
+test('the Portal, the Admin and first-run Setup read the one console token set', async ({ page }) => {
   await setUiPreferences(page, 'light', 'en')
-  await page.goto('/')
-
-  await expect(page.locator('.portal-admin-link')).toHaveCSS(
-    'background-color',
-    'rgb(43, 95, 218)',
-  )
   const tokens = () => page.evaluate(() => {
     const style = getComputedStyle(document.documentElement)
-    return { brand: style.getPropertyValue('--brand').trim(), accent: style.getPropertyValue('--accent').trim() }
+    const read = (name: string) => style.getPropertyValue(name).trim()
+    return { surface: document.documentElement.getAttribute('data-surface'), background: read('--background'), accent: read('--accent'), brand: read('--brand') }
   })
-  expect(await tokens()).toEqual({ brand: '#2b5fda', accent: '#e2ebfd' })
+  const consoleTokens = { surface: null, background: '#ffffff', accent: '#f3f5f7', brand: '#2b5fda' }
 
-  // Admin keeps the same Deep Blue interaction accent but neutral hovers, and
-  // the Portal surface marker gives way to the Admin's as soon as the Portal
-  // unmounts.
-  await page.goto('/admin/upstreams')
-  await expect.poll(() => page.evaluate(() => (
-    document.documentElement.getAttribute('data-surface')
-  ))).toBe('admin')
-  const admin = await tokens()
-  expect(admin.brand).toBe('#2b5fda')
-  expect(admin.accent).not.toBe('#e2ebfd')
-})
-
-test('in-app navigation leaves the surface of the mounted app on the document', async ({ page }) => {
-  await setUiPreferences(page, 'light', 'en')
-  await mockAdminApi(page, {
-    'GET /api/v1/stats': populatedStats,
-    'GET /api/v1/latency-series': latencySeries,
-  })
-  const surface = () => page.evaluate(() => document.documentElement.getAttribute('data-surface'))
-
-  // Sign-in is part of the Admin surface.
-  await page.goto('/admin/login')
-  await expect.poll(surface).toBe('admin')
-
-  // Router navigation, not a reload: the Admin unmounts, the Portal mounts.
-  await page.getByRole('link', { name: 'Back to Portal' }).click()
-  await expect(page).toHaveURL('/')
+  await page.goto('/')
   await expect(page.locator('.portal-admin-link')).toBeVisible()
-  await expect.poll(surface).toBe('portal')
+  expect(await tokens()).toEqual(consoleTokens)
 
-  // History traversal hands it back and forth again without a reload.
-  await page.goBack()
-  await expect(page).toHaveURL('/admin/login')
-  await expect.poll(surface).toBe('admin')
-  await page.goForward()
-  await expect(page.locator('.portal-admin-link')).toBeVisible()
-  await expect.poll(surface).toBe('portal')
-})
+  // Router navigation, not a reload, changes nothing on the document.
+  await page.locator('.portal-admin-link').click()
+  await expect(page.locator('[data-admin-shell]')).toBeVisible()
+  expect(await tokens()).toEqual(consoleTokens)
 
-test('first-run Setup under /admin keeps the default surface', async ({ page }) => {
-  await setUiPreferences(page, 'light', 'en')
   await mockAdminApi(page, {
     'GET /api/v1/setup/status': { needs_setup: true, token_required: false, listen_port: 23333, token_command: 'depsilo setup token', config_exists: false },
   })
-
   await page.goto('/admin')
   await expect(page.locator('form').first()).toBeVisible()
-  expect(await page.evaluate(() => document.documentElement.getAttribute('data-surface'))).toBeNull()
-  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--background').trim()))
-    .toBe('oklch(1 0 0)')
+  expect(await tokens()).toEqual(consoleTokens)
 })
 
 test('Portal header stays pinned while the page scrolls', async ({ page }) => {

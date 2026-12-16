@@ -1,14 +1,12 @@
 // Based on shadcn/ui base-nova empty; project typography and semantic states are centralized here.
 //
-// Spacing, the icon bubble and the type read the --ui-empty-* tokens
-// (index.css): their :root values draw the empty state as the Portal always
-// has, and the Admin scope (admin/admin-theme.css) re-points them (spec §6
-// and §9.2) to a quiet one:
+// Spacing, the icon and the type read the --ui-empty-* tokens (:root in
+// index.css), which draw a quiet empty state (spec §6 and §9.2):
 // a centred 20px `--muted-foreground` icon with no bubble, a 13/20
 // `--foreground-2` phrase, an optional 12/18 sub-line, and `flex: 1` with a
 // 72px minimum so it fills the slack it replaces. The glyph size is
 // `!important` because the unlayered `.icon` rule in index.css otherwise wins
-// over any utility; its :root value (1em) is what that rule draws.
+// over any utility.
 // `EmptyRest` is the Admin's one-line variant for a list that ends early
 // (`其余 27 个上游这段时间无回源`).
 import { cva, type VariantProps } from "class-variance-authority"

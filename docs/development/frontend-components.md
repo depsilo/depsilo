@@ -28,15 +28,12 @@ Standard source includes these deliberate project adaptations:
 - NativeSelect remains available for native form semantics. Rich connection
   selectors use Select; both resolve popup colors through the same theme.
 - Tooltip copy takes an explicit size from `--ui-tooltip-text` and
-  `--ui-tooltip-leading`, never the inherited root font: 14px on the Portal
-  and Setup (`:root` in `web/src/index.css`), 12/18 under the Admin
-  (`web/src/admin/admin-theme.css`), whose type scale has no role below
-  12px. Popover copy is 14/20 by default; the Overview's metric definitions
+  `--ui-tooltip-leading`, never the inherited root font: 12/18 (`:root` in
+  `web/src/index.css`), since the type scale has no role below 12px. Popover copy is 14/20 by default; the Overview's metric definitions
   set the Admin body (13/20) with 12/18 notes.
 - Dialog and Sheet close controls are localized icon buttons
-  (`size="icon"`), so they follow the button scale: 40px on the Portal and
-  Setup, and in the Admin 32px on a fine pointer and 40px on a coarse pointer
-  or at 700px or narrower (the target rule below). Callers retain
+  (`size="icon"`), so they follow the button scale: 32px on a fine pointer
+  and 40px on a coarse pointer or at 700px or narrower (the target rule below). Callers retain
   pending-operation dismissal guards and focus destinations.
 - TableContainer is a named, focusable local scroll region. Table itself does
   not add another scroll wrapper. Empty/error states live outside that region.
@@ -49,24 +46,19 @@ Standard source includes these deliberate project adaptations:
 
 ## Theme and business compositions
 
-`web/src/index.css` owns the shared theme: its `:root` tokens are what the
-Portal and first-run Setup render. The Admin's language re-points the same
-names under `:root[data-surface='admin']` in `web/src/admin/admin-theme.css`,
-which `AdminApp.tsx` imports, so it loads with the lazy Admin chunk and stays
-out of the initial shared assets. `useDocumentSurface` marks `<html>` with the
-mounted surface, so Base UI portals read the same values. Shared primitives
-read tokens (`--ui-btn-*`, `--ui-field-*`, `--ui-tooltip-*`, `--ui-badge-*`,
-`--ui-empty-*`), and nothing under `web/src/components/` selects on
-`[data-surface]`: an Admin-only rule for a shared part goes in
-`admin-theme.css`. The tokens' `:root` defaults keep the Portal and Setup as
-they were, which `web/unit/controlTokens.test.ts` and
-`web/e2e/surface-invariance.spec.ts` check. Route-specific layout CSS
-loads with its route (including PortalApp, ConnectProject and the Admin
-workspaces' stylesheets), keeping it out of the initial shared assets.
-Generic components use shadcn semantic roles directly. Light tokens live on
-`:root` and dark tokens once under `[data-theme="dark"]`; the Admin restates
-its dark values once, under
-`:root[data-surface='admin'][data-theme='dark']`. The pre-paint script in
+`web/src/index.css` owns the one theme: a single console token set (the
+Control room language) on `:root`, which every page reads, Portal, Setup,
+sign-in and Admin alike, and Base UI portals with them. Nothing selects on a
+per-surface attribute. Shared primitives read tokens (`--ui-btn-*`,
+`--ui-field-*`, `--ui-tooltip-*`, `--ui-badge-*`, `--ui-empty-*`), which
+`web/unit/controlTokens.test.ts` checks are all declared. Route-specific
+layout CSS loads with its route (including PortalApp, Quick Start's
+`web/src/public/quick-start/quick-start.css`, CodeBlock, ConnectProject and
+the Admin workspaces' stylesheets), keeping it out of the initial shared
+assets. Generic components use shadcn semantic roles directly. Light tokens
+live on `:root` and dark tokens once under `[data-theme="dark"]`, which
+restates every literal colour while the aliases are written once. The
+pre-paint script in
 `web/index.html` resolves the stored preference (default: follow the system)
 and sets `data-theme` and the `color-scheme` meta before first paint, so do
 not repeat dark tokens under `prefers-color-scheme`. Chart series
@@ -113,8 +105,7 @@ Home and End move a per-column readout. Its table view is the screen-reader
 table in `ActivityTable.tsx`, and the list beneath the chart shows the
 busiest periods or the recent bursts (`ActivityPeaks.tsx`).
 
-The Admin sizes controls and rows from one scale in
-`web/src/admin/admin-theme.css`. On a fine pointer `--ui-control-xs`, `-sm`,
+The Admin sizes controls and rows from one scale in `web/src/index.css`. On a fine pointer `--ui-control-xs`, `-sm`,
 `-md` and `-lg` are 24, 28, 32 and 40px; a coarse pointer or a window 700px
 or narrower raises them to 40, 40, 40 and 44px, and raises `--ui-target`,
 the height of an interactive row such as the Overview's recent requests,

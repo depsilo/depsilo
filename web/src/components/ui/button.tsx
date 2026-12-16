@@ -4,9 +4,8 @@ import { cn } from '@/lib/utils'
 
 // shadcn/ui Button (base-nova). Every size, the secondary (outline), primary
 // and ghost surfaces, the transition and the press nudge read the control
-// tokens (:root in index.css, the Admin's values in admin-theme.css): the
-// Portal and Setup keep today's 40px ladder, the Admin gets xs/sm/md/lg
-// 24/28/32/40 (40/40/40/44 on touch) with 13/20 text, the panel-filled
+// tokens (:root in index.css): xs/sm/md/lg 24/28/32/40 (40/40/40/44 on
+// touch) with 13/20 text, the panel-filled
 // secondary with the --border-strong ring, the focus outline without a halo,
 // and 120ms colour transitions without the nudge.
 const buttonVariants = cva(
@@ -15,14 +14,12 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: 'bg-primary text-primary-foreground hover:bg-[var(--ui-btn-primary-hover)]',
-        // Secondary text reads --ui-btn-outline-fg, which only the Admin
-        // defines (--foreground, spec §6), so a Notice's muted text does not
-        // reach its action; undefined, the colour inherits as before.
+        // Secondary text reads --ui-btn-outline-fg (--foreground, spec §6),
+        // so a Notice's muted text does not reach its action.
         outline:
           'border-[var(--ui-btn-outline-border)] bg-[var(--ui-btn-outline-bg)] text-[color:var(--ui-btn-outline-fg)] hover:bg-[var(--ui-btn-outline-hover)] hover:text-accent-foreground dark:border-[var(--ui-btn-outline-border)] dark:bg-[var(--ui-btn-outline-bg)] dark:hover:bg-[var(--ui-btn-outline-hover)]',
         secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
-        // Ghost text reads --ui-btn-ghost-fg, which only the Admin defines
-        // (--foreground-2, neutral); undefined, the colour inherits as before.
+        // Ghost text reads --ui-btn-ghost-fg (--foreground-2, neutral).
         ghost: 'text-[color:var(--ui-btn-ghost-fg)] hover:bg-accent hover:text-accent-foreground dark:hover:bg-[var(--ui-btn-ghost-hover)]',
         // Upstream renders destructive as a tinted button; solid red with white
         // text lands at 2.9:1 in dark mode, so the tinted pair from the danger
@@ -32,11 +29,10 @@ const buttonVariants = cva(
         link: 'text-[var(--brand-text)] underline-offset-4 hover:underline',
       },
       size: {
-        // xs serves the Admin's row and panel-header actions (24 fine).
+        // xs serves row and panel-header actions (24 fine).
         xs: 'h-[var(--ui-btn-xs)] min-h-[var(--ui-btn-xs)] gap-[var(--ui-btn-gap-sm)] rounded-md px-2 text-[12px] leading-[18px]',
         // The line heights are tokens because a label's own children inherit
-        // them: outside the Admin, default/md/lg keep text-sm's ratio and sm
-        // sets none, as before; the Admin draws 13/20 (spec §6).
+        // them: 13/20 (spec §6).
         sm: 'h-[var(--ui-btn-sm)] min-h-[var(--ui-btn-sm)] gap-[var(--ui-btn-gap-sm)] rounded-md px-2.5 text-[13px] leading-[var(--ui-btn-leading-sm)]',
         default: 'h-[var(--ui-btn-md)] min-h-[var(--ui-btn-md)] gap-[var(--ui-btn-gap)] px-3 text-[length:var(--ui-btn-text)] leading-[var(--ui-btn-leading)]',
         md: 'h-[var(--ui-btn-md)] min-h-[var(--ui-btn-md)] gap-[var(--ui-btn-gap)] px-3 text-[length:var(--ui-btn-text)] leading-[var(--ui-btn-leading)]',
@@ -47,8 +43,8 @@ const buttonVariants = cva(
         'icon-lg': 'size-[var(--ui-btn-icon-lg)] min-h-[var(--ui-btn-icon-lg)] min-w-[var(--ui-btn-icon-lg)]',
       },
     },
-    // A ghost icon button draws its glyph in --ui-btn-ghost-icon-fg (Admin:
-    // --foreground-2, spec §6); undefined elsewhere, so it inherits.
+    // A ghost icon button draws its glyph in --ui-btn-ghost-icon-fg
+    // (--foreground-2, spec §6).
     compoundVariants: [
       { variant: 'ghost', size: ['icon-xs', 'icon', 'icon-sm', 'icon-lg'], class: 'text-[color:var(--ui-btn-ghost-icon-fg)]' },
     ],

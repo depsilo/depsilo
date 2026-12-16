@@ -36,7 +36,7 @@ test('Portal mounts and language switching works when Web Storage is blocked', a
   await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content', 'dark')
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
 
-  await page.locator('[data-language-toggle="portal"]').click()
+  await page.locator('[data-language-toggle]').click()
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
 
   await page.goto('/admin')

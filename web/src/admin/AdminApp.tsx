@@ -2,7 +2,6 @@ import { useEffect, useId, useReducer, useRef, type ComponentProps, type ReactEl
 import { Routes, Route, Navigate, Link, useLocation } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { usePrincipal } from '@/hooks/usePrincipal'
-import { useDocumentSurface } from '@/hooks/useDocumentSurface'
 import Icon from '@/components/Icon'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -18,7 +17,6 @@ import { Notice } from './components/Notice'
 import { PanelEmpty, PanelLoading } from './components/PanelState'
 import { adminRouteComponents } from './lazyRoutes'
 import { ADMIN_LOGIN_PATH, adminAuthRoutes, adminRouteManifest, getAdminRouteHref, resolveAdminRoute, type AdminRouteId } from './routes'
-import './admin-theme.css'
 
 const AuthComplete = lazyRoute(() => import('./pages/AuthComplete'), { surface: 'page' })
 const Login = lazyRoute(() => import('./pages/Login'), { surface: 'page' })
@@ -258,11 +256,6 @@ function RequireAdministrator({ children }: { children: React.ReactNode }) {
 }
 
 export default function AdminApp() {
-  // Every Admin route, sign-in and auth completion included, renders in the
-  // Admin language (admin-theme.css). First-run Setup also lives under /admin/*,
-  // but SetupGate renders it instead of AdminApp, so it keeps :root.
-  useDocumentSurface('admin')
-
   return (
     <RouteStateViewsContext value={adminRouteStateViews}>
       <TooltipTiming delay={300} sideOffset={4}>

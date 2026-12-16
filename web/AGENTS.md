@@ -29,7 +29,7 @@ These instructions apply under `web/`. Read the root `AGENTS.md` first.
 - Every interaction works with keyboard and visible focus. Icon-only controls
   have accessible names and at least a 40px target on coarse pointers and at
   700px or narrower; on fine pointers the Admin's dense controls may be 24px
-  (the `--ui-control-*` scale in `src/admin/admin-theme.css`).
+  (the `--ui-control-*` scale in `src/index.css`).
 - Responsive tables scroll inside a named region; the document must not gain
   horizontal overflow at 320px.
 - Respect reduced motion. Do not hide state or meaning behind color alone.

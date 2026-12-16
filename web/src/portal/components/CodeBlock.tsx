@@ -1,3 +1,4 @@
+import './CodeBlock.css'
 import { Button } from '@/components/ui/button'
 import Icon from '@/components/Icon'
 import { useCallback, type ReactNode } from 'react'

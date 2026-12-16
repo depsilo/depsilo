@@ -28,8 +28,8 @@ const shape: Record<StatusMarkKind, string> = {
   standby: 'rounded-full shadow-[inset_0_0_0_1.5px_var(--muted-foreground)]',
   unknown: 'rounded-full shadow-[inset_0_0_0_1.5px_var(--muted-foreground)]',
   'standby-down': 'rounded-[2px] shadow-[inset_0_0_0_1.5px_var(--muted-foreground)]',
-  // `dot-live` (index.css) pulses in currentColor and stops under reduced
-  // motion; the Admin pulses it once every 2s (admin/admin-theme.css).
+  // `dot-live` (index.css) pulses in currentColor once every 2s and stops
+  // under reduced motion.
   live: 'm-px size-1.5 rounded-full bg-ok text-ok dot-live',
 }
 

@@ -10,10 +10,8 @@ import { cn } from '@/lib/utils'
 // positioned wrapper, so the select stretches to the row and caller sizing
 // classes (min-h-10, sm:w-auto) keep working.
 //
-// Height, fill and focus halo read the control tokens (:root in index.css,
-// the Admin's values in admin/admin-theme.css):
-// 40px on the Portal and Setup; md 32 in the Admin, or sm 28 for toolbars
-// with `controlSize="sm"` (both 40 on touch).
+// Height, fill and focus halo read the control tokens (:root in index.css):
+// md 32, or sm 28 for toolbars with `controlSize="sm"` (both 40 on touch).
 // `min-h-full` lets a caller's wrapper height (min-h-10) still size the
 // select, so the chevron stays centred on it.
 //

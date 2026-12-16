@@ -76,8 +76,8 @@ export default function AdminNavigationSheet({
           </nav>
           <div className="flex shrink-0 flex-col gap-0.5 p-2 shadow-[inset_0_1px_0_var(--divider)] forced-colors:border-t forced-colors:border-[CanvasText]">
             <div data-admin-preferences className="flex items-center gap-1">
-              <LangToggle variant="admin" />
-              <ThemeToggle labeled variant="admin" />
+              <LangToggle />
+              <ThemeToggle labeled />
             </div>
             {instance && (
               <Link to={instance.href} onClick={close} aria-current={instance.ariaCurrent} className={linkClass}>

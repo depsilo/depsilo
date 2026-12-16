@@ -41,7 +41,7 @@ function AppToastController({ children }: { children: ReactNode }) {
           // Sonner styles the toast surface with an attribute selector, so the
           // tone borders, the E2 shadow and the title's 20px line (Sonner's
           // own is 1.5) need `!` to win the cascade. The close control's size
-          // and hit area are in admin/admin-theme.css.
+          // and hit area are in index.css.
           classNames: {
             toast: 'shadow-[var(--shadow-pop)]!',
             title: 'leading-5!',

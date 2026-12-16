@@ -82,14 +82,14 @@ const iconMap: Record<EcosystemType, IconData> = {
 // Icons whose brand color is too dark for dark mode
 const darkColorIcons = new Set(['cargo', 'crates', 'go', 'goproxy'])
 
-// ECO_TINT (spec §3.6): under the Admin scope a logo needs 3:1 on the panel
+// ECO_TINT (spec §3.6): a logo needs 3:1 on the panel
 // and on the row hover. Brand colours that miss are redrawn at the same OKLCH
 // hue and chroma with only the lightness moved; every other logo keeps its
 // brand colour, and Go keeps it in dark (6.75:1), unlike the fallback above.
-// A tinted logo's CSS `fill` reads its --eco-tint-* token (admin-theme.css) and
-// falls back to the colour the `fill` attribute already carries. Only the
-// Admin scope defines the tokens, so the Portal and Setup keep today's
-// colours. Cargo and crates stay `currentColor` in dark through the fallback.
+// A tinted logo's CSS `fill` reads its --eco-tint-* token (index.css) and
+// falls back to the colour the `fill` attribute already carries when a theme
+// leaves the token undefined. Cargo and crates stay `currentColor` in dark
+// through the fallback.
 const ECO_TINT: Partial<Record<EcosystemType, string>> = {
   go: '--eco-tint-go',
   goproxy: '--eco-tint-go',

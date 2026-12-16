@@ -15,9 +15,8 @@ function TooltipTiming({ children, ...value }: TooltipTimingValue & { children: 
   return <TooltipTimingContext.Provider value={value}>{children}</TooltipTimingContext.Provider>
 }
 
-// Shared with the Portal (UpstreamCard): size, padding, width and shadow read
-// --ui-tooltip-*, colours --tooltip-bg / --tooltip-ink (:root in index.css,
-// the Admin's values in admin/admin-theme.css).
+// Size, padding, width and shadow read --ui-tooltip-*, colours
+// --tooltip-bg / --tooltip-ink (:root in index.css).
 function TooltipProvider({
   delay = 0,
   ...props

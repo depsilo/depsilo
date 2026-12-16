@@ -110,8 +110,8 @@ export default function MainLayout() {
               <span className="admin-portal-label">{t('nav.portal')}</span>
               <Icon name="arrow_outward" size="sm" />
             </Link>
-            <LangToggle variant="admin" />
-            <ThemeToggle variant="admin" />
+            <LangToggle />
+            <ThemeToggle />
             {isAdmin && (
               <Tooltip>
                 <TooltipTrigger render={(

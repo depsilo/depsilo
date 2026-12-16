@@ -1,6 +1,5 @@
 import './PortalApp.css'
 import { Button } from '@/components/ui/button'
-import { useEffect } from 'react'
 import { Routes, Route, Link, NavLink } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { copyText } from '@/lib/clipboard'
@@ -13,7 +12,6 @@ import Icon from '@/components/Icon'
 import { lazyRoute } from '@/routing/lazyRoute'
 import RouteNotFound from '@/routing/RouteNotFound'
 import { useTransientState } from '@/hooks/useTransientFlag'
-import { claimDocumentSurface } from '@/hooks/useDocumentSurface'
 import { resolveServiceOrigin } from '@/lib/packageManagerConfig'
 import { serviceHealth, usePortalStats } from '@/portal/portalStats'
 
@@ -155,13 +153,6 @@ function NavTab({ to, label, compactLabel }: NavTabProps) {
 
 export default function PortalApp() {
   const { t } = useTranslation()
-
-  // Marks the document as the brand surface for index.css (see
-  // useDocumentSurface for why the mark lives on <html>). A passive effect,
-  // not the Admin's layout effect: the Portal's first paint stays exactly as
-  // it has always been, and the claim's release cannot erase the Admin mark
-  // when the two hand over.
-  useEffect(() => claimDocumentSurface(document.documentElement, 'portal'), [])
 
   const { data, isPending, isError, refetch } = usePortalStats()
 
@@ -344,8 +335,8 @@ export default function PortalApp() {
               role="group"
               aria-label={t('portal.displayPreferences')}
             >
-              <LangToggle variant="portal" />
-              <ThemeToggle variant="portal" />
+              <LangToggle />
+              <ThemeToggle />
             </div>
             <a
               href="/admin"

@@ -38,7 +38,16 @@
 .hb-beat[data-heartbeat-height='18'] > .hb-bar { height: 18px; }
 .hb-beat[data-heartbeat-height='24'] > .hb-bar { height: 24px; }
 
-/* The beat's detail: an inverted mono label (the element's utilities set its
-   size and padding). The Admin redraws it as a tooltip in
-   admin/admin-theme.css. */
-.hb-detail { background: var(--foreground); color: var(--background); }
+/* The beat's detail, drawn as a tooltip (spec §6): tooltip colours, 12/18
+   sans with tabular figures, padding 6 8, radius 6 and E2. */
+.hb-detail {
+  padding: var(--ui-tooltip-py) var(--ui-tooltip-px);
+  border-radius: var(--ui-radius-md);
+  background: var(--tooltip-bg);
+  color: var(--tooltip-ink);
+  box-shadow: var(--ui-tooltip-shadow);
+  font-family: var(--font-sans);
+  font-size: var(--ui-tooltip-text);
+  line-height: var(--ui-tooltip-leading);
+  font-variant-numeric: tabular-nums;
+}

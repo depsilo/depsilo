@@ -1,3 +1,4 @@
+import '@/public/quick-start/quick-start.css'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AIIntegrationPane from '@/portal/components/AIIntegration'

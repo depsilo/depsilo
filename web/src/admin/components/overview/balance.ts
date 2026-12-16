@@ -49,7 +49,7 @@ export function isActivityCompact(points: readonly Pick<DashboardTrendPoint, 're
   return total < MIN_RATE_SAMPLES || active < SPARK_MIN_ACTIVE
 }
 
-/** Size tokens from admin/admin-theme.css (`--ui-panel-head`, `--ui-target`, `--ui-row`, `--ui-head`); coarse pointers differ. */
+/** Size tokens from index.css (`--ui-panel-head`, `--ui-target`, `--ui-row`, `--ui-head`); coarse pointers differ. */
 export interface SizeTokens {
   head: number
   slot: number

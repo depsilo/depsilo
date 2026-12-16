@@ -824,7 +824,7 @@ test('before setup the Portal opens directly and only Admin asks for the adminis
   })
 
   await page.goto('/')
-  await expect(page.locator('[data-theme-toggle="portal"]')).toBeVisible()
+  await expect(page.locator('[data-theme-toggle]')).toBeVisible()
   await expect(page.getByRole('heading', { name: '初始化 Depsilo' })).toHaveCount(0)
 
   await page.goto('/admin')

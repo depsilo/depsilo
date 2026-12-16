@@ -1,0 +1,47 @@
+/* CodeBlock (Quick Start panes and first-run Setup). It travels with the
+   lazy chunks that render it, never the entry stylesheet. */
+
+/* Code lines that overflow sideways.
+
+   A styled scrollbar is not enough on macOS: Chromium and Safari keep drawing
+   an overlay bar that stays invisible until the reader has already scrolled,
+   so a clipped line just looks like a rendering bug. The scroll-attached
+   shadow fades the edge that still has content behind it, and the
+   locally-attached cover hides it again once the end is reached. */
+.code-scroll {
+  background-color: var(--muted);
+  background-image:
+    linear-gradient(to right, var(--muted) 30%, transparent),
+    linear-gradient(to left, var(--muted) 30%, transparent),
+    linear-gradient(to right, color-mix(in oklab, var(--foreground) 16%, transparent), transparent),
+    linear-gradient(to left, color-mix(in oklab, var(--foreground) 16%, transparent), transparent);
+  background-position: 0 0, 100% 0, 0 0, 100% 0;
+  background-size: 32px 100%, 32px 100%, 14px 100%, 14px 100%;
+  background-repeat: no-repeat;
+  background-attachment: local, local, scroll, scroll;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--foreground) 30%, transparent) transparent;
+}
+.code-block[data-code-tone='ink'] .code-scroll {
+  background-color: var(--code-bg);
+  background-image:
+    linear-gradient(to right, var(--code-bg) 30%, transparent),
+    linear-gradient(to left, var(--code-bg) 30%, transparent),
+    linear-gradient(to right, color-mix(in oklab, var(--code-fg) 20%, transparent), transparent),
+    linear-gradient(to left, color-mix(in oklab, var(--code-fg) 20%, transparent), transparent);
+  background-position: 0 0, 100% 0, 0 0, 100% 0;
+  background-size: 32px 100%, 32px 100%, 14px 100%, 14px 100%;
+  background-repeat: no-repeat;
+  background-attachment: local, local, scroll, scroll;
+  scrollbar-color: color-mix(in oklab, var(--code-fg) 30%, transparent) transparent;
+}
+@media (hover: hover) {
+  .code-block[data-code-tone='ink'] .code-copy-control:hover {
+    background: color-mix(in oklab, var(--code-fg) 8%, transparent) !important;
+    color: var(--code-fg) !important;
+  }
+  .code-block[data-code-tone='light'] .code-copy-control:hover {
+    background: var(--accent) !important;
+    color: var(--foreground) !important;
+  }
+}

@@ -2,17 +2,20 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-// The control primitives read their Admin look from tokens (brief R-SYS-2,
-// R-SYS-4). A misspelt or Admin-only name would leave a declaration invalid
-// on the Portal and Setup, which render through :root, so every token a
-// control reads must have a :root default, and the shared primitives must
-// never select on [data-surface] themselves.
+// One token set on :root (index.css) serves every page. A misspelt name
+// leaves a declaration invalid at computed-value time (a transition falls
+// back to 0s, a colour to `unset`), so every token a shared component reads
+// must be declared there, and nothing may scope tokens per surface again.
 
 const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
-
 const index = read('../src/index.css')
-// The Admin's re-pointed values load with the Admin chunk.
-const adminTheme = read('../src/admin/admin-theme.css')
+
+/** Body of the first top-level `selector {` block after `from`. */
+function blockAfter(css: string, selector: string, from = 0): string {
+  const start = css.indexOf(`\n${selector} {`, from)
+  if (start < 0) throw new Error(`no ${selector} block`)
+  return css.slice(start, css.indexOf('\n}', start))
+}
 
 /** Custom properties declared in every `selector { ... }` block, top level or nested one level (a media query). */
 function declaredIn(css: string, selector: string): Set<string> {
@@ -26,127 +29,104 @@ function declaredIn(css: string, selector: string): Set<string> {
   return names
 }
 
-const controlToken = /^--ui-(btn|focus|field|seg|tooltip|transition)-/
-// Tokens that only the Admin defines, each read by an inherited property
-// (colour, line height): undefined, var() computes as `unset`, which
-// inherits, exactly as the primitive did before it read the token.
-const inheritedWhenUnset = new Set([
-  '--ui-btn-ghost-fg',
-  '--ui-btn-ghost-icon-fg',
-  '--ui-btn-outline-fg',
-  '--ui-btn-leading-sm',
-  '--ui-empty-title-leading',
-  '--ui-empty-title-fg',
-])
+/** `name: value` pairs of one block body. */
+function values(body: string): Map<string, string> {
+  return new Map([...body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map(match => [match[1], match[2].trim()]))
+}
+
 const rootTokens = declaredIn(index, ':root')
-const adminTokens = [...declaredIn(adminTheme, ":root[data-surface='admin']")].filter(name => controlToken.test(name))
+const light = values(blockAfter(index, ':root', index.indexOf('the console tokens (light)')))
+const dark = values(blockAfter(index, 'html.dark,\n[data-theme="dark"]'))
+const literal = (value: string) => !value.startsWith('var(')
 
-const uiDir = '../src/components/ui/'
-const controlFiles = [
-  ...readdirSync(fileURLToPath(new URL(uiDir, import.meta.url)))
-    .filter(name => /^(button|toggle|toggle-group|segmented|input|select|native-select|textarea|field|label|tabs|tooltip|popover|dialog|sheet|switch|checkbox|sonner)\.tsx?$/.test(name))
-    .map(name => `${uiDir}${name}`),
-  '../src/components/SearchField.tsx',
-  '../src/components/ThemeToggle.tsx',
-  '../src/components/LangToggle.tsx',
-  '../src/components/Toast.tsx',
-  '../src/admin/components/TimeRangeControl.tsx',
-]
-
-describe('control tokens', () => {
-  it('give the --ui-btn/--ui-field/--ui-seg/--ui-tooltip/--ui-transition tokens :root defaults and Admin values', () => {
-    const own = [...rootTokens].filter(name => controlToken.test(name))
-    expect(own.length).toBeGreaterThan(20)
-    expect(adminTokens.length).toBeGreaterThan(15)
+describe('the console token set', () => {
+  it('lives on :root and in one dark block, with no surface scope', () => {
+    expect(index).not.toMatch(/data-surface|@media \(prefers-color-scheme/)
+    expect(index.match(/\[data-theme="dark"\] \{/g)).toHaveLength(1)
   })
 
-  it('only re-point names the :root block defines', () => {
-    for (const name of adminTokens) {
-      if (!inheritedWhenUnset.has(name)) expect(rootTokens, name).toContain(name)
-    }
+  it('carries the console values on :root', () => {
+    expect(light.get('--background')).toBe('#ffffff')
+    expect(light.get('--foreground')).toBe('#0f1319')
+    expect(light.get('--primary')).toBe('#2b5fda')
+    expect(light.get('--accent')).toBe('#f3f5f7')
+    expect(light.get('--font-display')).toBe('var(--font-sans)')
+    expect(light.get('--radius')).toBe('var(--ui-radius-lg)')
+    expect(light.get('--ui-radius-lg')).toBe('8px')
   })
 
-  it('map the Admin button and field sizes onto the --ui-control scale', () => {
-    const value = (name: string) => adminTheme.match(new RegExp(`:root\\[data-surface='admin'\\] \\{[^}]*${name}:\\s*([^;]+);`))?.[1]
-    expect(value('--ui-btn-xs')).toBe('var(--ui-control-xs)')
-    expect(value('--ui-btn-sm')).toBe('var(--ui-control-sm)')
-    expect(value('--ui-btn-md')).toBe('var(--ui-control-md)')
-    expect(value('--ui-btn-lg')).toBe('var(--ui-control-lg)')
-    expect(value('--ui-btn-icon')).toBe('var(--ui-control-md)')
-    expect(value('--ui-field-h')).toBe('var(--ui-control-md)')
-    expect(value('--ui-field-h-sm')).toBe('var(--ui-control-sm)')
+  it('restates every literal colour of the light block in dark', () => {
+    const colour = /^(#|rgb|oklch)/
+    const literals = [...light].filter(([, value]) => literal(value) && colour.test(value)).map(([name]) => name)
+    expect(literals.length).toBeGreaterThan(40)
+    // Identity and code surfaces are the same in both themes.
+    const same = /^--(logo-mark-accent|code-(bg|header|line|fg|muted|accent|danger))/
+    for (const name of literals.filter(name => !same.test(name))) expect(dark.has(name), name).toBe(true)
+    expect(dark.get('--background')).toBe('#0b0d11')
+    expect(dark.get('--card')).toBe('#15181d')
   })
 
-  it.each(controlFiles)('%s reads only defined --ui-* tokens and no [data-surface] selector', path => {
-    const source = read(path)
-    expect(source).not.toMatch(/data-surface|data-\[surface/)
-    const used = new Set([...source.matchAll(/var\((--ui-[\w-]+)/g)].map(match => match[1]))
-    for (const name of used) {
-      if (!inheritedWhenUnset.has(name)) expect(rootTokens, `${path}: ${name}`).toContain(name)
-    }
-  })
-})
-
-// Badge, Empty and EcosystemIcon are shared with the Portal and Setup too, so
-// they follow the same seam (brief R-SYS-4). The --eco-tint-* names exist only
-// under the Admin; EcosystemIcon reads them with the brand colour as fallback.
-const displayToken = /^--(ui-(badge|empty)|eco-tint)-/
-const displayFiles = [
-  '../src/components/ui/badge.tsx',
-  '../src/components/ui/empty.tsx',
-  '../src/components/EcosystemIcon.tsx',
-]
-
-describe('display tokens', () => {
-  it('only re-point names the :root block defines, apart from inherited ones', () => {
-    const admin = [...declaredIn(adminTheme, ":root[data-surface='admin']")].filter(name => /^--ui-(badge|empty)-/.test(name))
-    expect(admin.length).toBeGreaterThan(15)
-    for (const name of admin) {
-      if (!inheritedWhenUnset.has(name)) expect(rootTokens, name).toContain(name)
-    }
+  it('writes the aliases once, so dark never re-declares them', () => {
+    const aliases = [...light].filter(([, value]) => !literal(value)).map(([name]) => name)
+    expect(aliases).toEqual(expect.arrayContaining(['--ring', '--card-foreground', '--popover', '--shadow-card']))
+    for (const name of aliases) expect(dark.has(name), name).toBe(false)
   })
 
-  it.each(displayFiles)('%s reads only known display tokens and no [data-surface] selector', path => {
-    const source = read(path)
-    expect(source).not.toMatch(/data-surface|data-\[surface/)
-    const used = new Set([...source.matchAll(/(?:var\(|')(--[\w-]+)/g)].map(match => match[1]).filter(name => displayToken.test(name)))
-    for (const name of used) {
-      if (name.startsWith('--eco-tint-')) expect(adminTheme, `${path}: ${name}`).toContain(`${name}:`)
-      else if (!inheritedWhenUnset.has(name)) expect(rootTokens, `${path}: ${name}`).toContain(name)
-    }
+  it('maps the button and field sizes onto the --ui-control scale', () => {
+    const controls = values(blockAfter(index, ':root', index.indexOf('/* Control tokens:')))
+    expect(controls.get('--ui-btn-xs')).toBe('var(--ui-control-xs)')
+    expect(controls.get('--ui-btn-sm')).toBe('var(--ui-control-sm)')
+    expect(controls.get('--ui-btn-md')).toBe('var(--ui-control-md)')
+    expect(controls.get('--ui-btn-lg')).toBe('var(--ui-control-lg)')
+    expect(controls.get('--ui-btn-icon')).toBe('var(--ui-control-md)')
+    expect(controls.get('--ui-field-h')).toBe('var(--ui-control-md)')
+    expect(controls.get('--ui-field-h-sm')).toBe('var(--ui-control-sm)')
+    expect(controls.get('--ui-transition-duration')).toBe('120ms')
+  })
+
+  it('raises the control scale to touch size on coarse pointers and phones', () => {
+    const touch = index.slice(index.indexOf('@media (pointer: coarse), (max-width: 700px) {'))
+    const raised = values(touch.slice(0, touch.indexOf('\n}')))
+    expect(raised.get('--ui-control-md')).toBe('40px')
+    expect(raised.get('--ui-target')).toBe('40px')
+    expect(raised.get('--ui-seg-item-min')).toBe('40px')
   })
 })
 
-// Every shared component file, its stylesheets included, leaves the Admin's
-// look to admin/admin-theme.css: the Portal loads these files too, so none
-// may select on [data-surface] itself.
-const sharedDir = fileURLToPath(new URL('../src/components/', import.meta.url))
-const sharedFiles = readdirSync(sharedDir, { recursive: true, encoding: 'utf8' }).filter(name => /\.(css|tsx?)$/.test(name))
+// Every file a page renders through reads only names :root declares; a read
+// with a fallback (`var(--x, 44px)`) is safe whatever the name.
+const sourceDir = fileURLToPath(new URL('../src/', import.meta.url))
+const sourceFiles = readdirSync(sourceDir, { recursive: true, encoding: 'utf8' }).filter(name => /\.(css|tsx?)$/.test(name))
+// Names a stylesheet or component declares for its own subtree.
+const locallyDeclared = new Set(sourceFiles.flatMap(name => [...readFileSync(`${sourceDir}${name}`, 'utf8').matchAll(/(--[\w-]+)\s*:/g)].map(match => match[1])))
 
-describe('shared components', () => {
-  it('include their stylesheets', () => {
-    expect(sharedFiles).toContain('heartbeat.css')
+describe('token readers', () => {
+  it('include the shared primitives and the shell', () => {
+    expect(sourceFiles).toEqual(expect.arrayContaining(['components/ui/button.tsx', 'components/heartbeat.css', 'admin/admin-shell.css']))
   })
 
-  it.each(sharedFiles)('%s selects on no [data-surface]', name => {
-    expect(readFileSync(`${sharedDir}${name}`, 'utf8')).not.toMatch(/data-surface|data-\[surface/)
+  it.each(sourceFiles)('%s selects on no [data-surface]', name => {
+    expect(readFileSync(`${sourceDir}${name}`, 'utf8')).not.toMatch(/data-surface|data-\[surface/)
   })
 
-  // A var() with no fallback whose name :root lacks is invalid at computed-
-  // value time on the Portal and Setup: a transition-duration falls back to
-  // 0s and the controls stop easing. Tables, cards, badges and every other
-  // shared file count, not only the control list above; an Admin-only token
-  // read with a fallback (`var(--ui-panel-head,44px)`) is safe everywhere.
-  it.each(sharedFiles)('%s reads --ui-* tokens that :root defines, or with a fallback', name => {
-    const source = readFileSync(`${sharedDir}${name}`, 'utf8')
-    for (const [, token, next] of source.matchAll(/var\((--ui-[\w-]+)\s*([,)])/g)) {
-      if (next === ',' || inheritedWhenUnset.has(token)) continue
+  it.each(sourceFiles.filter(name => name.startsWith('components/')))('%s reads --ui-* and --eco-tint-* tokens that :root defines, or with a fallback', name => {
+    const source = readFileSync(`${sourceDir}${name}`, 'utf8')
+    for (const [, token, next] of source.matchAll(/var\((--(?:ui|eco-tint)-[\w-]+)\s*([,)])/g)) {
+      if (next === ',') continue
       expect(rootTokens, `${name}: ${token}`).toContain(token)
     }
   })
 
+  it.each(sourceFiles)('%s reads only declared --ui-* tokens', name => {
+    const source = readFileSync(`${sourceDir}${name}`, 'utf8')
+    for (const [, token, next] of source.matchAll(/var\((--ui-[\w-]+)\s*([,)])/g)) {
+      if (next === ',' || rootTokens.has(token)) continue
+      expect(locallyDeclared, `${name}: ${token}`).toContain(token)
+    }
+  })
+
   it('see the transition tokens that the tables and badges read', () => {
-    const reads = sharedFiles.flatMap(name => [...readFileSync(`${sharedDir}${name}`, 'utf8').matchAll(/var\((--ui-transition-[\w-]+)\)/g)].map(match => `${name} ${match[1]}`))
-    expect(reads).toEqual(expect.arrayContaining(['ui/table.tsx --ui-transition-duration', 'ui/badge.tsx --ui-transition-duration']))
+    const reads = sourceFiles.flatMap(name => [...readFileSync(`${sourceDir}${name}`, 'utf8').matchAll(/var\((--ui-transition-[\w-]+)\)/g)].map(match => `${name} ${match[1]}`))
+    expect(reads).toEqual(expect.arrayContaining(['components/ui/table.tsx --ui-transition-duration', 'components/ui/badge.tsx --ui-transition-duration']))
   })
 })

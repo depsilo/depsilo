@@ -74,7 +74,7 @@ for (const theme of ['light', 'dark'] as const) {
     await setUiPreferences(page, theme, 'en')
     await page.goto('/admin')
     await expectResolvedUiPreferences(page, theme, 'en')
-    await expect(page.locator('html')).toHaveAttribute('data-surface', 'admin')
+    await expect(page.locator('#root')).not.toBeEmpty()
 
     const names = [...new Set(pairs.flatMap(([foreground, background]) => [foreground, background]))]
     const colours = await resolveTokens(page, names)

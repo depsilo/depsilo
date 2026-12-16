@@ -1,7 +1,6 @@
 /* Admin shell: the 48px top bar, the content column, and the page header band.
-   Colours, radii and control sizes come from the Admin tokens in
-   admin-theme.css (html[data-surface='admin']); this file keeps only layout
-   and anatomy. */
+   Colours, radii and control sizes come from the :root tokens in index.css;
+   this file keeps only layout and anatomy. */
 
 [data-admin-shell] {
   --admin-bar-height: 48px;
