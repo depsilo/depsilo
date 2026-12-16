@@ -76,6 +76,9 @@ test.describe('signed out', () => {
     await expect(upstreams).toContainText('正在加载上游健康状态')
     await expect(page.locator('[data-status-kpis]')).toHaveAttribute('aria-busy', 'true')
     await expect(upstreams).not.toContainText('暂无上游源')
+    // Before the first answer the filter counts nothing (not "0") and is inert.
+    await expect(page.locator('[data-status-filter] .st-count')).toHaveCount(0)
+    for (const option of await page.locator('[data-status-filter]').all()) await expect(option).toBeDisabled()
 
     releaseStats(emptyStats)
     await expect(upstreams).not.toHaveAttribute('aria-busy', 'true')
@@ -94,12 +97,17 @@ test.describe('signed out', () => {
     await page.reload()
     const failure = upstreams.getByRole('alert')
     await expect(failure).toContainText('无法加载上游健康状态')
-    // No figure is known: every tile reads "—" (never a false all-clear 0),
-    // the filter counts nothing, and the bar's version is unavailable, not loading.
-    for (const tile of ['total', 'healthy', 'degraded', 'failed', 'hit-rate', 'saved']) {
-      await expect(kpi(page, tile).locator('.pk-value')).toHaveText('—')
-      await expect(kpi(page, tile)).not.toHaveAttribute('data-tone')
-    }
+    // No figure is known: the band is one untoned tile that says so, with no
+    // figure (never a false all-clear 0); the last hour is a quiet line, and
+    // the table's retry is the page's only one. The filter counts nothing, and
+    // the bar's version is unavailable, not loading.
+    const kpis = page.locator('[data-status-kpis]')
+    await expect(kpis.locator('[data-tile]')).toHaveCount(1)
+    await expect(kpi(page, 'unavailable').locator('.pk-value')).toHaveText('暂时无法读取')
+    await expect(kpi(page, 'unavailable')).not.toHaveAttribute('data-tone')
+    await expect(kpis).not.toContainText(/\d/)
+    await expect(page.locator('[data-status-last-hour-unavailable]')).toHaveText('暂时无法读取')
+    await expect(page.getByRole('button', { name: '重试' })).toHaveCount(1)
     await expect(page.locator('[data-status-filter] .st-count')).toHaveCount(0)
     for (const option of await page.locator('[data-status-filter]').all()) await expect(option).toBeDisabled()
     const version = page.locator('[data-admin-topbar] [data-admin-version]')
@@ -242,6 +250,29 @@ test.describe('signed out, reading the table', () => {
     await expect(unobserved).not.toContainText('0 ms')
     await expect(page.locator('[data-upstream-group="pypi"]')).toContainText('1/2 healthy')
     await expect(kpi(page, 'total')).toContainText('1 not yet observed')
+  })
+
+  test('at 1280px the table fits its panel, so the role chip is never cut', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await setUiPreferences(page, 'light', 'zh')
+    await mockAdminApi(page, {
+      'GET /api/v1/stats': {
+        service: { status: 'healthy', offline: false },
+        week: { total_requests: 0, hit_count: 0, hit_rate: 0, bytes_saved: 0 },
+        upstreams: [
+          { id: 1, name: 'aliyun', adapter: 'pypi', url: 'https://mirrors.aliyun.com/pypi/simple', healthy: true, avg_latency_ms: 90, success_rate: 1, has_observations: true, in_use: true },
+          { id: 2, name: 'official', adapter: 'pypi', url: 'https://pypi.org/simple', healthy: true, avg_latency_ms: 300, success_rate: 1, has_observations: true, in_use: false },
+        ],
+      },
+    })
+    await page.goto('/monitor')
+    const chip = page.locator('[data-upstream-role="in_use"]')
+    await expect(chip).toHaveText('使用中')
+    const [chipBox, panelBox] = [await chip.boundingBox(), await page.locator('[data-status-upstreams]').boundingBox()]
+    expect(chipBox && panelBox && chipBox.x + chipBox.width <= panelBox.x + panelBox.width).toBe(true)
+    // Every row fits its panel: nothing scrolls inside a row.
+    const overflow = await page.locator('[data-upstream-row]').evaluateAll(nodes => nodes.map(node => node.scrollWidth - node.clientWidth))
+    expect(overflow.every(value => value <= 0)).toBe(true)
   })
 
   test('the table marks the upstream in use and the standby beside it', async ({ page }) => {

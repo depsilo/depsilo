@@ -712,7 +712,7 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		}
 		extraPackageRuleRoutes = append(extraPackageRuleRoutes, descriptor)
 	}
-	// Package routes and the Portal answer without sign-in, so a client from a
+	// Package routes and the public pages answer without sign-in, so a client from a
 	// public network means the instance is an open mirror. The monitor only
 	// notices it: it logs the first such client and tells Admin, and never
 	// refuses a request.

@@ -66,7 +66,7 @@ export default function StatusPage() {
           onFilter={setFilter}
           total={all.length}
           problems={problems}
-          unavailable={unavailable}
+          unavailable={unavailable || statsQuery.isPending}
           updatedAt={statsQuery.dataUpdatedAt}
         />
       )}
@@ -122,7 +122,7 @@ export default function StatusPage() {
             )}
           </AdminPanel>
           <div className="flex flex-col gap-3" data-grid-align="start">
-            <LastHourPanel stats={stats} pending={statsQuery.isPending} failed={statsQuery.isError} onRetry={() => void statsQuery.refetch()} />
+            <LastHourPanel stats={stats} pending={statsQuery.isPending} failed={statsQuery.isError} />
             <AdminPanel title={t('status.legend.title')}>
               <div className="st-legend">
                 <p>{t('status.legend.service')}</p>

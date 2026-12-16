@@ -6,7 +6,8 @@ import { resolveAppRoute, resolveWorkspaceNavigation } from '../routes'
 import AdminLocalNav from './AdminLocalNav'
 import PolicyStatusNotice from './PolicyStatusNotice'
 
-export type AdminPageWidth = 'fluid' | 'readable'
+/** `setup`: the first-run form's centred 720px column (band title included), beside Sign in's centred column. */
+export type AdminPageWidth = 'fluid' | 'readable' | 'setup'
 
 interface AdminPageProps {
   children: ReactNode
@@ -36,6 +37,7 @@ interface AdminPageProps {
 const widthClasses: Record<AdminPageWidth, string> = {
   fluid: '',
   readable: 'max-w-3xl',
+  setup: 'max-w-[720px]',
 }
 
 /**

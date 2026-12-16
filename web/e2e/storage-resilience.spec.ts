@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-test('Portal mounts and language switching works when Web Storage is blocked', async ({ page }) => {
+test('the app mounts and switches language when Web Storage is blocked', async ({ page }) => {
   const pageErrors: string[] = []
   page.on('pageerror', error => pageErrors.push(error.message))
 

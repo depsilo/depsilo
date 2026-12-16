@@ -452,6 +452,7 @@ const en = {
     },
     session: {
       unverified: 'Session check failed · Retry',
+      signOutLocal: 'Sign out on this device',
     },
     endpointChip: {
       copyNamed: 'Copy service endpoint {{endpoint}}',
@@ -577,6 +578,7 @@ const en = {
     overview: {
       refreshStatus: 'Refresh status',
       viewStatus: 'View status details',
+      capsuleScope: 'Open items that need your attention. Whether Depsilo is serving developers is on Status.',
       connectionBlocked: 'Downloads are not ready. Resolve the database or storage issue first. Client configuration remains available.',
       serviceAttention: 'Needs attention',
       upstreamChecksSummary: '{{count}} affected upstream · {{checks}} failing checks',
@@ -2910,7 +2912,7 @@ const en = {
         failedContext: 'Not answering requests',
         hitContext: '{{hits}} / {{total}} hits',
         noTraffic: 'No requests in 7 days',
-        savedContext: 'Served from cache, not fetched upstream',
+        savedContext: 'From cache, not upstream',
         unavailable: 'Cannot be read right now',
       },
       filterLabel: 'Upstreams shown',

@@ -222,7 +222,7 @@ func TestDoctorToleratesMissingOrBrokenSetupStatus(t *testing.T) {
 	}
 }
 
-// The Portal and "depsilo status" call a healthy upstream degraded once it
+// The Status page and "depsilo status" call a healthy upstream degraded once it
 // averages a full second. Doctor must draw the line at the same place, or it
 // warns about overseas registries that every other surface shows as healthy.
 func TestDoctorCallsAnUpstreamSlowAtTheSharedOneSecondLine(t *testing.T) {

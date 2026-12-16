@@ -82,7 +82,7 @@ export default function ServiceStrip({ onOpenEcosystem }: Props) {
         value={(
           <>
             <StatusMark kind={health === 'healthy' ? 'live' : health === 'failed' ? 'down' : 'unknown'} />
-            <span role="status">{headline}</span>
+            <span role="status" className="pk-clip" title={headline}>{headline}</span>
           </>
         )}
         tone={health === 'failed' ? 'danger' : undefined}
@@ -176,12 +176,12 @@ export default function ServiceStrip({ onOpenEcosystem }: Props) {
             value={!stats ? '—' : isolated ? t('quickstart.status.upstreamsIsolated') : failing.length ? (
               <>
                 <StatusMark kind="down" />
-                {t('quickstart.status.upstreamsFailing', { count: failing.length })}
+                <span className="pk-clip">{t('quickstart.status.upstreamsFailing', { count: failing.length })}</span>
               </>
             ) : (
               <>
                 <StatusMark kind="ok" />
-                {standby.length ? t('quickstart.status.upstreamsInUseHealthy') : t('quickstart.status.upstreamsHealthy')}
+                <span className="pk-clip">{standby.length ? t('quickstart.status.upstreamsInUseHealthy') : t('quickstart.status.upstreamsHealthy')}</span>
               </>
             )}
             context={stats && !isolated && (failing.length > 0 || standby.length > 0) ? (

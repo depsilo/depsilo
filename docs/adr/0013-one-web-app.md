@@ -73,7 +73,9 @@ no second set of pages.
     pages answer "is it serving my developers" from `/api/v1/stats`, where
     `degraded` still reads as serving. The Overview's status capsule answers
     "does anything need my attention" from `/api/v1/admin/*` and acts on
-    `degraded`. The two can differ at the same moment by design.
+    `degraded`. The two can differ at the same moment by design; the
+    capsule's tooltip says it counts what needs attention and points to
+    Status for whether Depsilo is serving.
 
 This reverses the 2026-11 decision that the Portal and Setup keep their own
 look (`frontend-components.md`, the dir-b specification's §12).

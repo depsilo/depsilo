@@ -452,6 +452,7 @@ const zh = {
     },
     session: {
       unverified: '会话校验失败 · 重试',
+      signOutLocal: '在此设备退出登录',
     },
     endpointChip: {
       copyNamed: '复制服务端点 {{endpoint}}',
@@ -577,6 +578,7 @@ const zh = {
     overview: {
       refreshStatus: '刷新状态',
       viewStatus: '查看状态详情',
+      capsuleScope: '需要你处理的事项。Depsilo 是否在为开发者提供服务，请看服务状态页。',
       connectionBlocked: '下载服务未就绪，请先处理数据库或存储问题。客户端配置仍可查看。',
       serviceAttention: '服务需关注',
       upstreamChecksSummary: '{{count}} 个上游需关注 · {{checks}} 项异常检查',

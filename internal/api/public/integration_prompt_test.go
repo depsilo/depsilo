@@ -71,7 +71,7 @@ func TestIntegrationPromptOfAnIsolatedInstance(t *testing.T) {
 }
 
 // The route of an ecosystem the instance does not serve answers 404
-// ECOSYSTEM_NOT_SERVED. The Portal's AI setup hands an agent this prompt, so
+// ECOSYSTEM_NOT_SERVED. Quick Start's AI setup hands an agent this prompt, so
 // it must not wire such a route: Helm's guide on a default instance changes
 // nothing, and the unscoped guide names Helm and Docker as not served.
 func TestIntegrationPromptLeavesWhatTheInstanceDoesNotServeAlone(t *testing.T) {

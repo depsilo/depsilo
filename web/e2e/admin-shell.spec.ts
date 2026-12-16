@@ -443,6 +443,42 @@ test('no width from 320 to 1920 scrolls sideways, and under 1024 the tabs move i
   }
 })
 
+test('a crowded bar at 1024 and 1280 shows the workspaces as named icons before it moves them into the Sheet', async ({ page }) => {
+  // A long release label crowds the bar, as a pre-release build does.
+  await mockAdminApi(page, {
+    'GET /api/v1/admin/capabilities/summary': { version: '0.17.0-beta.12+build.20261217', commit: 'unknown', build_date: 'unknown', capabilities: [] },
+  })
+  await setUiPreferences(page, 'light', 'en')
+  await page.setViewportSize({ width: 1024, height: 800 })
+  await page.goto('/admin/upstream-updates')
+  const bar = page.locator('[data-admin-topbar]')
+  const navigation = page.getByRole('navigation', { name: 'Main navigation' })
+  await expect(page.locator('[data-admin-page-navigation="logs"]')).toBeVisible()
+  await expect(bar).toHaveAttribute('data-fit', 'no-label')
+  await expect(page.locator('[data-admin-nav-trigger]')).toBeHidden()
+  // The public tabs keep their words; each workspace keeps its icon and name.
+  for (const group of ['quickStart', 'status']) {
+    await expect(navigation.locator(`[data-admin-nav-group="${group}"] .admin-topnav-label`)).toBeVisible()
+  }
+  await expect(navigation.locator('[data-admin-nav-workspace]')).toHaveCount(6)
+  for (const name of ['Overview', 'Upstreams', 'Cache', 'Logs', 'Security', 'Projects']) {
+    const tab = navigation.getByRole('link', { name, exact: true })
+    await expect(tab).toBeInViewport({ ratio: 1 })
+    await expect(tab.locator('.icon')).toBeVisible()
+    await expect(tab).toHaveAttribute('title', name)
+    expect((await tab.locator('.admin-topnav-label').boundingBox())?.width ?? 0).toBeLessThanOrEqual(1)
+  }
+  await navigation.getByRole('link', { name: 'Cache', exact: true }).click()
+  await expect(page).toHaveURL(/\/admin\/cache$/)
+
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(bar).not.toHaveAttribute('data-fit', /no-label|menu|compact|tight|minimal/)
+  for (const name of ['Overview', 'Upstreams', 'Cache', 'Logs', 'Security', 'Projects']) {
+    await expect(navigation.getByRole('link', { name, exact: true }).locator('.admin-topnav-label')).toBeVisible()
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280)
+})
+
 test('the theme control in the bar cycles the Admin canvas and its stored preference', async ({ page }) => {
   await mockAdminApi(page)
   await setUiPreferences(page, 'light', 'zh')

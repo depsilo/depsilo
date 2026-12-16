@@ -121,7 +121,7 @@ func TestBootstrap_PipTrustsThePlainHTTPHost(t *testing.T) {
 
 // .NET SDK 9 refuses an http source (NU1302) and Composer an http repository
 // unless they opt in, so on a plain-HTTP instance their entries carry the
-// Portal's opt-ins; HTTPS needs neither.
+// opt-ins Quick Start shows; HTTPS needs neither.
 func TestBootstrap_NuGetAndComposerOptInToPlainHTTP(t *testing.T) {
 	served := []string{"nuget", "composer"}
 	out := prompts.Bootstrap("http://depsilo.example:23333", served, nil)
@@ -176,7 +176,7 @@ func TestBootstrap_SaysSoWhenNothingIsServed(t *testing.T) {
 	}
 }
 
-// The Portal is a JavaScript page; an agent with curl gets an empty shell
+// Quick Start is a JavaScript page; an agent with curl gets an empty shell
 // from it. Cargo and Maven settings are spelled out instead.
 func TestBootstrap_GivesCargoAndMavenInline(t *testing.T) {
 	out := prompts.Bootstrap(bootstrapBase, []string{"cargo", "maven"}, nil)
@@ -196,7 +196,7 @@ func TestBootstrap_GivesCargoAndMavenInline(t *testing.T) {
 		}
 	}
 	if strings.Contains(out, "visit ") || strings.Contains(out, "copy the") {
-		t.Errorf("prompt still sends the agent to the Portal page:\n%s", out)
+		t.Errorf("prompt still sends the agent to the Quick Start page:\n%s", out)
 	}
 }
 

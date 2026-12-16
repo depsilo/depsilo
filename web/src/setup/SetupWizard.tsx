@@ -454,7 +454,7 @@ export default function SetupWizard({ status }: SetupWizardProps) {
           <span className="mb-4 grid h-10 w-10 place-items-center rounded-lg bg-[var(--brand-soft)] text-[var(--brand-text)]">
             <Icon name={phase === 'ready' ? 'check_circle' : 'sync'} className={phase === 'ready' ? '' : 'animate-spin'} />
           </span>
-          <h2 className="text-[16px] font-semibold leading-6 text-[var(--foreground)]">
+          <h2 className="text-[14px] font-semibold leading-5 text-[var(--foreground)]">
             {phase === 'ready' ? t('setup.ready') : t('setup.restarting')}
           </h2>
           <p className="mt-1 max-w-[52ch] text-[13px] leading-5 text-[var(--muted-foreground)]">
@@ -479,7 +479,7 @@ export default function SetupWizard({ status }: SetupWizardProps) {
             <Icon name="warning" />
           </span>
         )}
-        <h2 className="text-[16px] font-semibold leading-6 text-[var(--foreground)]">
+        <h2 className="text-[14px] font-semibold leading-5 text-[var(--foreground)]">
           {restartRequired ? t('setup.restart_required_title') : t('setup.restart_failed_title')}
         </h2>
         <p
@@ -489,7 +489,7 @@ export default function SetupWizard({ status }: SetupWizardProps) {
           {restartRequired ? t('setup.supervisor_required') : submitError}
         </p>
         {reconnectURL && (
-          <p className="mt-3 max-w-full break-all font-mono text-[12px] text-[var(--muted-foreground)]">
+          <p className="mt-3 max-w-full break-all font-mono text-[12px] leading-[18px] text-[var(--muted-foreground)]">
             {t('setup.reconnect_target', { url: reconnectURL })}
           </p>
         )}
@@ -509,20 +509,20 @@ export default function SetupWizard({ status }: SetupWizardProps) {
         data-setup-panel
         className="setup-panel overflow-hidden rounded-lg bg-card shadow-[var(--shadow-card)]"
       >
-        <summary className="stripe-focus-ring flex min-h-[52px] cursor-pointer list-none items-center gap-3 rounded-lg px-3 text-left [&::-webkit-details-marker]:hidden">
+        <summary className="stripe-focus-ring flex min-h-[var(--ui-panel-head)] cursor-pointer py-1.5 list-none items-center gap-3 rounded-lg px-3 text-left [&::-webkit-details-marker]:hidden">
           <span className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-[var(--muted)] text-[var(--muted-foreground)]">
             <Icon name="tune" size="sm" />
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-[14px] font-semibold leading-5 text-[var(--foreground)]">{t('setup.advanced_settings')}</span>
-            <span className="mt-0.5 block text-[12px] text-[var(--muted-foreground)]">
+            <span className="mt-0.5 block text-[12px] leading-[18px] text-[var(--muted-foreground)]">
               {t('setup.advanced_summary', { port, count: selectedEcosystems.size })}
             </span>
           </span>
           <Icon
             name="expand_more"
             size="sm"
-            className={`shrink-0 transition-transform duration-150 ${advancedOpen ? 'rotate-180' : ''}`}
+            className={`shrink-0 transition-transform duration-[var(--ui-transition-duration)] ${advancedOpen ? 'rotate-180' : ''}`}
           />
         </summary>
 
@@ -532,7 +532,7 @@ export default function SetupWizard({ status }: SetupWizardProps) {
           </p>
 
           <section aria-labelledby="setup-runtime-heading">
-            <h2 id="setup-runtime-heading" className="mb-3 text-[14px] font-[600] text-[var(--foreground)]">
+            <h2 id="setup-runtime-heading" className="mb-3 text-[14px] font-[600] leading-5 text-[var(--foreground)]">
               {t('setup.runtime_settings')}
             </h2>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -610,12 +610,12 @@ export default function SetupWizard({ status }: SetupWizardProps) {
           <section aria-labelledby="setup-ecosystems-heading" className="mt-7">
             <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
               <div>
-                <h2 id="setup-ecosystems-heading" className="text-[14px] font-[600] text-[var(--foreground)]">
+                <h2 id="setup-ecosystems-heading" className="text-[14px] font-[600] leading-5 text-[var(--foreground)]">
                   {t('setup.select_ecosystems')}
                 </h2>
-                <p className="mt-1 text-[12px] text-[var(--muted-foreground)]">{t('setup.select_ecosystems_hint')}</p>
+                <p className="mt-1 text-[12px] leading-[18px] text-[var(--muted-foreground)]">{t('setup.select_ecosystems_hint')}</p>
               </div>
-              <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
+              <span className="font-mono text-[12px] leading-[18px] text-[var(--muted-foreground)]">
                 {t('setup.enabled_count', { count: selectedEcosystems.size })}
               </span>
             </div>
@@ -628,7 +628,7 @@ export default function SetupWizard({ status }: SetupWizardProps) {
                     type="button"
                     pressed={selected}
                     disabled={submitting}
-                    className="stripe-focus-ring flex min-h-[48px] items-center gap-2 rounded-md border px-2.5 text-left transition-[background,border-color,color,transform] duration-150 active:scale-[0.98]"
+                    className="stripe-focus-ring flex min-h-[var(--ui-control-md)] items-center gap-2 rounded-md border px-2.5 text-left transition-[background,border-color,color] duration-[var(--ui-transition-duration)]"
                     style={{
                       borderColor: selected ? 'var(--brand)' : 'var(--border)',
                       background: selected ? 'var(--brand-soft)' : 'var(--card)',
@@ -637,14 +637,14 @@ export default function SetupWizard({ status }: SetupWizardProps) {
                     onPressedChange={() => toggleEcosystem(ecosystem.key)}
                   >
                     <EcosystemIcon type={ecosystem.key as EcosystemType} size={17} decorative />
-                    <span className="min-w-0 flex-1 text-[12px] font-[500] leading-4">{ecosystem.label}</span>
+                    <span className="min-w-0 flex-1 text-[12px] font-[500] leading-[18px]">{ecosystem.label}</span>
                     <Icon name={selected ? 'check' : 'add'} size="sm" />
                   </Toggle>
                 )
               })}
             </div>
             {attemptedSubmit && selectedEcosystems.size === 0 && (
-              <p role="alert" className="mt-2 text-[12px] text-[var(--danger-text)]">
+              <p role="alert" className="mt-2 text-[12px] leading-[18px] text-[var(--danger-text)]">
                 {t('setup.ecosystem_required')}
               </p>
             )}
@@ -652,10 +652,10 @@ export default function SetupWizard({ status }: SetupWizardProps) {
 
           <section aria-labelledby="setup-upstreams-heading" className="mt-7">
             <div className="mb-3">
-              <h2 id="setup-upstreams-heading" className="text-[14px] font-[600] text-[var(--foreground)]">
+              <h2 id="setup-upstreams-heading" className="text-[14px] font-[600] leading-5 text-[var(--foreground)]">
                 {t('setup.configure_upstreams')}
               </h2>
-              <p className="mt-1 text-[12px] text-[var(--muted-foreground)]">{t('setup.configure_upstreams_hint')}</p>
+              <p className="mt-1 text-[12px] leading-[18px] text-[var(--muted-foreground)]">{t('setup.configure_upstreams_hint')}</p>
             </div>
             <div className="space-y-2">
               {selectedList.map((ecosystem) => {
@@ -677,24 +677,24 @@ export default function SetupWizard({ status }: SetupWizardProps) {
                       aria-controls={panelId}
                       aria-label={t('setup.customize_named', { name: ecosystem.label })}
                       disabled={submitting}
-                      className="stripe-focus-ring flex min-h-[44px] w-full items-center gap-2.5 px-3 text-left text-[var(--foreground)] transition-colors duration-150 hover:bg-[var(--accent)]"
+                      className="stripe-focus-ring flex min-h-[var(--ui-row-default)] w-full items-center gap-2.5 px-3 text-left text-[var(--foreground)] transition-colors duration-[var(--ui-transition-duration)] hover:bg-[var(--accent)]"
                       onClick={() => setExpandedEcosystem(expanded ? null : ecosystem.key)}
                     >
                       <EcosystemIcon type={ecosystem.key as EcosystemType} size={16} decorative />
                       <span className="min-w-0 flex-1 truncate text-[13px] font-[500]">{ecosystem.label}</span>
-                      <span data-setup-upstream-summary className="min-w-0 max-w-[60%] truncate text-[11px] text-[var(--muted-foreground)]">
+                      <span data-setup-upstream-summary className="min-w-0 max-w-[60%] truncate text-[12px] leading-[18px] text-[var(--muted-foreground)]">
                         {payload.builtin_upstreams
                           ? payload.upstreams.length > 0
                             ? t('setup.automatic_summary_with_rows', { hosts: automaticHosts, count: payload.upstreams.length })
                             : t('setup.automatic_summary', { hosts: automaticHosts })
                           : t('setup.upstreams_count_value', { count: ecosystemUpstreams.length })}
                       </span>
-                      <span className="shrink-0 text-[11px] font-[500] text-[var(--brand-text)]">{t('setup.customize')}</span>
-                      <Icon name="expand_more" size="sm" className={`transition-transform duration-150 ${expanded ? 'rotate-180' : ''}`} />
+                      <span className="shrink-0 text-[12px] leading-[18px] font-[500] text-[var(--brand-text)]">{t('setup.customize')}</span>
+                      <Icon name="expand_more" size="sm" className={`transition-transform duration-[var(--ui-transition-duration)] ${expanded ? 'rotate-180' : ''}`} />
                     </Button>
                     {expanded && (
                       <div id={panelId} className="space-y-4 border-t border-[var(--border)] bg-[var(--muted)] p-3 sm:p-4">
-                        <p className="text-[12px] leading-5 text-[var(--muted-foreground)]">
+                        <p className="text-[12px] leading-[18px] text-[var(--muted-foreground)]">
                           {ecosystem.upstreams.length === 0
                             ? t('setup.no_builtins_hint', { name: ecosystem.label })
                             : payload.builtin_upstreams
@@ -702,7 +702,7 @@ export default function SetupWizard({ status }: SetupWizardProps) {
                               : t('setup.builtins_replaced_hint')}
                         </p>
                         {ecosystem.key === 'huggingface' && (
-                          <p data-setup-hf-token-note className="text-[12px] leading-5 text-[var(--muted-foreground)]">
+                          <p data-setup-hf-token-note className="text-[12px] leading-[18px] text-[var(--muted-foreground)]">
                             {t('setup.hf_token_note')}
                           </p>
                         )}
@@ -744,7 +744,7 @@ export default function SetupWizard({ status }: SetupWizardProps) {
                               type="button"
                               variant="destructive"
                               size="sm"
-                              className="min-h-[40px] min-w-[40px] px-2"
+                              className="min-h-[var(--ui-control-md)] min-w-[var(--ui-control-md)] px-2"
                               disabled={submitting}
                               aria-label={t('setup.remove_upstream', {
                                 name: upstream.name || `${ecosystem.label} ${index + 1}`,
@@ -768,7 +768,7 @@ export default function SetupWizard({ status }: SetupWizardProps) {
                           )}
                           {ecosystem.key === 'huggingface' && (
                             <div className="space-y-1">
-                              <label className="flex min-h-[40px] items-center gap-2 text-[12px] text-[var(--foreground)]">
+                              <label className="flex min-h-[var(--ui-row-default)] items-center gap-2 text-[12px] leading-[18px] text-[var(--foreground)]">
                                 <input
                                   type="checkbox"
                                   className="size-4"
@@ -779,7 +779,7 @@ export default function SetupWizard({ status }: SetupWizardProps) {
                                 {t('setup.forward_credentials')}
                               </label>
                               {forwardsCredentialsToThirdParty(upstream.url, trusted) && (
-                                <p role="note" data-setup-trust-warning className="text-[12px] leading-5 text-[var(--warn-text)]">
+                                <p role="note" data-setup-trust-warning className="text-[12px] leading-[18px] text-[var(--warn-text)]">
                                   {t('upstreams.forwardCredentialsWarning')}
                                 </p>
                               )}
@@ -814,14 +814,16 @@ export default function SetupWizard({ status }: SetupWizardProps) {
 
   return (
     // Inside the shell, under the shared top bar (brand, language, theme):
-    // the band title, then the form's panels in the console language.
+    // one centred column, as Sign in is, holding the band title and then the
+    // form's panels in the console language.
     <AdminPage
       title={t('setup.title')}
       description={<p className="max-w-[62ch]">{t('setup.description')}</p>}
+      width="setup"
       workspaceTabs={false}
       policyNotice={false}
     >
-      <div data-setup-surface="single-page" className="setup-wizard w-full max-w-[720px] pb-8">
+      <div data-setup-surface="single-page" className="setup-wizard w-full pb-8">
         {reconnecting || reconnectFailure || phase === 'restart_required' ? (
           <Card data-setup-panel className="setup-panel">{renderReconnectState()}</Card>
         ) : (
@@ -944,7 +946,8 @@ export default function SetupWizard({ status }: SetupWizardProps) {
                 type="submit"
                 disabled={submitting}
                 aria-busy={submitting || undefined}
-                className="min-h-[40px] w-full shrink-0 sm:w-auto"
+                size="lg"
+                className="w-full shrink-0 sm:w-auto"
               >
                 {submitting ? (
                   <Icon name="sync" size="sm" className="animate-spin" />

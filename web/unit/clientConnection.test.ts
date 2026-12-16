@@ -173,7 +173,7 @@ describe('connection checks and artifact tests', () => {
 
   it('gives uv the index options it has not deprecated', () => {
     // uv deprecates --index-url and UV_INDEX_URL in favour of --default-index
-    // and UV_DEFAULT_INDEX; every uv form the Portal copies uses the latter.
+    // and UV_DEFAULT_INDEX; every uv form Quick Start copies uses the latter.
     const uv = LANGUAGES.find(language => language.id === 'python')?.managers.find(manager => manager.id === 'uv')
     expect(uv).toBeDefined()
     const forms = [

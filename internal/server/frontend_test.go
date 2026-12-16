@@ -75,7 +75,7 @@ func TestFrontendFallbackDoesNotCaptureMachineRoutes(t *testing.T) {
 		"/metric",
 		"/metricsz",
 		// Common aliases for protocol endpoints are invalid and must not look
-		// like successful Portal navigation.
+		// like successful navigation to a public page.
 		"/cargo/index/config.json",
 		"/docker/v2/",
 		"/pip/simple/package/",
@@ -246,7 +246,7 @@ func TestFrontendServesEmbeddedFilesOnlyForSafeMethods(t *testing.T) {
 				t.Fatalf("content-type = %q, want image/svg+xml", contentType)
 			}
 			if method == http.MethodGet && strings.Contains(response.Body.String(), `<div id="root"></div>`) {
-				t.Fatal("embedded SVG was served the Portal document")
+				t.Fatal("embedded SVG was served the web app document")
 			}
 			if method == http.MethodHead && response.Body.Len() != 0 {
 				t.Fatalf("HEAD body = %q, want empty", response.Body.String())
@@ -451,7 +451,7 @@ func assertPlainFrontendError(
 		t.Fatalf("X-Content-Type-Options = %q, want nosniff", nosniff)
 	}
 	if strings.Contains(response.Body.String(), `<div id="root"></div>`) {
-		t.Fatalf("error response was served the Portal document: %q", response.Body.String())
+		t.Fatalf("error response was served the web app document: %q", response.Body.String())
 	}
 }
 

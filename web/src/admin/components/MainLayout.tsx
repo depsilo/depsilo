@@ -9,7 +9,7 @@
  */
 import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Link, Outlet, useNavigate } from 'react-router'
+import { Link, Outlet, useLocation, useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 
 import SignInButton from '@/app/SignInButton'
@@ -50,11 +50,17 @@ function ServiceStatusMark() {
   return <StatusMark kind={kind} label={label} title={label} />
 }
 
-function TopNavLink({ section }: { section: NavSection }) {
+/**
+ * One bar tab. A workspace tab names itself in a tooltip too, for the fit
+ * level that shows its icon alone.
+ */
+function TopNavLink({ section, workspace = false }: { section: NavSection, workspace?: boolean }) {
   return (
     <Link
       to={section.href}
       data-admin-nav-group={section.id}
+      data-admin-nav-workspace={workspace || undefined}
+      title={workspace ? section.label : undefined}
       aria-current={section.ariaCurrent}
       className="admin-topnav-link stripe-focus-ring"
     >
@@ -67,17 +73,28 @@ function TopNavLink({ section }: { section: NavSection }) {
 
 /**
  * The account slot for a token whose principal is not known yet: a neutral
- * placeholder while `/auth/me` answers, a small retry when it failed without
- * rejecting the token.
+ * placeholder while `/auth/me` answers; when it failed without rejecting the
+ * token, a small retry and a way to sign out on this device (the server is
+ * not answering, so nothing is sent to it).
  */
-function SessionSlot({ session }: { session: Session }) {
+function SessionSlot({ session, onSignOut }: { session: Session, onSignOut: () => void }) {
   const { t } = useTranslation()
   if (session.state === 'unverified') {
     return (
-      <Button type="button" variant="ghost" size="sm" data-session-retry className="text-[var(--warn-text)]" onClick={session.retry}>
-        <Icon name="warning" size="sm" />
-        {t('session.unverified')}
-      </Button>
+      <>
+        <Button type="button" variant="ghost" size="sm" data-session-retry className="text-[var(--warn-text)]" onClick={session.retry}>
+          <Icon name="warning" size="sm" />
+          {t('session.unverified')}
+        </Button>
+        <Tooltip>
+          <TooltipTrigger render={(
+            <Button type="button" variant="ghost" size="icon" data-icon-button data-session-sign-out aria-label={t('session.signOutLocal')} onClick={onSignOut}>
+              <Icon name="logout" size="sm" />
+            </Button>
+          )} />
+          <TooltipContent>{t('session.signOutLocal')}</TooltipContent>
+        </Tooltip>
+      </>
     )
   }
   return <span data-session-pending aria-hidden="true" className="admin-avatar-placeholder" />
@@ -86,6 +103,7 @@ function SessionSlot({ session }: { session: Session }) {
 export default function MainLayout() {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
+  const location = useLocation()
   const queryClient = useQueryClient()
   const [navOpen, setNavOpen] = useState(false)
   const firstSheetLinkRef = useRef<HTMLAnchorElement>(null)
@@ -108,6 +126,19 @@ export default function MainLayout() {
     // sign-in gate never sees the signed-out session and redirects to Login.
     // The marked state lets an editor with unsaved work release the route.
     navigate(getRouteHref('quickStart'), { replace: true, flushSync: true, state: SIGN_OUT_NAVIGATION_STATE })
+    removeLocalStorage('token')
+    clearPrivateQueries(queryClient)
+    announceSessionChange()
+  }
+
+  // An unverified session signs out locally: the token goes, a public page
+  // stays where it is, and a management route leaves for Quick Start first
+  // (as logout does), so its sign-in gate never bounces to Login.
+  const handleLocalSignOut = () => {
+    setNavOpen(false)
+    if (location.pathname.startsWith('/admin')) {
+      navigate(getRouteHref('quickStart'), { replace: true, flushSync: true, state: SIGN_OUT_NAVIGATION_STATE })
+    }
     removeLocalStorage('token')
     clearPrivateQueries(queryClient)
     announceSessionChange()
@@ -150,7 +181,7 @@ export default function MainLayout() {
           <nav data-admin-nav data-admin-nav-surface="topbar" aria-label={t('nav.mainNavigation')} className="admin-topnav">
             {sections.public.map(section => <TopNavLink key={section.id} section={section} />)}
             {sections.management.length > 0 && <span data-admin-nav-divider aria-hidden="true" className="admin-topnav-divider" />}
-            {sections.management.map(section => <TopNavLink key={section.id} section={section} />)}
+            {sections.management.map(section => <TopNavLink key={section.id} section={section} workspace />)}
           </nav>
           <div data-admin-topbar-end className="admin-topbar-end">
             <LangToggle />
@@ -173,7 +204,7 @@ export default function MainLayout() {
             )}
             {signedIn
               ? <AdminAccountMenu username={username} isAdmin={isAdmin} onLogout={() => { void handleLogout() }} />
-              : session.state === 'anonymous' ? <SignInButton /> : <SessionSlot session={session} />}
+              : session.state === 'anonymous' ? <SignInButton /> : <SessionSlot session={session} onSignOut={handleLocalSignOut} />}
           </div>
         </div>
       </header>
@@ -185,6 +216,7 @@ export default function MainLayout() {
         session={session}
         firstNavigationRef={firstSheetLinkRef}
         onLogout={() => { void handleLogout() }}
+        onLocalSignOut={handleLocalSignOut}
       />
 
       <main id="admin-main" tabIndex={-1} data-admin-main className="admin-main programmatic-focus-target flex-1">

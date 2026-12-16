@@ -144,7 +144,7 @@ func TestIntegration_StripsMaintainerHeader(t *testing.T) {
 }
 
 // The README promises that the agent presents its plan first. Every way of
-// getting the guide (the endpoint, "depsilo prompt", the Portal's full text)
+// getting the guide (the endpoint, "depsilo prompt", Quick Start's full text)
 // renders this template, so the step has to be in it.
 func TestIntegration_PresentsAPlanAndWaitsBeforeEditing(t *testing.T) {
 	out := prompts.Integration("http://example.local")

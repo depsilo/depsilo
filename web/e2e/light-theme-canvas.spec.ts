@@ -2,7 +2,7 @@ import { expect, setUiPreferences, test } from './fixtures/admin-api'
 
 // The canvas is untextured in both themes and reads the one console token
 // set: a white page in light, the near-black #0b0d11 in dark, no overlay.
-test('light Portal uses one untextured pure-white canvas', async ({ page }) => {
+test('light Quick Start uses one untextured pure-white canvas', async ({ page }) => {
   await setUiPreferences(page, 'light', 'zh')
   await page.goto('/')
 
@@ -20,7 +20,7 @@ test('light Portal uses one untextured pure-white canvas', async ({ page }) => {
   )
 })
 
-test('dark Portal uses the near-black canvas without a grain layer', async ({ page }) => {
+test('dark Quick Start uses the near-black canvas without a grain layer', async ({ page }) => {
   await setUiPreferences(page, 'dark', 'zh')
   await page.goto('/')
 

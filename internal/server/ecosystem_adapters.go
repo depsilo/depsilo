@@ -408,7 +408,7 @@ func writePackageRouteRefusal(c *gin.Context, status int, code, message, registr
 
 func notServedMessage(name string) string {
 	if name == "docker" {
-		return "this instance does not serve docker; select Enable Docker Hub on the Admin page Connect a client, or add [[docker.registries]] to config.toml, and restart"
+		return "this instance does not serve docker; signed in as an administrator, select Enable Docker Hub in the last step of Quick Start's Docker guide (Verify the first request), or add [[docker.registries]] to config.toml, and restart"
 	}
 	if len(ecosystem.DefaultUpstreams(name)) == 0 {
 		return fmt.Sprintf("this instance does not serve %s; add the repository to serve under [[%s.upstreams]] in config.toml and restart", name, name)

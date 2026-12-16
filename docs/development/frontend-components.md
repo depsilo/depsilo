@@ -150,14 +150,19 @@ the first administrator exists) or instance management (role `admin` only)
 and the account menu. The public tabs come first and never move. Management
 chrome is absent, not disabled, when signed out, and appears only once
 `/auth/me` resolves, never from token presence alone. When the row does not
-fit, `useTopBarFit` steps through fit levels (`full`, `no-icons`, `menu`,
-`compact`, `tight`, `minimal`), each hiding one more thing (tab icons, then
-the tabs into the menu, instance management, the wordmark or build badge,
-the preferences), and writes the level to `data-fit`. Under 1024px the
+fit, `useTopBarFit` steps through fit levels (`full`, `no-icons`,
+`no-label`, `menu`, `compact`, `tight`, `minimal`), each hiding one more
+thing (tab icons, then the workspace tabs' labels, which keep their icons,
+names and tooltips while the public tabs keep their words, then the tabs
+into the menu, instance management, the wordmark or build badge, the
+preferences), and writes the level to `data-fit`. Under 1024px the
 signed-in tabs always move into the navigation Sheet
 (`AdminNavigationSheet.tsx`), which carries everything the bar hides; the
 signed-out bar keeps its two tabs while they fit. Login and first-run Setup
-render inside the shell under the public tabs.
+render inside the shell under the public tabs, each as one centred column
+(Sign in 360px, Setup 720px) with its title inside. While `/auth/me` fails
+without rejecting the token, the account slot and the Sheet offer a retry and
+a sign-out on this device, which drops the token without calling the server.
 
 Anonymous browsers download the shell chunk (bar, Sheet, account menu and
 toast code) but never a management page chunk or the Quick Start verify

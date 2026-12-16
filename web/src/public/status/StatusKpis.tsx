@@ -26,8 +26,10 @@ interface Props {
  * healthy, degraded and failed (a failed mirror in use is the danger tone; a
  * standby that cannot be reached carries no traffic), then the cache's 7-day
  * hit rate and the traffic it saved. The counts describe the service, never
- * the current search or filter. Without an answer every tile reads "—":
- * zero failed upstreams would be a false all-clear during an outage.
+ * the current search or filter. Without an answer the band is one tile that
+ * says the figures cannot be read (no figure at all: zero failed upstreams
+ * would be a false all-clear during an outage); the table panel below holds
+ * the page's one retry, as Quick Start's strip collapses to its service tile.
  */
 export default function StatusKpis({ stats, upstreams, pending, unavailable = false }: Props) {
   const { t } = useTranslation()
@@ -43,8 +45,22 @@ export default function StatusKpis({ stats, upstreams, pending, unavailable = fa
   const total = upstreams.length
   const week = stats?.week
   const weekTraffic = Boolean(week && week.total_requests > 0)
-  const unknown = unavailable ? t('status.kpi.unavailable') : undefined
-  const figure = (value: number) => unavailable ? '—' : count(value)
+
+  if (unavailable) {
+    return (
+      <PublicKpiBand layout="status" label={t('status.kpis')} data-status-kpis data-status-kpis-unavailable>
+        <PublicKpiTile
+          id="unavailable"
+          placement={PLACEMENT.total}
+          span="all"
+          label={<span className="pk-label">{t('status.kpis')}</span>}
+          value={t('status.kpi.unavailable')}
+          word
+          empty
+        />
+      </PublicKpiBand>
+    )
+  }
 
   return (
     <PublicKpiBand layout="status" label={t('status.kpis')} busy={pending} data-status-kpis>
@@ -53,9 +69,8 @@ export default function StatusKpis({ stats, upstreams, pending, unavailable = fa
         placement={PLACEMENT.total}
         loading={pending}
         label={<span className="pk-label">{t('status.kpi.total')}</span>}
-        value={figure(total)}
-        empty={unavailable}
-        context={unknown ?? (byStatus.unknown > 0
+        value={count(total)}
+        context={(byStatus.unknown > 0
           ? t('status.kpi.unobserved', { n: count(byStatus.unknown) })
           : t('status.kpi.ecosystems', { n: count(ecosystems) }))}
       />
@@ -64,9 +79,8 @@ export default function StatusKpis({ stats, upstreams, pending, unavailable = fa
         placement={PLACEMENT.healthy}
         loading={pending}
         label={<><HealthMark status="healthy" /><span className="pk-label">{t('status.kpi.healthy')}</span></>}
-        value={figure(byStatus.healthy)}
-        empty={unavailable}
-        context={unknown ?? (total > 0 ? t('status.kpi.share', { share: formatPercent(byStatus.healthy / total, 0) }) : undefined)}
+        value={count(byStatus.healthy)}
+        context={(total > 0 ? t('status.kpi.share', { share: formatPercent(byStatus.healthy / total, 0) }) : undefined)}
       />
       <PublicKpiTile
         id="degraded"
@@ -75,9 +89,8 @@ export default function StatusKpis({ stats, upstreams, pending, unavailable = fa
         tone={byStatus.degraded > 0 ? 'warning' : undefined}
         toneIcon={false}
         label={<><HealthMark status="degraded" /><span className="pk-label">{t('status.kpi.degraded')}</span></>}
-        value={figure(byStatus.degraded)}
-        empty={unavailable}
-        context={unknown ?? t('status.kpi.degradedContext')}
+        value={count(byStatus.degraded)}
+        context={t('status.kpi.degradedContext')}
       />
       <PublicKpiTile
         id="failed"
@@ -86,9 +99,8 @@ export default function StatusKpis({ stats, upstreams, pending, unavailable = fa
         tone={failedInUse > 0 ? 'danger' : failed.length > 0 ? 'warning' : undefined}
         toneIcon={false}
         label={<><HealthMark status="failed" /><span className="pk-label">{t('status.kpi.failed')}</span></>}
-        value={figure(failed.length)}
-        empty={unavailable}
-        context={unknown ?? (rolesKnown
+        value={count(failed.length)}
+        context={(rolesKnown
           ? t('status.kpi.failedRoles', { inUse: count(failedInUse), standby: count(failedStandby) })
           : t('status.kpi.failedContext'))}
       />
@@ -99,7 +111,7 @@ export default function StatusKpis({ stats, upstreams, pending, unavailable = fa
         label={<span className="pk-label">{t('status.hitRate7d')}</span>}
         value={weekTraffic && week ? formatPercent(week.hit_rate) : '—'}
         empty={!weekTraffic}
-        context={unknown ?? (week && weekTraffic
+        context={(week && weekTraffic
           ? t('status.kpi.hitContext', { hits: count(week.hit_count), total: count(week.total_requests) })
           : t('status.kpi.noTraffic'))}
       />
@@ -110,7 +122,7 @@ export default function StatusKpis({ stats, upstreams, pending, unavailable = fa
         label={<span className="pk-label">{t('status.saved7d')}</span>}
         value={weekTraffic && week ? formatBytes(week.bytes_saved, locale) : '—'}
         empty={!weekTraffic}
-        context={unknown ?? t('status.kpi.savedContext')}
+        context={t('status.kpi.savedContext')}
       />
     </PublicKpiBand>
   )

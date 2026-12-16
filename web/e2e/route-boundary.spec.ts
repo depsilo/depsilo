@@ -82,7 +82,7 @@ test('nested Admin route failure keeps the shell and the page band, then recover
   await expect(failure).toContainText('页面无法加载')
   await expect(failure).toBeFocused()
   // The Admin draws it in its own language: the route's band (here the
-  // instance tabs) over a danger Notice, not the Portal's bordered box.
+  // instance tabs) over a danger Notice, not a bordered error box.
   await expect(page.locator('[data-admin-page-band] [data-admin-page-navigation="instance"]')).toBeVisible()
   await expect(failure.locator('[data-notice="danger"]')).toBeVisible()
   await expect(failure).toHaveCSS('box-shadow', 'none')

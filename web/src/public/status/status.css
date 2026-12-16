@@ -7,10 +7,12 @@
 
 .st-row {
   display: grid;
-  grid-template-columns: minmax(112px, 1.1fr) minmax(128px, 1.3fr) 112px 80px 64px minmax(176px, 1.7fr) 72px;
+  /* The minimum tracks and gaps (748px with the padding) fit the 760px
+     panel where the rows restack, so the role chip is never cut. */
+  grid-template-columns: minmax(96px, 1fr) minmax(120px, 1.3fr) 104px 72px 60px minmax(136px, 1.7fr) 64px;
   grid-template-areas: 'name address status latency success history role';
   align-items: center;
-  column-gap: 16px;
+  column-gap: 12px;
   min-height: var(--ui-row-default, 32px);
   padding: 0 12px;
   box-shadow: inset 0 -1px 0 var(--divider);

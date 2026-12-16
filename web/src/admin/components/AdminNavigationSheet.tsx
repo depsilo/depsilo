@@ -19,6 +19,8 @@ interface AdminNavigationSheetProps {
   session: Session
   firstNavigationRef: RefObject<HTMLAnchorElement | null>
   onLogout: () => void
+  /** Signs out on this device while the session cannot be checked. */
+  onLocalSignOut: () => void
 }
 
 /**
@@ -35,6 +37,7 @@ export default function AdminNavigationSheet({
   session,
   firstNavigationRef,
   onLogout,
+  onLocalSignOut,
 }: AdminNavigationSheetProps) {
   const { t } = useTranslation()
   const close = () => onOpenChange(false)
@@ -106,6 +109,17 @@ export default function AdminNavigationSheet({
                 <button type="button" onClick={onLogout} className={`${linkClass} w-full cursor-pointer border-0 bg-transparent text-left`}>
                   <Icon name="logout" size="sm" />
                   <span>{t('nav.logout')}</span>
+                </button>
+              </>
+            ) : session.state === 'unverified' ? (
+              <>
+                <button type="button" data-session-retry onClick={session.retry} className={`${linkClass} w-full cursor-pointer border-0 bg-transparent text-left text-[var(--warn-text)]`}>
+                  <Icon name="warning" size="sm" />
+                  <span>{t('session.unverified')}</span>
+                </button>
+                <button type="button" data-session-sign-out onClick={onLocalSignOut} className={`${linkClass} w-full cursor-pointer border-0 bg-transparent text-left`}>
+                  <Icon name="logout" size="sm" />
+                  <span>{t('session.signOutLocal')}</span>
                 </button>
               </>
             ) : session.state === 'anonymous' && <SignInButton onNavigate={close} inSheet />}

@@ -239,11 +239,23 @@ html:has([data-admin-shell]) { scroll-padding-top: calc(var(--admin-bar-height, 
 
 /* ── Fit levels. MainLayout steps through them until the row fits; under
       1024px the signed-in bar starts at "menu". Each level keeps everything
-      the one before hid: tab icons, then the tabs (into the Sheet), then the
-      instance link (also in the Sheet), then the wordmark (signed out: the
-      build badge), then the language and theme controls (also in the
-      Sheet). ── */
+      the one before hid: tab icons, then the workspace tabs' labels (each
+      keeps its icon and its name; the public tabs keep their words), then
+      the tabs (into the Sheet), then the instance link (also in the Sheet),
+      then the wordmark (signed out: the build badge), then the language and
+      theme controls (also in the Sheet). ── */
 .admin-topbar[data-fit='no-icons'] .admin-topnav-link .icon { display: none; }
+.admin-topbar[data-fit='no-label'] .admin-topnav-link:not([data-admin-nav-workspace]) .icon { display: none; }
+.admin-topbar[data-fit='no-label'] .admin-topnav-link[data-admin-nav-workspace] { padding: 0 8px; }
+.admin-topbar[data-fit='no-label'] .admin-topnav-link[data-admin-nav-workspace] .admin-topnav-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.admin-topbar:is([data-fit='compact'], [data-fit='tight'], [data-fit='minimal']) [data-session-sign-out] { display: none; }
 .admin-topbar:is([data-fit='menu'], [data-fit='compact'], [data-fit='tight'], [data-fit='minimal']) .admin-topnav { display: none; }
 .admin-topbar:is([data-fit='menu'], [data-fit='compact'], [data-fit='tight'], [data-fit='minimal']) .admin-menu-button { display: inline-flex; }
 .admin-topbar:is([data-fit='compact'], [data-fit='tight'], [data-fit='minimal']) .admin-instance-link { display: none; }

@@ -206,7 +206,7 @@ func TestMonitorRecordsPublicNetworksWithTheirRoutes(t *testing.T) {
 		t.Fatalf("IPv4 routes = %s, want package,api,admin", ipv4.Routes)
 	}
 	if ipv6.Requests != 2 || ipv6.Routes != RoutePortal|RouteAdmin {
-		t.Fatalf("IPv6 network = %+v, want 2 requests to the Portal and Admin", ipv6)
+		t.Fatalf("IPv6 network = %+v, want 2 requests to the public pages and Admin", ipv6)
 	}
 	if got.Other != nil || got.Acknowledgement != nil {
 		t.Fatalf("report = %+v, want no overflow and no acknowledgement", got)

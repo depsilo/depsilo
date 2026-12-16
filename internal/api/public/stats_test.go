@@ -221,7 +221,7 @@ func TestStatsServiceStatusReflectsUpstreamHealth(t *testing.T) {
 // healthy, and an isolated instance, which contacts no Upstream, reports all
 // of them so and says it is isolated. Upstream health then does not touch the
 // service status. An isolated instance reports no extra index either: every
-// extra-index route answers 503 OFFLINE_NO_UPSTREAM there, so the Portal and
+// extra-index route answers 503 OFFLINE_NO_UPSTREAM there, so Quick Start and
 // the MCP stats resource must not offer one.
 func TestStatsReportsUncheckedUpstreamsAndIsolatedMode(t *testing.T) {
 	checkedAt := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
@@ -288,7 +288,7 @@ func TestStatsReportsUncheckedUpstreamsAndIsolatedMode(t *testing.T) {
 	}
 }
 
-// The Portal labels a client guide by whether this instance serves its
+// Quick Start labels a client guide by whether this instance serves its
 // ecosystem, so the stats name exactly the served ecosystems, in order, and
 // an empty list is [] rather than null.
 func TestStatsNameTheServedEcosystems(t *testing.T) {

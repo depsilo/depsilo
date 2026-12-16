@@ -46,7 +46,8 @@
 .pk-tile[data-tone='danger']::after { background: var(--danger); }
 
 /* Strip: 2 tracks on phones (three tiles hidden), 3 from 600, 5 from 900 (two
-   rows on a laptop, so the setup below stays near the fold), 9 from 1180. */
+   rows on a laptop, so the setup below stays near the fold), 9 from 1360,
+   where a tile is wide enough for its figure and most context lines. */
 @container pk (width < 600px) {
   [data-pk-layout='strip'] > .pk-tile:not([data-pk-first~='s'])::before { display: block; }
   [data-pk-layout='strip'] > .pk-tile[data-pk-below~='s'] { background-image: linear-gradient(var(--divider), var(--divider)); }
@@ -57,14 +58,14 @@
   [data-pk-layout='strip'] > .pk-tile:not([data-pk-first~='m'])::before { display: block; }
   [data-pk-layout='strip'] > .pk-tile[data-pk-below~='m'] { background-image: linear-gradient(var(--divider), var(--divider)); }
 }
-@container pk (900px <= width < 1180px) {
+@container pk (900px <= width < 1360px) {
   [data-pk-layout='strip'] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   [data-pk-layout='strip'] > .pk-tile:not([data-pk-first~='l'])::before { display: block; }
   [data-pk-layout='strip'] > .pk-tile[data-pk-below~='l'] { background-image: linear-gradient(var(--divider), var(--divider)); }
   /* The mirrors close the second row (saved, cache, mirrors), with no gap. */
   [data-pk-layout='strip'] > .pk-tile[data-tile='upstreams'] { grid-column: span 3; }
 }
-@container pk (width >= 1180px) {
+@container pk (width >= 1360px) {
   [data-pk-layout='strip'] { grid-template-columns: repeat(9, minmax(0, 1fr)); }
   [data-pk-layout='strip'] > .pk-tile:not([data-pk-first~='w'])::before { display: block; }
 }
@@ -118,11 +119,15 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.pk-value[data-word] { align-items: center; gap: 6px; font-size: 16px; overflow: hidden; text-overflow: ellipsis; }
+/* A figure never clips: the spark beside it narrows (down to 24px) first. A
+   state phrase shrinks instead, and its text (a .pk-clip) ends in an ellipsis. */
+.pk-value:not([data-word]) { flex: none; }
+.pk-value[data-word] { display: flex; align-items: center; gap: 6px; font-size: 16px; overflow: hidden; }
 .pk-value[data-empty] { color: var(--muted-foreground); font-weight: 400; }
-.pk-mark { display: flex; flex: none; align-items: center; width: 48px; height: 20px; margin-left: auto; }
+.pk-mark { display: flex; flex: 0 1 48px; align-items: center; min-width: 24px; height: 20px; margin-left: auto; }
+.pk-mark > svg { width: 100%; height: 20px; }
 
-/* Row 3: one context line (12/18 --foreground-2); it clips rather than wraps. */
+/* Row 3: one context line (12/18 --foreground-2); it ends in an ellipsis rather than wraps. */
 .pk-r3 {
   display: flex;
   align-items: center;

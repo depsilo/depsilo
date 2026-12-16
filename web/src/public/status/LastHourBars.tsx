@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next'
 
 import { AdminPanel, PanelChip } from '@/admin/components/AdminPanel'
 import { KeyValueList } from '@/admin/components/KeyValueList'
-import { PanelError, PanelLoading } from '@/admin/components/PanelState'
+import { PanelLoading } from '@/admin/components/PanelState'
 import { useListLocale } from '@/admin/components/useListLocale'
 import { formatCount, formatPercent } from '@/lib/numberFormat'
 import type { StatsResponse, StatsSeriesPoint } from '@/lib/adminApi.types'
@@ -41,7 +41,7 @@ function Bars({ points, width, height, gap }: { points: readonly StatsSeriesPoin
 /** The 48x20 spark of a KPI tile. */
 export function LastHourSpark({ points }: { points: readonly StatsSeriesPoint[] }) {
   return (
-    <svg className="lh-svg" viewBox="0 0 48 20" width={48} height={20} aria-hidden="true">
+    <svg className="lh-svg" viewBox="0 0 48 20" width={48} height={20} preserveAspectRatio="none" aria-hidden="true">
       <Bars points={points} width={48} height={20} gap={1} />
     </svg>
   )
@@ -50,12 +50,12 @@ export function LastHourSpark({ points }: { points: readonly StatsSeriesPoint[] 
 interface LastHourPanelProps {
   stats?: StatsResponse
   pending: boolean
+  /** The first read failed: one muted line (the table panel holds the page's retry). */
   failed: boolean
-  onRetry: () => void
 }
 
 /** The Status page's 最近一小时 panel: the twelve bars, their legend and the hour's totals. */
-export function LastHourPanel({ stats, pending, failed, onRetry }: LastHourPanelProps) {
+export function LastHourPanel({ stats, pending, failed }: LastHourPanelProps) {
   const { t } = useTranslation()
   const locale = useListLocale()
   const points = lastHourPoints(stats)
@@ -68,7 +68,7 @@ export function LastHourPanel({ stats, pending, failed, onRetry }: LastHourPanel
       data-grid-align="start"
     >
       {pending ? <PanelLoading rows={4} density="compact" /> : failed && !stats ? (
-        <PanelError className="p-0" message={t('status.loadError')} onRetry={onRetry} />
+        <p data-status-last-hour-unavailable className="m-0 text-xs leading-[18px] text-[var(--muted-foreground)]">{t('status.kpi.unavailable')}</p>
       ) : (
         <div className="flex flex-col gap-2">
           <figure className="m-0" title={t('quickstart.status.lastHourHint')}>

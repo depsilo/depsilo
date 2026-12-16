@@ -338,4 +338,38 @@ test.describe('a stored token that no longer works', () => {
     await failure.getByRole('button', { name: '重试' }).click()
     await expect(page.locator('[data-admin-page-navigation="cache"]')).toBeVisible()
   })
+
+  test('while the session cannot be checked the reader can sign out on this device, in the bar and the Sheet', async ({ page, api }) => {
+    let checks = 0
+    api.overrides['GET /api/v1/auth/me'] = () => {
+      checks += 1
+      return { status: 503, body: { code: 'UNAVAILABLE', message: 'session store unavailable' } }
+    }
+    const logouts: string[] = []
+    page.on('request', request => { if (new URL(request.url()).pathname === '/api/v1/auth/logout') logouts.push(request.url()) })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/monitor')
+    await expect(page.locator('[data-session-retry]')).toBeVisible()
+    await page.getByRole('button', { name: '在此设备退出登录' }).click()
+    // The page stays, the token goes, the bar is signed out, and the server
+    // that is not answering is not asked to log out.
+    await expect(page).toHaveURL(/\/monitor$/)
+    await expect(page.locator('[data-sign-in]').first()).toHaveText('登录')
+    expect(await page.evaluate(() => localStorage.getItem('token'))).toBeNull()
+    const checksAfterSignOut = checks
+    await page.waitForLoadState('networkidle')
+    expect(checks).toBe(checksAfterSignOut)
+    expect(logouts).toEqual([])
+
+    // On a phone the same choice sits in the Sheet; from a workspace it lands on Quick Start.
+    await page.evaluate(() => localStorage.setItem('token', 'stale-token'))
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/admin/cache')
+    await expect(page.locator('[data-admin-auth-state="error"]')).toBeVisible()
+    await page.getByRole('button', { name: '打开导航' }).click()
+    await page.getByRole('dialog', { name: '主导航' }).getByRole('button', { name: '在此设备退出登录' }).click()
+    await expect(page).toHaveURL(/\/$/)
+    await expect(page.getByRole('heading', { name: '快速开始', level: 1 })).toBeVisible()
+    expect(await page.evaluate(() => localStorage.getItem('token'))).toBeNull()
+  })
 })

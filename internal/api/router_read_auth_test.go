@@ -208,7 +208,7 @@ func TestMCPPackageHistoryRequiresReadAuthentication(t *testing.T) {
 	}
 }
 
-func TestPortalDiscoveryAndAggregateStatusRemainAnonymous(t *testing.T) {
+func TestPublicDiscoveryAndAggregateStatusRemainAnonymous(t *testing.T) {
 	router, _, _ := newReadAuthRouter(t)
 
 	for _, requestPath := range []string{
@@ -222,7 +222,7 @@ func TestPortalDiscoveryAndAggregateStatusRemainAnonymous(t *testing.T) {
 			request := httptest.NewRequest(http.MethodGet, requestPath, nil)
 			router.ServeHTTP(response, request)
 			if response.Code != http.StatusOK {
-				t.Fatalf("anonymous Portal endpoint returned %d, want %d: %q", response.Code, http.StatusOK, response.Body.String())
+				t.Fatalf("anonymous public endpoint returned %d, want %d: %q", response.Code, http.StatusOK, response.Body.String())
 			}
 		})
 	}

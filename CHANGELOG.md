@@ -55,7 +55,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   first-run Setup open inside the bar, and signing out lands on Quick Start.
   An expired session on Quick Start or Status turns the page signed-out
   instead of redirecting, and a session that cannot be checked shows a retry
-  in the bar. Visitors who are not signed in never load a management page
+  and a sign-out on this device in the bar. Visitors who are not signed in never load a management page
   or call a signed-in API.
 - Quick Start and Status take the console style. Quick Start opens with a
   service strip (status, last hour, requests, hit rate, served, saved, cache
@@ -141,7 +141,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 - With `DEPSILO_ADMIN_USERNAME` and `DEPSILO_ADMIN_PASSWORD` ignored before
   setup, the startup summary and the warning now say to open `/admin` to
   finish setup, where setup runs, instead of sending the operator to the
-  Portal.
+  Portal. A Docker client's not-served error names the last step of Quick
+  Start's Docker guide (Verify the first request) for Enable Docker Hub,
+  instead of the removed Connect a client page.
 
 ### Removed
 - The Admin rail's collapse preference, kept per browser, is gone with the

@@ -39,15 +39,20 @@ interface PublicKpiTileProps {
   word?: boolean
   /** The value is a placeholder: 400 weight, muted. */
   empty?: boolean
-  /** A 48x20 mark after the value (a spark). */
+  /** A 48x20 mark after the value (a spark); it narrows before the figure clips. */
   mark?: ReactNode
-  /** One 12/18 context line; it clips rather than wraps. */
+  /** One 12/18 context line; text that does not fit ends in an ellipsis. */
   context?: ReactNode
   tone?: 'warning' | 'danger'
   /** `false` when the label already carries its own status mark. */
   toneIcon?: boolean
   loading?: boolean
   [hook: `data-${string}`]: unknown
+}
+
+/** Plain text that may not fit its track ends in an ellipsis and keeps its full wording as a tooltip. */
+function clip(node: ReactNode) {
+  return typeof node === 'string' ? <span className="pk-clip" title={node}>{node}</span> : node
 }
 
 /**
@@ -79,12 +84,12 @@ export function PublicKpiTile({ id, placement, span, label, value, word, empty, 
       <div className="pk-r2">
         {loading ? <Skeleton className="pk-skel h-5 w-20" /> : (
           <>
-            <span className="pk-value" data-word={word || undefined} data-empty={empty || undefined}>{value}</span>
+            <span className="pk-value" data-word={word || undefined} data-empty={empty || undefined}>{word ? clip(value) : value}</span>
             {mark && <span className="pk-mark">{mark}</span>}
           </>
         )}
       </div>
-      <div className="pk-r3">{loading ? <Skeleton className="pk-skel w-24" /> : context}</div>
+      <div className="pk-r3">{loading ? <Skeleton className="pk-skel w-24" /> : clip(context)}</div>
     </div>
   )
 }

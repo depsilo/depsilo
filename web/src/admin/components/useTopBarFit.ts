@@ -7,7 +7,7 @@ import { type RefObject, useLayoutEffect } from 'react'
  * management, sign-in and the language and theme controls, and every control
  * in the bar keeps its name.
  */
-const topBarFitLevels = ['full', 'no-icons', 'menu', 'compact', 'tight', 'minimal'] as const
+const topBarFitLevels = ['full', 'no-icons', 'no-label', 'menu', 'compact', 'tight', 'minimal'] as const
 type TopBarFitLevel = (typeof topBarFitLevels)[number]
 
 /**
@@ -25,7 +25,7 @@ function firstTopBarFitLevel(desktop: boolean, workspaces: boolean): TopBarFitLe
 /**
  * Picks the fullest level whose row fits, writing it to `data-fit` on the bar.
  * The attribute is not React's (the bar never renders it), so a re-render
- * cannot undo it. Each step forces a synchronous layout, which is cheap at six
+ * cannot undo it. Each step forces a synchronous layout, which is cheap at seven
  * levels and runs only when the width, the locale or the bar's content changes.
  */
 function fitTopBar(bar: HTMLElement, row: HTMLElement, workspaces: boolean) {

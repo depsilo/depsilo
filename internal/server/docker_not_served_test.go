@@ -123,6 +123,7 @@ builtin_upstreams = true
 			t.Fatalf("%s %s: %v (%s)", request.method, request.path, err, recorder.Body.String())
 		}
 		if body.Code != "ECOSYSTEM_NOT_SERVED" || !strings.Contains(body.Message, "Enable Docker Hub") ||
+			!strings.Contains(body.Message, "Quick Start") ||
 			!strings.Contains(body.Message, "[[docker.registries]]") ||
 			len(body.Errors) != 1 || body.Errors[0].Code != "UNSUPPORTED" || body.Errors[0].Message != body.Message {
 			t.Fatalf("%s %s body = %s", request.method, request.path, recorder.Body.String())
