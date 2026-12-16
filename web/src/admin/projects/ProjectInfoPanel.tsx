@@ -5,7 +5,7 @@ import { Link } from 'react-router'
 import { AdminPanel } from '@/admin/components/AdminPanel'
 import { KeyValueList } from '@/admin/components/KeyValueList'
 import { ecosystemLabel } from '@/admin/operatorEcosystems'
-import { getAdminRouteHref } from '@/admin/routes'
+import { VERIFY_CLIENT_HREF } from '@/admin/routes'
 import EcosystemIcon from '@/components/EcosystemIcon'
 import Icon from '@/components/Icon'
 import type { ProjectDetail, ProjectSummary } from '@/lib/adminApi.types'
@@ -78,7 +78,7 @@ export default function ProjectInfoPanel({ project, detail, state, actions }: Pr
             ]}
           />
           <p className="proj-hint">{t('projects.connectionHint')}</p>
-          <Link to={getAdminRouteHref('connect')} className="admin-link proj-guide-link">
+          <Link to={VERIFY_CLIENT_HREF} className="admin-link proj-guide-link">
             {t('projects.connectionGuide')}<Icon name="chevron_right" size="sm" />
           </Link>
         </div>

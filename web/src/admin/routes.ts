@@ -43,7 +43,6 @@ const publicRouteDefinitions = [
 const routeDefinitions = [
   { id: 'dashboard', path: '', titleKey: 'nav.workspaces.overview', icon: 'dashboard', navGroup: 'overview' },
   { id: 'account', path: 'account', titleKey: 'account.title', icon: 'person', navGroup: 'overview', hiddenFromNavigation: true },
-  { id: 'connect', path: 'connect', titleKey: 'onboarding.title', icon: 'link', navGroup: 'overview', hiddenFromNavigation: true },
   { id: 'attention', path: 'attention', titleKey: 'nav.attention', icon: 'inbox', navGroup: 'overview', hiddenFromNavigation: true },
   { id: 'upstreams', path: 'upstreams', titleKey: 'nav.upstreams', icon: 'cloud_sync', navGroup: 'upstreams' },
   { id: 'cascade', path: 'cascade', titleKey: 'nav.cascade', icon: 'hub', navGroup: 'upstreams' },
@@ -155,6 +154,13 @@ export function getRouteHref(id: AppRouteId): string {
   return route.href
 }
 
+/**
+ * Quick Start with the first-client check open (python/pip unless the
+ * visitor's last ecosystem has a check): where Setup finishes and where the
+ * Overview's connection prompts lead.
+ */
+export const VERIFY_CLIENT_HREF = '/?verify=1'
+
 /** Resolve a canonical Admin URL; management pages keep their narrower id type. */
 export function getAdminRouteHref(id: AdminRouteId): string {
   return getRouteHref(id)
@@ -162,12 +168,12 @@ export function getAdminRouteHref(id: AdminRouteId): string {
 
 /**
  * Workspaces that own sibling destinations. These render their destinations as
- * the page header tabs, so the tabs stand in for the page title. `connect` is
- * an onboarding detour inside Overview, not a sibling of it.
+ * the page header tabs, so the tabs stand in for the page title. Account
+ * security belongs to the signed-in person, not to a workspace.
  */
 export function resolveWorkspaceNavigation(pathname: string): AdminNavigationGroup | undefined {
   const currentRoute = resolveAdminRoute(pathname)
-  if (!currentRoute || (currentRoute.id === 'connect' || currentRoute.id === 'account')) return undefined
+  if (!currentRoute || currentRoute.id === 'account') return undefined
   const workspace = adminNavigationGroups.find(group => group.id === currentRoute.navGroup)
   if (!workspace || workspace.routes.length < 2) return undefined
   return workspace

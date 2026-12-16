@@ -41,9 +41,9 @@ export function navSectionsFor(
 ): NavSections {
   const signedIn = session === 'signed-in'
   const section = (group: AppNavigationGroup): NavSection => {
-    // The account page (the avatar menu's destination) and Connect a client
-    // are not workspaces: no top-bar item claims them.
-    const active = activeRoute?.navGroup === group.id && activeRoute.id !== 'account' && activeRoute.id !== 'connect'
+    // The account page (the avatar menu's destination) is not a workspace:
+    // no top-bar item claims it.
+    const active = activeRoute?.navGroup === group.id && activeRoute.id !== 'account'
     return {
       id: group.id,
       label: label(group),

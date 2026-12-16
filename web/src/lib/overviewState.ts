@@ -119,11 +119,11 @@ export function planBlocks(layout: OverviewLayoutState): OverviewBlocks {
   }
 }
 
-/** Where a notice action leads: retry the overview, switch the range, or open an Admin route. */
+/** Where a notice action leads: retry the overview, switch the range, or open a page (Quick Start's client check, access logs). */
 export type NoticeTarget =
   | { kind: 'retry' }
   | { kind: 'range'; range: DashboardRange }
-  | { kind: 'route'; route: 'connect' | 'accessLogs'; search?: string }
+  | { kind: 'route'; route: 'verifyClient' | 'accessLogs'; search?: string }
 
 export interface NoticeAction {
   labelKey: string
@@ -224,7 +224,7 @@ function stateNotice(
       kind: 'verify-cache',
       tone: 'info',
       text: { key: 'overview.verifyCacheHint', params },
-      action: { labelKey: 'overview.verifyCacheAction', target: { kind: 'route', route: 'connect' } },
+      action: { labelKey: 'overview.verifyCacheAction', target: { kind: 'route', route: 'verifyClient' } },
     }
     : {
       kind: 'zero-hits',

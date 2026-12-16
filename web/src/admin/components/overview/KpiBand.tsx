@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 
 import { PanelError } from '@/admin/components/PanelState'
-import { getAdminRouteHref } from '@/admin/routes'
+import { VERIFY_CLIENT_HREF } from '@/admin/routes'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { KPI_ORDER, type KpiTileId } from '@/lib/overviewKpis'
@@ -58,7 +58,7 @@ export default function KpiBand({ ctx, overview, failure, runtime, runtimePendin
       <Card className="kpi-band kpi-error" data-dashboard-statistics-error data-dashboard-kpis>
         <PanelError className="p-0" message={failure.permission ? t('common.permissionDenied') : t('overview.statisticsUnavailable')} onRetry={failure.onRetry} />
         <p className="kpi-error-impact">
-          {t('overview.statisticsFailureImpact')} <Link className="ov-link" to={getAdminRouteHref('connect')}>{t('overview.connectClient')}</Link>
+          {t('overview.statisticsFailureImpact')} <Link className="ov-link" to={VERIFY_CLIENT_HREF}>{t('overview.connectClient')}</Link>
         </p>
       </Card>
     )

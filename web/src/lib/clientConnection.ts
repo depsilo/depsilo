@@ -99,8 +99,8 @@ export function getClientConnection(
     configuration,
     scope: {
       id: 'catalog',
-      labelKey: 'onboarding.scopeFile',
-      hintKey: 'onboarding.scopeFileHint',
+      labelKey: 'quickstart.verify.scopeFile',
+      hintKey: 'quickstart.verify.scopeFileHint',
     },
     shell,
     shellOptions: POSIX_ONLY,
@@ -118,14 +118,14 @@ export function getClientConnection(
     const python = shell === 'powershell' ? 'python' : 'python3'
     connection.verifyConfig = { lang: 'sh', body: `${python} -m pip config debug` }
     connection.shellOptions = SHELL_OPTIONS
-    connection.test.hintKey = 'onboarding.testIsolatedArtifactHint'
+    connection.test.hintKey = 'quickstart.verify.testIsolatedArtifactHint'
     connection.test.command = getIsolatedArtifactCommand('pip', shell, {
       pipIndexOrigin: scope === 'temporary' ? endpoint : undefined,
     })
     if (scope === 'temporary') {
       // No separate configuration command: the download carries its own source.
       connection.configuration = undefined
-      connection.scope = { id: scope, labelKey: 'onboarding.scopeTemporary', hintKey: 'onboarding.scopePipTemporaryHint' }
+      connection.scope = { id: scope, labelKey: 'quickstart.verify.scopeTemporary', hintKey: 'quickstart.verify.scopePipTemporaryHint' }
       return connection
     }
     const scopeFlag = scope === 'venv' ? '--site' : '--user'
@@ -151,8 +151,8 @@ export function getClientConnection(
     }
     connection.scope = {
       id: scope,
-      labelKey: scope === 'venv' ? 'onboarding.scopeVenv' : 'onboarding.scopeUser',
-      hintKey: scope === 'venv' ? 'onboarding.scopePipVenvHint' : 'onboarding.scopePipUserHint',
+      labelKey: scope === 'venv' ? 'quickstart.verify.scopeVenv' : 'quickstart.verify.scopeUser',
+      hintKey: scope === 'venv' ? 'quickstart.verify.scopePipVenvHint' : 'quickstart.verify.scopePipUserHint',
     }
   } else if (managerId === 'npm') {
     connection.configuration = {
@@ -162,29 +162,29 @@ export function getClientConnection(
         body: `npm config set --location=user registry '${endpoint}/npm/'`,
       },
     }
-    connection.scope = { id: 'user', labelKey: 'onboarding.scopeUser', hintKey: 'onboarding.scopeNpmUserHint' }
+    connection.scope = { id: 'user', labelKey: 'quickstart.verify.scopeUser', hintKey: 'quickstart.verify.scopeNpmUserHint' }
     connection.shellOptions = SHELL_OPTIONS
-    connection.test.hintKey = 'onboarding.testIsolatedArtifactHint'
+    connection.test.hintKey = 'quickstart.verify.testIsolatedArtifactHint'
     connection.test.command = getIsolatedArtifactCommand('npm', shell)
   } else if (managerId === 'bundler') {
     // The command is --local: it writes .bundle/config in the project root
     // (the directory of the Gemfile).
-    connection.scope = { id: 'catalog', labelKey: 'onboarding.scopeProject', hintKey: 'onboarding.scopeBundlerProjectHint' }
+    connection.scope = { id: 'catalog', labelKey: 'quickstart.verify.scopeProject', hintKey: 'quickstart.verify.scopeBundlerProjectHint' }
   } else if (managerId === 'docker') {
     // Manifest events have image/tag identity; shared blob keys do not.
     // Keep the strict target so an unrelated Docker pull cannot satisfy it.
-    connection.test.hintKey = 'onboarding.testDockerHint'
+    connection.test.hintKey = 'quickstart.verify.testDockerHint'
   }
   return connection
 }
 
 function connectionTest(manager: ManagerConfig, endpoint: string): ClientConnection['test'] {
-  if (!manager.test) return { purpose: 'manual', hintKey: 'onboarding.testManualHint' }
+  if (!manager.test) return { purpose: 'manual', hintKey: 'quickstart.verify.testManualHint' }
   return {
     purpose: manager.test.purpose,
     command: { lang: manager.test.lang, body: renderManagerTemplate(manager.test.body, endpoint) },
     targetPackage: manager.test.targetPackage,
     targetVersion: manager.test.targetVersion,
-    hintKey: manager.test.purpose === 'artifact' ? 'onboarding.testArtifactHint' : 'onboarding.testMetadataHint',
+    hintKey: manager.test.purpose === 'artifact' ? 'quickstart.verify.testArtifactHint' : 'quickstart.verify.testMetadataHint',
   }
 }

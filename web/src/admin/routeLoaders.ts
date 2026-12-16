@@ -11,7 +11,6 @@ export const appRouteLoaders: Record<AppRouteId, () => Promise<{ default: Compon
   status: () => import('@/public/status/StatusPage'),
   account: () => import('./pages/Account'),
   dashboard: () => import('./pages/Dashboard'),
-  connect: () => import('./pages/ConnectProject'),
   attention: () => import('./pages/Attention'),
   cache: () => import('./pages/CacheManage'),
   cacheIndexes: () => import('./pages/CacheIndexes'),

@@ -3,8 +3,8 @@ import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { AdminPanel, PanelLink } from '@/admin/components/AdminPanel'
 import { Notice } from '@/admin/components/Notice'
-import StepCode from '@/admin/connect/StepCode'
-import { getAdminRouteHref } from '@/admin/routes'
+import { VERIFY_CLIENT_HREF } from '@/admin/routes'
+import CodeBlock from '@/components/CodeBlock'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -141,7 +141,7 @@ export default function CascadeQuickConnect({ canWrite, onChanged }: CascadeQuic
           <div className="space-y-2" data-cascade-pairing-code>
             {pairing.enabled_now && <Notice tone="ok">{t('cascade.pairing.enabledNow')}</Notice>}
             {pairing.restart_required && <Notice tone="warning">{t('cascade.pendingRestart')}</Notice>}
-            <StepCode key={pairing.code} caption={t('cascade.pairing.codeLabel')} copyName={t('cascade.pairing.codeLabel')} code={pairing.code} />
+            <CodeBlock key={pairing.code} filename={t('cascade.pairing.codeLabel')} copyName={t('cascade.pairing.codeLabel')} code={pairing.code} wrap />
             <p className="text-[12px] leading-[18px] text-muted-foreground">{t('cascade.pairing.codeSecret')}</p>
           </div>
         )}
@@ -149,7 +149,7 @@ export default function CascadeQuickConnect({ canWrite, onChanged }: CascadeQuic
 
       <TabsContent value="client" className="space-y-3 pt-3 text-[13px] leading-5">
         <p className="text-foreground-2">{t('cascade.quick.clientGuide')}</p>
-        <PanelLink to={getAdminRouteHref('connect')}>{t('cascade.quick.viewAllClients')}</PanelLink>
+        <PanelLink to={VERIFY_CLIENT_HREF}>{t('cascade.quick.viewAllClients')}</PanelLink>
       </TabsContent>
     </Tabs>
     <div className="mt-3 space-y-1 pt-3 text-[12px] leading-[18px] text-muted-foreground shadow-[inset_0_1px_0_var(--divider)]">

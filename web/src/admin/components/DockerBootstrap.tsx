@@ -13,7 +13,7 @@ import { getApiError } from '@/lib/apiError'
 const queryKey = ['admin', 'docker', 'bootstrap'] as const
 
 /**
- * Docker Hub on this instance (connect flow, Docker selected): whether the
+ * Docker Hub on this instance (Quick Start's client check, Docker selected): whether the
  * registry is active, waiting for a restart, custom, overridden or off, and
  * the one action that turns it on when config.toml is writable.
  */
@@ -33,37 +33,37 @@ export default function DockerBootstrap() {
   const state = query.data
 
   return (
-    <AdminPanel title={t('onboarding.docker.title')} bodyClassName="grid gap-2" data-docker-bootstrap="">
-      {query.isLoading && <p role="status" className="text-[13px] leading-5 text-muted-foreground">{t('onboarding.docker.checking')}</p>}
-      {query.isError && <PanelError className="p-0" message={getApiError(query.error).status === 403 ? t('common.permissionDenied') : t('onboarding.docker.loadError')} onRetry={() => { void query.refetch() }} />}
+    <AdminPanel title={t('quickstart.verify.docker.title')} bodyClassName="grid gap-2" data-docker-bootstrap="">
+      {query.isLoading && <p role="status" className="text-[13px] leading-5 text-muted-foreground">{t('quickstart.verify.docker.checking')}</p>}
+      {query.isError && <PanelError className="p-0" message={getApiError(query.error).status === 403 ? t('common.permissionDenied') : t('quickstart.verify.docker.loadError')} onRetry={() => { void query.refetch() }} />}
       {state && <>
         {state.blocked_by_override ? (
-          <Notice tone="warning">{t('onboarding.docker.override')}</Notice>
+          <Notice tone="warning">{t('quickstart.verify.docker.override')}</Notice>
         ) : state.pending_restart ? (
-          <Notice tone="warning">{t('onboarding.docker.restart')}</Notice>
+          <Notice tone="warning">{t('quickstart.verify.docker.restart')}</Notice>
         ) : state.docker_hub ? (
-          <Notice tone="ok">{t('onboarding.docker.active')}</Notice>
+          <Notice tone="ok">{t('quickstart.verify.docker.active')}</Notice>
         ) : state.configured ? (
-          <Notice tone="info">{t('onboarding.docker.custom')}</Notice>
+          <Notice tone="info">{t('quickstart.verify.docker.custom')}</Notice>
         ) : (
           <>
             <Notice
               tone="info"
               action={canWrite && state.config_writable && (
                 <Button size="sm" disabled={enable.isPending} onClick={() => enable.mutate()}>
-                  <Icon name="add" size="sm" />{t('onboarding.docker.enable')}
+                  <Icon name="add" size="sm" />{t('quickstart.verify.docker.enable')}
                 </Button>
               )}
             >
-              {t('onboarding.docker.disabled')}
+              {t('quickstart.verify.docker.disabled')}
             </Notice>
-            {!state.config_writable && <Notice tone="warning">{t('onboarding.docker.readOnly')}</Notice>}
+            {!state.config_writable && <Notice tone="warning">{t('quickstart.verify.docker.readOnly')}</Notice>}
             {!canWrite && <p className="text-[12px] leading-[18px] text-muted-foreground">{t('common.permissionDenied')}</p>}
           </>
         )}
-        {enable.isError && <Notice tone="danger" variant="line">{t('onboarding.docker.enableError')}</Notice>}
+        {enable.isError && <Notice tone="danger" variant="line">{t('quickstart.verify.docker.enableError')}</Notice>}
         {state.effective && state.docker_hub && (
-          <p className="text-[12px] leading-[18px] text-muted-foreground">{t('onboarding.docker.scope')}</p>
+          <p className="text-[12px] leading-[18px] text-muted-foreground">{t('quickstart.verify.docker.scope')}</p>
         )}
       </>}
     </AdminPanel>

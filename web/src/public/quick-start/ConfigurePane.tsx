@@ -7,6 +7,7 @@ import EcosystemIcon from '@/components/EcosystemIcon'
 import Icon from '@/components/Icon'
 import { LANGUAGES, managerAdapter, type ManagerConfig } from '@/lib/ecosystemData'
 import { renderManagerNotes, renderManagerTemplate, resolveServiceOrigin } from '@/lib/packageManagerConfig'
+import type { OnboardingSession } from '@/lib/onboarding'
 import { languageNotServedReason, notServedReason, type NotServedReason } from '@/lib/servedEcosystems'
 
 import { AIIntegrationSteps } from './AIIntegration'
@@ -14,6 +15,8 @@ import { ManagerNotes, NotServedNotice, PathsDisclosure } from './ConfigureParts
 import ManagerPicker, { AI_TAB } from './ManagerPicker'
 import PyTorchIndexNotice from './PyTorchIndexNotice'
 import StepHeading from './StepHeading'
+import VerifyDisclosure from './VerifyDisclosure'
+import { verifyClient } from './verifyTarget'
 
 interface Props {
   languageId: string
@@ -28,13 +31,29 @@ interface Props {
   served?: ReadonlySet<string>
   /** The instance runs in isolated mode and serves PyPI alone. */
   isolated?: boolean
+  /** The manager tab to open first (`/?verify=1`, a reload during a check); AI setup otherwise. */
+  initialManagerId?: string
+  /**
+   * The first-client check that ends the guide when `enabled` (signed in):
+   * open at first when asked, continuing a restored observation. It may be
+   * enabled only after the session check, so `open` is read at mount.
+   */
+  verify?: { enabled: boolean; open: boolean; restored: OnboardingSession | null }
 }
 
 /** An ecosystem's pane: the manager picker, then numbered steps with copy-ready code. */
-export default function ConfigurePane({ languageId, endpoint, pytorchIndexPath, served, isolated = false }: Props) {
+export default function ConfigurePane({ languageId, endpoint, pytorchIndexPath, served, isolated = false, initialManagerId, verify }: Props) {
   const { t } = useTranslation()
   const language = LANGUAGES.find(item => item.id === languageId)
-  const [managerId, setManagerId] = useState<string>(AI_TAB)
+  const [managerId, setManagerId] = useState<string>(initialManagerId ?? AI_TAB)
+  // The check resumes (and scrolls into view) only on the tab it opened with,
+  // until the visitor picks another tab; it stays open across tabs.
+  const [verifyTab, setVerifyTab] = useState(initialManagerId)
+  const [verifyOpen, setVerifyOpen] = useState(verify?.open ?? false)
+  const selectManager = (id: string) => {
+    setManagerId(id)
+    setVerifyTab(undefined)
+  }
   if (!language) return null
   const manager = language.managers.find(item => item.id === managerId) ?? language.managers[0]
   if (!manager) return null
@@ -54,6 +73,7 @@ export default function ConfigurePane({ languageId, endpoint, pytorchIndexPath, 
     : notServedReason(managerAdapter(language, manager), served, isolated)
   const unservedName = showAI || !manager.adapter ? language.name : manager.name
   const hasMethods = Boolean(manager.methods && manager.methods.length > 0)
+  const client = verify?.enabled && !showAI ? verifyClient(language.id, manager.id) : null
 
   return (
     <AdminPanel
@@ -62,7 +82,7 @@ export default function ConfigurePane({ languageId, endpoint, pytorchIndexPath, 
       className="qs-pane"
       bodyClassName="qs-pane-body"
     >
-      <ManagerPicker managers={[aiTab, ...language.managers]} active={showAI ? AI_TAB : manager.id} onChange={setManagerId} />
+      <ManagerPicker managers={[aiTab, ...language.managers]} active={showAI ? AI_TAB : manager.id} onChange={selectManager} />
 
       {unservedReason ? (
         <div key={showAI ? AI_TAB : manager.id} className="manager-config-swap qs-steps">
@@ -121,6 +141,18 @@ export default function ConfigurePane({ languageId, endpoint, pytorchIndexPath, 
               <CodeBlock code={fill(manager.verify.body)} language={manager.verify.lang} copyName={t('quickstart.verifyStep')} flat />
             </div>
           </section>
+
+          {verify && client && (
+            <VerifyDisclosure
+              key={manager.id}
+              number={hasMethods ? 4 : 3}
+              client={client}
+              open={verifyOpen}
+              onOpenChange={setVerifyOpen}
+              reveal={verify.open && verifyTab === manager.id}
+              restored={verifyTab === manager.id ? verify.restored : null}
+            />
+          )}
 
           <ManagerNotes notes={notes} />
 

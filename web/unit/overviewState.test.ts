@@ -107,7 +107,7 @@ describe('buildNoticeLine (B1, R-STATE-3, R-STATE-6)', () => {
     expect(line.scope).toEqual({ key: 'overview.dataSince', params: { time: '12/12 23:40' } })
     expect(line.notice).toEqual({
       kind: 'verify-cache', tone: 'info', text: { key: 'overview.verifyCacheHint', params: { count: 1, value: '1' } },
-      action: { labelKey: 'overview.verifyCacheAction', target: { kind: 'route', route: 'connect' } },
+      action: { labelKey: 'overview.verifyCacheAction', target: { kind: 'route', route: 'verifyClient' } },
     })
   })
 

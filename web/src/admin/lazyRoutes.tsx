@@ -13,7 +13,6 @@ export const appRouteComponents = {
   status: lazyRoute(appRouteLoaders.status),
   account: lazyRoute(appRouteLoaders.account),
   dashboard: lazyRoute(appRouteLoaders.dashboard),
-  connect: lazyRoute(appRouteLoaders.connect),
   attention: lazyRoute(appRouteLoaders.attention),
   cache: lazyRoute(appRouteLoaders.cache),
   cacheIndexes: lazyRoute(appRouteLoaders.cacheIndexes),

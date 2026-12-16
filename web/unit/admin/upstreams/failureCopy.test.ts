@@ -75,7 +75,7 @@ describe('upstream failure copy', () => {
     const notCarried: Record<string, string> = { en: 'nothing carried', zh: '没有被接管' }
     const switchOff: Record<string, string> = { en: '[egress] allow_fake_ip is off', zh: '[egress] allow_fake_ip 已关闭' }
     const refused: Record<string, string> = { en: 'which Depsilo always refuses', zh: '这类应答 Depsilo 一律拒绝' }
-    for (const key of ['upstreams.failure.egress_fake_ip.title', 'upstreams.failure.egress_fake_ip.shared', 'onboarding.upstreamFakeIP']) {
+    for (const key of ['upstreams.failure.egress_fake_ip.title', 'upstreams.failure.egress_fake_ip.shared', 'quickstart.verify.upstreamFakeIP']) {
       for (const [name, value] of Object.entries(copy(key))) {
         expect(value, `${name}: ${key}`).toContain(notCarried[name])
         expect(value, `${name}: ${key}`).toContain(switchOff[name])

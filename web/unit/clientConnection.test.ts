@@ -264,7 +264,7 @@ describe('connection checks and artifact tests', () => {
     expect(connection?.configuration?.command?.body).toBe(local)
     expect(connection?.configuration?.file).toBe('.bundle/config')
     expect(connection?.scope).toEqual({
-      id: 'catalog', labelKey: 'onboarding.scopeProject', hintKey: 'onboarding.scopeBundlerProjectHint',
+      id: 'catalog', labelKey: 'quickstart.verify.scopeProject', hintKey: 'quickstart.verify.scopeBundlerProjectHint',
     })
   })
 
@@ -291,7 +291,7 @@ describe('connection checks and artifact tests', () => {
       targetPackage: 'library/alpine',
       targetVersion: '3.19',
       command: { lang: 'sh', body: 'docker pull alpine:3.19' },
-      hintKey: 'onboarding.testDockerHint',
+      hintKey: 'quickstart.verify.testDockerHint',
     })
   })
 

@@ -169,17 +169,15 @@ test('bar version falls back to reported service version and stays unknown when 
   await expect(badge).not.toHaveAttribute('aria-busy', 'true')
 })
 
-test('account and connect a client claim no top-bar workspace', async ({ page }) => {
+test('account security claims no top-bar workspace', async ({ page }) => {
   await mockAdminApi(page)
   await setUiPreferences(page, 'light', 'en')
   await page.setViewportSize({ width: 1440, height: 1000 })
   const navigation = page.getByRole('navigation', { name: 'Main navigation' })
-  for (const href of ['/admin/connect', '/admin/account']) {
-    await page.goto(href)
-    await expect(page.locator('[data-admin-main]')).toBeVisible()
-    await expect(navigation.getByRole('link', { name: 'Overview', exact: true })).toBeVisible()
-    await expect(navigation.locator('a[aria-current]')).toHaveCount(0)
-  }
+  await page.goto('/admin/account')
+  await expect(page.locator('[data-admin-main]')).toBeVisible()
+  await expect(navigation.getByRole('link', { name: 'Overview', exact: true })).toBeVisible()
+  await expect(navigation.locator('a[aria-current]')).toHaveCount(0)
 })
 
 test('desktop bar shows the workspaces as tabs and keeps destinations in page tabs', async ({ page }) => {

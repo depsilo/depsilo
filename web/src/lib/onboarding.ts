@@ -5,7 +5,6 @@ import { getClientSelection } from './clientConnection'
 type OnboardingRequestFields = Omit<OnboardingEvent, 'action'>
 
 export const ONBOARDING_SESSION_KEY = 'depsilo.admin.onboarding-session.v2'
-export const ONBOARDING_GATE_QUERY_KEY = ['admin', 'onboarding', 'gate'] as const
 
 export interface OnboardingScope {
   languageId: string

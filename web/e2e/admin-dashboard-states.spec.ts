@@ -181,7 +181,7 @@ test('Overview with no usage evidence offers a real connection flow without inve
   await expect(onboarding.locator('.ov-step').first()).toContainText('未完成')
   await expect(page.locator('[data-dashboard-status]')).toHaveText('服务正常')
   const connect = onboarding.getByRole('link', { name: '接入客户端', exact: true })
-  await expect(connect).toHaveAttribute('href', '/admin/connect')
+  await expect(connect).toHaveAttribute('href', '/?verify=1')
   await expect(onboarding.getByRole('link', { name: '查看接入文档', exact: true })).toHaveAttribute('href', '/')
   expect((await connect.boundingBox())!.y).toBeLessThan(900)
 
@@ -202,8 +202,11 @@ test('Overview with no usage evidence offers a real connection flow without inve
     await reviewViewport(page, 'initialization-dark', viewport.width, viewport.height, { kpis: false })
   }
   await connect.click()
-  await expect(page).toHaveURL(/\/admin\/connect$/)
-  await expect(page.getByRole('main')).toContainText(`python3 -m pip config --user set global.index-url '${new URL(page.url()).origin}/pypi/simple/'`)
+  // Connecting a client is Quick Start's last step: the pip guide with its check open.
+  await expect(page).toHaveURL(/\/\?verify=1$/)
+  await expect(page.locator('[data-quickstart-pane="python"] [data-manager="pip"]')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('[data-quickstart-verify]')).toHaveAttribute('open', '')
+  await expect(page.locator('[data-verify-command]')).toContainText('python3 -m pip download')
 })
 
 test('Overview first-use guidance follows durable history and never regresses after a recorded success', async ({ page }) => {
@@ -221,7 +224,7 @@ test('Overview first-use guidance follows durable history and never regresses af
   await page.goto('/admin')
   const guide = page.locator('[data-dashboard-onboarding]')
   await expect(guide.getByRole('heading')).toHaveText('等待首次依赖下载')
-  await expect(guide.getByRole('link', { name: '接入客户端', exact: true })).toHaveAttribute('href', '/admin/connect')
+  await expect(guide.getByRole('link', { name: '接入客户端', exact: true })).toHaveAttribute('href', '/?verify=1')
   await expect(guide).not.toContainText('历史记录不完整，无法确认是否首次使用')
   await reviewViewport(page, 'first-use-dark', 1440, 900, { kpis: false })
   await reviewViewport(page, 'first-use-dark', 390, 844, { kpis: false })
@@ -365,7 +368,7 @@ test('Overview preserves a failed storage readiness check before connection guid
   // The guide steps its primary action back and points to the status.
   const guide = page.locator('[data-dashboard-onboarding]')
   await expect(guide).toContainText('下载服务未就绪，请先处理数据库或存储问题。')
-  await expect(guide.getByRole('link', { name: '接入客户端', exact: true })).toHaveAttribute('href', '/admin/connect')
+  await expect(guide.getByRole('link', { name: '接入客户端', exact: true })).toHaveAttribute('href', '/?verify=1')
   await reviewViewport(page, 'storage-unavailable-dark', 1440, 900, { kpis: false })
   await guide.getByRole('button', { name: '查看状态详情' }).click()
   const details = page.getByRole('dialog', { name: '服务状态详情' })

@@ -56,7 +56,7 @@ test('cascade page shows peers, bindings, and dangling references', { tag: '@smo
   await expect(page.getByRole('tab', { name: '加入上级' })).toBeVisible()
   await expect(page.getByRole('tab', { name: '作为上级' })).toBeVisible()
   await page.getByRole('tab', { name: '客户端接入' }).click()
-  await expect(page.getByRole('link', { name: '查看全部客户端接入方式' })).toHaveAttribute('href', '/admin/connect')
+  await expect(page.getByRole('link', { name: '查看全部客户端接入方式' })).toHaveAttribute('href', '/?verify=1')
   // A parent that failed shows why its upstreams fetch directly.
   await expect(page.locator('[data-cascade-peer-fallback="lab"]')).toContainText('connection refused')
   await expect(page.locator('[data-cascade-peer-ok="home"]')).toBeVisible()

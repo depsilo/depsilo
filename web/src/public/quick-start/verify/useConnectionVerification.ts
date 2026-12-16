@@ -16,13 +16,12 @@ import { writeSessionStorage } from '@/lib/storage'
  * Changing client settings switches queries and cancels obsolete reads while
  * leaving the selection controls mounted so keyboard focus stays intact.
  */
-export function useConnectionVerification(scope: OnboardingScope, restored: OnboardingSession | null, observationId: string, paused = false) {
+export function useConnectionVerification(scope: OnboardingScope, restored: OnboardingSession | null, observationId: string) {
   const instance = useId()
   const queryClient = useQueryClient()
   const queryKey = ['admin', 'connection-verification', instance, observationId]
   const query = useQuery({
     queryKey,
-    enabled: !paused,
     queryFn: async ({ signal }) => {
       const previous = queryClient.getQueryData<{ session: OnboardingSession }>(queryKey)?.session ?? restored
       const { data } = await adminApi.getOnboardingStatus(previous ? {
@@ -40,7 +39,7 @@ export function useConnectionVerification(scope: OnboardingScope, restored: Onbo
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
-    refetchInterval: query => paused || query.state.data?.session.firstCacheHit
+    refetchInterval: query => query.state.data?.session.firstCacheHit
       ? false
       : query.state.data?.more ? 10 : 2_500,
   })
@@ -48,5 +47,5 @@ export function useConnectionVerification(scope: OnboardingScope, restored: Onbo
   useEffect(() => {
     if (session) writeSessionStorage(ONBOARDING_SESSION_KEY, JSON.stringify(session))
   }, [session])
-  return { ...query, session, stop: () => queryClient.cancelQueries({ queryKey }) }
+  return { ...query, session }
 }

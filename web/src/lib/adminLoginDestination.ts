@@ -25,8 +25,8 @@ export function loginDestination(state: unknown, search: string, origin = window
 
 export function adminLoginURL(target: string) {
   const login = new URL('/admin/login', target)
-  // Enter through the Admin root so the authenticated durable gate decides
-  // between Dashboard and first-run onboarding after a cross-origin restart.
+  // A cross-origin restart cannot carry the session, so sign in again and
+  // land on the Overview, whose guide leads to the first-client check.
   login.searchParams.set('next', '/admin')
   return login.toString()
 }

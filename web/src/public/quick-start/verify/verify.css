@@ -1,0 +1,55 @@
+/* The first-client check (Quick Start's last step, signed in only). It loads
+   with the verify chunk. Tokens only; console geometry. */
+
+.qs-verify { display: flex; min-width: 0; flex-direction: column; gap: 12px; }
+.qs-verify-choices { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.qs-verify-choice { display: flex; min-width: 0; max-width: 100%; align-items: center; gap: 8px; }
+.qs-verify-choice > span { flex: none; color: var(--muted-foreground); font-size: 12px; line-height: 18px; font-weight: 500; }
+.qs-verify-note {
+  max-width: 76ch; margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 18px; overflow-wrap: anywhere;
+}
+.qs-verify-warning { color: var(--warn-text); }
+.qs-verify-health { display: grid; gap: 6px; }
+/* The fake-IP remedy carries an unbreakable proxy variable. */
+.qs-verify-notice { overflow-wrap: anywhere; }
+.qs-verify-inline-link { position: relative; }
+@media (pointer: coarse), (max-width: 700px) {
+  .qs-verify-inline-link::after { content: ''; position: absolute; inset: -11px -4px; }
+}
+.qs-verify-command { display: flex; min-width: 0; flex-direction: column; gap: 8px; }
+.qs-verify-lead { max-width: 76ch; margin: 0; color: var(--foreground-2); font-size: 13px; line-height: 20px; }
+.qs-verify-lead strong { color: var(--foreground); font-weight: 600; }
+
+/* The result: a framed box whose title takes the outcome's tone. */
+.qs-verify-result {
+  display: flex; min-width: 0; flex-direction: column; padding: 12px; border-radius: var(--ui-radius-md);
+  background: var(--card); box-shadow: inset 0 0 0 1px var(--divider);
+}
+.qs-verify-result-title { display: flex; align-items: center; gap: 8px; color: var(--foreground); }
+.qs-verify-result-title > .icon { flex: none; width: 16px; height: 16px; color: var(--muted-foreground); }
+.qs-verify-result-title h3 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; }
+.qs-verify-result[data-tone='success'] .qs-verify-result-title,
+.qs-verify-result[data-tone='success'] .qs-verify-result-title > .icon { color: var(--ok-text); }
+.qs-verify-result[data-tone='warning'] .qs-verify-result-title,
+.qs-verify-result[data-tone='warning'] .qs-verify-result-title > .icon { color: var(--warn-text); }
+.qs-verify-result[data-tone='danger'] .qs-verify-result-title,
+.qs-verify-result[data-tone='danger'] .qs-verify-result-title > .icon { color: var(--danger-text); }
+.qs-verify-result-hint { margin: 4px 0 0; color: var(--foreground-2); font-size: 13px; line-height: 20px; }
+.qs-verify-evidence {
+  display: grid; gap: 6px; margin: 12px 0; padding: 10px 0; list-style: none;
+  box-shadow: inset 0 1px 0 var(--divider), inset 0 -1px 0 var(--divider);
+}
+.qs-verify-evidence li { display: flex; align-items: center; gap: 8px; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
+.qs-verify-evidence li[data-complete='true'] { color: var(--ok-text); }
+.qs-verify-evidence li > .icon { flex: none; width: 16px; height: 16px; }
+.qs-verify-event {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0 0 8px;
+  font-size: 12px; line-height: 18px;
+}
+.qs-verify-event dt { color: var(--muted-foreground); }
+.qs-verify-event dd { margin: 0; color: var(--foreground); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.qs-verify-notes { display: grid; gap: 6px; }
+.qs-verify-actions {
+  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 8px; margin-top: 12px; padding-top: 12px;
+  box-shadow: inset 0 1px 0 var(--divider);
+}

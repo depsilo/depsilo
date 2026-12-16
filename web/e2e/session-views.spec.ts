@@ -198,7 +198,7 @@ test.describe('signed in', () => {
     await expect(page.locator('[data-admin-instance-link]')).toHaveAttribute('href', '/admin/users')
   })
 
-  test('a signed-in visit to / stays on Quick Start even before the first client is connected', async ({ page, api }) => {
+  test('signed-in visits to / and /admin stay put even before the first client is connected', async ({ page, api }) => {
     api.overrides['GET /api/v1/admin/onboarding/status'] = { ...(adminApiDefaults['GET /api/v1/admin/onboarding/status'] as object), status: 'not_started' }
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/')
@@ -206,6 +206,10 @@ test.describe('signed in', () => {
     await expect(page.getByRole('heading', { name: '快速开始', level: 1 })).toBeVisible()
     await expect(page).toHaveURL(/\/$/)
     await expect(topNavigation(page).locator('[data-admin-nav-group="quickStart"]')).toHaveAttribute('aria-current', 'page')
+    // No onboarding redirect: the Overview's guide is the reminder.
+    await page.goto('/admin')
+    await expect(page.getByRole('heading', { name: '总览', level: 1 })).toBeVisible()
+    await expect(page).toHaveURL(/\/admin$/)
   })
 
   test('tabs appear only once the principal resolves and never drop afterwards', async ({ page, api }) => {

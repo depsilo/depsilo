@@ -280,9 +280,6 @@ html:has([data-admin-shell]) { scroll-padding-top: calc(var(--admin-bar-height, 
   margin: 0 auto;
   padding: 0 var(--admin-gutter);
 }
-/* ConnectProject's verification column stays clear of the sticky bar. */
-[data-admin-shell] .connection-verification { top: calc(var(--admin-bar-height) + 20px); }
-
 /* An immersive page (useImmersiveMode) takes the whole screen: no bar,
    because the page carries its own exit control. */
 html[data-admin-immersive] .admin-topbar { display: none; }

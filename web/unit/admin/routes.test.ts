@@ -11,12 +11,12 @@ import {
   resolveAdminRoute,
   resolveAppRoute,
   resolveWorkspaceNavigation,
+  VERIFY_CLIENT_HREF,
 } from '../../src/admin/routes'
 
 const expectedRoutes = {
   dashboard: '/admin',
   account: '/admin/account',
-  connect: '/admin/connect',
   attention: '/admin/attention',
   accessLogs: '/admin/logs',
   auditLogs: '/admin/audit',
@@ -74,8 +74,10 @@ describe('Admin route manifest', () => {
       navGroup: 'overview',
     })
     expect(adminNavigationGroups.flatMap(group => group.routes).some(route => route.id === 'attention')).toBe(false)
-    expect(resolveAdminRoute('/admin/connect')).toMatchObject({ id: 'connect', hiddenFromNavigation: true })
-    expect(adminNavigationGroups.flatMap(group => group.routes).some(route => route.id === 'connect')).toBe(false)
+    // Connecting a client is Quick Start's last step, not a management page.
+    expect(resolveAdminRoute('/admin/connect')).toBeUndefined()
+    expect(resolveAppRoute('/admin/connect')).toBeUndefined()
+    expect(resolveAppRoute(VERIFY_CLIENT_HREF)?.id).toBe('quickStart')
   })
 
   it('restricts system destinations without restricting personal account management', () => {
@@ -104,8 +106,7 @@ describe('Admin route manifest', () => {
     expect(resolveWorkspaceNavigation('/admin')).toBeUndefined()
     expect(resolveWorkspaceNavigation('/admin/projects')).toBeUndefined()
 
-    // Hidden onboarding and attention routes are not sibling destinations.
-    expect(resolveWorkspaceNavigation('/admin/connect')).toBeUndefined()
+    // Account and attention routes are not sibling destinations.
     expect(resolveWorkspaceNavigation('/admin/account')).toBeUndefined()
     expect(resolveWorkspaceNavigation('/admin/attention')).toBeUndefined()
     expect(resolveWorkspaceNavigation('/admin/does-not-exist')).toBeUndefined()

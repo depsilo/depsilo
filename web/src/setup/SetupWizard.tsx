@@ -22,6 +22,7 @@ import { Card } from '@/components/ui/card'
 import AdminPage from '@/admin/components/AdminPage'
 import { AdminPanel } from '@/admin/components/AdminPanel'
 import { Notice } from '@/admin/components/Notice'
+import { VERIFY_CLIENT_HREF } from '@/admin/routes'
 import { BUILTIN_PRIORITY, ecosystemDefaults, setupEcosystemPayload, upstreamHost, type UpstreamDefault } from './defaults'
 import './setup.css'
 
@@ -89,8 +90,6 @@ async function waitForReconnect(reconnectURL: string, signal: AbortSignal) {
   }
   throw new Error('SETUP_RECONNECT_TIMEOUT')
 }
-
-const onboardingPath = '/admin/connect?new=1'
 
 // Moves focus to the bootstrap token field. A plain focus() scrolls only the
 // input into view and can leave its label above the top.
@@ -345,13 +344,15 @@ export default function SetupWizard({ status }: SetupWizardProps) {
           )
           if (writeLocalStorage('token', response.data.token)) {
             announceSessionChange()
-            let nextPath = onboardingPath
+            // A new deployment continues to Quick Start with the first-client
+            // check open; one whose onboarding already ended goes to Overview.
+            let nextPath = VERIFY_CLIENT_HREF
             try {
               const onboarding = await adminApi.getOnboardingStatus({}, { signal: controller.signal })
               if (onboarding.data.status !== 'not_started') nextPath = '/admin'
             } catch {
-              // If the optional status lookup is unavailable, keep the safe
-              // first-project destination; Admin itself remains fail-open.
+              // If the optional status lookup is unavailable, keep the
+              // first-client check; nothing else depends on it.
             }
             destination = new URL(nextPath, target).toString()
           }

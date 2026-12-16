@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 
-import { getAdminRouteHref } from '@/admin/routes'
+import { getAdminRouteHref, VERIFY_CLIENT_HREF } from '@/admin/routes'
 import Icon from '@/components/Icon'
 import type { DashboardRange } from '@/lib/adminApi.types'
 import type { NoticeLine, NoticeTarget } from '@/lib/overviewState'
@@ -16,8 +16,8 @@ function NoticeActionControl({ target, label, onRange, onRetry }: {
   onRetry: () => void
 }) {
   if (target.kind === 'route') {
-    const route = target.route === 'connect' ? 'connect' : 'accessLogs'
-    return <Link className="ov-link" to={`${getAdminRouteHref(route)}${target.search ?? ''}`}>{label}<Icon name="chevron_right" size="sm" /></Link>
+    const href = target.route === 'verifyClient' ? VERIFY_CLIENT_HREF : `${getAdminRouteHref('accessLogs')}${target.search ?? ''}`
+    return <Link className="ov-link" to={href}>{label}<Icon name="chevron_right" size="sm" /></Link>
   }
   const onClick = target.kind === 'range' ? () => onRange(target.range) : onRetry
   return <button type="button" className="ov-inline-action" onClick={onClick}>{label}</button>

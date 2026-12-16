@@ -42,10 +42,14 @@ const chunkBudgetBytes = 500_000
 const initialAssetsBudgetBytes = 659_000
 const initialAssetsTransferBudgetBytes = 320_000
 const lazyModules = ['AppShell-', 'SetupWizard-', 'QuickStart-', 'StatusPage-']
-// Anonymous visitors download the shell but never a management page: no page
-// under src/admin/pages (except sign-in and SSO completion) may be referenced
-// by dist/index.html or reached through the shell's static imports.
+// Anonymous visitors download the shell and the public pages but never a
+// management page or Quick Start's signed-in client check: no page under
+// src/admin/pages (except sign-in and SSO completion) and no VerifyStep chunk
+// may be referenced by dist/index.html or reached through the static imports
+// of the shell or a public page.
 const publicAdminPages = new Set(['Login', 'AuthComplete'])
+const signedInOnlyModules = ['VerifyStep']
+const anonymousRoots = ['AppShell-', 'QuickStart-', 'StatusPage-']
 const adminPagesDir = path.join(webRoot, 'src', 'admin', 'pages')
 
 function formatBytes(bytes) {
@@ -73,29 +77,35 @@ function staticImports(code) {
   return [...code.matchAll(/\bimport\s*(?![\s(])(?:[\w$*{}\s,]+?from\s*)?["']\.\/([^"']+\.js)["']/g)].map((match) => match[1])
 }
 
-async function managementPageFailures(html, chunkNames) {
+async function signedInOnlyFailures(html, chunkNames) {
   const pageNames = (await readdir(adminPagesDir))
     .filter((name) => name.endsWith('.tsx'))
     .map((name) => name.slice(0, -'.tsx'.length))
     .filter((name) => !publicAdminPages.has(name))
-  const isManagementPage = (chunk) => pageNames.some((page) => chunk.startsWith(`${page}-`))
+  const signedInOnly = [...pageNames, ...signedInOnlyModules]
+  const isSignedInOnly = (chunk) => signedInOnly.some((module) => chunk.startsWith(`${module}-`))
   const failures = []
-  for (const chunk of chunkNames.filter(isManagementPage)) {
-    if (html.includes(`/assets/${chunk}`)) failures.push(`management page ${chunk} is referenced by dist/index.html`)
+  for (const chunk of chunkNames.filter(isSignedInOnly)) {
+    if (html.includes(`/assets/${chunk}`)) failures.push(`signed-in chunk ${chunk} is referenced by dist/index.html`)
   }
-  const shell = chunkNames.find((name) => name.startsWith('AppShell-'))
-  if (!shell) return failures
-  const seen = new Set()
-  const pending = [shell]
-  while (pending.length > 0) {
-    const name = pending.shift()
-    if (!name || seen.has(name)) continue
-    seen.add(name)
-    if (name !== shell && isManagementPage(name)) {
-      failures.push(`management page ${name} is a static import of the shell ${shell}`)
-      continue
+  for (const prefix of anonymousRoots) {
+    const root = chunkNames.find((name) => name.startsWith(prefix))
+    if (!root) continue
+    const seen = new Set()
+    const pending = [root]
+    while (pending.length > 0) {
+      const name = pending.shift()
+      if (!name || seen.has(name)) continue
+      seen.add(name)
+      if (name !== root && isSignedInOnly(name)) {
+        failures.push(`signed-in chunk ${name} is a static import of ${root}`)
+        continue
+      }
+      pending.push(...staticImports(await readFile(path.join(assetsDir, name), 'utf8')))
     }
-    pending.push(...staticImports(await readFile(path.join(assetsDir, name), 'utf8')))
+  }
+  for (const module of signedInOnlyModules) {
+    if (!chunkNames.some((name) => name.startsWith(`${module}-`))) failures.push(`expected lazy chunk ${module}-*.js was not emitted`)
   }
   return failures
 }
@@ -192,7 +202,7 @@ async function main() {
     }
   }
 
-  failures.push(...await managementPageFailures(html, chunkNames))
+  failures.push(...await signedInOnlyFailures(html, chunkNames))
 
   if (failures.length > 0) {
     throw new Error(`bundle budget failed:\n- ${failures.join('\n- ')}`)

@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 
-import { getAdminRouteHref } from '@/admin/routes'
+import { VERIFY_CLIENT_HREF } from '@/admin/routes'
 import Icon from '@/components/Icon'
 import StatusMark from '@/components/StatusMark'
 import { Button } from '@/components/ui/button'
@@ -35,7 +35,7 @@ export default function GuidePanel({ firstUse, blocked, onOpenStatus }: GuidePan
             <Button
               role="link"
               nativeButton={false}
-              render={<Link to={getAdminRouteHref('connect')} />}
+              render={<Link to={VERIFY_CLIENT_HREF} />}
               variant={blocked ? 'outline' : 'default'}
               size="md"
             >

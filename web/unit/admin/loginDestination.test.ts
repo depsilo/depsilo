@@ -5,13 +5,13 @@ import { adminLoginURL, loginDestination, safeAdminDestination } from '../../src
 const origin = 'https://depsilo.example.com'
 
 describe('Admin login destination', () => {
-  it('accepts an internal onboarding next query', () => {
-    expect(loginDestination(undefined, '?next=%2Fadmin%2Fconnect%3Fnew%3D1', origin))
-      .toBe('/admin/connect?new=1')
+  it('accepts an internal next query', () => {
+    expect(loginDestination(undefined, '?next=%2Fadmin%2Flogs%3Fresult%3Dmiss', origin))
+      .toBe('/admin/logs?result=miss')
   })
 
   it('prefers a safe router state deep link', () => {
-    expect(loginDestination({ from: { pathname: '/admin/cache', search: '?q=six', hash: '#row' } }, '?next=/admin/connect', origin))
+    expect(loginDestination({ from: { pathname: '/admin/cache', search: '?q=six', hash: '#row' } }, '?next=/admin/logs', origin))
       .toBe('/admin/cache?q=six#row')
   })
 
@@ -21,11 +21,11 @@ describe('Admin login destination', () => {
     expect(safeAdminDestination('/admin/auth/complete', origin)).toBeNull()
     expect(safeAdminDestination('/admin/LOGIN/', origin)).toBeNull()
     expect(safeAdminDestination('/admin/AUTH/complete', origin)).toBeNull()
-    expect(safeAdminDestination('/admin/login?next=/admin/connect', origin)).toBeNull()
+    expect(safeAdminDestination('/admin/login?next=/admin/logs', origin)).toBeNull()
     expect(loginDestination(undefined, '?next=https://evil.example/admin', origin)).toBe('/admin')
   })
 
-  it('re-enters a restarted cross-origin instance through its durable Admin gate', () => {
+  it('re-enters a restarted cross-origin instance through its Overview', () => {
     expect(adminLoginURL('http://10.0.0.10:24444/'))
       .toBe('http://10.0.0.10:24444/admin/login?next=%2Fadmin')
   })
