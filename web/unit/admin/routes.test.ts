@@ -3,8 +3,13 @@ import { describe, expect, it } from 'vitest'
 import {
   adminNavigationGroups,
   adminRouteManifest,
+  appNavigationGroups,
+  appRouteManifest,
   getAdminRouteHref,
+  getRouteHref,
+  publicRouteManifest,
   resolveAdminRoute,
+  resolveAppRoute,
   resolveWorkspaceNavigation,
 } from '../../src/admin/routes'
 
@@ -74,8 +79,9 @@ describe('Admin route manifest', () => {
   })
 
   it('restricts system destinations without restricting personal account management', () => {
-    expect(adminRouteManifest.filter(route => route.requiresAdmin).map(route => route.id)).toEqual(['users', 'authentication', 'settings'])
-    expect(resolveAdminRoute('/admin/account')?.requiresAdmin).toBe(false)
+    expect(adminRouteManifest.filter(route => route.access === 'admin').map(route => route.id)).toEqual(['users', 'authentication', 'settings'])
+    expect(resolveAdminRoute('/admin/account')?.access).toBe('signed-in')
+    expect(new Set(adminRouteManifest.map(route => route.access))).toEqual(new Set(['signed-in', 'admin']))
   })
 
   it('normalizes case and trailing slashes without masking unknown paths', () => {
@@ -103,5 +109,50 @@ describe('Admin route manifest', () => {
     expect(resolveWorkspaceNavigation('/admin/account')).toBeUndefined()
     expect(resolveWorkspaceNavigation('/admin/attention')).toBeUndefined()
     expect(resolveWorkspaceNavigation('/admin/does-not-exist')).toBeUndefined()
+  })
+})
+
+describe('App route manifest', () => {
+  it('serves Quick Start and Status at the root for everyone', () => {
+    expect(publicRouteManifest.map(route => [route.id, route.href, route.access])).toEqual([
+      ['quickStart', '/', 'public'],
+      ['status', '/monitor', 'public'],
+    ])
+    expect(getRouteHref('quickStart')).toBe('/')
+    expect(getRouteHref('status')).toBe('/monitor')
+    expect(appRouteManifest.map(route => route.id)).toEqual([
+      ...publicRouteManifest.map(route => route.id),
+      ...adminRouteManifest.map(route => route.id),
+    ])
+    expect(new Set(appRouteManifest.map(route => route.href)).size).toBe(appRouteManifest.length)
+  })
+
+  it('puts the public groups first and keeps every management group behind sign-in', () => {
+    expect(appNavigationGroups.map(group => [group.id, group.access])).toEqual([
+      ['quickStart', 'public'],
+      ['status', 'public'],
+      ['overview', 'signed-in'],
+      ['upstreams', 'signed-in'],
+      ['cache', 'signed-in'],
+      ['logs', 'signed-in'],
+      ['security', 'signed-in'],
+      ['projects', 'signed-in'],
+      ['instance', 'admin'],
+    ])
+    expect(adminNavigationGroups.map(group => group.id)).toEqual(expectedGroups.map(group => group.id))
+    expect(appNavigationGroups.find(group => group.id === 'quickStart')).toMatchObject({ href: '/', icon: 'rocket_launch' })
+    expect(appNavigationGroups.find(group => group.id === 'status')).toMatchObject({ href: '/monitor', icon: 'monitor_heart' })
+  })
+
+  it('resolves public and management pages, and only management pages as Admin routes', () => {
+    expect(resolveAppRoute('/')?.id).toBe('quickStart')
+    expect(resolveAppRoute('/MONITOR/')?.id).toBe('status')
+    expect(resolveAppRoute('/admin/cache')?.id).toBe('cache')
+    expect(resolveAppRoute('/admin/login')).toBeUndefined()
+    expect(resolveAppRoute('/does-not-exist')).toBeUndefined()
+    expect(resolveAdminRoute('/')).toBeUndefined()
+    expect(resolveAdminRoute('/monitor')).toBeUndefined()
+    expect(resolveWorkspaceNavigation('/')).toBeUndefined()
+    expect(resolveWorkspaceNavigation('/monitor')).toBeUndefined()
   })
 })

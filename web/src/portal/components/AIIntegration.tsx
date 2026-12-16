@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 
 import Icon from '@/components/Icon'
 import { resolveServiceOrigin } from '@/lib/packageManagerConfig'
-import CodeBlock from '@/portal/components/CodeBlock'
+import CodeBlock from '@/components/CodeBlock'
 import StepHeading from '@/portal/components/StepHeading'
 import { integrationPromptPath, type AIScope } from '@/portal/integrationPrompt'
 

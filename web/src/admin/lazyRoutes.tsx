@@ -1,33 +1,35 @@
 import { lazyRoute, type LazyRouteComponent } from '@/routing/lazyRoute'
 
-import { adminRouteLoaders, createRoutePrefetcher } from './routeLoaders'
-import type { AdminRouteId } from './routes'
+import { appRouteLoaders, createRoutePrefetcher } from './routeLoaders'
+import type { AppRouteId } from './routes'
 
 /**
- * Route elements for the Admin surface. Building them here (instead of inline
- * in AdminApp) lets the workspace navigation warm sibling chunks through the
+ * Route elements for every page. Building them here (instead of inline in
+ * AppRoutes) lets the workspace navigation warm sibling chunks through the
  * very same component instances the router renders.
  */
-export const adminRouteComponents = {
-  account: lazyRoute(adminRouteLoaders.account),
-  dashboard: lazyRoute(adminRouteLoaders.dashboard),
-  connect: lazyRoute(adminRouteLoaders.connect),
-  attention: lazyRoute(adminRouteLoaders.attention),
-  cache: lazyRoute(adminRouteLoaders.cache),
-  cacheIndexes: lazyRoute(adminRouteLoaders.cacheIndexes),
-  compileCache: lazyRoute(adminRouteLoaders.compileCache),
-  upstreams: lazyRoute(adminRouteLoaders.upstreams),
-  cascade: lazyRoute(adminRouteLoaders.cascade),
-  upstreamUpdates: lazyRoute(adminRouteLoaders.upstreamUpdates),
-  accessLogs: lazyRoute(adminRouteLoaders.accessLogs),
-  auditLogs: lazyRoute(adminRouteLoaders.auditLogs),
-  quarantine: lazyRoute(adminRouteLoaders.quarantine),
-  rules: lazyRoute(adminRouteLoaders.rules),
-  security: lazyRoute(adminRouteLoaders.security),
-  projects: lazyRoute(adminRouteLoaders.projects),
-  users: lazyRoute(adminRouteLoaders.users),
-  authentication: lazyRoute(adminRouteLoaders.authentication),
-  settings: lazyRoute(adminRouteLoaders.settings),
-} satisfies Record<AdminRouteId, LazyRouteComponent<object>>
+export const appRouteComponents = {
+  quickStart: lazyRoute(appRouteLoaders.quickStart),
+  status: lazyRoute(appRouteLoaders.status),
+  account: lazyRoute(appRouteLoaders.account),
+  dashboard: lazyRoute(appRouteLoaders.dashboard),
+  connect: lazyRoute(appRouteLoaders.connect),
+  attention: lazyRoute(appRouteLoaders.attention),
+  cache: lazyRoute(appRouteLoaders.cache),
+  cacheIndexes: lazyRoute(appRouteLoaders.cacheIndexes),
+  compileCache: lazyRoute(appRouteLoaders.compileCache),
+  upstreams: lazyRoute(appRouteLoaders.upstreams),
+  cascade: lazyRoute(appRouteLoaders.cascade),
+  upstreamUpdates: lazyRoute(appRouteLoaders.upstreamUpdates),
+  accessLogs: lazyRoute(appRouteLoaders.accessLogs),
+  auditLogs: lazyRoute(appRouteLoaders.auditLogs),
+  quarantine: lazyRoute(appRouteLoaders.quarantine),
+  rules: lazyRoute(appRouteLoaders.rules),
+  security: lazyRoute(appRouteLoaders.security),
+  projects: lazyRoute(appRouteLoaders.projects),
+  users: lazyRoute(appRouteLoaders.users),
+  authentication: lazyRoute(appRouteLoaders.authentication),
+  settings: lazyRoute(appRouteLoaders.settings),
+} satisfies Record<AppRouteId, LazyRouteComponent<object>>
 
-export const prefetchAdminRoute = createRoutePrefetcher(adminRouteComponents)
+export const prefetchRoute = createRoutePrefetcher(appRouteComponents)

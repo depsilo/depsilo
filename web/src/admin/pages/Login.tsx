@@ -1,6 +1,6 @@
 import { Field, FieldLabel } from '@/components/ui/field'
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
@@ -9,7 +9,6 @@ import { Notice } from '@/admin/components/Notice'
 import { Card } from '@/components/ui/card'
 import Icon from '@/components/Icon'
 import { Input } from '@/components/ui/input'
-import Logo from '@/components/Logo'
 import { authApi } from '@/lib/api'
 import { authenticationApi } from '@/lib/authenticationApi'
 import { loginDestination } from '@/lib/adminLoginDestination'
@@ -17,6 +16,7 @@ import { identityAuthorizationURL, identityErrorKey } from '@/lib/identityAuth'
 import { getApiError } from '@/lib/apiError'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog'
 import type { IdentityProvider } from '@/lib/adminApi.types'
+import { announceSessionChange, clearPrivateQueries } from '@/lib/session'
 import { writeLocalStorage } from '@/lib/storage'
 import { clearOIDCTrial } from '@/lib/oidcTrialContext'
 import { ldapBrowserCredentialsAllowed } from '@/lib/ldapBrowserOrigin'
@@ -46,14 +46,6 @@ export default function Login() {
     loginRequestRef.current?.abort()
     loginRequestRef.current = null
   }, [])
-
-  const cancelLoginForPortalNavigation = (event: React.MouseEvent<HTMLAnchorElement>) => {
-    // Modified clicks keep the Login page open while opening a second tab, so
-    // only cancel when this browsing context is actually leaving the route.
-    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-    loginRequestRef.current?.abort()
-    loginRequestRef.current = null
-  }
 
   const handleOIDC = async (providerId: string) => {
     if (loading || oidcLoading) return
@@ -97,7 +89,8 @@ export default function Login() {
       if (controller.signal.aborted || `${window.location.pathname}${window.location.search}${window.location.hash}` !== submittedFrom) return
       if (data.mode === 'choice') { navigate('/admin/auth/complete', { replace: true }); return }
       if (!writeLocalStorage('token', data.token)) { setDirectoryError('login.storageUnavailable'); return }
-      queryClient.clear()
+      clearPrivateQueries(queryClient)
+      announceSessionChange()
       navigate(loginDestination(location.state, location.search), { replace: true })
     } catch (failure) { if (!controller.signal.aborted) setDirectoryError(identityErrorKey(failure)) }
     finally { if (loginRequestRef.current === controller) { loginRequestRef.current = null; setOIDCLoading(null) } }
@@ -127,7 +120,8 @@ export default function Login() {
         setError(t('login.storageUnavailable'))
         return
       }
-      queryClient.clear()
+      clearPrivateQueries(queryClient)
+      announceSessionChange()
       navigate(loginDestination(location.state, location.search), { replace: true })
     } catch (requestError: unknown) {
       if (controller.signal.aborted) return
@@ -146,30 +140,12 @@ export default function Login() {
   }
 
   return (
-    <main className="grid min-h-screen place-items-center bg-[var(--background)] px-4 py-16 sm:px-6">
-      <div className="w-full max-w-[420px]">
-        <div className="mb-12 flex items-center justify-between gap-4">
-          <Link
-            to="/"
-            aria-label="Depsilo"
-            onClick={cancelLoginForPortalNavigation}
-            className="stripe-focus-ring inline-flex min-h-[40px] items-center gap-2 rounded-md text-[var(--foreground)] no-underline transition-opacity duration-[120ms] hover:opacity-75"
-          >
-            <Logo size={28} />
-            <span className="font-[family-name:var(--font-brand)] text-[15px] font-[600] leading-5">Depsilo</span>
-          </Link>
-          <Link
-            to="/"
-            onClick={cancelLoginForPortalNavigation}
-            className="stripe-focus-ring inline-flex min-h-[40px] items-center gap-1.5 rounded-md px-2 text-[12px] leading-[18px] font-[500] text-[var(--muted-foreground)] no-underline transition-colors duration-[120ms] hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
-          >
-            <Icon name="arrow_back" size="sm" />
-            {t('login.backToPortal')}
-          </Link>
-        </div>
-
-        <header className="mb-8">
-          <h1 className="m-0 text-[24px] font-[600] leading-7 text-[var(--foreground)]">
+    // Inside the shell, under the shared top bar: the bar carries the brand
+    // and the way back to the public pages.
+    <div data-login className="mx-auto w-full max-w-[360px] pb-12 pt-[clamp(8px,6vh,56px)]">
+      <div>
+        <header className="mb-6">
+          <h1 className="m-0 text-[20px] font-[600] leading-7 text-[var(--foreground)]">
             {t('login.title')}
           </h1>
           <p className="mt-2 max-w-[46ch] text-[13px] leading-5 text-[var(--muted-foreground)]">
@@ -177,9 +153,7 @@ export default function Login() {
           </p>
         </header>
 
-        {/* Alone on the white page, the sign-in card lifts like a popover
-            (ring + E2) rather than a panel (E1); dark keeps the panel ring. */}
-        <Card className="p-5 shadow-[var(--panel-edge),var(--shadow-pop)] dark:shadow-[var(--shadow-card)]">
+        <Card className="p-5">
         <form onSubmit={handleSubmit} className="space-y-4" aria-busy={loading || undefined} aria-labelledby="local-sign-in">
           <h2 id="local-sign-in" className="text-[14px] leading-5 font-semibold">{t('login.localSignIn')}</h2>
           <Field>
@@ -236,6 +210,6 @@ export default function Login() {
         </Card>
       </div>
       <Dialog open={directory !== null} onOpenChange={open => { if (!open && !oidcLoading) { setDirectory(null); setDirectoryPassword(''); setDirectoryError('') } }}><DialogContent className="sm:max-w-[440px]" closeDisabled={Boolean(oidcLoading)} finalFocus><DialogTitle>{t('account.signInWith', { name: directory?.name })}</DialogTitle><DialogDescription>{t('ldap.signInHint')}</DialogDescription>{!directoryAllowed && <Notice tone="warning">{t('ldap.errors.https')}</Notice>}<form className="space-y-4" onSubmit={event => { void handleDirectory(event) }}><Field><FieldLabel htmlFor="directory-username">{t('ldap.username')}</FieldLabel><Input id="directory-username" autoComplete="username" value={directoryUsername} onChange={event => setDirectoryUsername(event.target.value)} disabled={Boolean(oidcLoading) || !directoryAllowed} required /></Field><Field><FieldLabel htmlFor="directory-password">{t('ldap.password')}</FieldLabel><Input id="directory-password" type="password" autoComplete="current-password" value={directoryPassword} onChange={event => setDirectoryPassword(event.target.value)} disabled={Boolean(oidcLoading) || !directoryAllowed} required /></Field>{directoryError && directoryAllowed && <Notice tone="danger">{t(directoryError)}</Notice>}<DialogFooter><Button type="button" variant="outline" disabled={Boolean(oidcLoading)} onClick={() => { setDirectory(null); setDirectoryPassword('') }}>{t('cancel')}</Button><Button type="submit" disabled={Boolean(oidcLoading) || !directoryAllowed || !directoryUsername.trim() || !directoryPassword}>{t(oidcLoading ? 'account.processing' : 'login.submit')}</Button></DialogFooter></form></DialogContent></Dialog>
-    </main>
+    </div>
   )
 }

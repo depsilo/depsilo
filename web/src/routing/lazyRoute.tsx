@@ -27,8 +27,8 @@ export interface RouteStateViews {
 }
 
 /**
- * Lets a surface draw its own route states: AdminApp provides the Admin's.
- * Without a provider (the app root, the Portal and first-run Setup) the
+ * Lets a surface draw its own route states: AppShell provides the shell's.
+ * Without a provider (the app root, while the shell itself loads) the
  * views below render, unchanged.
  */
 export const RouteStateViewsContext = createContext<RouteStateViews | null>(null)
@@ -80,7 +80,7 @@ function surfaceClassName(surface: RouteSurface) {
 
 function RouteLoading({ surface }: { surface: RouteSurface }) {
   const { t } = useTranslation()
-  return (
+  const status = (
     <div
       data-route-state="loading"
       role="status"
@@ -91,6 +91,9 @@ function RouteLoading({ surface }: { surface: RouteSurface }) {
       <span className="text-[13px] text-[var(--muted-foreground)]">{t('loading')}</span>
     </div>
   )
+  // A page-filling route (the shell itself) is the document's main content
+  // while it loads.
+  return surface === 'page' ? <main aria-busy="true">{status}</main> : status
 }
 
 function RouteFailure({ surface }: { surface: RouteSurface }) {

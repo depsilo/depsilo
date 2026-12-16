@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router'
 
-import { resolveAdminRoute, resolveWorkspaceNavigation } from '../routes'
+import { resolveAppRoute, resolveWorkspaceNavigation } from '../routes'
 import AdminLocalNav from './AdminLocalNav'
 import PolicyStatusNotice from './PolicyStatusNotice'
 
@@ -24,6 +24,13 @@ interface AdminPageProps {
    * administrator-required state), whose siblings they cannot open either.
    */
   workspaceTabs?: boolean
+  /**
+   * `false` keeps the policy notice (and its status probe) off a placeholder
+   * view: a route still loading or a gate still checking the session must
+   * not probe the policy runtime, and the real page mounts the notice when
+   * it lands.
+   */
+  policyNotice?: boolean
 }
 
 const widthClasses: Record<AdminPageWidth, string> = {
@@ -50,10 +57,11 @@ export default function AdminPage({
   actions,
   width = 'fluid',
   workspaceTabs: showWorkspaceTabs = true,
+  policyNotice = true,
 }: AdminPageProps) {
   const { t } = useTranslation()
   const location = useLocation()
-  const activeRoute = resolveAdminRoute(location.pathname)
+  const activeRoute = resolveAppRoute(location.pathname)
   const resolvedTitle = title === false
     ? undefined
     : (title ?? (activeRoute ? t(activeRoute.titleKey) : undefined))
@@ -110,7 +118,7 @@ export default function AdminPage({
         {/* Policy runtime status belongs to the page that owns policy, not to a
             shell banner above every page. Overview surfaces it in the
             attention queue instead. */}
-        {activeRoute?.navGroup === 'security' && <PolicyStatusNotice />}
+        {policyNotice && activeRoute?.navGroup === 'security' && <PolicyStatusNotice />}
         {children}
       </div>
     </div>

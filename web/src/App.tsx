@@ -1,10 +1,18 @@
-import { createBrowserRouter, RouterProvider, Routes, Route } from 'react-router'
+import { createBrowserRouter } from 'react-router'
+import { RouterProvider } from 'react-router/dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { lazyRoute } from '@/routing/lazyRoute'
-import SetupGate from '@/setup/SetupGate'
 
-const PortalApp = lazyRoute(() => import('@/portal/PortalApp'), { surface: 'page' })
-const AdminApp = lazyRoute(() => import('@/admin/AdminApp'), { surface: 'page' })
+const AppShell = lazyRoute(() => import('@/app/AppShell'), { surface: 'page' })
+
+// A cold visit to a public page starts its page chunk beside the shell's, so
+// the first paint stays one round trip away instead of shell, then page. The
+// router's own loader (admin/routeLoaders.ts) later resolves the same module
+// and reports a failed load; this warm-up stays silent.
+const coldPath = window.location.pathname.replace(/(.)\/+$/, '$1').toLowerCase()
+const ignoreWarmUpFailure = () => undefined
+if (coldPath === '/') void import('@/portal/pages/QuickStart').catch(ignoreWarmUpFailure)
+else if (coldPath === '/monitor') void import('@/portal/pages/Monitor').catch(ignoreWarmUpFailure)
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -15,21 +23,13 @@ const queryClient = new QueryClient({
   },
 })
 
-// The Portal and package routes work before first-run setup; only Admin
-// waits for the administrator that setup creates.
-function ApplicationRoutes() {
-  return (
-    <Routes>
-      <Route path="/admin/*" element={<SetupGate><AdminApp /></SetupGate>} />
-      <Route path="/*" element={<PortalApp />} />
-    </Routes>
-  )
-}
-
+// One shell serves every page. First-run setup gates only the /admin subtree
+// (SetupGate is a route element there, see app/AppRoutes.tsx): Quick Start,
+// Status and the package routes work before setup.
 // A data router provides the shared navigation blocker used by configuration forms.
 const router = createBrowserRouter([{
   path: '*',
-  element: <ApplicationRoutes />,
+  element: <AppShell />,
 }])
 
 export default function App() {

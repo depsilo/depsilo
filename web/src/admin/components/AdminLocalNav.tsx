@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router'
 
-import { prefetchAdminRoute } from '../lazyRoutes'
+import { prefetchRoute } from '../lazyRoutes'
 import { resolveAdminRoute, type AdminNavigationGroup } from '../routes'
 
 interface AdminLocalNavProps {
@@ -22,7 +22,7 @@ export default function AdminLocalNav({ workspace }: AdminLocalNavProps) {
     const siblings = workspace.routes.filter(route => route.id !== currentRouteId)
     if (siblings.length === 0) return undefined
     const timer = window.setTimeout(() => {
-      for (const route of siblings) prefetchAdminRoute(route.id)
+      for (const route of siblings) prefetchRoute(route.id)
     }, 0)
     return () => window.clearTimeout(timer)
   }, [currentRouteId, workspace])
@@ -67,8 +67,8 @@ export default function AdminLocalNav({ workspace }: AdminLocalNavProps) {
           <Link
             key={route.id}
             to={route.href}
-            onPointerEnter={() => prefetchAdminRoute(route.id)}
-            onFocus={() => prefetchAdminRoute(route.id)}
+            onPointerEnter={() => prefetchRoute(route.id)}
+            onFocus={() => prefetchRoute(route.id)}
             aria-current={route.id === currentRoute?.id ? 'page' : undefined}
             className="stripe-focus-ring admin-page-destination"
           >

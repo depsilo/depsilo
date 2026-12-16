@@ -118,7 +118,7 @@ async function pausePollingClock(page: Page) {
   await expect(page.locator('[data-query-key="dashboard-trends"]')).toBeVisible()
   await expect(page.locator('[data-query-key="now"]')).toBeVisible()
   await navigateClient(page, '/')
-  await expect(page.locator('[data-admin-outlet]')).toHaveCount(0)
+  await expect(page.locator('[data-query-key="now"]')).toHaveCount(0)
   // Move forward so the warm-up queries are stale on remount; moving the fake
   // clock behind their real dataUpdatedAt would make React Query treat the
   // cached defaults as fresh and skip the test-specific first request.

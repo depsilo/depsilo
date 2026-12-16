@@ -11,6 +11,9 @@ test('Go binary serves and executes its embedded production frontend', async ({ 
 
   await expect(page).toHaveTitle(/Depsilo/i)
   await expect(page.locator('#root')).not.toBeEmpty()
+  // Signed out, the one shell offers the two public pages and sign-in.
+  await expect(page.locator('[data-admin-topbar] [data-sign-in]')).toBeVisible()
+  await expect(page.locator('[data-admin-topbar] [data-admin-nav-group]')).toHaveCount(2)
 
   const health = await request.get('/health')
   expect(health.status()).toBe(200)
@@ -50,6 +53,12 @@ test('project creation works through the embedded UI without a project limit', a
   await page.getByPlaceholder('Enter password').fill('Correct-Horse&Battery-47')
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await page.waitForURL(url => url.pathname !== '/admin/login')
+  // Signed in, Quick Start stays the root page and the bar adds the workspaces.
+  await page.goto('/')
+  const navigation = page.getByRole('navigation', { name: 'Main navigation' })
+  await expect(navigation.locator('[data-admin-nav-group]')).toHaveCount(8)
+  await expect(navigation.getByRole('link', { name: 'Quick Start', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(navigation.getByRole('link', { name: 'Overview', exact: true })).toHaveAttribute('href', '/admin')
   await page.goto('/admin/projects')
   const create = page.getByRole('button', { name: 'Create project', exact: true })
   await expect(create).toBeEnabled()

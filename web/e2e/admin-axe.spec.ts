@@ -68,7 +68,7 @@ test('every registered Admin route passes the desktop accessibility contract', a
       await page.goto(route.href)
       await expectResolvedUiPreferences(page, theme, locale)
       await expect(page.locator('h1')).toBeVisible()
-      await expect(page.getByRole('navigation', { name: 'Admin navigation' })).toHaveCount(1)
+      await expect(page.getByRole('navigation', { name: 'Main navigation' })).toHaveCount(1)
       await assertAccessibleDocument(page, width)
     })
   }
@@ -106,7 +106,7 @@ test('opened mobile Admin drawer passes axe and restores trigger focus', async (
 
   const trigger = page.getByRole('button', { name: /打开导航/ })
   await trigger.click()
-  const drawer = page.getByRole('dialog', { name: /管理导航/ })
+  const drawer = page.getByRole('dialog', { name: /主导航/ })
   await expect(drawer).toBeVisible()
   await expect(drawer.getByRole('link', { name: '总览', exact: true })).toBeFocused()
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations).toEqual([])

@@ -1,8 +1,8 @@
 import { expect, test } from './fixtures/admin-api'
 
-const portalAppModule = /\/(?:src\/portal\/PortalApp\.tsx|assets\/PortalApp-[^/?]+\.js)(?:\?.*)?$/
+const appShellModule = /\/(?:src\/app\/AppShell\.tsx|assets\/AppShell-[^/?]+\.js)(?:\?.*)?$/
 const monitorModule = /\/(?:src\/portal\/pages\/Monitor\.tsx|assets\/Monitor-[^/?]+\.js)(?:\?.*)?$/
-const adminShellModule = /\/(?:src\/admin\/AdminShell\.tsx|assets\/AdminShell-[^/?]+\.js)(?:\?.*)?$/
+const authCompleteModule = /\/(?:src\/admin\/pages\/AuthComplete\.tsx|assets\/AuthComplete-[^/?]+\.js)(?:\?.*)?$/
 const usersModule = /\/(?:src\/admin\/pages\/Users\.tsx|assets\/Users-[^/?]+\.js)(?:\?.*)?$/
 
 test('top-level lazy route failure refreshes the same URL and recovers', async ({ page }) => {
@@ -11,7 +11,7 @@ test('top-level lazy route failure refreshes the same URL and recovers', async (
     const count = Number(sessionStorage.getItem('route-document-loads') || '0')
     sessionStorage.setItem('route-document-loads', String(count + 1))
   })
-  await page.route(portalAppModule, async route => {
+  await page.route(appShellModule, async route => {
     moduleRequests += 1
     if (moduleRequests === 1) {
       await route.abort('failed')
@@ -37,7 +37,7 @@ test('top-level lazy route failure refreshes the same URL and recovers', async (
   expect(moduleRequests).toBeGreaterThanOrEqual(2)
 })
 
-test('nested lazy route failure preserves the Portal shell and recovers after refresh', async ({ page }) => {
+test('nested lazy route failure preserves the shell and recovers after refresh', async ({ page }) => {
   let moduleRequests = 0
   await page.route(monitorModule, async route => {
     moduleRequests += 1
@@ -50,8 +50,8 @@ test('nested lazy route failure preserves the Portal shell and recovers after re
 
   await page.goto('/monitor?source=route-boundary#upstreams')
 
-  await expect(page.locator('header')).toBeVisible()
-  await expect(page.getByRole('link', { name: '快速开始' })).toBeVisible()
+  await expect(page.locator('[data-admin-topbar]')).toBeVisible()
+  await expect(page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '快速开始' })).toBeVisible()
   const failure = page.locator('main').getByRole('alert')
   await expect(failure).toContainText('页面无法加载')
   await expect(failure).toBeFocused()
@@ -59,7 +59,7 @@ test('nested lazy route failure preserves the Portal shell and recovers after re
   await failure.getByRole('button', { name: '刷新页面' }).click()
 
   await expect(page).toHaveURL(/\/monitor\?source=route-boundary#upstreams$/)
-  await expect(page.locator('header')).toBeVisible()
+  await expect(page.locator('[data-admin-topbar]')).toBeVisible()
   await expect(page.getByRole('heading', { name: '实时监控' })).toBeVisible()
   expect(moduleRequests).toBeGreaterThanOrEqual(2)
 })
@@ -115,9 +115,10 @@ test('an Admin page waiting for its chunk keeps its band over a loading panel', 
   await expect(loading).toHaveCount(0)
 })
 
-test('a full-screen Admin route failure shows a titled notice and recovers after refresh', async ({ page }) => {
+test('a bare route failure (SSO completion) shows a titled notice and recovers after refresh', async ({ page, api }) => {
   let moduleRequests = 0
-  await page.route(adminShellModule, async route => {
+  api.overrides['POST /api/v1/auth/identity/complete'] = { status: 400, body: { code: 'IDENTITY_FLOW_EXPIRED', message: 'expired' } }
+  await page.route(authCompleteModule, async route => {
     moduleRequests += 1
     if (moduleRequests === 1) {
       await route.abort('failed')
@@ -126,17 +127,18 @@ test('a full-screen Admin route failure shows a titled notice and recovers after
     await route.continue()
   })
 
-  await page.goto('/admin/cache?source=route-boundary')
+  await page.goto('/admin/auth/complete')
 
   const failure = page.getByRole('alert').filter({ hasText: '页面无法加载' })
   await expect(failure.getByRole('heading', { level: 1, name: '页面无法加载' })).toHaveCSS('font-size', '16px')
   await expect(failure.locator('[data-notice="danger"]')).toContainText('页面资源可能已更新或暂时不可用')
   await expect(failure).toBeFocused()
+  // SSO completion is a hand-off page: no shared top bar.
   await expect(page.locator('[data-admin-topbar]')).toHaveCount(0)
 
   await failure.getByRole('button', { name: '刷新页面' }).click()
 
-  await expect(page).toHaveURL(/\/admin\/cache\?source=route-boundary$/)
-  await expect(page.locator('[data-admin-topbar]')).toBeVisible()
+  await expect(page).toHaveURL(/\/admin\/auth\/complete$/)
+  await expect(page.getByRole('heading', { level: 1 })).not.toHaveText('页面无法加载')
   expect(moduleRequests).toBeGreaterThanOrEqual(2)
 })

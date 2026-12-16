@@ -6,20 +6,17 @@ import CompileCachePane from '@/portal/components/CompileCachePane'
 import ConfigurePane from '@/portal/components/ConfigurePane'
 import EcosystemCatalog, { type CatalogEntry } from '@/portal/components/EcosystemCatalog'
 import StatusBand from '@/portal/components/StatusBand'
+import EndpointChip from '@/components/EndpointChip'
 import { LANGUAGES } from '@/lib/ecosystemData'
 import { isLoopbackServiceOrigin, resolveServiceOrigin } from '@/lib/packageManagerConfig'
 import { readLocalStorage, writeLocalStorage } from '@/lib/storage'
 import { servedEcosystems } from '@/lib/servedEcosystems'
-import { usePortalStats } from '@/portal/portalStats'
+import { useServiceStats } from '@/lib/serviceStats'
 
 /** The catalog entry a visitor last opened; a first visit opens AI setup. */
 const SELECTION_KEY = 'depsilo.portal.quickstart-selection.v1'
 const AI_ENTRY = 'ai'
 const COMPILE_CACHE_ENTRY = 'compile-cache'
-
-interface Props {
-  pytorchIndexPath?: string
-}
 
 function readSelection(): string {
   const stored = readLocalStorage(SELECTION_KEY)
@@ -27,14 +24,15 @@ function readSelection(): string {
   return stored && known ? stored : AI_ENTRY
 }
 
-export default function QuickStart({ pytorchIndexPath }: Props) {
+export default function QuickStart() {
   const { t } = useTranslation()
   const endpoint = resolveServiceOrigin()
   const [selected, setSelected] = useState(readSelection)
   // The guides of ecosystems this instance does not serve say how an
   // administrator enables them instead of showing commands that would fail.
-  const { data: stats } = usePortalStats()
+  const { data: stats } = useServiceStats()
   const served = servedEcosystems(stats)
+  const pytorchIndexPath = stats?.extra_indexes?.find(index => index.kind === 'pytorch')?.path
   const isolated = stats?.service.offline === true
 
   const leading: CatalogEntry[] = [
@@ -50,7 +48,7 @@ export default function QuickStart({ pytorchIndexPath }: Props) {
   }
 
   return (
-    // No page-local max-width: the Portal shell already caps the content
+    // No page-local max-width: the shell already caps the content
     // width, and a second cap here is what pulled this page's left edge out
     // of line with the sticky header on wide displays.
     <div className="flex w-full flex-col gap-6">
@@ -61,13 +59,16 @@ export default function QuickStart({ pytorchIndexPath }: Props) {
         }}
       />
 
-      <header className="max-w-[760px]">
-        <h1
-          id="quickstart-title"
-          className="m-0 font-display text-[clamp(30px,3vw,38px)] font-[600] leading-[1.08] text-[var(--foreground)]"
-        >
-          {t('quickstart.title')}
-        </h1>
+      <header>
+        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+          <h1
+            id="quickstart-title"
+            className="m-0 font-display text-[clamp(30px,3vw,38px)] font-[600] leading-[1.08] text-[var(--foreground)]"
+          >
+            {t('quickstart.title')}
+          </h1>
+          <EndpointChip />
+        </div>
         <p className="mt-2 max-w-[68ch] text-[14px] leading-[1.5] text-[var(--muted-foreground)]">
           {t('quickstart.flowIntro')}
         </p>

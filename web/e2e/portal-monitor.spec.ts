@@ -133,11 +133,11 @@ test('Monitor exposes unified healthy, degraded, and failed status text and a se
 
   await page.goto('/monitor')
 
-  // The Portal header answers "is Depsilo serving?", so mirror health does not
-  // restate itself there — the rows below carry the per-mirror tiers.
-  const servicePill = page.locator('.portal-status-pill')
-  await expect(servicePill).toHaveAttribute('data-status', 'healthy')
-  await expect(servicePill).toContainText('Online')
+  // The Status tab's mark answers "is Depsilo serving?", so mirror health does
+  // not restate itself there — the rows below carry the per-mirror tiers.
+  const serviceMark = page.locator('[data-admin-nav-group="status"] [data-status-mark]')
+  await expect(serviceMark).toHaveAttribute('data-status-mark', 'ok')
+  await expect(serviceMark).toHaveAccessibleName('Service online')
   await expect(page.locator('[data-upstream-row][data-upstream-status="healthy"]')).toContainText('fast mirror')
   await expect(page.locator('[data-upstream-row][data-upstream-status="healthy"]')).toContainText('healthy')
   await expect(page.locator('[data-upstream-row][data-upstream-status="degraded"]')).toContainText('slow mirror')

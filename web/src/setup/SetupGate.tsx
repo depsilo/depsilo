@@ -2,25 +2,17 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
+import AdminPage from '@/admin/components/AdminPage'
+import { Notice } from '@/admin/components/Notice'
+import { GateRouteStates, ShellPageLoading } from '@/app/routeStateViews'
 import { Button } from '@/components/ui/button'
-import { setupApi } from '@/lib/api'
 import { lazyRoute } from '@/routing/lazyRoute'
+import { setupStatusQuery } from './setupStatusQuery'
 
-const SetupWizard = lazyRoute(() => import('./SetupWizard'), { surface: 'page' })
+const SetupWizard = lazyRoute(() => import('./SetupWizard'))
 
 function SetupChecking() {
-  const { t } = useTranslation()
-  return (
-    <main
-      data-setup-gate-state="checking"
-      role="status"
-      aria-live="polite"
-      aria-busy="true"
-      className="grid min-h-screen place-items-center p-4"
-    >
-      <p className="text-[13px] text-[var(--muted-foreground)]">{t('setupGate.checking')}</p>
-    </main>
-  )
+  return <ShellPageLoading data-setup-gate-state="checking" />
 }
 
 function SetupUnavailable({ retrying, onRetry }: { retrying: boolean; onRetry: () => void }) {
@@ -33,43 +25,47 @@ function SetupUnavailable({ retrying, onRetry }: { retrying: boolean; onRetry: (
   }, [])
 
   return (
-    <main className="grid min-h-screen place-items-center p-4">
+    <AdminPage title={false} workspaceTabs={false} policyNotice={false}>
       <section
         ref={errorRef}
         data-setup-gate-state="unavailable"
         role="alert"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="programmatic-focus-target w-full max-w-[560px] rounded-md border border-[var(--danger-border)] bg-[var(--card)] p-5 shadow-[var(--shadow-pop)]"
+        className="programmatic-focus-target mx-auto w-full max-w-[560px]"
       >
-        <h1 id={titleId} className="text-[18px] font-[600] text-[var(--foreground)]">
-          {t('setupGate.title')}
-        </h1>
-        <p className="mt-2 text-[13px] leading-6 text-[var(--muted-foreground)]">
-          {t('setupGate.hint')}
-        </p>
-        <Button
-          className="mt-4"
-          type="button"
-          disabled={retrying}
-          aria-busy={retrying || undefined}
-          onClick={onRetry}
+        <Notice
+          tone="danger"
+          role="none"
+          title={<span id={titleId}>{t('setupGate.title')}</span>}
+          action={(
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={retrying}
+              aria-busy={retrying || undefined}
+              onClick={onRetry}
+            >
+              {t(retrying ? 'setupGate.retrying' : 'setupGate.retry')}
+            </Button>
+          )}
         >
-          {t(retrying ? 'setupGate.retrying' : 'setupGate.retry')}
-        </Button>
+          {t('setupGate.hint')}
+        </Notice>
       </section>
-    </main>
+    </AdminPage>
   )
 }
 
+/**
+ * The /admin subtree's first-run gate, inside the shell: the public pages
+ * never pass through it, so they work before setup. Its checking and
+ * unavailable states are panel states under the shared top bar.
+ */
 export default function SetupGate({ children }: { children: ReactNode }) {
   const [retrying, setRetrying] = useState(false)
-  const status = useQuery({
-    queryKey: ['setup-status'],
-    queryFn: setupApi.getStatus,
-    retry: false,
-    staleTime: Infinity,
-  })
+  const status = useQuery(setupStatusQuery)
 
   async function retry() {
     setRetrying(true)
@@ -92,7 +88,7 @@ export default function SetupGate({ children }: { children: ReactNode }) {
   }
 
   if (status.data.kind === 'setup-required') {
-    return <SetupWizard status={status.data} />
+    return <GateRouteStates><SetupWizard status={status.data} /></GateRouteStates>
   }
 
   return <>{children}</>

@@ -1,10 +1,13 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
+
+import { getAdminRouteHref } from '@/admin/routes'
 
 import Icon from '@/components/Icon'
 import { Toggle } from '@/components/ui/toggle'
 import { resolveServiceOrigin } from '@/lib/packageManagerConfig'
-import CodeBlock from '@/portal/components/CodeBlock'
+import CodeBlock from '@/components/CodeBlock'
 import StepHeading from '@/portal/components/StepHeading'
 
 type Client = 'ccache' | 'sccache'
@@ -102,14 +105,14 @@ export default function CompileCachePane() {
             title={t('quickstart.cc.credentialTitle')}
             description={t('quickstart.cc.credentialDescription')}
           />
-          <a
-            href="/admin/compile-cache"
+          <Link
+            to={getAdminRouteHref('compileCache')}
             className="stripe-focus-ring inline-flex min-h-10 items-center gap-2 rounded-md px-3 text-[13px] font-[500] no-underline"
             style={{ color: 'var(--primary-foreground)', background: 'var(--primary)' }}
           >
             {t('quickstart.compileCacheAction')}
             <Icon name="arrow_forward" size="sm" />
-          </a>
+          </Link>
         </section>
 
         <section aria-labelledby="quickstart-cc-client">

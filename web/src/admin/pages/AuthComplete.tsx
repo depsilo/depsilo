@@ -7,6 +7,7 @@ import type { OIDCCompleteResponse } from '@/lib/adminApi.types'
 import { safeAdminDestination } from '@/lib/adminLoginDestination'
 import { identityErrorKey } from '@/lib/identityAuth'
 import { clearOIDCTrial, readOIDCTrial, rememberOIDCTrial } from '@/lib/oidcTrialContext'
+import { announceSessionChange, clearPrivateQueries } from '@/lib/session'
 import { readLocalStorage, writeLocalStorage } from '@/lib/storage'
 import { ADMIN_LOGIN_PATH, getAdminRouteHref } from '@/admin/routes'
 import { formatDate, formatTime } from '@/lib/utils'
@@ -41,7 +42,8 @@ export default function AuthComplete() {
       setError('login.storageUnavailable')
       return
     }
-    queryClient.clear()
+    clearPrivateQueries(queryClient)
+    announceSessionChange()
     navigate(safeAdminDestination(data.return_to) ?? getAdminRouteHref('dashboard'), { replace: true })
   }, [navigate, queryClient])
 

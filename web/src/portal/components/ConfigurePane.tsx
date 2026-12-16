@@ -1,7 +1,7 @@
 import { Toggle } from '@/components/ui/toggle'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import CodeBlock from '@/portal/components/CodeBlock'
+import CodeBlock from '@/components/CodeBlock'
 import EcosystemIcon from '@/components/EcosystemIcon'
 import Icon from '@/components/Icon'
 import { LANGUAGES, managerAdapter, managerHintKey, type ManagerConfig } from '@/lib/ecosystemData'

@@ -1,16 +1,16 @@
 import { type RefObject, useLayoutEffect } from 'react'
 
 /**
- * How much of the Admin top bar is shown, from everything to the least. Each
- * level hides one more thing than the one before; nothing it hides is lost,
- * because the navigation Sheet carries the workspaces, instance management,
- * the portal link and the language and theme controls, and every control in
- * the bar keeps its name.
+ * How much of the top bar is shown, from everything to the least. Each level
+ * hides one more thing than the one before; nothing it hides is lost, because
+ * the navigation Sheet carries the public pages, the workspaces, instance
+ * management, sign-in and the language and theme controls, and every control
+ * in the bar keeps its name.
  */
-const topBarFitLevels = ['full', 'no-icons', 'no-label', 'menu', 'compact', 'tight', 'minimal'] as const
+const topBarFitLevels = ['full', 'no-icons', 'menu', 'compact', 'tight', 'minimal'] as const
 type TopBarFitLevel = (typeof topBarFitLevels)[number]
 
-/** Under the 1024px breakpoint the workspace tabs always move into the Sheet. */
+/** Under the 1024px breakpoint the tabs always move into the Sheet. */
 const DESKTOP_QUERY = '(min-width: 1024px)'
 
 /** The first level to try at this viewport width. */
@@ -37,7 +37,7 @@ function fitTopBar(bar: HTMLElement, row: HTMLElement) {
 /**
  * Keeps the bar at the fullest level that fits. `contentKey` changes whenever
  * the bar's content can change width: the locale, the version label, the
- * username and the role-dependent controls.
+ * username, the session and the role-dependent controls.
  */
 export function useTopBarFit(
   barRef: RefObject<HTMLElement | null>,

@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
 import Icon from '@/components/Icon'
 import { Input } from '@/components/ui/input'
-import CodeBlock from '@/portal/components/CodeBlock'
+import CodeBlock from '@/components/CodeBlock'
 
 interface Props {
   endpoint: string

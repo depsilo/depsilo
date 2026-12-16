@@ -1,6 +1,7 @@
 import { Toggle } from '@/components/ui/toggle'
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
+import { getRouteHref } from '@/admin/routes'
 import { useTranslation } from 'react-i18next'
 import EcosystemIcon from '@/components/EcosystemIcon'
 import Icon, { type IconName } from '@/components/Icon'
@@ -380,7 +381,7 @@ export default function EcosystemCatalog({ selected, onSelect, leading = [], opt
       {!railLayout && (
         <div className="mt-auto pt-6">
           <Link
-            to="/monitor"
+            to={getRouteHref('status')}
             className="stripe-focus-ring -ml-2 inline-flex min-h-10 items-center gap-1.5 rounded-md px-2 text-[13px] font-[500] no-underline hover:bg-[var(--card)]"
             style={{ color: 'var(--muted-foreground)' }}
           >

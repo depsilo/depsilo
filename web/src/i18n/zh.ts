@@ -408,10 +408,20 @@ const zh = {
       readonly: '只读',
       openNavigation: '打开导航',
       closeNavigation: '关闭导航',
-      adminNavigation: '管理导航',
-      adminHome: 'Depsilo 管理后台',
-      portal: '开发者门户',
       accountMenu: '账户菜单：{{username}}',
+      mainNavigation: '主导航',
+      home: 'Depsilo 首页',
+      quickStart: '快速开始',
+      status: '服务状态',
+      signIn: '登录',
+      finishSetup: '完成初始设置',
+      service: {
+        checking: '正在检查服务状态',
+        unavailable: '服务状态不可用',
+        healthy: '服务在线',
+        failed: '服务离线',
+        unknown: '服务状态未知',
+      },
       skipToContent: '跳到主要内容',
       workspaceNavigation: '{{workspace}}页面',
       expandWorkspace: '展开{{workspace}}',
@@ -437,12 +447,18 @@ const zh = {
       rateLimited: '尝试次数过多，请稍后再试。',
       unavailable: '暂时无法登录，请检查服务状态后重试。',
       storageUnavailable: '浏览器无法保存登录状态，请允许本站使用本地存储后重试。',
-      backToPortal: '返回门户',
     },
 
     auth: {
-      verifyingSession: '正在验证会话…',
       principalLoadError: '无法加载当前用户信息。',
+    },
+    session: {
+      unverified: '会话校验失败 · 重试',
+    },
+    endpointChip: {
+      copyNamed: '复制服务端点 {{endpoint}}',
+      copied: '服务端点已复制',
+      copyFailed: '无法复制服务端点',
     },
 
     onboarding: {
@@ -621,17 +637,15 @@ const zh = {
       reload: '刷新页面',
     },
     setupGate: {
-      checking: '正在检查初始化状态...',
       title: '无法确认 Depsilo 是否已完成初始化',
-      hint: 'Portal 和管理后台暂未加载。请确认 Depsilo 服务可达后重试。',
+      hint: '管理页面暂未加载。请确认 Depsilo 服务可达后重试。',
       retry: '重试检查',
       retrying: '检查中...',
     },
     notFound: {
       title: '页面不存在',
       hint: '当前地址没有对应页面，请返回有效入口。',
-      portalAction: '返回快速开始',
-      adminAction: '返回管理总览',
+      back: '返回{{page}}',
     },
     dashboard: {
       connectClient: '接入客户端',
@@ -1143,7 +1157,7 @@ const zh = {
       more: '另有 {{requests}} 次请求来自其他公网网段',
       more_other: '另有 {{requests}} 次请求来自其他公网网段',
       routePackage: '包下载',
-      routePortal: '门户',
+      routePortal: '公开页面',
       routeApi: 'API',
       routeAdmin: '管理后台',
       acknowledge: '确认知悉',
@@ -2526,27 +2540,6 @@ const zh = {
     },
 
     // Portal
-    portal: {
-      navigation: '门户导航',
-      quickStart: '快速开始',
-      quickStartShort: '开始',
-      monitor: '监控',
-      monitorShort: '监控',
-      adminPanel: '管理后台',
-      adminShort: '管理',
-      online: '在线',
-      offline: '离线',
-      copyEndpointNamed: '复制服务端点 {{endpoint}}',
-      endpointCopied: '服务端点已复制',
-      endpointCopyFailed: '无法复制服务端点',
-      serviceStatusNamed: '服务状态：{{status}}',
-      statusLoading: '正在检查',
-      statusUnavailable: '状态不可用',
-      statusUnknown: '状态未知',
-      retryServiceStatus: '服务状态不可用，重试',
-      retryServiceStatusWithFallback: '状态刷新失败，正在显示{{status}}；重试',
-      displayPreferences: '语言与外观',
-    },
 
     // QuickStart
     quickstart: {

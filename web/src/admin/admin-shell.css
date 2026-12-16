@@ -153,6 +153,16 @@ html:has([data-admin-shell]) { scroll-padding-top: calc(var(--admin-bar-height, 
   visibility: hidden;
 }
 
+/* The public pages come first; a 1px divider sets the workspaces apart once
+   signed in. */
+.admin-topnav-divider {
+  align-self: center;
+  width: 1px;
+  height: 20px;
+  margin: 0 6px;
+  background: var(--divider);
+}
+
 /* ── Right cluster ── */
 .admin-topbar-end { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 .admin-topbar-end > * {
@@ -172,22 +182,6 @@ html:has([data-admin-shell]) { scroll-padding-top: calc(var(--admin-bar-height, 
 .admin-topbar-end [data-icon-button],
 .admin-topbar-end [data-language-toggle] { width: var(--admin-bar-control); padding: 0; }
 .admin-topbar-end .icon { font-size: 16px; }
-.admin-portal-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 10px;
-  border-radius: var(--ui-radius-md);
-  color: var(--muted-foreground);
-  font-size: 13px;
-  line-height: 20px;
-  font-weight: 500;
-  text-decoration: none;
-  white-space: nowrap;
-  transition: color 120ms, background-color 120ms;
-}
-.admin-portal-link .icon { font-size: 14px; }
-.admin-portal-link:hover { background: var(--accent); color: var(--foreground); }
 .admin-instance-link {
   display: inline-flex;
   width: var(--admin-bar-control);
@@ -227,20 +221,31 @@ html:has([data-admin-shell]) { scroll-padding-top: calc(var(--admin-bar-height, 
 .admin-avatar-button:hover .admin-avatar,
 .admin-avatar-button[data-popup-open] .admin-avatar { box-shadow: inset 0 0 0 1px var(--border-strong); }
 .admin-menu-button { display: none; width: 40px; height: 40px; }
+/* The account slot while the session check answers: the avatar's footprint,
+   with nothing to read or press yet. */
+.admin-avatar-placeholder {
+  display: inline-flex;
+  width: var(--admin-bar-control);
+  align-items: center;
+  justify-content: center;
+}
+.admin-avatar-placeholder::before {
+  content: '';
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--muted);
+}
 
 /* ── Fit levels. MainLayout steps through them until the row fits; under
       1024px it starts at "menu". Each level keeps everything the one before
-      hid: tab icons, then the portal label, then the tabs (into the Sheet),
-      then the portal and instance links (also in the Sheet), then the wordmark,
-      then the language and theme controls (also in the Sheet). ── */
-.admin-topbar[data-fit='no-icons'] .admin-topnav-link .icon,
-.admin-topbar[data-fit='no-label'] .admin-topnav-link .icon { display: none; }
-.admin-topbar[data-fit='no-label'] .admin-portal-label,
-.admin-topbar[data-fit='menu'] .admin-portal-label { display: none; }
-.admin-topbar:is([data-fit='no-label'], [data-fit='menu']) .admin-portal-link { width: var(--admin-bar-control); justify-content: center; padding: 0; }
+      hid: tab icons, then the tabs (into the Sheet), then the instance link
+      (also in the Sheet), then the wordmark, then the language and theme
+      controls (also in the Sheet). ── */
+.admin-topbar[data-fit='no-icons'] .admin-topnav-link .icon { display: none; }
 .admin-topbar:is([data-fit='menu'], [data-fit='compact'], [data-fit='tight'], [data-fit='minimal']) .admin-topnav { display: none; }
 .admin-topbar:is([data-fit='menu'], [data-fit='compact'], [data-fit='tight'], [data-fit='minimal']) .admin-menu-button { display: inline-flex; }
-.admin-topbar:is([data-fit='compact'], [data-fit='tight'], [data-fit='minimal']) :is(.admin-portal-link, .admin-instance-link) { display: none; }
+.admin-topbar:is([data-fit='compact'], [data-fit='tight'], [data-fit='minimal']) .admin-instance-link { display: none; }
 .admin-topbar:is([data-fit='tight'], [data-fit='minimal']) .admin-wordmark { display: none; }
 .admin-topbar[data-fit='minimal'] .admin-topbar-end > :is([data-language-toggle], [data-theme-toggle]) { display: none; }
 .admin-topbar:is([data-fit='menu'], [data-fit='compact'], [data-fit='tight'], [data-fit='minimal']) .admin-topbar-row { gap: 12px; }

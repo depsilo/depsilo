@@ -49,7 +49,7 @@ test('the Overview names the public networks and acknowledges them after a confi
   const networks = item.getByRole('list', { name: 'Public networks seen since the service started' })
   await expect(networks.getByRole('listitem')).toHaveCount(3)
   const first = networks.locator('[data-public-network="203.0.113.0/24"]')
-  await expect(first).toContainText('Packages, Portal')
+  await expect(first).toContainText('Packages, Public pages')
   await expect(first).toContainText(/First 00:02:05 · last 00:40:05 · 1,284 requests/)
   await expect(networks.locator('[data-public-network="192.0.2.0/24"]')).toHaveCount(0)
   // Two unlisted networks (3 requests) and the overflow (4 requests).
@@ -92,7 +92,7 @@ test('the Attention page lists the same notice, and a read-only account cannot a
 
   const item = page.locator('[data-attention-queue="public-clients"]')
   await expect(item).toContainText('有来自公网的客户端访问了本实例')
-  await expect(item.locator('[data-public-network="203.0.113.0/24"]')).toContainText('包下载、门户')
+  await expect(item.locator('[data-public-network="203.0.113.0/24"]')).toContainText('包下载、公开页面')
   await expect(item).toContainText('如确系有意对公网开放，可由管理员确认知悉。')
   await expect(item.getByRole('button', { name: '确认知悉' })).toHaveCount(0)
   await expect(page.getByText('当前没有需要处理的运行风险')).toHaveCount(0)

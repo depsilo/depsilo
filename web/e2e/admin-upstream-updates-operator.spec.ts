@@ -70,7 +70,7 @@ async function warmRouteThenPauseClock(page: Page) {
   await page.goto('/admin/upstream-updates')
   await expect(page.locator('[data-admin-page]')).toBeVisible()
   await navigateClient(page, '/')
-  await expect(page.locator('[data-admin-outlet]')).toHaveCount(0)
+  await expect(page.locator('[data-admin-page-navigation="logs"]')).toHaveCount(0)
   await page.clock.install({ time: new Date('2099-01-01T00:00:00Z') })
   await page.clock.pauseAt(new Date('2099-01-01T00:00:01Z'))
 }

@@ -9,17 +9,15 @@ import EcosystemIcon, { type EcosystemType } from '../components/EcosystemIcon'
 import Icon from '../components/Icon'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
-import LangToggle from '../components/LangToggle'
-import Logo from '../components/Logo'
-import ThemeToggle from '../components/ThemeToggle'
 import { adminApi, authApi, setupApi, type SetupRequired } from '../lib/api'
 import type { SetupRequest } from '../lib/adminApi.types'
 import { defaultForwardCredentials, forwardsCredentialsToThirdParty, parseRepos, validRepos, validUpstreamURL } from '../lib/upstreamGroups'
 import { adminLoginURL } from '../lib/adminLoginDestination'
 import { ldapBrowserCredentialsAllowed } from '../lib/ldapBrowserOrigin'
 import { passwordIssue, passwordLimits } from '../lib/passwordPolicy'
+import { announceSessionChange } from '@/lib/session'
 import { writeLocalStorage } from '../lib/storage'
-import CodeBlock from '../portal/components/CodeBlock'
+import CodeBlock from '@/components/CodeBlock'
 import { BUILTIN_PRIORITY, ecosystemDefaults, setupEcosystemPayload, upstreamHost, type UpstreamDefault } from './defaults'
 
 interface SetupWizardProps {
@@ -341,6 +339,7 @@ export default function SetupWizard({ status }: SetupWizardProps) {
             { signal: controller.signal },
           )
           if (writeLocalStorage('token', response.data.token)) {
+            announceSessionChange()
             let nextPath = onboardingPath
             try {
               const onboarding = await adminApi.getOnboardingStatus({}, { signal: controller.signal })
@@ -807,19 +806,10 @@ export default function SetupWizard({ status }: SetupWizardProps) {
   const reconnectFailure = phase === 'failed' && Boolean(reconnectURL)
 
   return (
-    <main className="min-h-[100dvh] bg-[var(--background)] px-4 py-5 sm:px-6 sm:py-8">
+    // Inside the shell, under the shared top bar, which carries the brand and
+    // the language and theme controls.
+    <div className="pb-8 pt-1 sm:pt-4">
       <div className="mx-auto w-full max-w-[720px]">
-        <header className="mb-5 flex min-h-[40px] items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5 text-[var(--foreground)]">
-            <span className="text-[var(--brand-text)]"><Logo size={29} /></span>
-            <span className="text-[16px] font-[650]">Depsilo</span>
-          </div>
-          <div className="flex items-center gap-1">
-            <LangToggle />
-            <ThemeToggle />
-          </div>
-        </header>
-
         <div
           data-setup-surface="single-page"
           className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-card)]"
@@ -979,6 +969,6 @@ export default function SetupWizard({ status }: SetupWizardProps) {
           )}
         </div>
       </div>
-    </main>
+    </div>
   )
 }

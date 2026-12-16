@@ -1,31 +1,87 @@
 /**
- * The Admin shell (direction B, "Control room"): a 48px sticky top bar over a
- * centred content column. The bar carries the brand and build badge, the six
- * workspaces as tabs, and a right cluster (portal link, language, theme,
- * instance management by role, account). When the row does not fit, or under
- * 1024px, the tabs move into a Sheet behind a menu button (useTopBarFit).
+ * The app shell (direction B, "Control room"): a 48px sticky top bar over a
+ * centred content column, for every page. The bar carries the brand and build
+ * badge, the public pages (Quick Start, Status) as tabs, then, once signed
+ * in, a divider and the six workspaces, and a right cluster (language, theme,
+ * then sign-in, or instance management by role and the account menu). When the
+ * row does not fit, or under 1024px, the tabs move into a Sheet behind a menu
+ * button (useTopBarFit).
  */
 import { useRef, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, Outlet, useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 
+import SignInButton from '@/app/SignInButton'
 import Icon from '@/components/Icon'
 import LangToggle from '@/components/LangToggle'
 import Logo from '@/components/Logo'
+import StatusMark from '@/components/StatusMark'
 import ThemeToggle from '@/components/ThemeToggle'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { usePrincipal } from '@/hooks/usePrincipal'
-import { authApi, statsApi } from '@/lib/api'
+import { authApi } from '@/lib/api'
+import { serviceHealth, useServiceStats } from '@/lib/serviceStats'
+import { announceSessionChange, clearPrivateQueries, useSession, type Session } from '@/lib/session'
 import { removeLocalStorage } from '@/lib/storage'
-import { getAdminRouteHref } from '../routes'
+import { getRouteHref } from '../routes'
 import AdminAccountMenu from './AdminAccountMenu'
 import AdminNavigationSheet from './AdminNavigationSheet'
 import AdminVersionBadge from './AdminVersionBadge'
-import { useAdminNavSections } from './adminNavSections'
+import { useNavSections, type NavSection } from './adminNavSections'
 import { useTopBarFit } from './useTopBarFit'
 import '../admin-shell.css'
+
+/**
+ * The Status tab's 8px mark answers "is Depsilo serving" from the anonymous
+ * stats poll; `degraded` (a mirror is unhealthy) still reads as serving.
+ */
+function ServiceStatusMark() {
+  const { t } = useTranslation()
+  const { data, isPending, isError } = useServiceStats()
+  const health = serviceHealth(data)
+  const unavailable = isError && !data
+  const kind = isPending || unavailable ? 'unknown' : health === 'healthy' ? 'ok' : health === 'failed' ? 'down' : 'unknown'
+  const label = isPending
+    ? t('nav.service.checking')
+    : unavailable
+      ? t('nav.service.unavailable')
+      : t(`nav.service.${health}`)
+  return <StatusMark kind={kind} label={label} title={label} />
+}
+
+function TopNavLink({ section }: { section: NavSection }) {
+  return (
+    <Link
+      to={section.href}
+      data-admin-nav-group={section.id}
+      aria-current={section.ariaCurrent}
+      className="admin-topnav-link stripe-focus-ring"
+    >
+      <Icon name={section.icon} size="sm" />
+      <span className="admin-topnav-label" data-label={section.label}>{section.label}</span>
+      {section.id === 'status' && <ServiceStatusMark />}
+    </Link>
+  )
+}
+
+/**
+ * The account slot for a token whose principal is not known yet: a neutral
+ * placeholder while `/auth/me` answers, a small retry when it failed without
+ * rejecting the token.
+ */
+function SessionSlot({ session }: { session: Session }) {
+  const { t } = useTranslation()
+  if (session.state === 'unverified') {
+    return (
+      <Button type="button" variant="ghost" size="sm" data-session-retry className="text-[var(--warn-text)]" onClick={session.retry}>
+        <Icon name="warning" size="sm" />
+        {t('session.unverified')}
+      </Button>
+    )
+  }
+  return <span data-session-pending aria-hidden="true" className="admin-avatar-placeholder" />
+}
 
 export default function MainLayout() {
   const { t, i18n } = useTranslation()
@@ -35,32 +91,31 @@ export default function MainLayout() {
   const firstSheetLinkRef = useRef<HTMLAnchorElement>(null)
   const barRef = useRef<HTMLElement>(null)
   const rowRef = useRef<HTMLDivElement>(null)
-  const { principal } = usePrincipal()
-  const { sections, instance } = useAdminNavSections()
-  const username = principal?.username
-  const isAdmin = principal?.role === 'admin'
-
-  const { data: stats } = useQuery<{ service: { version: string; status: string } }>({
-    queryKey: ['stats-status'],
-    queryFn: async ({ signal }) => (await statsApi.getStats({ signal })).data,
-    refetchInterval: 30000,
-    staleTime: 30000,
-  })
+  const session = useSession()
+  const signedIn = session.state === 'signed-in'
+  const { isAdmin } = session
+  const username = session.principal?.username
+  const sections = useNavSections({ session: session.state, isAdmin })
+  const { data: stats } = useServiceStats()
   const version = stats?.service?.version
 
-  useTopBarFit(barRef, rowRef, [i18n.language, version, username, isAdmin].join('|'))
+  useTopBarFit(barRef, rowRef, [i18n.language, version, username, isAdmin, session.state].join('|'))
 
   const handleLogout = async () => {
     setNavOpen(false)
     try { await authApi.logout() } catch { /* logout remains local when the server is unavailable */ }
+    // Leave the management route first (committed synchronously), so its
+    // sign-in gate never sees the signed-out session and redirects to Login.
+    navigate(getRouteHref('quickStart'), { replace: true, flushSync: true })
     removeLocalStorage('token')
-    queryClient.clear()
-    navigate('/admin/login', { replace: true })
+    clearPrivateQueries(queryClient)
+    announceSessionChange()
   }
 
   return (
     <div
       data-admin-shell
+      data-session={session.state}
       className="relative z-[1] flex min-h-screen flex-col bg-background"
     >
       <a href="#admin-main" className="admin-skip-link stripe-focus-ring">{t('nav.skipToContent')}</a>
@@ -82,53 +137,42 @@ export default function MainLayout() {
           <div className="admin-brand">
             <Link
               data-admin-brand-link
-              to={getAdminRouteHref('dashboard')}
-              aria-label={t('nav.adminHome')}
+              to={getRouteHref('quickStart')}
+              aria-label={t('nav.home')}
               className="admin-brand-link stripe-focus-ring"
             >
               <Logo size={20} />
               <span className="admin-wordmark" aria-hidden="true">Depsilo</span>
             </Link>
-            <AdminVersionBadge version={version} />
+            <AdminVersionBadge version={version} detailed={signedIn} />
           </div>
-          <nav data-admin-nav data-admin-nav-surface="topbar" aria-label={t('nav.adminNavigation')} className="admin-topnav">
-            {sections.map(section => (
-              <Link
-                key={section.id}
-                to={section.href}
-                data-admin-nav-group={section.id}
-                aria-current={section.ariaCurrent}
-                className="admin-topnav-link stripe-focus-ring"
-              >
-                <Icon name={section.icon} size="sm" />
-                <span className="admin-topnav-label" data-label={section.label}>{section.label}</span>
-              </Link>
-            ))}
+          <nav data-admin-nav data-admin-nav-surface="topbar" aria-label={t('nav.mainNavigation')} className="admin-topnav">
+            {sections.public.map(section => <TopNavLink key={section.id} section={section} />)}
+            {sections.management.length > 0 && <span data-admin-nav-divider aria-hidden="true" className="admin-topnav-divider" />}
+            {sections.management.map(section => <TopNavLink key={section.id} section={section} />)}
           </nav>
           <div data-admin-topbar-end className="admin-topbar-end">
-            <Link to="/" data-admin-portal-link aria-label={t('nav.portal')} className="admin-portal-link stripe-focus-ring">
-              <span className="admin-portal-label">{t('nav.portal')}</span>
-              <Icon name="arrow_outward" size="sm" />
-            </Link>
             <LangToggle />
             <ThemeToggle />
-            {isAdmin && (
+            {sections.instance && (
               <Tooltip>
                 <TooltipTrigger render={(
                   <Link
-                    to={instance.href}
+                    to={sections.instance.href}
                     data-admin-instance-link
-                    aria-label={instance.label}
-                    aria-current={instance.ariaCurrent}
+                    aria-label={sections.instance.label}
+                    aria-current={sections.instance.ariaCurrent}
                     className="admin-instance-link stripe-focus-ring"
                   >
                     <Icon name="settings" size="sm" />
                   </Link>
                 )} />
-                <TooltipContent>{instance.label}</TooltipContent>
+                <TooltipContent>{sections.instance.label}</TooltipContent>
               </Tooltip>
             )}
-            <AdminAccountMenu username={username} isAdmin={isAdmin} onLogout={() => { void handleLogout() }} />
+            {signedIn
+              ? <AdminAccountMenu username={username} isAdmin={isAdmin} onLogout={() => { void handleLogout() }} />
+              : session.state === 'anonymous' ? <SignInButton /> : <SessionSlot session={session} />}
           </div>
         </div>
       </header>
@@ -137,9 +181,7 @@ export default function MainLayout() {
         open={navOpen}
         onOpenChange={setNavOpen}
         sections={sections}
-        instance={isAdmin ? instance : undefined}
-        username={username}
-        isAdmin={isAdmin}
+        session={session}
         firstNavigationRef={firstSheetLinkRef}
         onLogout={() => { void handleLogout() }}
       />

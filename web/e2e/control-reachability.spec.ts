@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mockAdminApi, setUiPreferences } from './fixtures/admin-api'
 
-// Every route that lays out real content, Portal and Admin.
+// Every route that lays out real content: the public pages and the management workspaces.
 const ROUTES = [
   '/',
   '/monitor',
@@ -61,31 +61,41 @@ async function unreachableControls(page: Page) {
   })
 }
 
-test('no route hides an interactive control outside the 320px viewport', async ({ page }) => {
+async function routeFailures(page: Page, routes: readonly string[], widths: readonly number[]) {
+  const failures: string[] = []
+  for (const width of widths) {
+    for (const route of routes) {
+      await page.setViewportSize({ width, height: 844 })
+      await page.goto(route)
+      await page.waitForLoadState('networkidle')
+      await page.waitForTimeout(200)
+
+      const overflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }))
+      if (overflow.scrollWidth > overflow.clientWidth) {
+        failures.push(`${route} at ${width}px: document scrollWidth ${overflow.scrollWidth} > ${overflow.clientWidth}`)
+      }
+
+      const unreachable = await unreachableControls(page)
+      if (unreachable.length > 0) {
+        failures.push(`${route} at ${width}px: unreachable ${JSON.stringify(unreachable.slice(0, 3))}`)
+      }
+    }
+  }
+  return failures
+}
+
+test('no route hides an interactive control outside the viewport when signed in', async ({ page }) => {
   test.setTimeout(300_000)
   await setUiPreferences(page, 'light', 'en')
   await mockAdminApi(page, {})
+  expect(await routeFailures(page, ROUTES, [320, 1024])).toEqual([])
+})
 
-  const failures: string[] = []
-  for (const route of ROUTES) {
-    await page.setViewportSize({ width: 320, height: 844 })
-    await page.goto(route)
-    await page.waitForLoadState('networkidle')
-    await page.waitForTimeout(200)
-
-    const overflow = await page.evaluate(() => ({
-      scrollWidth: document.documentElement.scrollWidth,
-      clientWidth: document.documentElement.clientWidth,
-    }))
-    if (overflow.scrollWidth > overflow.clientWidth) {
-      failures.push(`${route}: document scrollWidth ${overflow.scrollWidth} > ${overflow.clientWidth}`)
-    }
-
-    const unreachable = await unreachableControls(page)
-    if (unreachable.length > 0) {
-      failures.push(`${route}: unreachable ${JSON.stringify(unreachable.slice(0, 3))}`)
-    }
-  }
-
-  expect(failures).toEqual([])
+test('no public route hides an interactive control outside the viewport when signed out', async ({ page }) => {
+  await setUiPreferences(page, 'light', 'en')
+  await mockAdminApi(page, {}, { initialToken: null })
+  expect(await routeFailures(page, ['/', '/monitor', '/admin/login'], [320, 1024])).toEqual([])
 })

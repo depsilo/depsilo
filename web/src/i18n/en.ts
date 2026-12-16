@@ -408,10 +408,20 @@ const en = {
       readonly: 'Read-only',
       openNavigation: 'Open navigation',
       closeNavigation: 'Close navigation',
-      adminNavigation: 'Admin navigation',
-      adminHome: 'Depsilo Admin',
-      portal: 'Developer portal',
       accountMenu: 'Account menu: {{username}}',
+      mainNavigation: 'Main navigation',
+      home: 'Depsilo home',
+      quickStart: 'Quick Start',
+      status: 'Status',
+      signIn: 'Sign in',
+      finishSetup: 'Finish setup',
+      service: {
+        checking: 'Checking the service',
+        unavailable: 'Service status unavailable',
+        healthy: 'Service online',
+        failed: 'Service offline',
+        unknown: 'Service status unknown',
+      },
       skipToContent: 'Skip to main content',
       workspaceNavigation: '{{workspace}} pages',
       expandWorkspace: 'Expand {{workspace}}',
@@ -437,12 +447,18 @@ const en = {
       rateLimited: 'Too many sign-in attempts. Wait a moment, then try again.',
       unavailable: 'Sign-in is temporarily unavailable. Check the service and try again.',
       storageUnavailable: 'Your browser cannot save the session. Allow local storage for this site and try again.',
-      backToPortal: 'Back to Portal',
     },
 
     auth: {
-      verifyingSession: 'Verifying your session...',
       principalLoadError: 'Unable to load the authenticated user.',
+    },
+    session: {
+      unverified: 'Session check failed · Retry',
+    },
+    endpointChip: {
+      copyNamed: 'Copy service endpoint {{endpoint}}',
+      copied: 'Service endpoint copied',
+      copyFailed: 'Could not copy the service endpoint',
     },
 
     onboarding: {
@@ -621,17 +637,15 @@ const en = {
       reload: 'Refresh page',
     },
     setupGate: {
-      checking: 'Checking setup status...',
       title: 'Unable to confirm whether Depsilo is initialized',
-      hint: 'The Portal and Admin are not loaded yet. Check that the Depsilo server is reachable, then try again.',
+      hint: 'The management pages are not loaded yet. Check that the Depsilo server is reachable, then try again.',
       retry: 'Check again',
       retrying: 'Checking...',
     },
     notFound: {
       title: 'Page not found',
       hint: 'There is no page at this address. Return to a valid entry point.',
-      portalAction: 'Back to Quick Start',
-      adminAction: 'Back to Admin overview',
+      back: 'Back to {{page}}',
     },
     dashboard: {
       connectClient: 'Connect a client',
@@ -1136,7 +1150,7 @@ const en = {
       more: '{{requests}} more request from other public networks',
       more_other: '{{requests}} more requests from other public networks',
       routePackage: 'Packages',
-      routePortal: 'Portal',
+      routePortal: 'Public pages',
       routeApi: 'API',
       routeAdmin: 'Admin',
       acknowledge: 'Acknowledge',
@@ -2519,27 +2533,6 @@ const en = {
     },
 
     // Portal
-    portal: {
-      navigation: 'Portal navigation',
-      quickStart: 'Quick Start',
-      quickStartShort: 'Start',
-      monitor: 'Monitor',
-      monitorShort: 'Monitor',
-      adminPanel: 'Admin',
-      adminShort: 'Admin',
-      online: 'Online',
-      offline: 'Offline',
-      copyEndpointNamed: 'Copy service endpoint {{endpoint}}',
-      endpointCopied: 'Service endpoint copied',
-      endpointCopyFailed: 'Could not copy the service endpoint',
-      serviceStatusNamed: 'Service status: {{status}}',
-      statusLoading: 'Checking',
-      statusUnavailable: 'Unavailable',
-      statusUnknown: 'Status unknown',
-      retryServiceStatus: 'Service status is unavailable. Retry',
-      retryServiceStatusWithFallback: 'Status refresh failed. Showing {{status}}. Retry',
-      displayPreferences: 'Language and appearance',
-    },
 
     // QuickStart
     quickstart: {

@@ -19,17 +19,20 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { statsApi } from '@/lib/api'
+import { useServiceStats } from '@/lib/serviceStats'
 import { Button } from '@/components/ui/button'
 
+import EndpointChip from '@/components/EndpointChip'
 import Icon from '@/components/Icon'
 
 import QueryErrorState from '@/components/QueryErrorState'
 import StatusDot from '@/components/StatusDot'
 import { UpstreamGroupedPanel, type UpstreamItem } from '@/components/UpstreamCard'
+import { getAdminRouteHref } from '@/admin/routes'
 import { LANGUAGES } from '@/lib/ecosystemData'
 import { upstreamStatus, type MirrorStatus } from '@/lib/upstreamStatus'
 
-import type { StatsLatencyPoint as LatencyPoint, StatsLatencySeries, StatsResponse, StatsUpstream } from '@/lib/adminApi.types'
+import type { StatsLatencyPoint as LatencyPoint, StatsLatencySeries, StatsUpstream } from '@/lib/adminApi.types'
 
 interface UpstreamInfo extends StatsUpstream {
   latency_series?: LatencyPoint[]
@@ -133,7 +136,7 @@ function SearchPill({
   return (
     <div
       role="search"
-      className="portal-monitor-search"
+      className="portal-monitor-search max-[560px]:!w-full"
       style={{
         display: 'inline-flex',
         alignItems: 'center',
@@ -234,15 +237,7 @@ export default function MonitorPage() {
   const locale = i18n.language === 'zh' ? 'zh-CN' : 'en-US'
   const [query, setQuery] = useState('')
   const [problemsOnly, setProblemsOnly] = useState(false)
-  const statsQuery = useQuery<StatsResponse>({
-    queryKey: ['stats-status'],
-    queryFn: async ({ signal }) => {
-      const res = await statsApi.getStats({ signal })
-      return res.data
-    },
-    staleTime: 30_000,
-    retry: false,
-  })
+  const statsQuery = useServiceStats()
 
   // Latency series loaded separately (heavy query, ~160KB)
   const latencyQuery = useQuery<StatsLatencySeries>({
@@ -360,7 +355,7 @@ export default function MonitorPage() {
           data-pinned={summaryStuck ? 'true' : undefined}
           style={{
             position: 'fixed',
-            top: 'var(--portal-header-height)',
+            top: 'var(--admin-bar-height)',
             left: 0,
             right: 0,
             zIndex: 20,
@@ -372,9 +367,9 @@ export default function MonitorPage() {
         >
           <div
             style={{
-              maxWidth: 'var(--portal-width)',
+              maxWidth: 'calc(var(--admin-content-max) + 2 * var(--admin-gutter))',
               margin: '0 auto',
-              padding: '7px var(--portal-gutter)',
+              padding: '7px var(--admin-gutter)',
               display: 'flex',
               alignItems: 'center',
               flexWrap: 'wrap',
@@ -471,6 +466,7 @@ export default function MonitorPage() {
                   <span className="num" aria-hidden="true">{problemCount}</span>
                 </Toggle>
               )}
+              <EndpointChip />
             </div>
           </div>
           {hasSummary && (
@@ -553,7 +549,7 @@ export default function MonitorPage() {
             {upstreamItems.length === 0 ? (
               <Empty style={{ minHeight: 160 }}><EmptyHeader><EmptyMedia variant="icon"><Icon name={"dns"} size="sm" /></EmptyMedia><EmptyTitle>{t('monitor.noUpstreams')}</EmptyTitle>{t('monitor.noUpstreamsHint') && <EmptyDescription>{t('monitor.noUpstreamsHint')}</EmptyDescription>}</EmptyHeader><EmptyContent>{(
                   <Link
-                    to="/admin/upstreams"
+                    to={getAdminRouteHref('upstreams')}
                     className="app-button stripe-focus-ring inline-flex min-h-10 items-center justify-center rounded-sm px-3 text-[13px] font-[500] no-underline"
                     style={{
                       border: '1px solid var(--border-strong)',

@@ -28,7 +28,7 @@ const workspaceNavigation = [
   { id: 'projects', label: 'Projects', href: '/admin/projects', routes: ['/admin/projects'] },
 ] as const
 
-test('pending principal check shows an accessible branded loading state', async ({ page }) => {
+test('pending principal check holds the page inside the shell with only the public tabs', async ({ page }) => {
   let releasePrincipal: (value: unknown) => void = () => undefined
   const pendingPrincipal = new Promise<unknown>(resolve => {
     releasePrincipal = resolve
@@ -41,14 +41,19 @@ test('pending principal check shows an accessible branded loading state', async 
   const pending = page.locator('[data-admin-auth-state="pending"]')
   await expect(pending).toBeVisible()
   await expect(pending).toHaveAttribute('aria-busy', 'true')
-  await expect(pending.getByRole('status')).toContainText('Depsilo')
-  await expect(pending.getByRole('status')).toContainText('正在验证会话')
-  await expect(pending.locator('.depsilo-logo-mark')).toBeVisible()
-  await expect(page.locator('[data-admin-outlet]')).toHaveCount(0)
+  await expect(pending.getByRole('status')).toContainText('加载中')
+  // The shared bar stays; management tabs wait for the principal, and the
+  // account slot holds a placeholder instead of a sign-in button.
+  const navigation = page.getByRole('navigation', { name: '主导航' })
+  await expect(navigation.getByRole('link')).toHaveCount(2)
+  await expect(page.locator('[data-session-pending]')).toBeVisible()
+  await expect(page.locator('[data-sign-in]')).toHaveCount(0)
+  await expect(page.locator('main [data-query-key="now"]')).toHaveCount(0)
 
   releasePrincipal(adminApiDefaults['GET /api/v1/auth/me'])
   await expect(pending).toBeHidden()
-  await expect(page.locator('[data-admin-outlet]')).toBeVisible()
+  await expect(navigation.getByRole('link')).toHaveCount(8)
+  await expect(page.locator('main [data-query-key="now"]')).toBeVisible()
 })
 
 const readonlyPrincipal = {
@@ -87,7 +92,7 @@ test('closed navigation Sheet has no focusable offscreen links and returns focus
 
   await trigger.focus()
   await page.keyboard.press('Enter')
-  const drawer = page.getByRole('dialog', { name: /管理导航/ })
+  const drawer = page.getByRole('dialog', { name: /主导航/ })
   await expect(drawer).toBeVisible()
   await expect(drawer.getByRole('button', { name: '关闭' })).toBeVisible()
   await page.keyboard.press('Escape')
@@ -168,7 +173,7 @@ test('account and connect a client claim no top-bar workspace', async ({ page })
   await mockAdminApi(page)
   await setUiPreferences(page, 'light', 'en')
   await page.setViewportSize({ width: 1440, height: 1000 })
-  const navigation = page.getByRole('navigation', { name: 'Admin navigation' })
+  const navigation = page.getByRole('navigation', { name: 'Main navigation' })
   for (const href of ['/admin/connect', '/admin/account']) {
     await page.goto(href)
     await expect(page.locator('[data-admin-main]')).toBeVisible()
@@ -183,20 +188,25 @@ test('desktop bar shows the workspaces as tabs and keeps destinations in page ta
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto('/admin')
 
-  const navigation = page.getByRole('navigation', { name: 'Admin navigation' })
+  const navigation = page.getByRole('navigation', { name: 'Main navigation' })
   await expect(navigation).toHaveAttribute('data-admin-nav-surface', 'topbar')
   await expect(page.locator('[data-admin-topbar] [data-admin-nav-trigger]')).toBeHidden()
   const groups = navigation.locator('[data-admin-nav-group]')
-  await expect(groups).toHaveCount(6)
+  await expect(groups).toHaveCount(8)
+  // The public pages come first and never move; a divider sets the workspaces apart.
   expect(await groups.evaluateAll(elements => elements.map(element => element.getAttribute('data-admin-nav-group')))).toEqual(
-    workspaceNavigation.map(workspace => workspace.id),
+    ['quickStart', 'status', ...workspaceNavigation.map(workspace => workspace.id)],
   )
+  await expect(navigation.getByRole('link', { name: 'Quick Start', exact: true })).toHaveAttribute('href', '/')
+  // The Status tab's service mark is part of its name: the state is never colour alone.
+  await expect(navigation.getByRole('link', { name: 'Status Service online', exact: true })).toHaveAttribute('href', '/monitor')
+  await expect(navigation.locator('[data-admin-nav-divider]')).toHaveCount(1)
   for (const workspace of workspaceNavigation) {
     const workspaceLink = navigation.getByRole('link', { name: workspace.label, exact: true })
     await expect(workspaceLink).toHaveText(workspace.label)
     await expect(workspaceLink).toHaveAttribute('href', workspace.href)
   }
-  await expect(navigation.getByRole('link')).toHaveCount(6)
+  await expect(navigation.getByRole('link')).toHaveCount(8)
   await expect(navigation.getByRole('button')).toHaveCount(0)
   await expect(navigation.locator('a[aria-current="page"]')).toHaveAttribute('href', '/admin')
 
@@ -296,21 +306,22 @@ test('keyboard order runs skip link, brand, tabs, then the right cluster', async
   await expect(page.locator('[data-admin-page-navigation="cache"]')).toBeVisible()
 
   const order: string[] = []
-  for (let index = 0; index < 14; index += 1) {
+  for (let index = 0; index < 15; index += 1) {
     await page.keyboard.press('Tab')
     order.push(await page.evaluate(() => {
       const element = document.activeElement as HTMLElement
       return element.getAttribute('aria-label') || element.textContent?.trim() || element.tagName
     }))
   }
-  expect(order.slice(0, 13)).toEqual([
-    '跳到主要内容', 'Depsilo 管理后台', expect.stringMatching(/^版本与构建信息/), '总览', '上游源', '缓存', '日志', '安全', '项目',
-    '开发者门户', '切换到英文', expect.stringMatching(/^切换主题/), '系统管理',
+  expect(order.slice(0, 14)).toEqual([
+    '跳到主要内容', 'Depsilo 首页', expect.stringMatching(/^版本与构建信息/), '快速开始', '服务状态',
+    '总览', '上游源', '缓存', '日志', '安全', '项目',
+    '切换到英文', expect.stringMatching(/^切换主题/), '系统管理',
   ])
-  expect(order[13]).toBe('账户菜单：admin')
+  expect(order[14]).toBe('账户菜单：admin')
 
   // The skip link moves focus to the page, past the bar.
-  for (let index = 0; index < 13; index += 1) await page.keyboard.press('Shift+Tab')
+  for (let index = 0; index < 14; index += 1) await page.keyboard.press('Shift+Tab')
   await expect(page.locator('.admin-skip-link')).toBeFocused()
   await expect(page.locator('.admin-skip-link')).toBeInViewport()
   await page.keyboard.press('Enter')
@@ -352,7 +363,10 @@ test('account menu names the user and role, and Escape returns focus to the avat
 
   await trigger.click()
   await menu.getByRole('button', { name: '退出登录' }).click()
-  await expect(page).toHaveURL(/\/admin\/login$/)
+  // Signing out lands on the signed-out Quick Start, not on the sign-in form.
+  await expect(page).toHaveURL(/\/$/)
+  await expect(page.locator('[data-sign-in]')).toHaveText('登录')
+  await expect(page.getByRole('navigation', { name: '主导航' }).getByRole('link')).toHaveCount(2)
   expect(loggedOut).toBe(true)
   expect(await page.evaluate(() => localStorage.getItem('token'))).toBeNull()
 })
@@ -362,7 +376,7 @@ test('the instance gear is shown to administrators only, and read-only users see
   await setUiPreferences(page, 'light', 'zh')
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/admin')
-  await expect(page.getByRole('navigation', { name: '管理导航' }).getByRole('link')).toHaveCount(6)
+  await expect(page.getByRole('navigation', { name: '主导航' }).getByRole('link')).toHaveCount(8)
   await expect(page.locator('[data-admin-instance-link]')).toHaveCount(0)
   await page.getByRole('button', { name: '账户菜单：reader' }).click()
   await expect(page.locator('[data-admin-account-menu]')).toContainText('只读')
@@ -370,9 +384,9 @@ test('the instance gear is shown to administrators only, and read-only users see
   await page.setViewportSize({ width: 390, height: 844 })
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: '打开导航' }).click()
-  const drawer = page.getByRole('dialog', { name: '管理导航' })
+  const drawer = page.getByRole('dialog', { name: '主导航' })
   await expect(drawer.getByRole('link', { name: '系统管理' })).toHaveCount(0)
-  await expect(drawer.getByRole('link', { name: '开发者门户' })).toHaveAttribute('href', '/')
+  await expect(drawer.getByRole('link', { name: '快速开始' })).toHaveAttribute('href', '/')
 })
 
 test('narrow Sheet selects a workspace and page tabs select its destination', async ({ page }) => {
@@ -383,12 +397,13 @@ test('narrow Sheet selects a workspace and page tabs select its destination', as
   const trigger = page.getByRole('button', { name: /打开导航/ })
   await trigger.click()
 
-  const drawer = page.getByRole('dialog', { name: /管理导航/ })
+  const drawer = page.getByRole('dialog', { name: /主导航/ })
   const navigation = drawer.locator('[data-admin-nav-surface="drawer"]')
   await expect(navigation.getByRole('link', { name: '总览', exact: true })).toBeFocused()
-  await expect(navigation.getByRole('link')).toHaveCount(6)
+  await expect(navigation.getByRole('link')).toHaveCount(8)
   await expect(navigation.getByRole('button')).toHaveCount(0)
-  for (const name of ['系统管理', '开发者门户', '账户安全']) await expect(drawer.getByRole('link', { name })).toHaveCount(1)
+  expect(await navigation.getByRole('link').evaluateAll(links => links.slice(0, 3).map(link => link.textContent))).toEqual(['快速开始', '服务状态', '总览'])
+  for (const name of ['系统管理', '账户安全']) await expect(drawer.getByRole('link', { name })).toHaveCount(1)
   await expect(drawer.getByRole('button', { name: '退出登录' })).toHaveCount(1)
   await navigation.getByRole('link', { name: '日志', exact: true }).click()
   await expect(drawer).toBeHidden()
@@ -447,7 +462,7 @@ test('the theme control in the bar cycles the Admin canvas and its stored prefer
   // the header bar's rule stays lighter than that ring.
   await expect(page.locator('[data-slot="card"]').first()).toHaveCSS('box-shadow', /rgba\(16, 24, 40, 0\.1\) 0px 0px 0px 1px, rgba\(16, 24, 40, 0\.08\) 0px 1px 3px 0px, rgba\(16, 24, 40, 0\.04\) 0px 1px 2px 0px$/)
   await expect(page.locator('[data-slot="card-header"]').first()).toHaveCSS('box-shadow', /rgb\(239, 241, 244\) 0px -1px 0px 0px inset$/)
-  await expect(bar.getByRole('link', { name: '开发者门户' })).toHaveAttribute('href', '/')
+  await expect(bar.getByRole('link', { name: 'Depsilo 首页' })).toHaveAttribute('href', '/')
   await expect(bar.locator('[data-language-toggle]')).toBeVisible()
 
   const themeToggle = bar.locator('[data-theme-toggle]')
@@ -473,7 +488,7 @@ test('the theme control in the bar cycles the Admin canvas and its stored prefer
   expect(await page.evaluate(() => localStorage.getItem('depsilo-theme'))).toBe('light')
 })
 
-test('narrow Admin keeps language, theme and the Portal link in the Sheet', async ({ page }) => {
+test('narrow shell keeps language, theme and the public pages in the Sheet', async ({ page }) => {
   await mockAdminApi(page)
   await setUiPreferences(page, 'light', 'en')
   await page.setViewportSize({ width: 320, height: 844 })
@@ -481,7 +496,7 @@ test('narrow Admin keeps language, theme and the Portal link in the Sheet', asyn
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 
   await page.getByRole('button', { name: 'Open navigation' }).click()
-  const drawer = page.getByRole('dialog', { name: 'Admin navigation' })
+  const drawer = page.getByRole('dialog', { name: 'Main navigation' })
   const preferences = drawer.locator('[data-admin-preferences]')
   await expect(preferences.locator('[data-language-toggle]')).toBeVisible()
   const themeToggle = preferences.locator('[data-theme-toggle="labeled"]')
@@ -491,11 +506,12 @@ test('narrow Admin keeps language, theme and the Portal link in the Sheet', asyn
   expect(themeToggleBox?.width).toBeGreaterThanOrEqual(40)
   expect(themeToggleBox?.height).toBeGreaterThanOrEqual(40)
 
-  const portalLink = drawer.getByRole('link', { name: 'Developer portal' })
-  await expect(portalLink).toHaveAttribute('href', '/')
-  await portalLink.click()
+  const quickStart = drawer.getByRole('link', { name: 'Quick Start' })
+  await expect(quickStart).toHaveAttribute('href', '/')
+  await quickStart.click()
   await expect(page).toHaveURL(/\/$/)
   await expect(drawer).toBeHidden()
+  await expect(page.locator('[data-admin-account-trigger]')).toBeVisible()
 })
 
 test('full live status lives on Dashboard and the bar does not repeat it', async ({ page }) => {
@@ -566,9 +582,10 @@ test('principal failure gates the outlet until Retry succeeds', async ({ page })
     },
   })
   await page.goto('/admin')
-  await expect(page.getByRole('alert')).toBeVisible()
-  await expect(page.locator('[data-admin-outlet]')).toHaveCount(0)
-  await page.getByRole('button', { name: /重试/ }).click()
+  const failure = page.locator('[data-admin-auth-state="error"]')
+  await expect(failure.getByRole('alert')).toBeVisible()
+  await expect(page.locator('main [data-query-key="now"]')).toHaveCount(0)
+  await failure.getByRole('button', { name: /重试/ }).click()
   await expect.poll(() => calls).toBe(2)
-  await expect(page.locator('[data-admin-outlet]')).toBeVisible()
+  await expect(page.locator('main [data-query-key="now"]')).toBeVisible()
 })

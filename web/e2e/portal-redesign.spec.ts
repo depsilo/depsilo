@@ -554,7 +554,7 @@ test('Quick Start passes axe at 1440px', async ({ page }) => {
   expect(result.violations).toEqual([])
 })
 
-test('Portal header groups service and preference controls by purpose', async ({ page }) => {
+test('the endpoint chip lives in the page header and the shared bar keeps only shared controls', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await setUiPreferences(page, 'light', 'en')
   await mockAdminApi(page, {
@@ -562,21 +562,15 @@ test('Portal header groups service and preference controls by purpose', async ({
   })
   await page.goto('/')
 
-  const service = page.locator('[data-portal-control-group="service"]')
-  const preferences = page.locator('[data-portal-control-group="preferences"]')
-  const endpoint = service.getByRole('button', { name: /Copy service endpoint/i })
-  const status = service.getByRole('status', { name: /Online/i })
-  const language = preferences.getByRole('button', { name: /Switch to Chinese/i })
-  const theme = preferences.getByRole('button', { name: /current theme: Light/i })
-  const admin = page.locator('.portal-admin-link')
-
-  await expect(endpoint).toBeVisible()
-  await expect(status).toBeVisible()
+  const bar = page.locator('[data-admin-topbar]')
+  const endpoint = page.locator('[data-admin-main] [data-endpoint-chip]')
+  await expect(endpoint.getByRole('button', { name: /Copy service endpoint/i })).toBeVisible()
+  await expect(bar.locator('[data-endpoint-chip]')).toHaveCount(0)
   // The shared toggles: the language control names the language it switches
   // to, and the theme control is an icon button.
-  await expect(language).toContainText('中')
-  await expect(theme).toBeVisible()
-  await expect(admin.locator('.portal-admin-label')).toHaveText('Admin')
+  await expect(bar.getByRole('button', { name: /Switch to Chinese/i })).toContainText('中')
+  await expect(bar.getByRole('button', { name: /current theme: Light/i })).toBeVisible()
+  await expect(bar.locator('[data-admin-portal-link]')).toHaveCount(0)
 })
 
 test('Portal theme changes recolor theme-sensitive ecosystem icons immediately', async ({ page }) => {
@@ -594,7 +588,7 @@ test('Portal theme changes recolor theme-sensitive ecosystem icons immediately',
   await expect(goIcon).toHaveAttribute('fill', 'currentColor')
 })
 
-test('Portal service status distinguishes loading, unknown, and recoverable failure', async ({ page }) => {
+test('the Status tab mark distinguishes loading, unknown, and recoverable failure', async ({ page }) => {
   let releaseStats: (value: unknown) => void = () => undefined
   const pendingStats = new Promise<unknown>(resolve => {
     releaseStats = resolve
@@ -605,18 +599,16 @@ test('Portal service status distinguishes loading, unknown, and recoverable fail
   })
   await page.goto('/')
 
-  const loading = page.locator('.portal-status-pill[data-query-state="loading"]')
-  await expect(loading).toHaveAttribute('role', 'status')
-  await expect(loading).toHaveAccessibleName(/Checking/i)
-  await expect(loading).not.toHaveAccessibleName(/unknown/i)
+  const mark = page.locator('[data-admin-topbar] [data-admin-nav-group="status"] [data-status-mark]')
+  await expect(mark).toHaveAccessibleName('Checking the service')
+  await expect(mark).toHaveAttribute('data-status-mark', 'unknown')
 
   releaseStats({
     ...populatedStats,
     service: { ...populatedStats.service, status: 'mystery' },
   })
-  const unknown = page.locator('.portal-status-pill[data-query-state="success"]')
-  await expect(unknown).toHaveAttribute('data-status', 'unknown')
-  await expect(unknown).toHaveAccessibleName(/Status unknown/i)
+  await expect(mark).toHaveAccessibleName('Service status unknown')
+  await expect(mark).toHaveAttribute('data-status-mark', 'unknown')
 
   let calls = 0
   await mockAdminApi(page, {
@@ -629,19 +621,19 @@ test('Portal service status distinguishes loading, unknown, and recoverable fail
   })
   await page.reload()
 
-  const retry = page.locator('button.portal-status-pill[data-query-state="error"]')
-  await expect(retry).toHaveAccessibleName(/unavailable.*retry/i)
-  await expect(retry).not.toHaveAccessibleName(/unknown/i)
-  await retry.click()
+  await expect(mark).toHaveAccessibleName('Service status unavailable')
+  // The page's status band owns the retry; the bar follows the same query.
+  await page.getByRole('region', { name: 'Service status' }).getByRole('button', { name: 'Retry' }).click()
   await expect.poll(() => calls).toBe(2)
-  await expect(page.locator('.portal-status-pill[data-query-state="success"]')).toHaveAccessibleName(/Online/i)
+  await expect(mark).toHaveAccessibleName('Service online')
+  await expect(mark).toHaveAttribute('data-status-mark', 'ok')
 })
 
-test('a late Quick Start mount keeps the header on a failed first poll', async ({ page }) => {
+test('a late Quick Start mount keeps the bar on a failed first poll', async ({ page }) => {
   await setUiPreferences(page, 'light', 'en')
-  // The status band shares the header's stats query. When its lazily loaded
+  // The status band shares the bar's stats query. When its lazily loaded
   // page arrives after a failed first poll, it must show that failure instead
-  // of starting a second request that hides it from the header.
+  // of starting a second request that hides it from the bar.
   await page.route(url => url.pathname.includes('QuickStart'), async route => {
     await new Promise(resolve => setTimeout(resolve, 1500))
     await route.continue()
@@ -657,46 +649,42 @@ test('a late Quick Start mount keeps the header on a failed first poll', async (
   })
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Quick start' })).toBeVisible()
-  await expect(page.locator('button.portal-status-pill[data-query-state="error"]')).toBeVisible()
+  await expect(page.locator('[data-admin-nav-group="status"] [data-status-mark]')).toHaveAccessibleName('Service status unavailable')
   await expect(page.getByRole('region', { name: 'Service status' }).getByRole('button', { name: 'Retry' })).toBeVisible()
   expect(calls).toBe(1)
 })
 
-test('Portal header keeps every visible control in view at 320px', async ({ page }) => {
+test('the signed-out bar keeps every visible control in view at 320px', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 })
   await setUiPreferences(page, 'dark', 'en')
+  await page.addInitScript(() => localStorage.removeItem('token'))
   await mockAdminApi(page, {
     'GET /api/v1/stats': populatedStats,
   })
   await page.goto('/')
 
-  const brand = page.getByRole('link', { name: 'Depsilo', exact: true })
+  const bar = page.locator('[data-admin-topbar]')
+  const brand = bar.getByRole('link', { name: 'Depsilo home', exact: true })
   await expect(brand).toBeVisible()
   await expect(brand.locator('.depsilo-logo-mark')).toBeVisible()
-  await expect(brand.locator('.portal-brand-name')).toBeHidden()
-
-  const navigation = page.getByRole('navigation', { name: 'Portal navigation' })
-  await expect(navigation.getByRole('link', { name: 'Quick Start', exact: true })).toBeVisible()
-  await expect(navigation.getByRole('link', { name: 'Monitor', exact: true })).toBeVisible()
-  await expect(navigation.locator('.portal-nav-compact-label')).toHaveCount(2)
-  for (const compactLabel of await navigation.locator('.portal-nav-compact-label').all()) {
-    await expect(compactLabel).toBeVisible()
+  for (const control of [
+    bar.getByRole('button', { name: 'Open navigation' }),
+    bar.getByRole('link', { name: 'Sign in' }),
+  ]) await expect(control).toBeInViewport({ ratio: 1 })
+  // Everything the bar has no room for stays reachable in the Sheet.
+  for (const control of await bar.locator('a:visible, button:visible').all()) {
+    await expect(control).toBeInViewport({ ratio: 1 })
   }
-
-  const status = page.locator('.portal-status-pill')
-  await expect(status).toHaveAttribute('role', 'status')
-  await expect(status).toHaveAttribute('aria-label', /Online/i)
-  await expect(status.locator('.portal-status-label')).toBeAttached()
-  await expect(status.locator('.portal-status-compact-icon')).toBeVisible()
-  await expect(status.locator('.portal-status-dot')).toBeHidden()
-
-  const theme = page.locator('[data-theme-toggle]')
-  await expect(theme).toBeVisible()
-
-  const admin = page.locator('.portal-admin-link')
-  await expect(admin).toHaveAccessibleName(/Admin/i)
-
   await expectNoDocumentOverflow(page)
+
+  await bar.getByRole('button', { name: 'Open navigation' }).click()
+  const drawer = page.getByRole('dialog', { name: 'Main navigation' })
+  await expect(drawer.getByRole('link', { name: 'Quick Start', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(drawer.getByRole('link', { name: /^Status/ })).toHaveAttribute('href', '/monitor')
+  await expect(drawer.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/admin/login')
+  await expect(drawer.locator('[data-admin-preferences] [data-theme-toggle]')).toBeVisible()
+  await expect(drawer.locator('[data-admin-preferences] [data-language-toggle]')).toBeVisible()
+  await expect(drawer.locator('[data-admin-nav-group]')).toHaveCount(2)
 })
 
 for (const { locale, copyName, copiedText } of [
@@ -787,7 +775,7 @@ test('Quick Start keeps the ecosystem directory to one rail on phones', async ({
   await expectNoDocumentOverflow(page)
 })
 
-test('Portal header and page content share a left edge on wide displays', async ({ page }) => {
+test('the top bar and page content share a left edge on wide displays', async ({ page }) => {
   await setUiPreferences(page, 'light', 'en')
   await mockAdminApi(page, {
     'GET /api/v1/stats': populatedStats,
@@ -803,7 +791,7 @@ test('Portal header and page content share a left edge on wide displays', async 
       await expect(page.locator('h1')).toBeVisible()
 
       const edges = await page.evaluate(() => {
-        const brand = document.querySelector('.portal-header-brand')
+        const brand = document.querySelector('[data-admin-brand-link]')
         const title = document.querySelector('h1')
         if (!brand || !title) return null
         return {
@@ -817,7 +805,7 @@ test('Portal header and page content share a left edge on wide displays', async 
   }
 })
 
-test('the Portal, the Admin and first-run Setup read the one console token set', async ({ page }) => {
+test('Quick Start, the management pages and first-run Setup read the one console token set', async ({ page }) => {
   await setUiPreferences(page, 'light', 'en')
   const tokens = () => page.evaluate(() => {
     const style = getComputedStyle(document.documentElement)
@@ -827,12 +815,13 @@ test('the Portal, the Admin and first-run Setup read the one console token set',
   const consoleTokens = { surface: null, background: '#ffffff', accent: '#f3f5f7', brand: '#2b5fda' }
 
   await page.goto('/')
-  await expect(page.locator('.portal-admin-link')).toBeVisible()
+  const overview = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Overview', exact: true })
+  await expect(overview).toBeVisible()
   expect(await tokens()).toEqual(consoleTokens)
 
   // Router navigation, not a reload, changes nothing on the document.
-  await page.locator('.portal-admin-link').click()
-  await expect(page.locator('[data-admin-shell]')).toBeVisible()
+  await overview.click()
+  await expect(page.locator('main [data-query-key="now"]')).toBeVisible()
   expect(await tokens()).toEqual(consoleTokens)
 
   await mockAdminApi(page, {
@@ -843,7 +832,7 @@ test('the Portal, the Admin and first-run Setup read the one console token set',
   expect(await tokens()).toEqual(consoleTokens)
 })
 
-test('Portal header stays pinned while the page scrolls', async ({ page }) => {
+test('the top bar stays pinned while a public page scrolls', async ({ page }) => {
   await setUiPreferences(page, 'light', 'en')
   await mockAdminApi(page, {
     // Enough upstreams that Monitor scrolls at a short viewport.

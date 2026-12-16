@@ -1,10 +1,13 @@
 import type { ComponentType } from 'react'
 
-import type { AdminRouteId } from './routes'
+import type { AppRouteId } from './routes'
 
-/** Every Admin route resolves through one registry so navigation and prefetch
- *  share the same dynamic import and a warm chunk is never downloaded twice. */
-export const adminRouteLoaders: Record<AdminRouteId, () => Promise<{ default: ComponentType<object> }>> = {
+/** Every page resolves through one registry so navigation, prefetch and the
+ *  cold-visit preload (App.tsx) share the same dynamic import and a warm chunk
+ *  is never downloaded twice. */
+export const appRouteLoaders: Record<AppRouteId, () => Promise<{ default: ComponentType<object> }>> = {
+  quickStart: () => import('@/portal/pages/QuickStart'),
+  status: () => import('@/portal/pages/Monitor'),
   account: () => import('./pages/Account'),
   dashboard: () => import('./pages/Dashboard'),
   connect: () => import('./pages/ConnectProject'),

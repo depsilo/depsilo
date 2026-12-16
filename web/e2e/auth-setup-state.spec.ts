@@ -90,7 +90,8 @@ test('leaving Login cancels the pending request without pulling the user back', 
   await page.getByRole('button', { name: '登录' }).click()
   await expect(page.getByRole('button', { name: '登录中...' })).toHaveAttribute('aria-busy', 'true')
 
-  await page.getByRole('link', { name: '返回门户' }).click()
+  // Sign-in sits under the shared bar: its Quick Start tab leaves the form.
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '快速开始' }).click()
   await expect(page).toHaveURL('/')
 
   releaseLogin({
@@ -818,7 +819,7 @@ for (const publicOrigin of ['https://depsilo.example.test', 'https://depsilo.exa
   })
 }
 
-test('before setup the Portal opens directly and only Admin asks for the administrator', async ({ page }) => {
+test('before setup Quick Start opens directly and only /admin asks for the administrator', async ({ page }) => {
   await mockAdminApi(page, {
     'GET /api/v1/setup/status': { needs_setup: true, token_required: false, listen_port: 23333, token_command: 'depsilo setup token', config_exists: false },
   })

@@ -8,7 +8,8 @@ import { LANGUAGES } from '@/lib/ecosystemData'
 import { formatUptimeSeconds } from '@/lib/dashboardOverview'
 import { unreachableByRole } from '@/lib/upstreamGroups'
 import { formatBytes } from '@/lib/utils'
-import { serviceHealth, usePortalStats, type PortalStats } from '@/portal/portalStats'
+import { serviceHealth, useServiceStats } from '@/lib/serviceStats'
+import type { StatsResponse } from '@/lib/adminApi.types'
 
 interface Props {
   /** Opens an ecosystem's configuration, e.g. from a failing mirror chip. */
@@ -16,7 +17,7 @@ interface Props {
 }
 
 /** The last hour, five minutes a bar: hits in green over all requests. */
-function LastHour({ stats, loading }: { stats?: PortalStats; loading: boolean }) {
+function LastHour({ stats, loading }: { stats?: StatsResponse; loading: boolean }) {
   const { t, i18n } = useTranslation()
   const points = stats?.series?.points.slice(-12) ?? []
   const total = points.reduce((sum, point) => sum + point.requests, 0)
@@ -83,7 +84,7 @@ function Figure({ label, value, detail, loading, optional = false }: {
  */
 export default function StatusBand({ onOpenEcosystem }: Props) {
   const { t, i18n } = useTranslation()
-  const { data: stats, isPending, isError, refetch } = usePortalStats()
+  const { data: stats, isPending, isError, refetch } = useServiceStats()
   const unavailable = isError && !stats
   const health = isPending || unavailable ? 'unknown' : serviceHealth(stats)
   const upstreams = stats?.upstreams ?? []

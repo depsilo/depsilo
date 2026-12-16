@@ -5,26 +5,43 @@ import { useTranslation } from 'react-i18next'
 import { adminApi } from '@/lib/api'
 import { buildVersionLabel, providedBuildValue } from '@/lib/buildVersion'
 
+interface AdminVersionBadgeProps {
+  /** The version the anonymous stats poll reports. */
+  version?: string
+  /**
+   * Signed in: the tooltip adds commit and build date from the authenticated
+   * capability summary. Signed out the badge shows the stats version only and
+   * never reads an Admin API.
+   */
+  detailed: boolean
+}
+
 /**
- * The build badge beside the wordmark in the Admin top bar. The visible badge
- * is 18px tall; the button around it is 40px, so the bar keeps its height while
- * the target stays reachable. Its tooltip names version, commit and build date.
+ * The build badge beside the wordmark in the top bar. The visible badge is
+ * 18px tall; the button around it is 40px, so the bar keeps its height while
+ * the target stays reachable. Its tooltip names the version, and for a
+ * signed-in operator the commit and build date.
  */
-export default function AdminVersionBadge({ version }: { version?: string }) {
+export default function AdminVersionBadge({ version, detailed }: AdminVersionBadgeProps) {
   const { t } = useTranslation()
   const query = useQuery({
     queryKey: ['admin', 'capabilities', 'summary'],
     queryFn: ({ signal }) => adminApi.getCapabilitySummary({ signal }),
+    enabled: detailed,
     staleTime: 60_000,
     retry: false,
   })
-  const build = query.data?.data ?? { version }
-  const pending = query.isPending && !version
+  const build = (detailed ? query.data?.data : undefined) ?? { version }
+  const pending = detailed ? query.isPending && !version : !version
   const label = pending ? '…' : buildVersionLabel(build)
   const fields = [
     [t('nav.version'), build.version],
-    [t('nav.commit'), 'commit' in build ? build.commit : undefined],
-    [t('nav.buildDate'), 'build_date' in build ? build.build_date : undefined],
+    ...(detailed
+      ? [
+          [t('nav.commit'), 'commit' in build ? build.commit : undefined],
+          [t('nav.buildDate'), 'build_date' in build ? build.build_date : undefined],
+        ]
+      : []),
   ]
 
   return (

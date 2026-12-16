@@ -117,6 +117,12 @@
   line-height: 20px;
   overflow-wrap: anywhere;
 }
+/* Where links take 40px touch targets (admin-parts.css), the last line's
+   target reaches 7px past the 4px bottom padding; the line holds it, so the
+   target never overflows the line's box. */
+@media (pointer: coarse), (max-width: 700px) {
+  .ov-att-more { padding-bottom: 11px; }
+}
 .ov-att-more > .ov-sep { margin-inline: 6px; }
 .ov-att-more .ov-link, .ov-att-more .ov-inline-action { vertical-align: middle; }
 
