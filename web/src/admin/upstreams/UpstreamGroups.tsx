@@ -55,7 +55,7 @@ export default function UpstreamGroups({ upstreams, history, via, sharedFakeIP, 
           data-upstream-history-error
           action={<Button type="button" variant="outline" size="sm" onClick={() => { void history.refetch() }}>{t('common.retry')}</Button>}
         >
-          {t('monitor.historyUnavailable')}
+          {t('status.historyUnavailable')}
         </Notice>
       )}
       {/* Masonry columns: every ecosystem a half-width panel at its own height,
@@ -75,7 +75,7 @@ export default function UpstreamGroups({ upstreams, history, via, sharedFakeIP, 
                   <span className="truncate">{ecosystemLabel(adapter)}</span>
                 </span>
               )}
-              chip={<PanelChip tone={groupTone(items)}>{t('monitor.healthySummary', { healthy, total: items.length })}</PanelChip>}
+              chip={<PanelChip tone={groupTone(items)}>{t('status.healthySummary', { healthy, total: items.length })}</PanelChip>}
               action={renderGroupAction?.(adapter) ?? undefined}
               flush
             >

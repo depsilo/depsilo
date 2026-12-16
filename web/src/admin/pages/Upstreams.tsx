@@ -208,7 +208,7 @@ export default function Upstreams() {
     { value: 'healthy', label: t('upstreams.statusHealthy'), count: statusCounts.healthy, dot: 'healthy' },
     { value: 'degraded', label: t('upstreams.statusDegraded'), count: statusCounts.degraded, dot: 'degraded' },
     { value: 'failed', label: t('upstreams.statusFailed'), count: statusCounts.failed, dot: 'failed' },
-    ...(statusCounts.unknown > 0 || statusFilter === 'unknown' ? [{ value: 'unknown' as const, label: t('monitor.unknown'), count: statusCounts.unknown, dot: 'unknown' as const }] : []),
+    ...(statusCounts.unknown > 0 || statusFilter === 'unknown' ? [{ value: 'unknown' as const, label: t('status.unknown'), count: statusCounts.unknown, dot: 'unknown' as const }] : []),
   ]
   const busyChecking = checking || checkingIds.size > 0
   const via = {

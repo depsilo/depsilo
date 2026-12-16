@@ -32,6 +32,41 @@ for (const theme of ['light', 'dark'] as const) {
   })
 }
 
+// The public pages keep the console's contrast in both themes and sessions,
+// with every status tone on screen.
+const contrastStats = {
+  service: { status: 'healthy', version: 'v0.16.0', uptime_seconds: 3_600 },
+  today: { total_requests: 4, hit_count: 3, miss_count: 1, hit_rate: 0.75, bytes_served: 4_096, bytes_saved: 3_072 },
+  week: { total_requests: 30, hit_count: 24, hit_rate: 0.8, bytes_saved: 20_480 },
+  cache: { total_files: 12, total_size_bytes: 524_288 },
+  upstreams: [
+    { id: 1, name: 'pypi-mirror', adapter: 'pypi', url: 'https://pypi.example', healthy: true, avg_latency_ms: 40, success_rate: 1, has_observations: true, in_use: true },
+    { id: 2, name: 'slow mirror', adapter: 'npm', url: 'https://slow.example', healthy: true, avg_latency_ms: 1400, success_rate: 0.97, has_observations: true, in_use: true },
+    { id: 3, name: 'ruby-china', adapter: 'rubygems', url: 'https://gems.ruby-china.com', healthy: false, avg_latency_ms: 0, success_rate: 0, has_observations: true, in_use: true },
+    { id: 4, name: 'official', adapter: 'go', url: 'https://proxy.golang.org', healthy: false, avg_latency_ms: 0, success_rate: 0, has_observations: true, in_use: false },
+  ],
+}
+
+for (const token of [null, 'e2e-token']) {
+  test.describe(`public pages ${token ? 'signed in' : 'signed out'}`, () => {
+    test.use({ initialToken: token })
+    for (const route of ['/', '/monitor']) {
+      for (const theme of ['light', 'dark'] as const) {
+        test(`${route} ${theme} has no color-contrast violations`, async ({ page }) => {
+          await mockAdminApi(page, { 'GET /api/v1/stats': contrastStats })
+          await setUiPreferences(page, theme, 'zh')
+          await page.goto(route)
+          await expectResolvedUiPreferences(page, theme, 'zh')
+          await expect(page.locator('h1')).toBeVisible()
+          await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
+          const results = await new AxeBuilder({ page }).withTags(['wcag2aa']).analyze()
+          expect(results.violations.filter(v => v.id === 'color-contrast')).toEqual([])
+        })
+      }
+    }
+  })
+}
+
 test('trend range exposes its selected state', async ({ page }) => {
   await page.goto('/admin')
   const group = page.getByRole('group', { name: '统计周期' })

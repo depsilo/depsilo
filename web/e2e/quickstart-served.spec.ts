@@ -140,16 +140,16 @@ test('an isolated instance shows its mode and offers only Python', async ({ page
       ecosystems: ['pypi'],
       upstreams: [{ ...baseStats.upstreams[0], has_observations: false }],
       // The PyTorch index stays configured in isolated mode, where its route
-      // answers 503. The server then reports no extra index, and the Portal
+      // answers 503. The server then reports no extra index, and Quick Start
       // leaves out one that a server still reports.
       extra_indexes: [{ name: 'pytorch', kind: 'pytorch', path: 'pypi-torch' }],
     },
   })
   await page.goto('/')
 
-  const band = page.getByRole('region', { name: 'Service status' })
-  await expect(band.locator('[data-status-band-mode="isolated"]')).toHaveText('Isolated mode')
-  await expect(band).toContainText('Not contacted')
+  const strip = page.getByRole('region', { name: 'Service status' })
+  await expect(strip.locator('[data-service-mode="isolated"]')).toHaveText('Isolated mode')
+  await expect(strip).toContainText('Not contacted')
 
   const primary = page.locator('[data-quickstart-primary]')
   await expect(primary.locator('[data-catalog-entry="python"]')).not.toHaveAttribute('data-not-served', 'true')

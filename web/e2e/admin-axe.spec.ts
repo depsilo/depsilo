@@ -4,6 +4,7 @@ import { adminRouteManifest } from '../src/admin/routes'
 import {
   expect,
   expectResolvedUiPreferences,
+  mockAdminApi,
   setUiPreferences,
   test,
   type UiLocale,
@@ -113,4 +114,56 @@ test('opened mobile Admin drawer passes axe and restores trigger focus', async (
 
   await page.keyboard.press('Escape')
   await expect(trigger).toBeFocused()
+})
+
+// The public pages with a mixed set of mirrors (healthy, degraded, failed,
+// unobserved, in use and standby), so every status word, tone and chip shows.
+const publicStats = {
+  service: { status: 'healthy', version: 'v0.16.0', uptime_seconds: 90_000 },
+  today: { total_requests: 40, hit_count: 30, miss_count: 10, hit_rate: 0.75, bytes_served: 4_096_000, bytes_saved: 3_072_000 },
+  week: { total_requests: 300, hit_count: 240, hit_rate: 0.8, bytes_saved: 20_480_000 },
+  cache: { total_files: 120, total_size_bytes: 52_428_800 },
+  series: { interval_minutes: 5, points: [] },
+  upstreams: [
+    { id: 1, name: 'pypi-mirror', adapter: 'pypi', url: 'https://pypi.example', healthy: true, avg_latency_ms: 40, success_rate: 1, has_observations: true, in_use: true },
+    { id: 2, name: 'slow mirror', adapter: 'npm', url: 'https://slow.example', healthy: true, avg_latency_ms: 1400, success_rate: 0.97, has_observations: true, in_use: true },
+    { id: 3, name: 'ruby-china', adapter: 'rubygems', url: 'https://gems.ruby-china.com', healthy: false, avg_latency_ms: 0, success_rate: 0, has_observations: true, in_use: true },
+    { id: 4, name: 'official', adapter: 'go', url: 'https://proxy.golang.org', healthy: false, avg_latency_ms: 0, success_rate: 0, has_observations: true, in_use: false },
+    { id: 5, name: 'new mirror', adapter: 'go', url: 'https://new.example', healthy: true, avg_latency_ms: 0, success_rate: 1, has_observations: false, in_use: true },
+  ],
+}
+
+for (const signedIn of [false, true]) {
+  test.describe(`public pages ${signedIn ? 'signed in' : 'signed out'}`, () => {
+    if (!signedIn) test.use({ initialToken: null })
+
+    for (const route of ['/', '/monitor']) {
+      for (const theme of ['light', 'dark'] as const) {
+        for (const width of [1440, 390]) {
+          test(`${route} ${width} ${theme} passes the accessibility contract`, async ({ page }) => {
+            await mockAdminApi(page, { 'GET /api/v1/stats': publicStats })
+            await assertAccessibleRoute(page, { route, width, theme, locale: width === 390 ? 'zh' : 'en' })
+          })
+        }
+      }
+    }
+  })
+}
+
+test.describe('first-run Setup', () => {
+  test.use({ initialToken: null })
+
+  for (const width of [320, 1440]) {
+    test(`Setup at ${width}px passes axe without widening the page`, async ({ page }) => {
+      await mockAdminApi(page, {
+        'GET /api/v1/setup/status': { needs_setup: true, token_required: true, listen_port: 23333, token_command: 'depsilo setup token', config_exists: false },
+      })
+      await page.setViewportSize({ width, height: width <= 390 ? 844 : 1000 })
+      await setUiPreferences(page, 'light', 'zh')
+      await page.goto('/admin')
+      await expect(page.getByRole('button', { name: '完成初始化' })).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+      await assertAxe(page)
+    })
+  }
 })

@@ -40,7 +40,7 @@ const chunkBudgetBytes = 500_000
 // Keep <2 kB headroom; the existing 320 kB transfer limit remains unchanged.
 const initialAssetsBudgetBytes = 738_000
 const initialAssetsTransferBudgetBytes = 320_000
-const lazyModules = ['AppShell-', 'SetupWizard-', 'QuickStart-', 'Monitor-']
+const lazyModules = ['AppShell-', 'SetupWizard-', 'QuickStart-', 'StatusPage-']
 // Anonymous visitors download the shell but never a management page: no page
 // under src/admin/pages (except sign-in and SSO completion) may be referenced
 // by dist/index.html or reached through the shell's static imports.

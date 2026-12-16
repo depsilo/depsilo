@@ -25,8 +25,9 @@ function fmtTime(iso: string): string {
 
 /**
  * The 24-hour latency history of the Upstreams that do not carry their own
- * beats, resolved onto each item. Shared by the Portal's grouped panel and
- * the Admin's Upstreams page, so both read one query.
+ * beats, resolved onto each item, from the authenticated latency endpoint
+ * (the Upstreams workspace). The public Status page builds its beats from
+ * GET /api/v1/latency-series instead and never calls this.
  */
 export function useUpstreamHistory(upstreams: UpstreamItem[]) {
   const heartbeatUpstreamIDs = useMemo(() => Array.from(new Set(

@@ -11,6 +11,8 @@ export interface SegmentedOption<V extends string> {
   label: string
   /** Optional richer content (a mark, a count); the label is used when absent. */
   content?: ReactNode
+  /** The item cannot be chosen now (a filter with nothing to show). */
+  disabled?: boolean
 }
 
 interface SegmentedFilterProps<V extends string> {
@@ -65,6 +67,7 @@ export default function SegmentedFilter<V extends string>({
           key={option.value}
           value={option.value}
           label={option.label}
+          disabled={option.disabled}
           {...(itemHook ? { [itemHook]: option.value } : {})}
         >
           {option.content ?? option.label}

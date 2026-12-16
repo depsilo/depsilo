@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures/admin-api'
 
 const appShellModule = /\/(?:src\/app\/AppShell\.tsx|assets\/AppShell-[^/?]+\.js)(?:\?.*)?$/
-const monitorModule = /\/(?:src\/portal\/pages\/Monitor\.tsx|assets\/Monitor-[^/?]+\.js)(?:\?.*)?$/
+const monitorModule = /\/(?:src\/public\/status\/StatusPage\.tsx|assets\/StatusPage-[^/?]+\.js)(?:\?.*)?$/
 const authCompleteModule = /\/(?:src\/admin\/pages\/AuthComplete\.tsx|assets\/AuthComplete-[^/?]+\.js)(?:\?.*)?$/
 const usersModule = /\/(?:src\/admin\/pages\/Users\.tsx|assets\/Users-[^/?]+\.js)(?:\?.*)?$/
 
@@ -60,7 +60,7 @@ test('nested lazy route failure preserves the shell and recovers after refresh',
 
   await expect(page).toHaveURL(/\/monitor\?source=route-boundary#upstreams$/)
   await expect(page.locator('[data-admin-topbar]')).toBeVisible()
-  await expect(page.getByRole('heading', { name: '实时监控' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: '服务状态' })).toBeVisible()
   expect(moduleRequests).toBeGreaterThanOrEqual(2)
 })
 

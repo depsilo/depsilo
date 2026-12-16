@@ -297,12 +297,6 @@
   --ui-panel-head: 36px;
   --ui-gap: 12px;
   --ui-pad: 12px;
-
-  /* The Portal header and the Monitor summary that pins under it resolve
-     against these, so they cannot drift apart. */
-  --portal-header-height: 52px;
-  --portal-gutter: clamp(12px, 2vw, 32px);
-  --portal-width: clamp(1280px, 92vw, 1504px);
 }
 
 /* ── Dark mode ─────────────────────────────────────────────

@@ -318,7 +318,7 @@ export default function Users() {
         details={disableTarget ? [
           { label: t('users.user'), value: disableTarget.username },
           { label: t('users.role'), value: t(disableTarget.role === 'admin' ? 'users.admin' : 'users.readonly') },
-          { label: t('status'), value: t('users.enabled') },
+          { label: t('common.status'), value: t('users.enabled') },
         ] : []}
         cancelLabel={t('cancel')}
         confirmLabel={t('users.disableNamed', { name: disableTarget?.username ?? '' })}

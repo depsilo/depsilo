@@ -1,0 +1,93 @@
+/* The Status page (StatusPage, UpstreamStatusTable). The upstream table is an
+   ARIA table on a grid: the default table density of the console (head 32 on
+   the muted band, rows 32, 40 on touch), cells 0 8px, no vertical rules. Under
+   760px of panel width each row restacks into name / address / heartbeat. */
+.st-frame { container: st / inline-size; min-width: 0; }
+.st-table { min-width: 0; font-size: 13px; line-height: 20px; }
+
+.st-row {
+  display: grid;
+  grid-template-columns: minmax(112px, 1.1fr) minmax(128px, 1.3fr) 112px 80px 64px minmax(176px, 1.7fr) 72px;
+  grid-template-areas: 'name address status latency success history role';
+  align-items: center;
+  column-gap: 16px;
+  min-height: var(--ui-row-default, 32px);
+  padding: 0 12px;
+  box-shadow: inset 0 -1px 0 var(--divider);
+}
+.st-row > * { min-width: 0; }
+.st-head-row {
+  min-height: var(--ui-head-default, 32px);
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.st-num { text-align: right; font-variant-numeric: tabular-nums; }
+.st-row:not(.st-head-row):hover { background: var(--accent); }
+
+.st-name { grid-area: name; overflow: hidden; color: var(--foreground); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.st-address { grid-area: address; overflow: hidden; color: var(--muted-foreground); font-family: var(--font-mono); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.st-status { grid-area: status; display: inline-flex; align-items: center; gap: 6px; color: var(--foreground-2); white-space: nowrap; }
+.st-latency { grid-area: latency; color: var(--foreground-2); white-space: nowrap; }
+.st-success { grid-area: success; color: var(--foreground-2); white-space: nowrap; }
+.st-history { grid-area: history; }
+.st-history .hb { height: 28px; }
+.st-role { grid-area: role; text-align: right; }
+.st-head-row > :nth-child(1) { grid-area: name; }
+.st-head-row > :nth-child(2) { grid-area: address; }
+.st-head-row > :nth-child(3) { grid-area: status; }
+.st-head-row > :nth-child(4) { grid-area: latency; }
+.st-head-row > :nth-child(5) { grid-area: success; }
+.st-head-row > :nth-child(6) { grid-area: history; }
+.st-head-row > :nth-child(7) { grid-area: role; }
+
+.st-role-chip {
+  display: inline-flex;
+  height: 20px;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--chip);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.st-role-chip[data-upstream-role='in_use'] { background: var(--brand-soft); box-shadow: inset 0 0 0 1px var(--brand-border); color: var(--brand-text); }
+
+/* An ecosystem's caption row: icon, name and its healthy share. */
+.st-group-row { display: block; box-shadow: inset 0 -1px 0 var(--divider); }
+.st-group-cell { display: flex; min-height: var(--ui-row-default, 32px); align-items: center; gap: 8px; padding: 0 12px; }
+.st-group-name { color: var(--foreground); font-size: 13px; line-height: 20px; font-weight: 600; }
+.st-group + .st-group .st-group-row { box-shadow: inset 0 1px 0 var(--divider), inset 0 -1px 0 var(--divider); }
+
+@container st (width < 760px) {
+  .st-head-row { display: none; }
+  .st-row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      'name role status'
+      'address address latency'
+      'history history history';
+    row-gap: 2px;
+    padding-block: 6px;
+  }
+  .st-success { display: none; }
+}
+
+/* The band's controls: the search with its clear button, the time it read. */
+.st-search { display: flex; min-width: 0; align-items: center; gap: 4px; }
+.st-search [data-slot='search-field'] { width: 240px; flex: 0 1 240px; }
+.st-updated { color: var(--muted-foreground); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@container admin-page-header (max-width: 559px) {
+  .st-search { flex: 1 1 100%; }
+  .st-search [data-slot='search-field'] { width: auto; flex: 1 1 auto; }
+}
+.st-legend { display: flex; flex-direction: column; gap: 8px; margin: 0; color: var(--foreground-2); font-size: 12px; line-height: 18px; }
+.st-legend p { margin: 0; }
+.st-count { color: var(--muted-foreground); font-weight: 400; font-variant-numeric: tabular-nums; }
+[aria-pressed='true'] > .st-count { color: inherit; }

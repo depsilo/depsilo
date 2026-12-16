@@ -1,58 +1,151 @@
-/* Quick Start only (the manager picker, the ecosystem rail, configuration
+/* Quick Start only (the directory panel, the guide pane, its steps and
    disclosures). It loads with the Quick Start chunk, never the entry
-   stylesheet. */
+   stylesheet. Tokens only; console geometry (32px rows, 40 on touch). */
 
-/* The manager picker. The rail is one control surface rather
-   than a row of detached cards; only the active segment receives lift. */
-.manager-picker-viewport {
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-strong) transparent;
+/* The directory beside the guide; one column with the phone rail below 900. */
+.qs-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-gap, 12px); align-items: start; scroll-margin-top: calc(var(--admin-bar-height) + 12px); }
+@media (min-width: 900px) {
+  .qs-layout { grid-template-columns: 240px minmax(0, 1fr); }
 }
+.qs-layout > * { min-width: 0; }
 
-/* Phone ecosystem rail: one sideways-scrolling row keeps the picker to a
-   couple of lines so the configuration pane stays within reach. Padding is
-   inside the scroll box so keyboard focus rings are not clipped. */
-.eco-rail {
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-strong) transparent;
-  overscroll-behavior-x: contain;
-  -webkit-overflow-scrolling: touch;
-}
-.eco-rail::-webkit-scrollbar {
-  height: 6px;
-}
-.eco-rail::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: var(--border-strong);
-}
-.eco-rail::-webkit-scrollbar-track {
+/* Directory panel. */
+.qs-catalog-nav { display: flex; min-width: 0; flex-direction: column; }
+.qs-catalog-search { display: flex; padding: 0 8px 8px; }
+.qs-directory { display: flex; flex-direction: column; gap: 4px; padding: 0 4px; }
+.qs-group { padding-top: 4px; box-shadow: inset 0 1px 0 var(--divider); }
+.qs-caption { margin: 0; padding: 4px 8px 2px; color: var(--muted-foreground); font-size: 12px; line-height: 18px; font-weight: 500; }
+.qs-list { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.qs-leading { padding-bottom: 4px; }
+.qs-no-match { margin: 0; padding: 8px; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
+
+.qs-entry {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: var(--ui-row-default, 32px);
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--ui-radius-md);
   background: transparent;
-}
-
-@media (hover: hover) {
-  .manager-choice:hover:not([data-active='true']) {
-    background: var(--accent) !important;
-  }
-}
-
-.config-disclosure > summary::-webkit-details-marker { display: none; }
-.disclosure-chevron {
-  color: var(--muted-foreground);
-  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.config-disclosure[open] > summary .disclosure-chevron {
   color: var(--foreground);
-  transform: rotate(180deg);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--ui-transition-duration, 120ms) ease, color var(--ui-transition-duration, 120ms) ease;
 }
+.qs-entry:hover { background: var(--accent); }
+.qs-entry:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.qs-entry[data-not-served] { color: var(--muted-foreground); }
+.qs-entry[aria-pressed='true'] { background: var(--brand-soft); box-shadow: inset 0 0 0 1px var(--brand-border); color: var(--brand-text); font-weight: 600; }
+.qs-entry-icon { display: inline-flex; width: 16px; height: 16px; flex: none; align-items: center; justify-content: center; color: var(--brand-text); }
+.qs-entry-icon svg { width: 16px; height: 16px; }
+.qs-entry-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qs-entry-mark { margin-right: 2px; }
 
-/* A swapped configuration enters in 300ms with a short rise and no blur. */
+/* Phone rail: one sideways-scrolling row of pills; padding inside the scroll
+   box keeps focus rings unclipped. */
+.qs-rail { display: flex; gap: 6px; overflow-x: auto; padding: 2px 8px 6px; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; overscroll-behavior-x: contain; }
+.qs-entry-rail { width: auto; flex: none; padding: 0 10px 0 8px; box-shadow: inset 0 0 0 1px var(--divider); }
+.qs-entry-rail .qs-entry-icon, .qs-entry-rail .qs-entry-icon svg { width: 14px; height: 14px; }
+.qs-entry-rail .qs-entry-name { flex: none; overflow: visible; }
+
+/* Guide pane. */
+.qs-pane-body { gap: 16px; padding-top: 12px; }
+.qs-panel-extra { min-width: 0; overflow: hidden; color: var(--muted-foreground); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.qs-intro { max-width: 72ch; margin: 0; color: var(--foreground-2); font-size: 13px; line-height: 20px; }
+.qs-picker { display: flex; min-width: 0; flex-direction: column; gap: 6px; }
+.qs-picker-row { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.qs-picker-count { margin-left: auto; color: var(--muted-foreground); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.qs-picker-hint { margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 18px; }
+
+/* Numbered steps: the number in a 24px ring, the body under the title. */
+.qs-steps { display: flex; min-width: 0; flex-direction: column; gap: 16px; }
+.qs-step { min-width: 0; }
+.qs-step-head { display: flex; align-items: flex-start; gap: 8px; }
+.qs-step-n {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--foreground-2);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.qs-step-text { display: block; min-width: 0; padding-top: 2px; }
+.qs-step-title { display: block; margin: 0; color: var(--foreground); font-size: 13px; line-height: 20px; font-weight: 600; }
+.qs-step-desc { display: block; margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 18px; }
+.qs-step-body { display: flex; min-width: 0; flex-direction: column; gap: 8px; margin-top: 8px; }
+@media (min-width: 640px) { .qs-step-body { margin-left: 32px; } }
+.qs-step-note { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 18px; }
+.qs-step-note > svg { margin-top: 1px; flex: none; }
+
+/* The step that is a disclosure, and the small disclosures inside steps. */
+.qs-step-disclosure { padding: 4px 0; box-shadow: inset 0 1px 0 var(--divider), inset 0 -1px 0 var(--divider); }
+.qs-step-summary, .qs-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; list-style: none; cursor: pointer; border-radius: var(--ui-radius-md); }
+.qs-step-summary { min-height: 44px; }
+.qs-summary { min-height: var(--ui-control-md, 32px); padding: 0 8px; color: var(--foreground-2); font-size: 13px; line-height: 20px; font-weight: 500; }
+.qs-step-summary:focus-visible, .qs-summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.qs-summary:hover { background: var(--accent); }
+.qs-paths { border-radius: var(--ui-radius-md); box-shadow: inset 0 0 0 1px var(--divider); }
+.qs-paths-list { margin: 0; padding: 0 8px 4px; }
+.qs-paths-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 12px; padding: 4px 0; box-shadow: inset 0 1px 0 var(--divider); font-size: 12px; line-height: 18px; }
+@media (min-width: 640px) { .qs-paths-row { grid-template-columns: 120px minmax(0, 1fr); } }
+.qs-paths-row dt { color: var(--muted-foreground); font-weight: 500; white-space: nowrap; }
+.qs-paths-row dd { margin: 0; overflow: hidden; color: var(--foreground-2); font-family: var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.qs-full-prompt { max-height: 420px; overflow: auto; padding: 8px; box-shadow: inset 0 1px 0 var(--divider); }
+.qs-facts { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 4px 8px 8px; list-style: none; color: var(--foreground-2); font-size: 12px; line-height: 18px; }
+.qs-facts li { display: flex; align-items: flex-start; gap: 8px; }
+.qs-facts svg { margin-top: 1px; flex: none; color: var(--brand-text); }
+.qs-facts li[data-tone='warning'] svg { color: var(--warn-text); }
+.qs-method { display: flex; flex-direction: column; gap: 4px; }
+.qs-method-label { color: var(--muted-foreground); font-size: 12px; line-height: 18px; font-weight: 500; }
+
+/* Notes. */
+.qs-notes { display: flex; flex-direction: column; gap: 4px; }
+.qs-notes .qs-caption { padding: 0; }
+.qs-notes-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.qs-notes-list li { display: flex; flex-direction: column; gap: 6px; }
+.qs-note-text { max-width: 72ch; margin: 0; color: var(--foreground-2); font-size: 13px; line-height: 20px; }
+
+/* PyTorch build indexes: an info notice (brand soft fill, 1px ring) that
+   opens into the platform picker and the command. */
+.qs-pytorch { border-radius: var(--ui-radius-md); background: var(--brand-soft); box-shadow: inset 0 0 0 1px var(--brand-border); }
+.qs-pytorch-summary { display: flex; min-height: 44px; align-items: center; gap: 8px; padding: 8px 12px; list-style: none; cursor: pointer; border-radius: var(--ui-radius-md); }
+.qs-pytorch-summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.qs-pytorch-icon { flex: none; align-self: flex-start; margin-top: 2px; color: var(--brand-text); }
+.qs-pytorch-title { color: var(--brand-text); font-size: 13px; line-height: 20px; font-weight: 600; }
+.qs-pytorch-text { display: block; max-width: 72ch; margin: 0; color: var(--foreground-2); font-size: 12px; line-height: 18px; }
+.qs-pytorch-show { display: flex; flex: none; align-items: center; gap: 6px; color: var(--brand-text); font-size: 12px; line-height: 18px; font-weight: 600; }
+.qs-pytorch-body { display: flex; min-width: 0; flex-direction: column; gap: 12px; padding: 0 12px 12px 36px; }
+@media (max-width: 639px) { .qs-pytorch-body { padding-left: 12px; } }
+.qs-pytorch-index { display: flex; min-width: 0; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: var(--ui-radius-md); background: var(--card); font-size: 12px; line-height: 18px; }
+.qs-pytorch-index > span { color: var(--muted-foreground); font-weight: 500; }
+.qs-pytorch-index > code { color: var(--brand-text); font-family: var(--font-mono); overflow-wrap: anywhere; }
+
+/* Disclosure chevrons and the 300ms rise of a swapped configuration. */
+.config-disclosure > summary::-webkit-details-marker { display: none; }
+.disclosure-chevron { color: var(--muted-foreground); transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms cubic-bezier(0.22, 1, 0.36, 1); }
+.config-disclosure[open] > summary .disclosure-chevron { color: var(--foreground); transform: rotate(180deg); }
 @keyframes manager-config-reveal {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
-.manager-config-swap {
-  animation: manager-config-reveal 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
+.manager-config-swap { animation: manager-config-reveal 300ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 @media (prefers-reduced-motion: reduce) {
   .manager-config-swap { animation: none; }
+  .disclosure-chevron { transition: none; }
 }
+/* A pane title keeps its words; the quiet header text beside it gives way. */
+.qs-pane .admin-panel-head > [data-slot='card-title'] { flex-shrink: 0; max-width: 100%; }

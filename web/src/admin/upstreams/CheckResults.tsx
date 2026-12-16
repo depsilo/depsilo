@@ -58,7 +58,7 @@ export function CheckResults({ open, onOpenChange, records }: {
                 )}
                 <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
                   <HealthMark status={status} />
-                  {t(record.result ? 'upstreams.runtimeStatusAtCheck' : 'upstreams.lastRetrievedRuntimeStatus', { status: t(`monitor.${status}`) })}
+                  {t(record.result ? 'upstreams.runtimeStatusAtCheck' : 'upstreams.lastRetrievedRuntimeStatus', { status: t(`status.${status}`) })}
                 </p>
                 {probe?.healthy && status === 'failed' && <p className="text-[13px] text-muted-foreground">{t('upstreams.probePassedRuntimeFailed')}</p>}
               </section>

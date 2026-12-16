@@ -50,7 +50,7 @@ interface PanelErrorProps {
 /**
  * A failed initial read inside a panel body: a danger Notice (role="alert")
  * with a retry button. A 403 reads the same way on every page, with the
- * permission phrase as the message, as QueryErrorState did before.
+ * permission phrase as the message.
  */
 export function PanelError({ message, onRetry, className }: PanelErrorProps) {
   const { t } = useTranslation()

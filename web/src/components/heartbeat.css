@@ -1,5 +1,5 @@
-/* The latency heartbeat strip (HeartbeatBar; Portal Monitor and Admin
-   Upstreams). Height carries latency and colour the tier, keyed on the
+/* The latency heartbeat strip (HeartbeatBar; the Status page and the
+   Upstreams workspace). Height carries latency and colour the tier, keyed on the
    beat's data attributes; tokens only. A host may shorten the frame
    (.hb height) without changing the 24px bar area. */
 

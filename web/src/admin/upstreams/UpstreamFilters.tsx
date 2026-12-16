@@ -104,12 +104,12 @@ export default function UpstreamFilters({ options, status, onStatus, search, onS
         ) : null}
       </div>
       <span className="up-toolbar-note" data-upstream-history-note={noObservations ? 'empty' : 'window'}>
-        {noObservations ? t('upstreams.noObservations24h') : t('monitor.historyWindow', { count: HEARTBEAT_WINDOW })}
+        {noObservations ? t('upstreams.noObservations24h') : t('status.historyWindow', { count: HEARTBEAT_WINDOW })}
         <Tooltip>
-          <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label={t('monitor.historyWindow', { count: HEARTBEAT_WINDOW })} />}>
+          <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label={t('status.historyWindow', { count: HEARTBEAT_WINDOW })} />}>
             <Icon name="info" size="sm" />
           </TooltipTrigger>
-          <TooltipContent className="max-w-[min(360px,calc(100vw-32px))]">{t('monitor.historyLegend')}</TooltipContent>
+          <TooltipContent className="max-w-[min(360px,calc(100vw-32px))]">{t('status.historyLegend')}</TooltipContent>
         </Tooltip>
       </span>
     </div>

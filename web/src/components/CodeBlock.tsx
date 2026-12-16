@@ -16,11 +16,16 @@ interface CodeBlockProps {
   wrap?: boolean
   tone?: 'light' | 'ink'
   /**
-   * The Portal's code block: always ink, a hairline edge instead of a drop
+   * The flat code block (Quick Start, Setup): always ink, a hairline edge instead of a drop
    * shadow, and no header bar when there is no filename (the copy control
    * sits in the code's top-right corner instead).
    */
   flat?: boolean
+  /**
+   * A prompt a reader hands to an agent: prose more than code, so it reads
+   * at 14/22 instead of the code size (13 with a generous line height).
+   */
+  prompt?: boolean
 }
 
 // Lightweight syntax highlight: comments + URLs.
@@ -80,6 +85,7 @@ export default function CodeBlock({
   wrap = false,
   tone = 'light',
   flat = false,
+  prompt = false,
 }: CodeBlockProps) {
   const { t } = useTranslation()
   const [copyState, showCopyState] = useTransientState<'idle' | 'copied' | 'failed'>('idle')
@@ -187,8 +193,8 @@ export default function CodeBlock({
             : ink ? '18px 20px 20px' : '14px 16px',
           minHeight: headed ? undefined : 48,
           fontFamily: 'var(--font-mono)',
-          fontSize: 13,
-          lineHeight: ink ? 1.68 : 1.6,
+          fontSize: prompt ? 14 : 13,
+          lineHeight: prompt ? '22px' : ink ? 1.68 : 1.6,
           color: ink ? 'var(--code-fg)' : 'var(--foreground)',
           overflowX: 'auto',
           whiteSpace: wrap ? 'pre-wrap' : undefined,

@@ -39,7 +39,7 @@ export function userColumns({ t, canWrite, isSelf, toggling, onEdit, onToggle }:
     },
     { key: 'role', label: t('users.role'), render: (v: unknown) => t(v === 'admin' ? 'users.admin' : 'users.readonly') },
     {
-      key: 'enabled', label: t('status'), render: (v: unknown) => (
+      key: 'enabled', label: t('common.status'), render: (v: unknown) => (
         <MarkWord kind={v ? 'ok' : 'standby'}>{v ? t('users.enabled') : t('users.disabled')}</MarkWord>
       ),
     },
@@ -91,7 +91,7 @@ export function tokenColumns({ t, canWrite, users, knownUsers, now, onRevoke }: 
     { key: 'name', label: t('name'), render: (v: unknown) => <span className="font-medium text-foreground">{v as string}</span> },
     { key: 'user_id', label: t('users.owner'), render: (v: unknown) => users.find(user => user.id === v)?.username ?? t('users.ownerUnknown', { id: v }) },
     {
-      key: 'status', label: t('status'), render: (_v: unknown, row: TokenRow) => {
+      key: 'status', label: t('common.status'), render: (_v: unknown, row: TokenRow) => {
         const state = tokenStatus(row, knownUsers, now)
         return <MarkWord kind={TOKEN_MARK[state]}>{t(`users.tokenStates.${state}`)}</MarkWord>
       },

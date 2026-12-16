@@ -1,6 +1,6 @@
 /** The ecosystem an AI hand-off is limited to. */
 export interface AIScope {
-  /** Portal ecosystem id; GET /api/v1/integration-prompt accepts it as `ecosystem`. */
+  /** Quick Start ecosystem id; GET /api/v1/integration-prompt accepts it as `ecosystem`. */
   id: string
   /** The ecosystem as users say it, e.g. "Python". */
   name: string

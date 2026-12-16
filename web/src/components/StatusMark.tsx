@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 //   standby, unknown      hollow 1.5px `--muted-foreground` ring
 //   standby-down          hollow square (standby unreachable)
 //   live                  6px `--ok` dot that pulses once every 2s
-// The Portal keeps StatusDot; this is the Admin's mark.
+// The one status mark of the app (public pages and workspaces alike).
 export type StatusMarkKind =
   | 'ok' | 'hit' | 'fetched' | 'slow' | 'down' | 'down-warning' | 'blocked'
   | 'failed' | 'standby' | 'unknown' | 'standby-down' | 'live'

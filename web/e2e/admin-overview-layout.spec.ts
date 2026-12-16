@@ -12,6 +12,9 @@ async function openOverview(page: Page, name: OverviewScenario, { theme = 'light
   await mockAdminApi(page, overviewScenario(name))
   await page.setViewportSize({ width, height })
   await page.goto('/admin')
+  // Wait for the Overview itself, not only for no loading view: the session
+  // gate's loading view may not have mounted yet.
+  await expect(page.locator('[data-ov-slot="kpis"]')).toBeVisible()
   await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0)
   await page.evaluate(() => document.fonts.ready)
 }

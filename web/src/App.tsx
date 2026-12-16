@@ -11,8 +11,8 @@ const AppShell = lazyRoute(() => import('@/app/AppShell'), { surface: 'page' })
 // and reports a failed load; this warm-up stays silent.
 const coldPath = window.location.pathname.replace(/(.)\/+$/, '$1').toLowerCase()
 const ignoreWarmUpFailure = () => undefined
-if (coldPath === '/') void import('@/portal/pages/QuickStart').catch(ignoreWarmUpFailure)
-else if (coldPath === '/monitor') void import('@/portal/pages/Monitor').catch(ignoreWarmUpFailure)
+if (coldPath === '/') void import('@/public/quick-start/QuickStart').catch(ignoreWarmUpFailure)
+else if (coldPath === '/monitor') void import('@/public/status/StatusPage').catch(ignoreWarmUpFailure)
 
 const queryClient = new QueryClient({
   defaultOptions: {

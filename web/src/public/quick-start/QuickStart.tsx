@@ -1,20 +1,25 @@
-import '@/public/quick-start/quick-start.css'
+import './quick-start.css'
+
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import AIIntegrationPane from '@/portal/components/AIIntegration'
-import CompileCachePane from '@/portal/components/CompileCachePane'
-import ConfigurePane from '@/portal/components/ConfigurePane'
-import EcosystemCatalog, { type CatalogEntry } from '@/portal/components/EcosystemCatalog'
-import StatusBand from '@/portal/components/StatusBand'
+
+import AdminPage from '@/admin/components/AdminPage'
+import { Notice } from '@/admin/components/Notice'
 import EndpointChip from '@/components/EndpointChip'
 import { LANGUAGES } from '@/lib/ecosystemData'
 import { isLoopbackServiceOrigin, resolveServiceOrigin } from '@/lib/packageManagerConfig'
-import { readLocalStorage, writeLocalStorage } from '@/lib/storage'
 import { servedEcosystems } from '@/lib/servedEcosystems'
 import { useServiceStats } from '@/lib/serviceStats'
+import { readLocalStorage, writeLocalStorage } from '@/lib/storage'
+
+import AIIntegrationPane from './AIIntegration'
+import CompileCachePane from './CompileCachePane'
+import ConfigurePane from './ConfigurePane'
+import EcosystemCatalog, { type CatalogEntry } from './EcosystemCatalog'
+import ServiceStrip from './ServiceStrip'
 
 /** The catalog entry a visitor last opened; a first visit opens AI setup. */
-const SELECTION_KEY = 'depsilo.portal.quickstart-selection.v1'
+const SELECTION_KEY = 'depsilo.quickstart-selection.v1'
 const AI_ENTRY = 'ai'
 const COMPILE_CACHE_ENTRY = 'compile-cache'
 
@@ -24,6 +29,12 @@ function readSelection(): string {
   return stored && known ? stored : AI_ENTRY
 }
 
+/**
+ * Quick Start (`/`), the same for every visitor: the page band with the
+ * endpoint to copy, the service strip, then the ecosystem directory beside
+ * the selected guide. A cold visit reaches working configuration with no
+ * sign-in and one click.
+ */
 export default function QuickStart() {
   const { t } = useTranslation()
   const endpoint = resolveServiceOrigin()
@@ -48,54 +59,19 @@ export default function QuickStart() {
   }
 
   return (
-    // No page-local max-width: the shell already caps the content
-    // width, and a second cap here is what pulled this page's left edge out
-    // of line with the sticky header on wide displays.
-    <div className="flex w-full flex-col gap-6">
-      <StatusBand
-        onOpenEcosystem={id => {
-          select(id)
-          document.getElementById('quickstart-configure')?.scrollIntoView({ block: 'start' })
-        }}
-      />
-
-      <header>
-        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
-          <h1
-            id="quickstart-title"
-            className="m-0 font-display text-[clamp(30px,3vw,38px)] font-[600] leading-[1.08] text-[var(--foreground)]"
-          >
-            {t('quickstart.title')}
-          </h1>
-          <EndpointChip />
-        </div>
-        <p className="mt-2 max-w-[68ch] text-[14px] leading-[1.5] text-[var(--muted-foreground)]">
-          {t('quickstart.flowIntro')}
-        </p>
+    <AdminPage title={t('quickstart.title')} description={t('quickstart.flowIntro')} actions={<EndpointChip />}>
+      <div className="flex flex-col gap-3">
         {isLoopbackServiceOrigin(endpoint) && (
-          <p data-loopback-endpoint className="mt-2 max-w-[68ch] break-words text-[13px] leading-[1.5] text-[var(--muted-foreground)]">
-            {t('common.loopbackEndpoint', { address: endpoint })}
-          </p>
+          <Notice tone="info" data-loopback-endpoint>{t('common.loopbackEndpoint', { address: endpoint })}</Notice>
         )}
-      </header>
-
-      <section
-        id="quickstart-configure"
-        data-quickstart-primary
-        aria-labelledby="quickstart-config-title"
-        className="scroll-mt-20"
-      >
-        <h2 id="quickstart-config-title" className="sr-only">
-          {t('quickstart.primaryTitle')}
-        </h2>
-        <div
-          data-quickstart-shell
-          className="grid grid-cols-1 overflow-hidden rounded-xl min-[900px]:grid-cols-[280px_minmax(0,1fr)]"
-          style={{
-            background: 'var(--card)',
-            border: '1px solid var(--border-strong)',
+        <ServiceStrip
+          onOpenEcosystem={id => {
+            select(id)
+            document.getElementById('quickstart-configure')?.scrollIntoView({ block: 'start' })
           }}
-        >
+        />
+        <section id="quickstart-configure" data-quickstart-primary aria-labelledby="quickstart-config-title" className="qs-layout">
+          <h2 id="quickstart-config-title" className="sr-only">{t('quickstart.primaryTitle')}</h2>
           <EcosystemCatalog selected={selected} onSelect={select} leading={leading} optional={optional} served={served} />
           {selected === AI_ENTRY ? (
             <AIIntegrationPane />
@@ -109,11 +85,10 @@ export default function QuickStart() {
               pytorchIndexPath={pytorchIndexPath}
               served={served}
               isolated={isolated}
-              flush
             />
           )}
-        </div>
-      </section>
-    </div>
+        </section>
+      </div>
+    </AdminPage>
   )
 }

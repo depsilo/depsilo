@@ -1,19 +1,11 @@
-import { Button } from '@/components/ui/button'
 /**
- * Shared upstream display component with heartbeat bars.
- * Used by: the Portal's Monitor (grouped tiles); the Admin's Upstreams page
- * reuses HeartbeatBar and useUpstreamHistory.
+ * The upstream item shared by the Status page and the Upstreams workspace,
+ * and its latency heartbeat strip.
  */
 import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import EcosystemIcon from '@/components/EcosystemIcon'
-import StatusDot from '@/components/StatusDot'
-import { isEcosystemType } from '@/lib/ecosystemTypes'
-import { ecosystemLabel } from '@/admin/operatorEcosystems'
 import type { UpstreamFailure, UpstreamProxySource } from '@/lib/adminApi.types'
-import { DEGRADED_LATENCY_MS, upstreamStatus } from '@/lib/upstreamStatus'
-import { upstreamRole } from '@/lib/upstreamGroups'
-import { useUpstreamHistory } from '@/components/useUpstreamHistory'
+import { DEGRADED_LATENCY_MS } from '@/lib/upstreamStatus'
 import './heartbeat.css'
 
 // ── Types ──────────────────────────────────────────────────────────
@@ -147,7 +139,7 @@ export function HeartbeatBar({ upstream, showEmptyLabel = false }: { upstream: U
       : 'translateX(-50%)'
   const activeDetail = activeIdx === null
     ? ''
-    : `${displayLabels[activeIdx] ? `${displayLabels[activeIdx]} · ` : ''}${beatLabel(displayBeats[activeIdx], t('monitor.noLatencyData'), t('monitor.failed'))}`
+    : `${displayLabels[activeIdx] ? `${displayLabels[activeIdx]} · ` : ''}${beatLabel(displayBeats[activeIdx], t('status.noLatencyData'), t('status.failed'))}`
 
   function moveSelection(delta: number) {
     setSelectedIdx(current =>
@@ -161,7 +153,7 @@ export function HeartbeatBar({ upstream, showEmptyLabel = false }: { upstream: U
       data-heartbeat-empty={beats.length === 0 || undefined}
       className="hb stripe-focus-ring relative w-full min-w-0 rounded-sm"
       tabIndex={0}
-      aria-label={t('monitor.latencyHistoryNamed', { name: upstream.name })}
+      aria-label={t('status.latencyHistoryNamed', { name: upstream.name })}
       aria-describedby={`${instructionsId}${activeIdx === null ? '' : ` ${detailId}`}`}
       aria-keyshortcuts="ArrowLeft ArrowRight Home End Enter Space Escape"
       onFocus={() => { setSelectedIdx(current => current ?? latestIdx) }}
@@ -201,11 +193,11 @@ export function HeartbeatBar({ upstream, showEmptyLabel = false }: { upstream: U
       }}
     >
       <span id={instructionsId} className="sr-only">
-        {t('monitor.latencyHistoryInstructions')}
+        {t('status.latencyHistoryInstructions')}
       </span>
       {showEmptyLabel && beats.length === 0 && (
         <span className="absolute inset-x-0 top-1 text-[12px] text-muted-foreground">
-          {t('monitor.noObservations')}
+          {t('status.noObservations')}
         </span>
       )}
       {/* The bars fill the row, so they end where the latency column does;
@@ -252,170 +244,3 @@ export function HeartbeatBar({ upstream, showEmptyLabel = false }: { upstream: U
 
 /** How many probes a heartbeat strip shows (the Admin names the window). */
 export const HEARTBEAT_WINDOW = HEARTBEAT_LIMIT
-
-// ── Upstream row (name + latency + dot + heartbeat) ────────────────
-
-function UpstreamRow({ upstream }: { upstream: UpstreamItem }) {
-  const { t } = useTranslation()
-  const status = upstreamStatus(upstream)
-  const role = upstreamRole(upstream)
-  // A failed upstream's average includes the time its failed attempts took,
-  // which is not a response latency.
-  const latency = status === 'failed' || upstream.has_observations === false ||
-    (upstream.has_observations === undefined && upstream.avg_latency_ms <= 1)
-    ? '—'
-    : `${upstream.avg_latency_ms} ms`
-
-  return (
-    <div data-upstream-row data-upstream-status={status} data-upstream-in-use={role ? String(role === 'in_use') : undefined} className="min-w-0">
-      <div className="mb-1 flex min-w-0 items-center justify-between gap-2">
-        <span
-          className="min-w-0 flex-1 truncate text-[13px] font-[400]"
-          title={upstream.name}
-          style={{ color: 'var(--foreground)' }}
-        >
-          {upstream.name}
-        </span>
-        <div className="flex shrink-0 items-center gap-2">
-          <span
-            className="shrink-0 text-[13px] tabular-nums"
-            style={{ color: 'var(--muted-foreground)' }}
-          >
-            {latency}
-            {role && (
-              <span
-                data-upstream-role={role}
-                className="ml-2 rounded-sm border px-1.5 py-px text-[11px] font-medium"
-                style={role === 'in_use'
-                  ? { borderColor: 'var(--brand)', color: 'var(--brand-text)' }
-                  : { borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}
-              >
-                {t(`monitor.role.${role}`)}
-              </span>
-            )}
-          </span>
-          <span
-            className="inline-flex shrink-0 items-center gap-1.5 text-[13px] font-medium"
-            style={{ color: 'var(--muted-foreground)' }}
-          >
-            <StatusDot status={status} />
-            {t(`monitor.${status}`)}
-          </span>
-        </div>
-      </div>
-      <HeartbeatBar upstream={upstream} />
-    </div>
-  )
-}
-
-// ── Grouped upstream panel (Portal tiles) ──────────────────────────
-
-interface UpstreamGroupedPanelProps {
-  upstreams: UpstreamItem[]
-  variant?: 'plain' | 'cards'
-  minColumnWidth?: number
-}
-
-export function UpstreamGroupedPanel({
-  upstreams,
-  variant = 'plain',
-  minColumnWidth = 360,
-}: UpstreamGroupedPanelProps) {
-  const { t } = useTranslation()
-  const groupHeadingBaseId = useId()
-  const history = useUpstreamHistory(upstreams)
-  const resolvedUpstreams = history.upstreams
-
-  const groups = useMemo(() => {
-    const map = new Map<string, UpstreamItem[]>()
-    for (const u of resolvedUpstreams) {
-      const key = u.adapter
-      if (!map.has(key)) map.set(key, [])
-      map.get(key)!.push(u)
-    }
-    return Array.from(map.entries())
-  }, [resolvedUpstreams])
-
-  if (upstreams.length === 0) {
-    return <p className="text-[13px] py-4" style={{ color: 'var(--muted-foreground)' }}>{t('monitor.noUpstreams')}</p>
-  }
-
-  const isCards = variant === 'cards'
-
-  return (
-    <>
-      {history.failed && (
-        <div
-          data-upstream-history-error
-          role="status"
-          className="mb-3 flex min-h-10 items-center justify-between gap-3 rounded-md border px-3 py-2 text-[12px]"
-          style={{ borderColor: 'var(--warn-border)', color: 'var(--warn-text)', background: 'var(--warn-fill)' }}
-        >
-          <span>{t('monitor.historyUnavailable')}</span>
-          <Button variant="link"
-            type="button"
-            className="min-h-[40px] px-0 font-semibold"
-            style={{ color: 'var(--foreground)' }}
-            onClick={() => { void history.refetch() }}
-          >
-            {t('common.retry')}
-          </Button>
-        </div>
-      )}
-      <div
-        data-upstream-grouped-panel
-        data-upstream-panel-layout="tiles"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${minColumnWidth}px), 1fr))`,
-          gap: isCards ? 12 : '24px 32px',
-          minWidth: 0,
-          width: '100%',
-        }}
-      >
-        {groups.map(([adapter, items], groupIndex) => {
-          const checkCount = Math.max(0, ...items.map(u => u.beats?.length ?? 0))
-          const healthyCount = items.filter(u => upstreamStatus(u) === 'healthy').length
-          const headingId = `${groupHeadingBaseId}-${groupIndex}`
-          return (
-            <section
-              key={adapter}
-              data-upstream-group={adapter}
-              data-upstream-group-layout="tile"
-              aria-labelledby={headingId}
-              className={isCards ? 'card min-w-0' : 'min-w-0'}
-              style={isCards ? { padding: '12px 14px' } : undefined}
-            >
-              <div
-                className="mb-3 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pb-2"
-                style={{ borderBottom: '1px solid var(--border)' }}
-              >
-                <h2
-                  id={headingId}
-                  className="flex min-w-0 items-center gap-2 text-[14px] font-semibold"
-                  style={{ color: 'var(--foreground)' }}
-                >
-                  {isEcosystemType(adapter) && <EcosystemIcon type={adapter} size={14} useColor decorative />}
-                  <span className="min-w-0 truncate">
-                    {ecosystemLabel(adapter)}
-                  </span>
-                </h2>
-                <span
-                  className="ml-auto shrink-0 text-[12px] tabular-nums"
-                  style={{ color: 'var(--muted-foreground)' }}
-                >
-                  {t('monitor.historySummary', { count: checkCount })} · {t('monitor.healthySummary', { healthy: healthyCount, total: items.length })}
-                </span>
-              </div>
-              <div data-upstream-item-grid="stack" className="space-y-5">
-                {items.map((u) => (
-                  <UpstreamRow key={u.id ?? `${u.adapter}:${u.name}:${u.url ?? ''}`} upstream={u} />
-                ))}
-              </div>
-            </section>
-          )
-        })}
-      </div>
-    </>
-  )
-}

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 import { LANGUAGES } from '../src/lib/ecosystemData'
-import { integrationPromptPath } from '../src/portal/integrationPrompt'
+import { integrationPromptPath } from '../src/public/quick-start/integrationPrompt'
 
 // The Portal asks GET /api/v1/integration-prompt?ecosystem=<id> with its own
 // ecosystem ids; the server answers 400 for an id it does not know. Read the

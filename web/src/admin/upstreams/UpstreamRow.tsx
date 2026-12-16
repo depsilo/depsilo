@@ -54,12 +54,12 @@ export default function UpstreamRow({ upstream, showBeat, showPriority, shortFai
     || (upstream.has_observations === undefined && upstream.avg_latency_ms <= 1)
   const latency = noLatency ? '—' : `${upstream.avg_latency_ms} ms`
   // The row's status word reads like the page's health filter (Healthy, not
-  // the Monitor's in-sentence "healthy"); the Chinese words are the same.
+  // the Status page's in-sentence "healthy"); the Chinese words are the same.
   const statusWord = {
     healthy: t('upstreams.statusHealthy'),
     degraded: t('upstreams.statusDegraded'),
     failed: t('upstreams.statusFailed'),
-    unknown: t('monitor.unknown'),
+    unknown: t('status.unknown'),
   }[status]
   const endpoint = upstreamEndpointLabel(upstream.url ?? '')
   const probe = upstream.probeMode === 'active' && upstream.workerRunning === false
@@ -81,7 +81,7 @@ export default function UpstreamRow({ upstream, showBeat, showPriority, shortFai
           <span className="up-row-name" title={upstream.name}>{upstream.name}</span>
           {role && (
             <Badge variant="neutral" data-upstream-role={role} className={cn(role === 'in_use' && 'up-role-in-use')}>
-              {t(`monitor.role.${role}`)}
+              {t(`status.role.${role}`)}
             </Badge>
           )}
           {badges.length > 0 && (
@@ -98,7 +98,7 @@ export default function UpstreamRow({ upstream, showBeat, showPriority, shortFai
         {showBeat && <span className="up-row-beat"><HeartbeatBar upstream={upstream} /></span>}
         <span className="up-row-lat" data-slow={status === 'degraded' || undefined} data-empty={noLatency || undefined}>
           <span aria-hidden="true">{latency}</span>
-          <span className="sr-only">{t('monitor.averageLatency', { value: latency })}</span>
+          <span className="sr-only">{t('status.averageLatency', { value: latency })}</span>
         </span>
         {actions}
       </div>

@@ -1,0 +1,181 @@
+/* The public pages' KPI bands (Quick Start's service strip, the Status
+   figures), drawn in the Overview KPI band's shape (spec dir-b §6 "KPI band
+   and tile"): one Card without a header bar, 96px tiles in rows of 18 / 28 /
+   18, inset vertical rules between tiles and inset row rules between rows.
+   PublicKpi.tsx places each tile (data-pk-first / -below / -hide per width);
+   the widths here are the band's own (container query), with the track
+   counts of PUBLIC_KPI_LAYOUTS. */
+.pk-band { container: pk / inline-size; }
+.pk-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.pk-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  height: 96px;
+  padding: 12px;
+  background-image: none;
+  background-repeat: no-repeat;
+  background-size: calc(100% - 24px) 1px;
+  background-position: 12px 0;
+}
+.pk-tile[data-span='2'] { grid-column: span 2; }
+.pk-tile::before {
+  content: '';
+  display: none;
+  position: absolute;
+  left: -0.5px;
+  top: 12px;
+  bottom: 12px;
+  width: 1px;
+  background: var(--divider);
+}
+.pk-tile[data-tone]::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--warn);
+}
+.pk-tile[data-tone='danger']::after { background: var(--danger); }
+
+/* Strip: 2 tracks on phones (three tiles hidden), 3 from 600, 9 from 1280. */
+@container pk (width < 600px) {
+  [data-pk-layout='strip'] > .pk-tile:not([data-pk-first~='s'])::before { display: block; }
+  [data-pk-layout='strip'] > .pk-tile[data-pk-below~='s'] { background-image: linear-gradient(var(--divider), var(--divider)); }
+  [data-pk-layout='strip'] > .pk-tile[data-pk-hide~='s'] { display: none; }
+}
+@container pk (600px <= width < 1280px) {
+  [data-pk-layout='strip'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  [data-pk-layout='strip'] > .pk-tile:not([data-pk-first~='m'])::before { display: block; }
+  [data-pk-layout='strip'] > .pk-tile[data-pk-below~='m'] { background-image: linear-gradient(var(--divider), var(--divider)); }
+}
+@container pk (width >= 1280px) {
+  [data-pk-layout='strip'] { grid-template-columns: repeat(9, minmax(0, 1fr)); }
+  [data-pk-layout='strip'] > .pk-tile:not([data-pk-first~='w'])::before { display: block; }
+}
+
+/* Status: 2 tracks on phones, 3 from 480, 6 from 900. */
+@container pk (width < 480px) {
+  [data-pk-layout='status'] > .pk-tile:not([data-pk-first~='s'])::before { display: block; }
+  [data-pk-layout='status'] > .pk-tile[data-pk-below~='s'] { background-image: linear-gradient(var(--divider), var(--divider)); }
+}
+@container pk (480px <= width < 900px) {
+  [data-pk-layout='status'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  [data-pk-layout='status'] > .pk-tile:not([data-pk-first~='m'])::before { display: block; }
+  [data-pk-layout='status'] > .pk-tile[data-pk-below~='m'] { background-image: linear-gradient(var(--divider), var(--divider)); }
+}
+@container pk (width >= 900px) {
+  [data-pk-layout='status'] { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  [data-pk-layout='status'] > .pk-tile:not([data-pk-first~='w'])::before { display: block; }
+}
+
+/* Row 1: the label (12/18 500 muted), with a 14px tone glyph on a toned tile. */
+.pk-r1 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 18px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.pk-r1 > * { min-width: 0; }
+.pk-r1 .pk-label { overflow: hidden; text-overflow: ellipsis; }
+/* A header link keeps its full width; the label beside it truncates first. */
+.pk-r1 .admin-link { flex: none; }
+.pk-tone-icon { width: 14px; height: 14px; flex: none; color: var(--warn-text); }
+.pk-tile[data-tone='danger'] .pk-tone-icon { color: var(--danger-text); }
+
+/* Row 2: the figure (24/28 600 tabular) or a state phrase (16), then the mark. */
+.pk-r2 { display: flex; align-items: center; gap: 6px; min-width: 0; height: 28px; overflow: hidden; }
+.pk-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  color: var(--foreground);
+  font-size: 24px;
+  line-height: 28px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.pk-value[data-word] { align-items: center; gap: 6px; font-size: 16px; overflow: hidden; text-overflow: ellipsis; }
+.pk-value[data-empty] { color: var(--muted-foreground); font-weight: 400; }
+.pk-unit { color: var(--muted-foreground); font-size: 13px; line-height: 20px; font-weight: 500; }
+.pk-mark { display: flex; flex: none; align-items: center; width: 48px; height: 20px; margin-left: auto; }
+
+/* Row 3: one context line (12/18 --foreground-2); it clips rather than wraps. */
+.pk-r3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 18px;
+  overflow: hidden;
+  color: var(--foreground-2);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.pk-r3 > * { flex: none; }
+.pk-r3 > .pk-clip, .pk-clip { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-muted { color: var(--muted-foreground); }
+.pk-skel { height: 12px; border-radius: var(--ui-radius-sm); }
+
+@media (forced-colors: active) {
+  .pk-band { outline: 1px solid CanvasText; }
+  .pk-tile::before, .pk-tile[data-tone]::after { background: CanvasText; }
+}
+
+/* The last hour (LastHourBars.tsx): requests in the fetched series colour,
+   cache hits over them in the hit colour, an empty bucket a stub on the track. */
+.lh-svg { display: block; forced-color-adjust: none; }
+.lh-chart { width: 100%; height: 64px; }
+.lh-fetched { fill: var(--viz-fetched); }
+.lh-hit { fill: var(--viz-hit); }
+.lh-track { fill: var(--viz-track); }
+.lh-axis { display: flex; justify-content: space-between; margin-top: 4px; color: var(--muted-foreground); font-size: 12px; line-height: 18px; }
+.lh-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--foreground-2); font-size: 12px; line-height: 18px; }
+.lh-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.lh-swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; }
+.lh-swatch.lh-hit { background: var(--viz-hit); }
+.lh-swatch.lh-fetched { background: var(--viz-fetched); }
+
+/* An inline action in a context line (retry, a failing mirror): 12/18 text
+   that underlines on hover, with a 40px hit area on touch. A row holding one
+   does not clip, so the hit area reaches past it; its texts shrink instead. */
+.pk-r3:has(.pk-action) { overflow: visible; }
+.pk-action {
+  position: relative;
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 200px;
+  height: 18px;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: none;
+  color: var(--brand-text);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.pk-action[data-tone='warning'] { color: var(--warn-text); }
+.pk-action:hover { text-decoration: underline; text-underline-offset: 3px; }
+.pk-action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.pk-action > .pk-clip { white-space: nowrap; }
+@media (pointer: coarse), (max-width: 700px) {
+  .pk-action::after { content: ''; position: absolute; inset: -11px -4px; }
+}

@@ -149,10 +149,16 @@ test('single pages and tabbed workspaces share one header band', async ({ page }
     await page.goto(path)
     const title = page.locator('[data-admin-page-header] [data-admin-page-band]')
     await expect(title).toBeVisible()
-    return title.evaluate(element => {
+    await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0)
+    // The session gate's loading view draws a band of its own that the page
+    // replaces; a band measured as it is replaced reads 0x0, so read again.
+    const measure = () => title.evaluate(element => {
       const box = element.getBoundingClientRect()
-      return { top: Math.round(box.top), height: Math.round(box.height) }
+      return { top: Math.round(box.top), height: Math.round(box.height), connected: element.isConnected }
     })
+    let measured = await measure()
+    await expect.poll(async () => (measured = await measure()).connected).toBe(true)
+    return { top: measured.top, height: measured.height }
   }
   // Projects has no sibling destinations; Users is a tab in System. Moving
   // between them must not shift the top of the page.

@@ -131,7 +131,7 @@ test.describe('signed-out unknown paths', () => {
     const pageModuleRequests: string[] = []
     page.on('request', request => {
       const pathname = new URL(request.url()).pathname
-      if (/\/src\/(?:portal\/pages|admin\/pages)\/[^/]+\.tsx$/.test(pathname)) {
+      if (/\/src\/(?:public(?:\/[^/]+)?|admin\/pages)\/[^/]+\.tsx$/.test(pathname)) {
         pageModuleRequests.push(pathname)
       }
     })

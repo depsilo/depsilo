@@ -6,8 +6,8 @@ import type { AppRouteId } from './routes'
  *  cold-visit preload (App.tsx) share the same dynamic import and a warm chunk
  *  is never downloaded twice. */
 export const appRouteLoaders: Record<AppRouteId, () => Promise<{ default: ComponentType<object> }>> = {
-  quickStart: () => import('@/portal/pages/QuickStart'),
-  status: () => import('@/portal/pages/Monitor'),
+  quickStart: () => import('@/public/quick-start/QuickStart'),
+  status: () => import('@/public/status/StatusPage'),
   account: () => import('./pages/Account'),
   dashboard: () => import('./pages/Dashboard'),
   connect: () => import('./pages/ConnectProject'),

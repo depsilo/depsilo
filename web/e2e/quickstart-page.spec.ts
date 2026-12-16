@@ -24,29 +24,6 @@ const populatedStats = {
   ],
 }
 
-const latencySeries = {
-  '101': [
-    {
-      time: '2026-07-28T08:00:00.000Z',
-      latency_ms: 101,
-      healthy: true,
-      requests: 4,
-    },
-    {
-      time: '2026-07-28T08:30:00.000Z',
-      latency_ms: 202,
-      healthy: true,
-      requests: 4,
-    },
-    {
-      time: '2026-07-28T09:00:00.000Z',
-      latency_ms: 303,
-      healthy: true,
-      requests: 4,
-    },
-  ],
-}
-
 async function expectNoDocumentOverflow(page: Page) {
   await expect.poll(() => page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,
@@ -96,14 +73,15 @@ test('Quick Start opens on AI setup and lists every Python manager after it', { 
   await expect(managerPicker.getByRole('button')).toHaveCount(8)
   await expect(managerPicker.getByRole('button').first()).toHaveText('AI setup')
   await expect(managerPicker.getByRole('button', { name: 'AI setup' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(managerPicker).toContainText('7 managers')
+  // The count reads beside the picker, outside the group it counts.
+  await expect(primary.locator('[data-quickstart-pane="python"]')).toContainText('7 managers')
   for (const manager of ['pip', 'uv', 'venv', 'Poetry', 'Pipenv', 'PDM', 'Conda']) {
     await expect(managerPicker.getByRole('button', { name: manager, exact: true })).toBeVisible()
   }
 
   await managerPicker.getByRole('button', { name: 'pip', exact: true }).click()
   await expect(primary).toContainText('~/.config/pip/pip.conf')
-  // Every Portal code block is flat ink: a hairline, no drop shadow.
+  // Every Quick Start code block is flat ink: a hairline, no drop shadow.
   const blocks = primary.locator('.code-block')
   await expect(blocks).not.toHaveCount(0)
   await expect(primary.locator('.code-block:not([data-code-flat="true"])')).toHaveCount(0)
@@ -141,7 +119,7 @@ test('an ecosystem AI tab hands over only that ecosystem', async ({ page }) => {
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations).toEqual([])
 })
 
-test('the status band names failing mirrors and opens their ecosystem', async ({ page }) => {
+test('the service strip names failing mirrors and opens their ecosystem', async ({ page }) => {
   await setUiPreferences(page, 'light', 'en')
   await mockAdminApi(page, {
     'GET /api/v1/stats': {
@@ -164,7 +142,7 @@ test('the status band names failing mirrors and opens their ecosystem', async ({
   await expect(band).toContainText('Upstream mirrors · 2 total')
   await expect(band).toContainText('1 failing')
   // An idle hour is said in words, not drawn as an empty chart.
-  await expect(band.locator('[data-status-band-hour]')).toHaveAttribute('data-status-band-hour', 'idle')
+  await expect(band.locator('[data-service-hour]')).toHaveAttribute('data-service-hour', 'idle')
   await expect(band).toContainText('No requests')
 
   await band.getByRole('button', { name: 'Ruby · ruby-china is failing; open the Ruby configuration' }).click()
@@ -185,27 +163,28 @@ const mainlandStats = {
 }
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 320, height: 844 }]) {
-  test(`the status band counts unreachable standbys apart from failing mirrors at ${viewport.width}px`, async ({ page }) => {
+  test(`the service strip counts unreachable standbys apart from failing mirrors at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport)
     await setUiPreferences(page, 'light', 'en')
     await mockAdminApi(page, { 'GET /api/v1/stats': mainlandStats })
     await page.goto('/')
 
     const band = page.getByRole('region', { name: 'Service status' })
-    const mirrors = band.locator('.status-band-upstreams')
-    const standby = mirrors.locator('[data-status-band-standby]')
-    const muted = await mirrors.locator('.status-band-label').evaluate(element => getComputedStyle(element).color)
+    const mirrors = band.locator('[data-tile="upstreams"]')
+    const standby = mirrors.locator('[data-service-standby]')
+    const muted = await mirrors.locator('.pk-label').evaluate(element => getComputedStyle(element).color)
     await expect(mirrors).toContainText('Upstream mirrors · 4 total')
     // A standby carries no traffic: its failure is a muted fact, not a warning.
-    await expect(mirrors).toHaveAttribute('data-tone', 'ok')
+    await expect(mirrors).toHaveAttribute('data-service-upstreams', 'ok')
+    await expect(mirrors).not.toHaveAttribute('data-tone')
     await expect(mirrors).toContainText('In use: healthy')
     await expect(mirrors).not.toContainText('failing')
-    await expect(mirrors.locator('.status-band-failing')).toHaveCount(0)
+    await expect(mirrors.locator('[data-service-failing]')).toHaveCount(0)
     await expect(standby).toHaveText('2 standby unreachable')
     await expect(standby).toBeVisible()
     expect(await standby.evaluate(element => getComputedStyle(element).color)).toBe(muted)
     await expectNoDocumentOverflow(page)
-    // The band clips its cells, so nothing in this one may run past its edge.
+    // The strip clips its tiles, so nothing in this one may run past its edge.
     const cell = (await mirrors.boundingBox())!
     const note = (await standby.boundingBox())!
     expect(note.x + note.width).toBeLessThanOrEqual(cell.x + cell.width)
@@ -219,9 +198,10 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 320, height: 844 
       },
     })
     await page.reload()
-    await expect(mirrors).toHaveAttribute('data-tone', 'warn')
+    await expect(mirrors).toHaveAttribute('data-service-upstreams', 'failing')
+    await expect(mirrors).toHaveAttribute('data-tone', 'warning')
     await expect(mirrors).toContainText('1 failing')
-    await expect(mirrors.locator('.status-band-failing')).toHaveText(['Go · goproxy-cn'])
+    await expect(mirrors.locator('[data-service-failing]')).toHaveText(['Go · goproxy-cn'])
     await expect(standby).toHaveText('2 standby unreachable')
     expect(await standby.evaluate(element => getComputedStyle(element).color)).toBe(muted)
     expect(await mirrors.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0)
@@ -230,9 +210,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 320, height: 844 
     await mockAdminApi(page, { 'GET /api/v1/stats': mainlandStats })
     await setUiPreferences(page, 'light', 'zh')
     await page.reload()
-    const zhMirrors = page.getByRole('region', { name: '服务状态' }).locator('.status-band-upstreams')
+    const zhMirrors = page.getByRole('region', { name: '服务状态' }).locator('[data-tile="upstreams"]')
     await expect(zhMirrors).toContainText('在用镜像均正常')
-    await expect(zhMirrors.locator('[data-status-band-standby]')).toHaveText('2 个备用镜像不可达')
+    await expect(zhMirrors.locator('[data-service-standby]')).toHaveText('2 个备用镜像不可达')
     expect(await zhMirrors.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0)
     await expectNoDocumentOverflow(page)
   })
@@ -374,7 +354,7 @@ test('all ecosystems are visible by default and selection persists', async ({ pa
 
   await catalog.getByRole('button', { name: /^Hugging Face\b/ }).click()
   await expect(primary.getByRole('heading', { name: 'Configure Hugging Face' })).toBeVisible()
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('depsilo.portal.quickstart-selection.v1')))
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('depsilo.quickstart-selection.v1')))
     .toBe('huggingface')
 
   await page.reload()
@@ -407,7 +387,7 @@ test('manager rail switches the focused configuration without hiding choices', a
   await uv.click()
   await expect(uv).toHaveAttribute('aria-pressed', 'true')
   await expect(pip).toHaveAttribute('aria-pressed', 'false')
-  await expect(managerPicker.locator('[data-manager-description]')).toContainText(
+  await expect(primary.locator('[data-manager-description]')).toContainText(
     'Fast Python dependency resolver',
   )
   await expect(primary.locator('.code-block').first()).toContainText('pyproject.toml')
@@ -434,7 +414,7 @@ test('Node.js setup keeps each Yarn and pnpm generation on the setting it reads'
   const configuration = primary.locator('.code-block').first()
 
   await openManager(page, /^Node\.js\b/, 'Yarn 2+')
-  await expect(primary.getByRole('group', { name: 'Package manager' })).toContainText('5 managers')
+  await expect(primary.locator('[data-quickstart-pane="node"]')).toContainText('5 managers')
   await expect(description).toHaveText('Yarn 2 and later (Berry), configured in .yarnrc.yml')
   await expect(configuration).toContainText(`npmRegistryServer: "${address.origin}/npm/"`)
   // Yarn rejects a plain-HTTP whitelist entry that carries the port.
@@ -573,7 +553,7 @@ test('the endpoint chip lives in the page header and the shared bar keeps only s
   await expect(bar.locator('[data-admin-portal-link]')).toHaveCount(0)
 })
 
-test('Portal theme changes recolor theme-sensitive ecosystem icons immediately', async ({ page }) => {
+test('theme changes recolor theme-sensitive ecosystem icons immediately', async ({ page }) => {
   await setUiPreferences(page, 'light', 'en')
   await mockAdminApi(page, {
     'GET /api/v1/stats': populatedStats,
@@ -713,37 +693,6 @@ for (const { locale, copyName, copiedText } of [
   })
 }
 
-// At the narrowest supported width, which also covers Monitor's overflow.
-test('Monitor heartbeat detail works with keyboard and tap', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 844 })
-  await setUiPreferences(page, 'light', 'en')
-  await mockAdminApi(page, {
-    'GET /api/v1/stats': populatedStats,
-    'GET /api/v1/latency-series': latencySeries,
-  })
-  await page.goto('/monitor')
-
-  const heartbeat = page.locator('[data-upstream-heartbeat]')
-  await expect(heartbeat).toHaveAttribute('tabindex', '0')
-  await heartbeat.focus()
-
-  const detail = heartbeat.locator('[data-heartbeat-detail]')
-  await expect(detail).toBeVisible()
-  await expect(detail).toContainText('303ms')
-
-  await heartbeat.press('Home')
-  await expect(detail).toContainText('101ms')
-  await heartbeat.press('ArrowRight')
-  await expect(detail).toContainText('202ms')
-  await heartbeat.press('Escape')
-  await expect(detail).toBeHidden()
-
-  await heartbeat.locator('[data-heartbeat-beat]').last().click()
-  await expect(detail).toBeVisible()
-  await expect(detail).toContainText('303ms')
-  await expectNoDocumentOverflow(page)
-})
-
 test('Quick Start keeps the ecosystem directory to one rail on phones', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await setUiPreferences(page, 'light', 'en')
@@ -760,8 +709,8 @@ test('Quick Start keeps the ecosystem directory to one rail on phones', async ({
   expect(await rail.evaluate(rail => rail.scrollWidth > rail.clientWidth)).toBe(true)
 
   const offsets = await primary.evaluate(primary => {
-    const catalog = primary.querySelector('.eco-catalog')
-    const pane = primary.querySelector('[data-quickstart-shell] > *:nth-child(2)')
+    const catalog = primary.querySelector('[data-quickstart-catalog]')
+    const pane = primary.querySelector('[data-quickstart-pane]')
     if (!catalog || !pane) return null
     return {
       catalogHeight: catalog.getBoundingClientRect().height,
@@ -779,7 +728,7 @@ test('the top bar and page content share a left edge on wide displays', async ({
   await setUiPreferences(page, 'light', 'en')
   await mockAdminApi(page, {
     'GET /api/v1/stats': populatedStats,
-    'GET /api/v1/latency-series': latencySeries,
+    'GET /api/v1/latency-series': {},
   })
 
   // Quick Start used to cap itself at 1440px inside a shell that kept growing
@@ -835,7 +784,7 @@ test('Quick Start, the management pages and first-run Setup read the one console
 test('the top bar stays pinned while a public page scrolls', async ({ page }) => {
   await setUiPreferences(page, 'light', 'en')
   await mockAdminApi(page, {
-    // Enough upstreams that Monitor scrolls at a short viewport.
+    // Enough upstreams that the Status page scrolls at a short viewport.
     'GET /api/v1/stats': {
       ...populatedStats,
       upstreams: ['pypi', 'npm', 'crates'].flatMap((adapter, group) => [
