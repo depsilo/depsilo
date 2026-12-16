@@ -337,6 +337,23 @@ test('dirty source edits survive reconnect refresh and leaving requires an expli
   await expect(page.getByLabel('认证源名称')).toHaveValue('My edit')
 })
 
+test('signing out with an unsaved edit leaves for the signed-out Quick Start, not the sign-in form', async ({ page }) => {
+  await mockAdminApi(page, {
+    'GET /api/v1/auth/me': localAdmin,
+    'GET /api/v1/admin/authentication/sources': { sources: [state], config_writable: true },
+    'POST /api/v1/auth/logout': {},
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/admin/authentication?source=company')
+  await page.getByLabel('认证源名称').fill('Unsaved edit')
+  await page.getByRole('button', { name: '账户菜单：admin' }).click()
+  await page.locator('[data-admin-account-menu]').getByRole('button', { name: '退出登录' }).click()
+  await expect(page).toHaveURL(/\/$/)
+  await expect(page.locator('[data-sign-in]')).toHaveText('登录')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(await page.evaluate(() => localStorage.getItem('token'))).toBeNull()
+})
+
 test('runtime identity and saved identity remain separate until restart', async ({ page }) => {
   await mockAdminApi(page, {
     'GET /api/v1/auth/me': localAdmin,

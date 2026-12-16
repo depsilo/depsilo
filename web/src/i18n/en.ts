@@ -433,8 +433,8 @@ const en = {
       existingAccountHint: 'Already have a local account? Sign in locally first, then link your organization identity in Account security.',
       searchSources: 'Search organization sign-in methods',
       noMatchingSources: 'No matching sign-in methods.',
-      title: 'Admin panel',
-      subtitle: 'Sign in to manage cache, upstreams, and users',
+      title: 'Sign in',
+      subtitle: 'Sign in to manage cache, upstreams and users',
       username: 'Username',
       password: 'Password',
       usernamePlaceholder: 'Enter username',
@@ -1162,7 +1162,7 @@ const en = {
       acknowledged: 'Access from public networks acknowledged',
       tab: 'Public access',
       settingsTitle: 'Access from public networks',
-      settingsHint: 'Package routes and the Portal answer without sign-in. When a client from a public network reaches this instance, the Overview shows a notice until an administrator acknowledges that the exposure is intended.',
+      settingsHint: 'Package routes and the public pages answer without sign-in. When a client from a public network reaches this instance, the Overview shows a notice until an administrator acknowledges that the exposure is intended.',
       acknowledgedBy: 'Acknowledged by {{by}} on {{at}}.',
       notAcknowledged: 'Not acknowledged. The Overview shows a notice when a client from a public network reaches this instance.',
       withdraw: 'Withdraw acknowledgement',
@@ -2531,8 +2531,6 @@ const en = {
       tokenValidity: 'Token Validity',
     },
 
-    // Portal
-
     // QuickStart
     quickstart: {
       title: 'Quick start',
@@ -2540,7 +2538,7 @@ const en = {
       flowIntro: 'Choose an ecosystem and package manager, copy the configuration, and run the test command, or hand the setup to an AI coding agent.',
       primaryTitle: 'Connect your package manager',
       searchEcosystems: 'Search all ecosystems',
-      searchEcosystemPlaceholder: 'Search ecosystems or tools',
+      searchEcosystemPlaceholder: 'Search ecosystems',
       noEcosystemMatch: 'No ecosystems match “{{query}}”',
       searchResultCount: '{{count}} matching ecosystems',
       viewUpstreamHealth: 'Health and latency',
@@ -2928,7 +2926,7 @@ const en = {
       loading: 'Loading upstream health…',
       loadError: 'Could not load upstream health. Check whether Depsilo is reachable, then retry.',
       refreshUnavailable: 'Live status could not refresh. Keeping the most recent upstream data.',
-      searchPlaceholder: 'Search ecosystems / upstreams',
+      searchPlaceholder: 'Search upstreams',
       clearSearch: 'Clear upstream search',
       searchResults: 'Matching upstreams: {{count}}',
       onlyProblems: 'Only issues',
@@ -2962,6 +2960,7 @@ const en = {
         hitContext: '{{hits}} / {{total}} hits',
         noTraffic: 'No requests in 7 days',
         savedContext: 'Served from cache, not fetched upstream',
+        unavailable: 'Cannot be read right now',
       },
       filterLabel: 'Upstreams shown',
       filterAll: 'All',

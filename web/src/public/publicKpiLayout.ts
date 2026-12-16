@@ -1,6 +1,6 @@
-/** Band widths (public-kpi.css): s phones, m tablets and narrow windows, w wide content. */
-type BandWidth = 's' | 'm' | 'w'
-const WIDTHS: readonly BandWidth[] = ['s', 'm', 'w']
+/** Band widths (public-kpi.css): s phones, m tablets, l laptops and narrow windows, w wide content. */
+type BandWidth = 's' | 'm' | 'l' | 'w'
+const WIDTHS: readonly BandWidth[] = ['s', 'm', 'l', 'w']
 
 /** A tile's place in the band: how many tracks it spans and the widths it is hidden at. */
 export interface PublicKpiSlot {
@@ -11,8 +11,8 @@ export interface PublicKpiSlot {
 
 /** The band's shapes; the track counts per width match public-kpi.css. */
 export const PUBLIC_KPI_LAYOUTS = {
-  strip: { s: 2, m: 3, w: 9 },
-  status: { s: 2, m: 3, w: 6 },
+  strip: { s: 2, m: 3, l: 5, w: 9 },
+  status: { s: 2, m: 3, l: 6, w: 6 },
 } as const satisfies Record<string, Record<BandWidth, number>>
 export type PublicKpiLayout = keyof typeof PUBLIC_KPI_LAYOUTS
 

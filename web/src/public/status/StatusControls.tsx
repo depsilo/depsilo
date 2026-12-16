@@ -16,6 +16,8 @@ interface Props {
   onFilter: (value: StatusFilter) => void
   total: number
   problems: number
+  /** No stats were read yet: the filter has nothing to count or narrow. */
+  unavailable?: boolean
   /** When the stats on screen were read (ms since the epoch), or 0 before the first answer. */
   updatedAt: number
 }
@@ -23,9 +25,10 @@ interface Props {
 /**
  * The Status band's controls: the upstream search (`/` focuses it from
  * anywhere on the page, Escape clears it), the 全部 / 仅问题 filter with
- * counts, the time of the last answer and the endpoint to copy.
+ * counts (left out, and the filter disabled, while no stats were read), the
+ * time of the last answer and the endpoint to copy.
  */
-export default function StatusControls({ query, onQuery, filter, onFilter, total, problems, updatedAt }: Props) {
+export default function StatusControls({ query, onQuery, filter, onFilter, total, problems, unavailable = false, updatedAt }: Props) {
   const { t, i18n } = useTranslation()
   const searchRef = useRef<HTMLInputElement>(null)
 
@@ -81,8 +84,8 @@ export default function StatusControls({ query, onQuery, filter, onFilter, total
         onChange={onFilter}
         itemHook="data-status-filter"
         options={[
-          { value: 'all', label: t('status.filterAll'), content: <><span>{t('status.filterAll')}</span><span className="st-count">{total}</span></> },
-          { value: 'problems', label: t('status.onlyProblems'), disabled: problems === 0, content: <><span>{t('status.onlyProblems')}</span><span className="st-count">{problems}</span></> },
+          { value: 'all', label: t('status.filterAll'), disabled: unavailable, content: <><span>{t('status.filterAll')}</span>{!unavailable && <span className="st-count">{total}</span>}</> },
+          { value: 'problems', label: t('status.onlyProblems'), disabled: unavailable || problems === 0, content: <><span>{t('status.onlyProblems')}</span>{!unavailable && <span className="st-count">{problems}</span>}</> },
         ]}
       />
       {updatedAt > 0 && (

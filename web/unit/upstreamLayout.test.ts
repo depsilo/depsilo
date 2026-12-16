@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { groupTone, layoutGroups } from '../src/admin/upstreams/upstreamLayout'
-import type { UpstreamItem } from '../src/components/UpstreamCard'
+import type { UpstreamItem } from '../src/components/Heartbeat'
 
 function item(name: string, overrides: Partial<UpstreamItem> = {}): UpstreamItem {
   return { name, adapter: 'pypi', healthy: true, avg_latency_ms: 40, success_rate: 1, has_observations: true, ...overrides }

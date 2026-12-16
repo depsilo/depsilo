@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next'
 
 import { useListLocale } from '@/admin/components/useListLocale'
 import { HealthMark } from '@/components/StatusMark'
-import type { UpstreamItem } from '@/components/UpstreamCard'
+import type { UpstreamItem } from '@/components/Heartbeat'
 import { formatBytes, formatCount, formatPercent } from '@/lib/numberFormat'
 import type { StatsResponse } from '@/lib/adminApi.types'
 import { upstreamStatus } from '@/lib/upstreamStatus'
@@ -17,6 +17,8 @@ interface Props {
   stats?: StatsResponse
   upstreams: UpstreamItem[]
   pending: boolean
+  /** The first stats read failed: no figure is known, so none is shown (never a 0). */
+  unavailable?: boolean
 }
 
 /**
@@ -24,9 +26,10 @@ interface Props {
  * healthy, degraded and failed (a failed mirror in use is the danger tone; a
  * standby that cannot be reached carries no traffic), then the cache's 7-day
  * hit rate and the traffic it saved. The counts describe the service, never
- * the current search or filter.
+ * the current search or filter. Without an answer every tile reads "—":
+ * zero failed upstreams would be a false all-clear during an outage.
  */
-export default function StatusKpis({ stats, upstreams, pending }: Props) {
+export default function StatusKpis({ stats, upstreams, pending, unavailable = false }: Props) {
   const { t } = useTranslation()
   const locale = useListLocale()
   const count = (value: number) => formatCount(value, locale)
@@ -40,6 +43,8 @@ export default function StatusKpis({ stats, upstreams, pending }: Props) {
   const total = upstreams.length
   const week = stats?.week
   const weekTraffic = Boolean(week && week.total_requests > 0)
+  const unknown = unavailable ? t('status.kpi.unavailable') : undefined
+  const figure = (value: number) => unavailable ? '—' : count(value)
 
   return (
     <PublicKpiBand layout="status" label={t('status.kpis')} busy={pending} data-status-kpis>
@@ -48,18 +53,20 @@ export default function StatusKpis({ stats, upstreams, pending }: Props) {
         placement={PLACEMENT.total}
         loading={pending}
         label={<span className="pk-label">{t('status.kpi.total')}</span>}
-        value={count(total)}
-        context={byStatus.unknown > 0
+        value={figure(total)}
+        empty={unavailable}
+        context={unknown ?? (byStatus.unknown > 0
           ? t('status.kpi.unobserved', { n: count(byStatus.unknown) })
-          : t('status.kpi.ecosystems', { n: count(ecosystems) })}
+          : t('status.kpi.ecosystems', { n: count(ecosystems) }))}
       />
       <PublicKpiTile
         id="healthy"
         placement={PLACEMENT.healthy}
         loading={pending}
         label={<><HealthMark status="healthy" /><span className="pk-label">{t('status.kpi.healthy')}</span></>}
-        value={count(byStatus.healthy)}
-        context={total > 0 ? t('status.kpi.share', { share: formatPercent(byStatus.healthy / total, 0) }) : undefined}
+        value={figure(byStatus.healthy)}
+        empty={unavailable}
+        context={unknown ?? (total > 0 ? t('status.kpi.share', { share: formatPercent(byStatus.healthy / total, 0) }) : undefined)}
       />
       <PublicKpiTile
         id="degraded"
@@ -68,8 +75,9 @@ export default function StatusKpis({ stats, upstreams, pending }: Props) {
         tone={byStatus.degraded > 0 ? 'warning' : undefined}
         toneIcon={false}
         label={<><HealthMark status="degraded" /><span className="pk-label">{t('status.kpi.degraded')}</span></>}
-        value={count(byStatus.degraded)}
-        context={t('status.kpi.degradedContext')}
+        value={figure(byStatus.degraded)}
+        empty={unavailable}
+        context={unknown ?? t('status.kpi.degradedContext')}
       />
       <PublicKpiTile
         id="failed"
@@ -78,10 +86,11 @@ export default function StatusKpis({ stats, upstreams, pending }: Props) {
         tone={failedInUse > 0 ? 'danger' : failed.length > 0 ? 'warning' : undefined}
         toneIcon={false}
         label={<><HealthMark status="failed" /><span className="pk-label">{t('status.kpi.failed')}</span></>}
-        value={count(failed.length)}
-        context={rolesKnown
+        value={figure(failed.length)}
+        empty={unavailable}
+        context={unknown ?? (rolesKnown
           ? t('status.kpi.failedRoles', { inUse: count(failedInUse), standby: count(failedStandby) })
-          : t('status.kpi.failedContext')}
+          : t('status.kpi.failedContext'))}
       />
       <PublicKpiTile
         id="hit-rate"
@@ -90,9 +99,9 @@ export default function StatusKpis({ stats, upstreams, pending }: Props) {
         label={<span className="pk-label">{t('status.hitRate7d')}</span>}
         value={weekTraffic && week ? formatPercent(week.hit_rate) : '—'}
         empty={!weekTraffic}
-        context={week && weekTraffic
+        context={unknown ?? (week && weekTraffic
           ? t('status.kpi.hitContext', { hits: count(week.hit_count), total: count(week.total_requests) })
-          : t('status.kpi.noTraffic')}
+          : t('status.kpi.noTraffic'))}
       />
       <PublicKpiTile
         id="saved"
@@ -101,7 +110,7 @@ export default function StatusKpis({ stats, upstreams, pending }: Props) {
         label={<span className="pk-label">{t('status.saved7d')}</span>}
         value={weekTraffic && week ? formatBytes(week.bytes_saved, locale) : '—'}
         empty={!weekTraffic}
-        context={t('status.kpi.savedContext')}
+        context={unknown ?? t('status.kpi.savedContext')}
       />
     </PublicKpiBand>
   )

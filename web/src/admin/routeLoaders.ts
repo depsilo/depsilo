@@ -2,9 +2,10 @@ import type { ComponentType } from 'react'
 
 import type { AppRouteId } from './routes'
 
-/** Every page resolves through one registry so navigation, prefetch and the
- *  cold-visit preload (App.tsx) share the same dynamic import and a warm chunk
- *  is never downloaded twice. */
+/** Every page resolves through one registry, so navigation and prefetch share
+ *  the same dynamic import. App.tsx's cold-visit warm-up imports the two public
+ *  pages directly, keeping this registry out of the entry; the browser's
+ *  module map serves both from one download. */
 export const appRouteLoaders: Record<AppRouteId, () => Promise<{ default: ComponentType<object> }>> = {
   quickStart: () => import('@/public/quick-start/QuickStart'),
   status: () => import('@/public/status/StatusPage'),

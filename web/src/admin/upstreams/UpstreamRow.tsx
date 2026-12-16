@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { HealthMark } from '@/components/StatusMark'
-import { HeartbeatBar, type UpstreamItem } from '@/components/UpstreamCard'
+import { HeartbeatBar, type UpstreamItem } from '@/components/Heartbeat'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { upstreamBadges, upstreamRole } from '@/lib/upstreamGroups'

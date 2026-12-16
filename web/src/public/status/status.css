@@ -83,6 +83,8 @@
 .st-search { display: flex; min-width: 0; align-items: center; gap: 4px; }
 .st-search [data-slot='search-field'] { width: 240px; flex: 0 1 240px; }
 .st-updated { color: var(--muted-foreground); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* A panel header's footnote gives way first, so the panel keeps its name. */
+.st-panel-note { flex: 0 999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 @container admin-page-header (max-width: 559px) {
   .st-search { flex: 1 1 100%; }
   .st-search [data-slot='search-field'] { width: auto; flex: 1 1 auto; }

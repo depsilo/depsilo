@@ -1,4 +1,4 @@
-import type { UpstreamItem } from '@/components/UpstreamCard'
+import type { UpstreamItem } from '@/components/Heartbeat'
 import type { StatsLatencyPoint, StatsUpstream } from '@/lib/adminApi.types'
 import { LANGUAGES } from '@/lib/ecosystemData'
 

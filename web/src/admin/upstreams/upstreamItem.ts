@@ -1,4 +1,4 @@
-import type { UpstreamItem } from '@/components/UpstreamCard'
+import type { UpstreamItem } from '@/components/Heartbeat'
 import type { AdminUpstream } from '@/lib/adminApi.types'
 
 /** An Admin Upstream in the shape the rows, groups and history read. */

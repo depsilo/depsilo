@@ -37,7 +37,9 @@ export default function RequireSignIn() {
   if (session.state === 'unverified') {
     return (
       <div data-admin-auth-state="error">
-        <AdminPage policyNotice={false}>
+        {/* No workspace tabs: they would prefetch the sibling pages before
+            anyone knows whether the visitor may use them. */}
+        <AdminPage workspaceTabs={false} policyNotice={false}>
           <Notice
             tone="danger"
             action={<Button type="button" variant="outline" size="sm" onClick={session.retry}>{t('common.retry')}</Button>}

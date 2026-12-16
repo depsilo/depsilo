@@ -253,7 +253,7 @@ test.describe('unauthenticated Admin routing', () => {
     await page.goto('/admin/does-not-exist?source=404#missing')
 
     await expect(page).toHaveURL(/\/admin\/login$/)
-    await expect(page.getByRole('heading', { name: '管理后台' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '登录', level: 1 })).toBeVisible()
     // Sign-in renders inside the shell under the public tabs.
     await expect(page.getByRole('navigation', { name: '主导航' }).getByRole('link')).toHaveCount(2)
     await expect(page.locator('[data-route-state="not-found"]')).toHaveCount(0)

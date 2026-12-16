@@ -18,7 +18,12 @@ import { passwordIssue, passwordLimits } from '../lib/passwordPolicy'
 import { announceSessionChange } from '@/lib/session'
 import { writeLocalStorage } from '../lib/storage'
 import CodeBlock from '@/components/CodeBlock'
+import { Card } from '@/components/ui/card'
+import AdminPage from '@/admin/components/AdminPage'
+import { AdminPanel } from '@/admin/components/AdminPanel'
+import { Notice } from '@/admin/components/Notice'
 import { BUILTIN_PRIORITY, ecosystemDefaults, setupEcosystemPayload, upstreamHost, type UpstreamDefault } from './defaults'
+import './setup.css'
 
 interface SetupWizardProps {
   /** What GET /api/v1/setup/status reported for this instance. */
@@ -443,15 +448,15 @@ export default function SetupWizard({ status }: SetupWizardProps) {
           role="status"
           aria-live="polite"
           aria-busy={phase === 'restarting'}
-          className="flex min-h-[300px] flex-col items-center justify-center px-5 py-12 text-center"
+          className="flex min-h-[240px] flex-col items-center justify-center px-4 py-10 text-center"
         >
-          <span className="mb-5 grid h-11 w-11 place-items-center rounded-lg bg-[var(--brand-soft)] text-[var(--brand-text)]">
+          <span className="mb-4 grid h-10 w-10 place-items-center rounded-lg bg-[var(--brand-soft)] text-[var(--brand-text)]">
             <Icon name={phase === 'ready' ? 'check_circle' : 'sync'} className={phase === 'ready' ? '' : 'animate-spin'} />
           </span>
-          <h1 className="text-[24px] font-[650] text-[var(--foreground)]">
+          <h2 className="text-[16px] font-semibold leading-6 text-[var(--foreground)]">
             {phase === 'ready' ? t('setup.ready') : t('setup.restarting')}
-          </h1>
-          <p className="mt-2 max-w-[52ch] text-[13px] leading-6 text-[var(--muted-foreground)]">
+          </h2>
+          <p className="mt-1 max-w-[52ch] text-[13px] leading-5 text-[var(--muted-foreground)]">
             {phase === 'ready' ? t('setup.ready_hint') : t('setup.restarting_hint', { url: reconnectURL })}
           </p>
         </section>
@@ -462,23 +467,23 @@ export default function SetupWizard({ status }: SetupWizardProps) {
     return (
       <section
         data-setup-state={restartRequired ? 'restart-required' : 'failed'}
-        className="flex min-h-[300px] flex-col items-center justify-center px-5 py-12 text-center"
+        className="flex min-h-[240px] flex-col items-center justify-center px-4 py-10 text-center"
       >
         {restartRequired ? (
-          <span className="mb-5 grid h-11 w-11 place-items-center rounded-lg bg-[var(--brand-soft)] text-[var(--brand-text)]">
+          <span className="mb-4 grid h-10 w-10 place-items-center rounded-lg bg-[var(--brand-soft)] text-[var(--brand-text)]">
             <Icon name="save" />
           </span>
         ) : (
-          <span className="mb-5 grid h-11 w-11 place-items-center rounded-lg bg-[var(--danger-fill)] text-[var(--danger-text)]">
+          <span className="mb-4 grid h-10 w-10 place-items-center rounded-lg bg-[var(--danger-fill)] text-[var(--danger-text)]">
             <Icon name="warning" />
           </span>
         )}
-        <h1 className="text-[24px] font-[650] text-[var(--foreground)]">
+        <h2 className="text-[16px] font-semibold leading-6 text-[var(--foreground)]">
           {restartRequired ? t('setup.restart_required_title') : t('setup.restart_failed_title')}
-        </h1>
+        </h2>
         <p
           role={restartRequired ? 'status' : 'alert'}
-          className="mt-2 max-w-[52ch] text-[13px] leading-6 text-[var(--muted-foreground)]"
+          className="mt-1 max-w-[52ch] text-[13px] leading-5 text-[var(--muted-foreground)]"
         >
           {restartRequired ? t('setup.supervisor_required') : submitError}
         </p>
@@ -500,14 +505,15 @@ export default function SetupWizard({ status }: SetupWizardProps) {
       <details
         open={advancedOpen}
         onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
-        className="border-t border-[var(--border)]"
+        data-setup-panel
+        className="setup-panel overflow-hidden rounded-lg bg-card shadow-[var(--shadow-card)]"
       >
-        <summary className="stripe-focus-ring flex min-h-[52px] cursor-pointer list-none items-center gap-3 rounded-md px-1 text-left [&::-webkit-details-marker]:hidden">
+        <summary className="stripe-focus-ring flex min-h-[52px] cursor-pointer list-none items-center gap-3 rounded-lg px-3 text-left [&::-webkit-details-marker]:hidden">
           <span className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-[var(--muted)] text-[var(--muted-foreground)]">
             <Icon name="tune" size="sm" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-[13px] font-[600] text-[var(--foreground)]">{t('setup.advanced_settings')}</span>
+            <span className="block text-[14px] font-semibold leading-5 text-[var(--foreground)]">{t('setup.advanced_settings')}</span>
             <span className="mt-0.5 block text-[12px] text-[var(--muted-foreground)]">
               {t('setup.advanced_summary', { port, count: selectedEcosystems.size })}
             </span>
@@ -519,8 +525,8 @@ export default function SetupWizard({ status }: SetupWizardProps) {
           />
         </summary>
 
-        <div className="pb-2 pt-5">
-          <p className="mb-5 max-w-[68ch] text-[13px] leading-6 text-[var(--muted-foreground)]">
+        <div className="px-3 pb-3 pt-3 shadow-[inset_0_1px_0_var(--divider)]">
+          <p className="mb-4 max-w-[68ch] text-[13px] leading-5 text-[var(--muted-foreground)]">
             {t('setup.advanced_hint')}
           </p>
 
@@ -806,169 +812,150 @@ export default function SetupWizard({ status }: SetupWizardProps) {
   const reconnectFailure = phase === 'failed' && Boolean(reconnectURL)
 
   return (
-    // Inside the shell, under the shared top bar, which carries the brand and
-    // the language and theme controls.
-    <div className="pb-8 pt-1 sm:pt-4">
-      <div className="mx-auto w-full max-w-[720px]">
-        <div
-          data-setup-surface="single-page"
-          className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-card)]"
-        >
-          {reconnecting || reconnectFailure || phase === 'restart_required' ? renderReconnectState() : (
-            <form ref={formRef} noValidate onSubmit={handleSubmit}>
-              <div className="px-5 pb-6 pt-6 sm:px-8 sm:pb-8 sm:pt-8">
-                <header className="mb-7">
-                  <h1 className="text-balance text-[26px] font-[680] leading-tight text-[var(--foreground)] sm:text-[30px]">
-                    {t('setup.title')}
-                  </h1>
-                  <p className="mt-2 max-w-[62ch] text-[13px] leading-6 text-[var(--muted-foreground)]">
-                    {t('setup.description')}
-                  </p>
-                </header>
+    // Inside the shell, under the shared top bar (brand, language, theme):
+    // the band title, then the form's panels in the console language.
+    <AdminPage
+      title={t('setup.title')}
+      description={<p className="max-w-[62ch]">{t('setup.description')}</p>}
+      workspaceTabs={false}
+      policyNotice={false}
+    >
+      <div data-setup-surface="single-page" className="setup-wizard w-full max-w-[720px] pb-8">
+        {reconnecting || reconnectFailure || phase === 'restart_required' ? (
+          <Card data-setup-panel className="setup-panel">{renderReconnectState()}</Card>
+        ) : (
+          <form ref={formRef} noValidate onSubmit={handleSubmit} className="flex flex-col gap-3">
+            {configExists && (
+              <Notice tone="warning" role="note">
+                {t('setup.config_exists_notice')}
+              </Notice>
+            )}
 
-                {configExists && (
-                  <p
-                    role="note"
-                    className="mb-7 rounded-md border border-[var(--warn-border)] bg-[var(--warn-fill)] px-3 py-2.5 text-[12px] leading-5 text-[var(--warn-text)]"
-                  >
-                    {t('setup.config_exists_notice')}
-                  </p>
-                )}
-
-                <section aria-labelledby="setup-admin-heading" className="mb-7">
-                  <h2 id="setup-admin-heading" className="text-[15px] font-[600] text-[var(--foreground)]">
-                    {t('setup.admin_account')}
-                  </h2>
-                  <p className="mb-4 mt-1 text-[12px] leading-5 text-[var(--muted-foreground)]">
-                    {t('setup.admin_account_hint')}
-                  </p>
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <Field invalid={Boolean(usernameError)} disabled={submitting}>
-                      <FieldLabel>{t('setup.admin_username')}</FieldLabel>
-                      <Input aria-invalid={Boolean(usernameError) || undefined}
-                        autoComplete="username"
-                        value={adminUsername}
-                        disabled={submitting}
-                        onChange={(event) => setAdminUsername(event.target.value)}
-                      />
-                      {(usernameError) && <FieldError match>{usernameError}</FieldError>}
-                    </Field>
-                    {tokenRequired && (
-                      <Field invalid={Boolean(bootstrapTokenError)} disabled={submitting}>
-                        <FieldLabel>{t('setup.bootstrap_token')}</FieldLabel>
-                        {/* A pasted one-time value that the terminal already printed:
-                            keep it readable so a bad paste is visible. */}
-                        <Input aria-invalid={Boolean(bootstrapTokenError) || undefined} className="font-mono"
-                          type="text"
-                          autoComplete="off"
-                          autoCapitalize="none"
-                          autoCorrect="off"
-                          spellCheck={false}
-                          ref={tokenInputRef}
-                          value={bootstrapToken}
-                          disabled={submitting}
-                          onChange={(event) => {
-                            setBootstrapToken(event.target.value)
-                            setTokenRejected(false)
-                          }}
-                        />
-                        {(bootstrapTokenError) ? <FieldError match>{bootstrapTokenError}</FieldError> : <FieldDescription>{t('setup.bootstrap_token_hint')}</FieldDescription>}
-                      </Field>
-                    )}
-                    <Field invalid={Boolean(passwordError)} disabled={submitting}>
-                      <FieldLabel>{t('setup.admin_password')}</FieldLabel>
-                      <Input aria-invalid={Boolean(passwordError) || undefined}
-                        type="password"
-                        autoComplete="new-password"
-                        value={adminPassword}
-                        disabled={submitting}
-                        onChange={(event) => setAdminPassword(event.target.value)}
-                      />
-                      {(passwordError) ? <FieldError match>{passwordError}</FieldError> : <FieldDescription>{t('setup.admin_password_hint', passwordLimits)}</FieldDescription>}
-                    </Field>
-                    <Field invalid={Boolean(confirmPasswordError)} disabled={submitting}>
-                      <FieldLabel>{t('setup.confirm_password')}</FieldLabel>
-                      <Input aria-invalid={Boolean(confirmPasswordError) || undefined}
-                        type="password"
-                        autoComplete="new-password"
-                        value={confirmPassword}
-                        disabled={submitting}
-                        onChange={(event) => setConfirmPassword(event.target.value)}
-                      />
-                      {(confirmPasswordError) && <FieldError match>{confirmPasswordError}</FieldError>}
-                    </Field>
-                  </div>
-                  {unencrypted && (
-                    <p
-                      data-setup-notice="unencrypted"
-                      className="mt-4 text-[12px] leading-5 text-[var(--muted-foreground)]"
-                    >
-                      {t('setup.unencrypted_notice')}
-                    </p>
-                  )}
+            <AdminPanel title={t('setup.admin_account')} data-setup-panel className="setup-panel">
+                <p className="mb-3 text-[12px] leading-[18px] text-[var(--muted-foreground)]">
+                  {t('setup.admin_account_hint')}
+                </p>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field invalid={Boolean(usernameError)} disabled={submitting}>
+                    <FieldLabel>{t('setup.admin_username')}</FieldLabel>
+                    <Input aria-invalid={Boolean(usernameError) || undefined}
+                      autoComplete="username"
+                      value={adminUsername}
+                      disabled={submitting}
+                      onChange={(event) => setAdminUsername(event.target.value)}
+                    />
+                    {(usernameError) && <FieldError match>{usernameError}</FieldError>}
+                  </Field>
                   {tokenRequired && (
-                    <section aria-labelledby="setup-token-help-heading" className="mt-5 min-w-0">
-                      <h3 id="setup-token-help-heading" className="text-[13px] font-[600] text-[var(--foreground)]">
-                        {t('setup.bootstrap_token_help')}
-                      </h3>
-                      <p className="mb-3 mt-1 text-[12px] leading-5 text-[var(--muted-foreground)]">
-                        {t('setup.bootstrap_token_help_hint')}
-                      </p>
-                      <div className="space-y-3">
-                        <CodeBlock
-                          filename="Docker"
-                          copyName="Docker"
-                          code="docker exec depsilo depsilo setup token"
-                        />
-                        <CodeBlock
-                          filename="Docker Compose"
-                          copyName="Docker Compose"
-                          code="docker compose exec depsilo depsilo setup token"
-                        />
-                        <CodeBlock
-                          filename={t('setup.bootstrap_token_local')}
-                          copyName={t('setup.bootstrap_token_local')}
-                          code={localTokenCommand}
-                        />
-                      </div>
-                      <p className="mt-3 text-[12px] leading-5 text-[var(--muted-foreground)]">
-                        {t('setup.bootstrap_token_help_output')}
-                      </p>
-                    </section>
+                    <Field invalid={Boolean(bootstrapTokenError)} disabled={submitting}>
+                      <FieldLabel>{t('setup.bootstrap_token')}</FieldLabel>
+                      {/* A pasted one-time value that the terminal already printed:
+                          keep it readable so a bad paste is visible. */}
+                      <Input aria-invalid={Boolean(bootstrapTokenError) || undefined} className="font-mono"
+                        type="text"
+                        autoComplete="off"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        ref={tokenInputRef}
+                        value={bootstrapToken}
+                        disabled={submitting}
+                        onChange={(event) => {
+                          setBootstrapToken(event.target.value)
+                          setTokenRejected(false)
+                        }}
+                      />
+                      {(bootstrapTokenError) ? <FieldError match>{bootstrapTokenError}</FieldError> : <FieldDescription>{t('setup.bootstrap_token_hint')}</FieldDescription>}
+                    </Field>
                   )}
-                </section>
-
-                {renderAdvancedSettings()}
-
-                {submitError && !reconnectURL && (
-                  <p role="alert" className="mt-5 rounded-md bg-[var(--danger-fill)] px-3 py-2.5 text-[12px] leading-5 text-[var(--danger-text)]">
-                    {submitError}
+                  <Field invalid={Boolean(passwordError)} disabled={submitting}>
+                    <FieldLabel>{t('setup.admin_password')}</FieldLabel>
+                    <Input aria-invalid={Boolean(passwordError) || undefined}
+                      type="password"
+                      autoComplete="new-password"
+                      value={adminPassword}
+                      disabled={submitting}
+                      onChange={(event) => setAdminPassword(event.target.value)}
+                    />
+                    {(passwordError) ? <FieldError match>{passwordError}</FieldError> : <FieldDescription>{t('setup.admin_password_hint', passwordLimits)}</FieldDescription>}
+                  </Field>
+                  <Field invalid={Boolean(confirmPasswordError)} disabled={submitting}>
+                    <FieldLabel>{t('setup.confirm_password')}</FieldLabel>
+                    <Input aria-invalid={Boolean(confirmPasswordError) || undefined}
+                      type="password"
+                      autoComplete="new-password"
+                      value={confirmPassword}
+                      disabled={submitting}
+                      onChange={(event) => setConfirmPassword(event.target.value)}
+                    />
+                    {(confirmPasswordError) && <FieldError match>{confirmPasswordError}</FieldError>}
+                  </Field>
+                </div>
+                {unencrypted && (
+                  <p
+                    data-setup-notice="unencrypted"
+                    className="mt-3 text-[12px] leading-[18px] text-[var(--muted-foreground)]"
+                  >
+                    {t('setup.unencrypted_notice')}
                   </p>
                 )}
+            </AdminPanel>
 
-                <div className="mt-6 flex flex-col gap-3 border-t border-[var(--border)] pt-5 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="text-[12px] leading-5 text-[var(--muted-foreground)]">
-                    {t('setup.submit_hint')}
-                  </p>
-                  <Button
-                    type="submit"
-                    disabled={submitting}
-                    aria-busy={submitting || undefined}
-                    className="min-h-[40px] w-full shrink-0 sm:w-auto"
-                  >
-                    {submitting ? (
-                      <Icon name="sync" size="sm" className="animate-spin" />
-                    ) : (
-                      <Icon name="arrow_forward" size="sm" />
-                    )}
-                    {submitting ? t('setup.saving') : t('setup.save_and_start')}
-                  </Button>
+            {tokenRequired && (
+              <AdminPanel title={t('setup.bootstrap_token_help')} data-setup-panel className="setup-panel">
+                <p className="mb-3 text-[12px] leading-[18px] text-[var(--muted-foreground)]">
+                  {t('setup.bootstrap_token_help_hint')}
+                </p>
+                <div className="space-y-3">
+                  <CodeBlock
+                    filename="Docker"
+                    copyName="Docker"
+                    code="docker exec depsilo depsilo setup token"
+                  />
+                  <CodeBlock
+                    filename="Docker Compose"
+                    copyName="Docker Compose"
+                    code="docker compose exec depsilo depsilo setup token"
+                  />
+                  <CodeBlock
+                    filename={t('setup.bootstrap_token_local')}
+                    copyName={t('setup.bootstrap_token_local')}
+                    code={localTokenCommand}
+                  />
                 </div>
-              </div>
-            </form>
-          )}
-        </div>
+                <p className="mt-3 text-[12px] leading-[18px] text-[var(--muted-foreground)]">
+                  {t('setup.bootstrap_token_help_output')}
+                </p>
+              </AdminPanel>
+            )}
+
+            {renderAdvancedSettings()}
+
+            {submitError && !reconnectURL && (
+              <Notice tone="danger">{submitError}</Notice>
+            )}
+
+            <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-[12px] leading-[18px] text-[var(--muted-foreground)]">
+                {t('setup.submit_hint')}
+              </p>
+              <Button
+                type="submit"
+                disabled={submitting}
+                aria-busy={submitting || undefined}
+                className="min-h-[40px] w-full shrink-0 sm:w-auto"
+              >
+                {submitting ? (
+                  <Icon name="sync" size="sm" className="animate-spin" />
+                ) : (
+                  <Icon name="arrow_forward" size="sm" />
+                )}
+                {submitting ? t('setup.saving') : t('setup.save_and_start')}
+              </Button>
+            </div>
+          </form>
+        )}
       </div>
-    </div>
+    </AdminPage>
   )
 }

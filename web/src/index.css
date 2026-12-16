@@ -200,7 +200,6 @@
   --brand-text: #2452c6;
   --primary: #2b5fda;
   --primary-hover: #2251c4;
-  --primary-press: #183ba5;
   --primary-foreground: #ffffff;
   --focus-ring: #2b5fda;
   /* Data series and chart neutrals. */
@@ -267,7 +266,6 @@
   --sev-low: var(--viz-neutral);
   --sev-unknown: var(--viz-mark);
   --shadow-card: var(--panel-edge), var(--e1);
-  --shadow-surface: var(--shadow-card);
   --shadow-pop: var(--e2);
   --shadow-dialog: var(--e3);
 
@@ -278,10 +276,7 @@
   --ui-radius-xl: 12px;
   --radius: var(--ui-radius-lg);
   --r-sm: var(--ui-radius-sm);
-  --r-md: var(--ui-radius-md);
-  --r-tag: var(--ui-radius-md);
   --r-card: var(--ui-radius-lg);
-  --r-shell: var(--ui-radius-lg);
 
   /* Dimensions at a fine pointer; the touch block below raises them. */
   --ui-control-xs: 24px;
@@ -296,7 +291,6 @@
   --ui-head-default: 32px;
   --ui-panel-head: 36px;
   --ui-gap: 12px;
-  --ui-pad: 12px;
 }
 
 /* ── Dark mode ─────────────────────────────────────────────
@@ -334,7 +328,6 @@ html.dark,
   --primary: #2b5fda;
   /* Lighter on hover on the near-black page, still white at 4.86:1. */
   --primary-hover: #3a6ae0;
-  --primary-press: #1e47b8;
   --primary-foreground: #ffffff;
   --focus-ring: #6b93f7;
   --viz-hit: #1fae52;
@@ -385,7 +378,7 @@ body { margin: 0; }
 /* The horizontal guard lives on the viewport, never on body or #root:
    `overflow-x: hidden` turns either of those into a scroll container, and
    `position: sticky` inside one then resolves against a box that never
-   scrolls — the Portal header silently scrolled away for exactly this reason.
+   scrolls — a sticky header silently scrolls away for exactly this reason.
    `clip` keeps the guard without creating a scrollport. It clips identically
    to `hidden`; the only thing it stops is programmatic sideways scrolling,
    which was papering over content that overflowed instead of scrolling. */
@@ -499,54 +492,11 @@ html:root [data-sonner-toast] [data-close-button]::after {
   inset: calc((22px - var(--ui-target)) / 2);
 }
 
-/* shadcn/ui Card: one elevation system (border + shadow-sm), never both a
-   keyline and a wide soft shadow. */
-.card {
-  background: var(--card);
-  color: var(--card-foreground);
-  border: 1px solid var(--border);
-  border-radius: var(--r-card);
-  box-shadow: var(--shadow-card);
-}
-
-.shell {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: var(--r-shell);
-}
-
 /* ── Depsilo brand mark ── */
 .depsilo-logo-mark {
   display: block;
   flex: none;
   color: var(--logo-mark);
-}
-
-@keyframes fadeUp {
-  from { opacity: 0; transform: translateY(4px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-.fade-up { animation: fadeUp 220ms ease both; }
-/* Stagger helpers — semantic page blocks enter ~70ms apart instead of
-   the whole page fading in as one slab. `both` fill on .fade-up keeps
-   delayed blocks hidden until their turn. */
-.fade-up-d1 { animation-delay: 70ms; }
-.fade-up-d2 { animation-delay: 140ms; }
-
-/* ── Hit-area extension ───────────────────────────────────
-   Small header controls (endpoint pill, nav tabs, admin link) are
-   visually ~22-30px tall — under the 40px minimum touch target. The
-   ::after plane extends the clickable box vertically without changing
-   the visible chrome. Vertical-only: neighbors sit 2-8px apart
-   horizontally and hit areas must never overlap. */
-.hit-extend { position: relative; }
-.hit-extend::after {
-  content: '';
-  position: absolute;
-  top: -9px;
-  bottom: -9px;
-  left: 0;
-  right: 0;
 }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -736,14 +686,11 @@ details[open] > summary:not(.list-none):not(:has(> .icon))::before {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.001ms !important;
-    /* Also zero delays — a staggered .fade-up-d* block with `both`
-       fill would otherwise sit invisible for its whole delay. */
     animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
   }
   .dot-live { animation: none; }
-  .fade-up { animation: none; }
 }
 

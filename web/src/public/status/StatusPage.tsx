@@ -9,7 +9,7 @@ import { AdminPanel, PanelChip } from '@/admin/components/AdminPanel'
 import { Notice } from '@/admin/components/Notice'
 import { PanelEmpty, PanelError, PanelLoading } from '@/admin/components/PanelState'
 import { getAdminRouteHref } from '@/admin/routes'
-import { HEARTBEAT_WINDOW } from '@/components/UpstreamCard'
+import { HEARTBEAT_WINDOW } from '@/components/Heartbeat'
 import { Button } from '@/components/ui/button'
 import { statsApi } from '@/lib/api'
 import type { StatsLatencySeries } from '@/lib/adminApi.types'
@@ -54,6 +54,7 @@ export default function StatusPage() {
   const matched = q ? all.filter(item => matchesUpstreamQuery(item, q)) : all
   const visible = filtering ? matched.filter(item => upstreamStatus(item) !== 'healthy' && upstreamStatus(item) !== 'unknown') : matched
   const summarized = summarizeQuery(query.trim())
+  const unavailable = statsQuery.isError && !stats
 
   return (
     <AdminPage
@@ -65,6 +66,7 @@ export default function StatusPage() {
           onFilter={setFilter}
           total={all.length}
           problems={problems}
+          unavailable={unavailable}
           updatedAt={statsQuery.dataUpdatedAt}
         />
       )}
@@ -80,7 +82,7 @@ export default function StatusPage() {
             {t('status.historyUnavailable')}
           </Notice>
         )}
-        <StatusKpis stats={stats} upstreams={all} pending={statsQuery.isPending} />
+        <StatusKpis stats={stats} upstreams={all} pending={statsQuery.isPending} unavailable={unavailable} />
         <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
           {q
             ? visible.length === 0 ? t('status.noMatch', { q: summarized }) : t('status.searchResults', { count: visible.length })
@@ -90,7 +92,7 @@ export default function StatusPage() {
           <AdminPanel
             title={t('status.table.title')}
             chip={stats ? <PanelChip>{visible.length === all.length ? all.length : `${visible.length} / ${all.length}`}</PanelChip> : undefined}
-            extra={<span className="st-updated">{t('status.historyWindow', { count: HEARTBEAT_WINDOW })}</span>}
+            extra={<span className="st-updated st-panel-note">{t('status.historyWindow', { count: HEARTBEAT_WINDOW })}</span>}
             flush
             data-status-upstreams
             aria-busy={statsQuery.isPending || undefined}
@@ -100,7 +102,7 @@ export default function StatusPage() {
                 <span className="sr-only">{t('status.loading')}</span>
                 <PanelLoading rows={8} head />
               </>
-            ) : statsQuery.isError && !stats ? (
+            ) : unavailable ? (
               <PanelError message={t('status.loadError')} onRetry={() => void statsQuery.refetch()} />
             ) : all.length === 0 ? (
               <PanelEmpty

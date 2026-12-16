@@ -10,12 +10,16 @@ import { type RefObject, useLayoutEffect } from 'react'
 const topBarFitLevels = ['full', 'no-icons', 'menu', 'compact', 'tight', 'minimal'] as const
 type TopBarFitLevel = (typeof topBarFitLevels)[number]
 
-/** Under the 1024px breakpoint the tabs always move into the Sheet. */
+/**
+ * Under the 1024px breakpoint the signed-in bar's tabs always move into the
+ * Sheet. The signed-out bar (two public tabs) has no such floor: it keeps its
+ * tabs as long as they fit.
+ */
 const DESKTOP_QUERY = '(min-width: 1024px)'
 
 /** The first level to try at this viewport width. */
-function firstTopBarFitLevel(desktop: boolean): TopBarFitLevel {
-  return desktop ? 'full' : 'menu'
+function firstTopBarFitLevel(desktop: boolean, workspaces: boolean): TopBarFitLevel {
+  return desktop || !workspaces ? 'full' : 'menu'
 }
 
 /**
@@ -24,10 +28,10 @@ function firstTopBarFitLevel(desktop: boolean): TopBarFitLevel {
  * cannot undo it. Each step forces a synchronous layout, which is cheap at six
  * levels and runs only when the width, the locale or the bar's content changes.
  */
-function fitTopBar(bar: HTMLElement, row: HTMLElement) {
+function fitTopBar(bar: HTMLElement, row: HTMLElement, workspaces: boolean) {
   if (row.clientWidth === 0) return
   const desktop = window.matchMedia(DESKTOP_QUERY).matches
-  const start = topBarFitLevels.indexOf(firstTopBarFitLevel(desktop))
+  const start = topBarFitLevels.indexOf(firstTopBarFitLevel(desktop, workspaces))
   for (let index = start; index < topBarFitLevels.length; index += 1) {
     bar.dataset.fit = topBarFitLevels[index]
     if (row.scrollWidth <= row.clientWidth) return
@@ -37,18 +41,20 @@ function fitTopBar(bar: HTMLElement, row: HTMLElement) {
 /**
  * Keeps the bar at the fullest level that fits. `contentKey` changes whenever
  * the bar's content can change width: the locale, the version label, the
- * username, the session and the role-dependent controls.
+ * username, the session and the role-dependent controls. `workspaces` says
+ * whether the bar holds the management tabs.
  */
 export function useTopBarFit(
   barRef: RefObject<HTMLElement | null>,
   rowRef: RefObject<HTMLElement | null>,
   contentKey: string,
+  workspaces: boolean,
 ) {
   useLayoutEffect(() => {
     const bar = barRef.current
     const row = rowRef.current
     if (!bar || !row) return undefined
-    const refit = () => fitTopBar(bar, row)
+    const refit = () => fitTopBar(bar, row, workspaces)
     refit()
     const observer = new ResizeObserver(refit)
     // The bar follows the viewport; its items change width with their content
@@ -62,5 +68,5 @@ export function useTopBarFit(
       active = false
       observer.disconnect()
     }
-  }, [barRef, rowRef, contentKey])
+  }, [barRef, rowRef, contentKey, workspaces])
 }

@@ -8,6 +8,8 @@ import { buildVersionLabel, providedBuildValue } from '@/lib/buildVersion'
 interface AdminVersionBadgeProps {
   /** The version the anonymous stats poll reports. */
   version?: string
+  /** The stats poll has not answered yet (a failed poll is not pending). */
+  versionPending: boolean
   /**
    * Signed in: the tooltip adds commit and build date from the authenticated
    * capability summary. Signed out the badge shows the stats version only and
@@ -22,7 +24,7 @@ interface AdminVersionBadgeProps {
  * the target stays reachable. Its tooltip names the version, and for a
  * signed-in operator the commit and build date.
  */
-export default function AdminVersionBadge({ version, detailed }: AdminVersionBadgeProps) {
+export default function AdminVersionBadge({ version, versionPending, detailed }: AdminVersionBadgeProps) {
   const { t } = useTranslation()
   const query = useQuery({
     queryKey: ['admin', 'capabilities', 'summary'],
@@ -32,7 +34,9 @@ export default function AdminVersionBadge({ version, detailed }: AdminVersionBad
     retry: false,
   })
   const build = (detailed ? query.data?.data : undefined) ?? { version }
-  const pending = detailed ? query.isPending && !version : !version
+  // Signed out, a failed stats poll reads "—" (version unavailable), not an
+  // endless "…".
+  const pending = detailed ? query.isPending && !version : versionPending && !version
   const label = pending ? '…' : buildVersionLabel(build)
   const fields = [
     [t('nav.version'), build.version],

@@ -145,7 +145,7 @@ export default function Login() {
     <div data-login className="mx-auto w-full max-w-[360px] pb-12 pt-[clamp(8px,6vh,56px)]">
       <div>
         <header className="mb-6">
-          <h1 className="m-0 text-[20px] font-[600] leading-7 text-[var(--foreground)]">
+          <h1 className="admin-page-heading">
             {t('login.title')}
           </h1>
           <p className="mt-2 max-w-[46ch] text-[13px] leading-5 text-[var(--muted-foreground)]">

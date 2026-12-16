@@ -75,7 +75,10 @@ const routeElements = {
  *
  * SetupGate and RequireSignIn are route elements of the /admin subtree only,
  * so the public pages can never be wrapped by them: they work before setup
- * and never send a visitor to sign in.
+ * and never send a visitor to sign in. The /admin 404 sits inside
+ * RequireSignIn on purpose (the plan drew it beside sign-in): a signed-out
+ * visitor to an unknown /admin path goes to sign-in like any management
+ * address, so the answer never tells which /admin paths exist.
  */
 export default function AppRoutes() {
   return (

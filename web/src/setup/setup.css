@@ -1,0 +1,14 @@
+/* First-run Setup inside the shell. Under 640px the wizard's panels drop
+   their ring and side padding, so the form and its code lines use the full
+   width inside the 16px gutter; the header rules still separate them. */
+@media (max-width: 639px) {
+  .setup-wizard .setup-panel {
+    overflow: visible;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .setup-wizard .setup-panel > :is([data-slot='card-header'], [data-slot='card-content'], summary, summary + div) {
+    padding-inline: 0;
+  }
+}

@@ -31,7 +31,8 @@ export function PublicKpiBand({ layout, label, busy, children, className, ...res
 interface PublicKpiTileProps {
   id: string
   placement: PublicKpiPlacement
-  span?: number
+  /** Tracks to span; `all` fills the row (a band's only tile). */
+  span?: number | 'all'
   label: ReactNode
   /** The figure (24/28 tabular) or, with `word`, a state phrase (16/24). */
   value: ReactNode
@@ -59,7 +60,7 @@ export function PublicKpiTile({ id, placement, span, label, value, word, empty, 
     <div
       className="pk-tile"
       data-tile={id}
-      data-span={span && span > 1 ? span : undefined}
+      data-span={span === 'all' || (span && span > 1) ? span : undefined}
       data-pk-first={placement.first || undefined}
       data-pk-below={placement.below || undefined}
       data-pk-hide={placement.hide || undefined}

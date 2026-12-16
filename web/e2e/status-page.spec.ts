@@ -94,6 +94,17 @@ test.describe('signed out', () => {
     await page.reload()
     const failure = upstreams.getByRole('alert')
     await expect(failure).toContainText('无法加载上游健康状态')
+    // No figure is known: every tile reads "—" (never a false all-clear 0),
+    // the filter counts nothing, and the bar's version is unavailable, not loading.
+    for (const tile of ['total', 'healthy', 'degraded', 'failed', 'hit-rate', 'saved']) {
+      await expect(kpi(page, tile).locator('.pk-value')).toHaveText('—')
+      await expect(kpi(page, tile)).not.toHaveAttribute('data-tone')
+    }
+    await expect(page.locator('[data-status-filter] .st-count')).toHaveCount(0)
+    for (const option of await page.locator('[data-status-filter]').all()) await expect(option).toBeDisabled()
+    const version = page.locator('[data-admin-topbar] [data-admin-version]')
+    await expect(version).toHaveText('—')
+    await expect(version).not.toHaveAttribute('aria-busy', 'true')
     statsAvailable = true
     await failure.getByRole('button', { name: '重试' }).click()
     await expect(upstreams).toContainText('暂无上游源')
@@ -150,7 +161,7 @@ test.describe('signed out, reading the table', () => {
     await page.goto('/monitor')
     await expect(rows(page)).toHaveCount(3)
 
-    const search = page.getByRole('textbox', { name: 'Search ecosystems / upstreams' })
+    const search = page.getByRole('textbox', { name: 'Search upstreams' })
     // "/" reaches the search from anywhere on the page.
     await page.locator('body').press('/')
     await expect(search).toBeFocused()

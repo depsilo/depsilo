@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 import { standardUpstreamEcosystems } from '@/admin/operatorEcosystems'
 import { useAppToast } from '@/components/Toast'
-import type { UpstreamItem } from '@/components/UpstreamCard'
+import type { UpstreamItem } from '@/components/Heartbeat'
 import { adminApi } from '@/lib/api'
 import { defaultForwardCredentials, forwardsCredentialsToThirdParty, parseRepos, validRepos, validUpstreamURL } from '@/lib/upstreamGroups'
 import type { AdminUpstreamListResponse, UpstreamMutationRequest } from '@/lib/adminApi.types'

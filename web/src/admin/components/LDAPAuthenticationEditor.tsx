@@ -9,6 +9,7 @@ import { ldapDraft, ldapFormSettings, ldapPatch, rebaseLDAPDraft, type LDAPDraft
 import { ldapBrowserCredentialsAllowed } from '@/lib/ldapBrowserOrigin'
 import type { AuthenticationSourceState, LDAPAuthenticationSourceState, LDAPConfigurationCheck, OIDCCompleteResponse } from '@/lib/adminApi.types'
 import { usePrincipal } from '@/hooks/usePrincipal'
+import { endsSession } from '@/lib/session'
 import AuthenticationImpact from './AuthenticationImpact'
 import { AdminGrid } from './AdminGrid'
 import { AdminPanel } from './AdminPanel'
@@ -67,7 +68,7 @@ export default function LDAPAuthenticationEditor({ source, creating, configWrita
   const readOnly = !canManageCredentials || !configWritable || !source.config_writable || stale || fetching || Boolean(busy)
   const canTrial = principal?.auth_method === 'jwt' && principal.login_method === 'password'
   const directoryAllowed = ldapBrowserCredentialsAllowed(window.location.origin)
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => !allowNavigation.current && (dirty || Boolean(busy)) && nextLocation.pathname !== '/admin/login' && (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search))
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => !allowNavigation.current && (dirty || Boolean(busy)) && !endsSession(nextLocation) && (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search))
   useBeforeUnload(useCallback(event => { if ((dirty || busy) && !allowNavigation.current) { event.preventDefault(); event.returnValue = '' } }, [dirty, busy]))
   useEffect(() => { if (blocker.state === 'blocked' && !dirty && !busy && !error) blocker.proceed() }, [blocker, dirty, busy, error])
   const mayResetSessions = authenticationMayResetSessions(source, patch)

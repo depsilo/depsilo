@@ -66,6 +66,18 @@ function SetupUnavailable({ retrying, onRetry }: { retrying: boolean; onRetry: (
 export default function SetupGate({ children }: { children: ReactNode }) {
   const [retrying, setRetrying] = useState(false)
   const status = useQuery(setupStatusQuery)
+  const { refetch } = status
+  // A cached "setup required" may be old: the sign-in button read it on a
+  // public page, and setup may have finished elsewhere since. The gate asks
+  // again once when it mounts, so a configured instance never shows the
+  // wizard. A finished setup is final, so a cached "ready" stands.
+  const [verified, setVerified] = useState(() => status.data?.kind !== 'setup-required')
+  useEffect(() => {
+    if (verified) return undefined
+    let active = true
+    void refetch().finally(() => { if (active) setVerified(true) })
+    return () => { active = false }
+  }, [verified, refetch])
 
   async function retry() {
     setRetrying(true)
@@ -76,7 +88,7 @@ export default function SetupGate({ children }: { children: ReactNode }) {
     }
   }
 
-  if (status.isPending && !retrying) return <SetupChecking />
+  if ((status.isPending || !verified) && !retrying) return <SetupChecking />
 
   if (status.isError || retrying || !status.data) {
     return (

@@ -108,11 +108,7 @@ export default function AdminNavigationSheet({
                   <span>{t('nav.logout')}</span>
                 </button>
               </>
-            ) : session.state === 'anonymous' && (
-              <div data-admin-sheet-sign-in className="mt-1 px-0.5 pt-2 shadow-[inset_0_1px_0_var(--divider)] [&>*]:w-full">
-                <SignInButton onNavigate={close} />
-              </div>
-            )}
+            ) : session.state === 'anonymous' && <SignInButton onNavigate={close} inSheet />}
           </div>
         </div>
       </SheetContent>

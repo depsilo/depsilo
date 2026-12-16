@@ -433,8 +433,8 @@ const zh = {
       existingAccountHint: '已有本地账户？建议先使用本地账户登录，在账户安全中绑定组织身份。',
       searchSources: '搜索组织登录方式',
       noMatchingSources: '没有匹配的登录方式。',
-      title: '管理后台',
-      subtitle: '登录以管理缓存、上游与用户',
+      title: '登录',
+      subtitle: '登录后管理缓存、上游与用户',
       username: '用户名',
       password: '密码',
       usernamePlaceholder: '请输入用户名',
@@ -1169,7 +1169,7 @@ const zh = {
       acknowledged: '已确认来自公网的访问',
       tab: '公网访问',
       settingsTitle: '来自公网的访问',
-      settingsHint: '包路由和门户无需登录即可访问。当有来自公网的客户端访问本实例时，总览将显示提示，直至管理员确认此种开放系有意为之。',
+      settingsHint: '包路由和公开页面无需登录即可访问。当有来自公网的客户端访问本实例时，总览将显示提示，直至管理员确认此种开放系有意为之。',
       acknowledgedBy: '已由 {{by}} 于 {{at}} 确认知悉。',
       notAcknowledged: '尚未确认。当有来自公网的客户端访问本实例时，总览将显示提示。',
       withdraw: '撤销确认',
@@ -2538,8 +2538,6 @@ const zh = {
       tokenValidity: 'Token 有效期',
     },
 
-    // Portal
-
     // QuickStart
     quickstart: {
       title: '快速开始',
@@ -2547,7 +2545,7 @@ const zh = {
       flowIntro: '选择生态和包管理器，复制配置并运行测试命令；也可以把接入交给 AI 编码助手。',
       primaryTitle: '接入包管理器',
       searchEcosystems: '搜索全部生态',
-      searchEcosystemPlaceholder: '搜索生态或工具',
+      searchEcosystemPlaceholder: '搜索生态',
       noEcosystemMatch: '没有与“{{query}}”匹配的生态',
       searchResultCount: '{{count}} 个匹配生态',
       viewUpstreamHealth: '健康与延迟',
@@ -2935,7 +2933,7 @@ const zh = {
       loading: '正在加载上游健康状态…',
       loadError: '无法加载上游健康状态，请确认 Depsilo 服务可达后重试。',
       refreshUnavailable: '实时状态刷新失败，正在保留最近一次上游数据。',
-      searchPlaceholder: '搜索生态 / 上游源',
+      searchPlaceholder: '搜索上游源',
       clearSearch: '清除上游搜索',
       searchResults: '匹配到 {{count}} 个上游源',
       onlyProblems: '仅问题',
@@ -2969,6 +2967,7 @@ const zh = {
         hitContext: '命中 {{hits}} / {{total}} 次',
         noTraffic: '近 7 天无请求',
         savedContext: '命中缓存、无需回源的流量',
+        unavailable: '暂时无法读取',
       },
       filterLabel: '显示的上游',
       filterAll: '全部',

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useBeforeUnload, useBlocker } from 'react-router'
 import { getAdminRouteHref } from '@/admin/routes'
+import { endsSession } from '@/lib/session'
 import AuthenticationImpact from './AuthenticationImpact'
 import { AdminGrid } from './AdminGrid'
 import { AdminPanel, PanelLink } from './AdminPanel'
@@ -71,7 +72,7 @@ export default function AuthenticationEditor({ source, creating, configWritable,
   const dirty = changed.length > 0 || id !== source.id
   const readOnly = !canManageCredentials || !configWritable || !state.config_writable || stale || fetching || busy || checking
   const disabled = (field: AuthenticationField) => readOnly || Boolean(state.overrides[field])
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => !allowNavigation.current && (dirty || busy) && nextLocation.pathname !== '/admin/login' && (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search))
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => !allowNavigation.current && (dirty || busy) && !endsSession(nextLocation) && (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search))
   useBeforeUnload(useCallback(event => { if ((dirty || busy) && !allowNavigation.current) { event.preventDefault(); event.returnValue = '' } }, [dirty, busy]))
   useEffect(() => {
     if (blocker.state === 'blocked' && !dirty && !busy && !error) blocker.proceed()

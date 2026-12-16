@@ -1,6 +1,7 @@
-import type { Page } from '@playwright/test'
+import { readdirSync } from 'node:fs'
+import type { Page, Request } from '@playwright/test'
 
-import { adminApiDefaults, expect, test } from './fixtures/admin-api'
+import { adminApiDefaults, expect, mockAdminApi, test } from './fixtures/admin-api'
 
 // What the one web app shows by session: signed out exactly the two public
 // pages and a sign-in button; signed in the same bar plus the workspaces.
@@ -8,7 +9,13 @@ import { adminApiDefaults, expect, test } from './fixtures/admin-api'
 // management page.
 
 const forbiddenAnonymousRequest = /^\/api\/v1\/(?:auth\/me|admin\/|now(?:\/|$)|packages(?:\/|$)|events(?:\/|$))/
-const managementPageModule = /\/(?:src\/admin\/pages\/(?!Login\.tsx)[^/]+\.tsx|assets\/(?:Dashboard|Upstreams|CacheManage|Projects|Users|Settings|Security|AccessLogs)-[^/]+\.js)$/
+// Every management page, from the pages directory: the module the dev server
+// serves, or the production chunk named after it. Sign-in is the one page an
+// anonymous visitor opens.
+const managementPages = readdirSync(new URL('../src/admin/pages/', import.meta.url))
+  .filter(file => /^[A-Z]\w*\.tsx$/.test(file) && file !== 'Login.tsx')
+  .map(file => file.slice(0, -'.tsx'.length))
+const managementPageModule = new RegExp(`/(?:src/admin/pages/(?!Login\\.tsx)[^/]+\\.tsx|assets/(?:${managementPages.join('|')})-[^/]+\\.js)$`)
 
 /** Every request the page makes that an anonymous visitor must never make. */
 function recordForbiddenRequests(page: Page) {
@@ -76,6 +83,42 @@ test.describe('signed out', () => {
     await expect(page).toHaveURL(/\/admin$/)
     await expect(page.locator('[data-admin-main]').getByRole('heading', { name: '初始化 Depsilo' })).toBeVisible()
     await expect(topNavigation(page).locator('[data-admin-nav-group]')).toHaveCount(2)
+  })
+
+  test('a setup finished elsewhere never reopens the wizard from a stale answer', async ({ page, api }) => {
+    let needsSetup = true
+    let setupReads = 0
+    api.overrides['GET /api/v1/setup/status'] = () => {
+      setupReads += 1
+      return { needs_setup: needsSetup, token_required: false, listen_port: 23333, token_command: 'depsilo setup token', config_exists: false }
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/')
+    await expect(page.locator('[data-sign-in]')).toHaveText('完成初始设置')
+    needsSetup = false
+    const before = setupReads
+    await page.locator('[data-sign-in]').click()
+    // The gate asks again before deciding: the instance is configured now.
+    await expect(page).toHaveURL(/\/admin\/login$/)
+    await expect(page.getByRole('heading', { name: '登录', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '初始化 Depsilo' })).toHaveCount(0)
+    expect(setupReads).toBeGreaterThan(before)
+  })
+
+  test('the bar offers no sign-in on the page it would open', async ({ page, api }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/admin/login')
+    await expect(page.getByRole('heading', { name: '登录', level: 1 })).toBeVisible()
+    await expect(page.locator('[data-sign-in]')).toHaveCount(0)
+
+    api.overrides['GET /api/v1/setup/status'] = {
+      needs_setup: true, token_required: false, listen_port: 23333, token_command: 'depsilo setup token', config_exists: false,
+    }
+    await page.goto('/admin')
+    await expect(page.locator('[data-admin-main]').getByRole('heading', { name: '初始化 Depsilo' })).toBeVisible()
+    await expect(page.locator('[data-sign-in]')).toHaveCount(0)
+    await page.getByRole('link', { name: '快速开始' }).click()
+    await expect(page.locator('[data-sign-in]')).toHaveText('完成初始设置')
   })
 
   test('a deep link signs in and comes back', async ({ page, api }) => {
@@ -192,6 +235,31 @@ test.describe('signed in', () => {
   })
 })
 
+test.describe('another tab', () => {
+  test('a token swapped in another tab drops the previous principal and asks who the new one is', async ({ page, api, context }) => {
+    const principalFor = (authorization: string | undefined) => authorization === 'Bearer token-reader' ? readonlyPrincipal : adminApiDefaults['GET /api/v1/auth/me']
+    api.overrides['GET /api/v1/auth/me'] = (request: Request) => principalFor(request.headers().authorization)
+    const principalChecks: string[] = []
+    page.on('request', request => {
+      if (new URL(request.url()).pathname === '/api/v1/auth/me') principalChecks.push(request.headers().authorization ?? '')
+    })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/admin/projects')
+    await expect(page.getByRole('button', { name: '账户菜单：admin' })).toBeVisible()
+    await expect(page.locator('[data-admin-instance-link]')).toHaveCount(1)
+
+    const other = await context.newPage()
+    await mockAdminApi(other, { 'GET /api/v1/auth/me': (request: Request) => principalFor(request.headers().authorization) })
+    await other.goto('/')
+    await other.evaluate(() => localStorage.setItem('token', 'token-reader'))
+
+    await expect(page.getByRole('button', { name: '账户菜单：reader' })).toBeVisible()
+    await expect(page.locator('[data-admin-instance-link]')).toHaveCount(0)
+    expect(principalChecks).toContain('Bearer token-reader')
+    await other.close()
+  })
+})
+
 test.describe('a stored token that no longer works', () => {
   test('a rejected token on a public page turns the view signed out without a redirect or a blank status', async ({ page, api }) => {
     let statsRequests = 0
@@ -249,10 +317,20 @@ test.describe('a stored token that no longer works', () => {
     await expect(topNavigation(page).locator('[data-admin-nav-group]')).toHaveCount(8)
 
     calls = 0
+    const pageModules: string[] = []
+    page.on('request', request => {
+      const { pathname } = new URL(request.url())
+      if (managementPageModule.test(pathname)) pageModules.push(pathname)
+    })
     await page.goto('/admin/cache')
     const failure = page.locator('[data-admin-auth-state="error"]')
     await expect(failure.getByRole('alert')).toContainText('无法加载当前用户信息。')
     await expect(page.locator('[data-admin-topbar]')).toBeVisible()
+    // Until the session is known the workspace draws no sub-page tabs and
+    // fetches none of its pages.
+    await expect(page.locator('[data-admin-page-navigation]')).toHaveCount(0)
+    await page.waitForLoadState('networkidle')
+    expect(pageModules).toEqual([])
     await failure.getByRole('button', { name: '重试' }).click()
     await expect(page.locator('[data-admin-page-navigation="cache"]')).toBeVisible()
   })

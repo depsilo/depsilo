@@ -4,8 +4,8 @@
  * badge, the public pages (Quick Start, Status) as tabs, then, once signed
  * in, a divider and the six workspaces, and a right cluster (language, theme,
  * then sign-in, or instance management by role and the account menu). When the
- * row does not fit, or under 1024px, the tabs move into a Sheet behind a menu
- * button (useTopBarFit).
+ * row does not fit, or under 1024px with the workspaces, the tabs move into a
+ * Sheet behind a menu button (useTopBarFit).
  */
 import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -22,7 +22,7 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { authApi } from '@/lib/api'
 import { serviceHealth, useServiceStats } from '@/lib/serviceStats'
-import { announceSessionChange, clearPrivateQueries, useSession, type Session } from '@/lib/session'
+import { announceSessionChange, clearPrivateQueries, SIGN_OUT_NAVIGATION_STATE, useSession, type Session } from '@/lib/session'
 import { removeLocalStorage } from '@/lib/storage'
 import { getRouteHref } from '../routes'
 import AdminAccountMenu from './AdminAccountMenu'
@@ -96,17 +96,18 @@ export default function MainLayout() {
   const { isAdmin } = session
   const username = session.principal?.username
   const sections = useNavSections({ session: session.state, isAdmin })
-  const { data: stats } = useServiceStats()
+  const { data: stats, isPending: statsPending } = useServiceStats()
   const version = stats?.service?.version
 
-  useTopBarFit(barRef, rowRef, [i18n.language, version, username, isAdmin, session.state].join('|'))
+  useTopBarFit(barRef, rowRef, [i18n.language, version, username, isAdmin, session.state].join('|'), sections.management.length > 0)
 
   const handleLogout = async () => {
     setNavOpen(false)
     try { await authApi.logout() } catch { /* logout remains local when the server is unavailable */ }
     // Leave the management route first (committed synchronously), so its
     // sign-in gate never sees the signed-out session and redirects to Login.
-    navigate(getRouteHref('quickStart'), { replace: true, flushSync: true })
+    // The marked state lets an editor with unsaved work release the route.
+    navigate(getRouteHref('quickStart'), { replace: true, flushSync: true, state: SIGN_OUT_NAVIGATION_STATE })
     removeLocalStorage('token')
     clearPrivateQueries(queryClient)
     announceSessionChange()
@@ -144,7 +145,7 @@ export default function MainLayout() {
               <Logo size={20} />
               <span className="admin-wordmark" aria-hidden="true">Depsilo</span>
             </Link>
-            <AdminVersionBadge version={version} detailed={signedIn} />
+            <AdminVersionBadge version={version} versionPending={statsPending} detailed={signedIn} />
           </div>
           <nav data-admin-nav data-admin-nav-surface="topbar" aria-label={t('nav.mainNavigation')} className="admin-topnav">
             {sections.public.map(section => <TopNavLink key={section.id} section={section} />)}

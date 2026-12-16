@@ -1,19 +1,10 @@
-import { createContext, useContext, type ReactNode } from 'react'
 import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip'
 import { cn } from '@/lib/utils'
 
-// Open delay and anchor gap. The defaults are what the Portal has always
-// used; a surface opts into its own timing with TooltipTiming (the Admin:
-// 300ms, 4px from the anchor, spec §6). An explicit prop still wins.
-interface TooltipTimingValue {
-  delay: number
-  sideOffset: number
-}
-const TooltipTimingContext = createContext<TooltipTimingValue>({ delay: 350, sideOffset: 6 })
-
-function TooltipTiming({ children, ...value }: TooltipTimingValue & { children: ReactNode }) {
-  return <TooltipTimingContext.Provider value={value}>{children}</TooltipTimingContext.Provider>
-}
+// Open delay and anchor gap (spec §6): 300ms, 4px from the anchor. An
+// explicit prop still wins.
+const TOOLTIP_DELAY = 300
+const TOOLTIP_SIDE_OFFSET = 4
 
 // Size, padding, width and shadow read --ui-tooltip-*, colours
 // --tooltip-bg / --tooltip-ink (:root in index.css).
@@ -35,15 +26,14 @@ function Tooltip({ onOpenChange, ...props }: TooltipPrimitive.Root.Props) {
   }} />
 }
 
-function TooltipTrigger({ delay, ...props }: TooltipPrimitive.Trigger.Props) {
-  const timing = useContext(TooltipTimingContext)
-  return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" delay={delay ?? timing.delay} {...props} />
+function TooltipTrigger({ delay = TOOLTIP_DELAY, ...props }: TooltipPrimitive.Trigger.Props) {
+  return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" delay={delay} {...props} />
 }
 
 function TooltipContent({
   className,
   side = 'top',
-  sideOffset,
+  sideOffset = TOOLTIP_SIDE_OFFSET,
   align = 'center',
   alignOffset = 0,
   children,
@@ -53,14 +43,13 @@ function TooltipContent({
     TooltipPrimitive.Positioner.Props,
     'align' | 'alignOffset' | 'side' | 'sideOffset'
   >) {
-  const timing = useContext(TooltipTimingContext)
   return (
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Positioner
         align={align}
         alignOffset={alignOffset}
         side={side}
-        sideOffset={sideOffset ?? timing.sideOffset}
+        sideOffset={sideOffset}
         className="isolate z-50"
       >
         <TooltipPrimitive.Popup
@@ -79,4 +68,4 @@ function TooltipContent({
   )
 }
 
-export { Tooltip, TooltipContent, TooltipProvider, TooltipTiming, TooltipTrigger }
+export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger }

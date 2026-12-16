@@ -347,7 +347,7 @@ test('all ecosystems are visible by default and selection persists', async ({ pa
   await expect(catalog.getByRole('region', { name: 'Recently used' })).toHaveCount(0)
 
   const search = catalog.getByRole('searchbox', { name: 'Search all ecosystems' })
-  await expect(search).toHaveAttribute('placeholder', 'Search ecosystems or tools')
+  await expect(search).toHaveAttribute('placeholder', 'Search ecosystems')
   await search.fill('Hugging')
   await expect(catalog.getByRole('button', { name: /^Hugging Face\b/ })).toBeVisible()
   await expect(catalog.getByRole('button', { name: /^Go\b/ })).toHaveCount(0)

@@ -29,16 +29,17 @@ const chunkBudgetBytes = 500_000
 // and change which class wins.
 // Its follow-up fixes read more tokens in the shared primitives through
 // arbitrary classes, all in the entry CSS (the --ui-transition-* durations,
-// the outline button's colour, the idle-tab hover), measured 737.43 kB: 0.57 kB
-// of headroom remains, so the next shared CSS or primitive change must trim or
-// re-decide this budget.
-// 2026-12: the single console token set on :root replaced the Portal values
-// and the lazily loaded Admin token layer instead of adding beside them, and
-// the Quick Start-only rules left the entry stylesheet: measured 730.31 kB /
-// 313.06 kB transfer. Never re-lazy the tokens; that brings back a palette
+// the outline button's colour, the idle-tab hover), measured 737.43 kB, which
+// left 0.57 kB of headroom.
+// Lowered to 659 kB on 2026-12-16 by the single web app. The single console token set on :root replaced
+// the Portal values and the lazily loaded Admin token layer instead of adding
+// beside them, one shell replaced the Portal and Admin shells, the Quick
+// Start-only rules left the entry stylesheet for its lazy chunk, and dead
+// Portal-era rules and tokens were deleted: measured 657.66 kB / 288.81 kB
+// estimated transfer. Never re-lazy the tokens; that brings back a palette
 // flash on Setup and the loading views.
 // Keep <2 kB headroom; the existing 320 kB transfer limit remains unchanged.
-const initialAssetsBudgetBytes = 738_000
+const initialAssetsBudgetBytes = 659_000
 const initialAssetsTransferBudgetBytes = 320_000
 const lazyModules = ['AppShell-', 'SetupWizard-', 'QuickStart-', 'StatusPage-']
 // Anonymous visitors download the shell but never a management page: no page

@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 
 import RowIconAction from '@/admin/components/RowIconAction'
-import type { UpstreamItem } from '@/components/UpstreamCard'
+import type { UpstreamItem } from '@/components/Heartbeat'
 
 interface UpstreamRowActionsProps {
   upstream: UpstreamItem

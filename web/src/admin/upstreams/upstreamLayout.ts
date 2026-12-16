@@ -1,4 +1,4 @@
-import type { UpstreamItem } from '@/components/UpstreamCard'
+import type { UpstreamItem } from '@/components/Heartbeat'
 import { upstreamStatus } from '@/lib/upstreamStatus'
 
 export type UpstreamGroup = { adapter: string; items: UpstreamItem[]; wide: boolean }

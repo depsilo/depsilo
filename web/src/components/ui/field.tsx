@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 // Base UI owns the label, control and feedback relationships. Keep the
 // shadcn field composition and theme here instead of repeating ID wiring in
 // individual Input, Textarea and Select wrappers. Label, description and
-// error text read --ui-field-text: 14px on the Portal and Setup, 13 in the Admin.
+// error text read --ui-field-text (13px, index.css).
 function Field({ className, orientation = 'vertical', ...props }: FieldPrimitive.Root.Props & {
   orientation?: 'vertical' | 'horizontal'
 }) {

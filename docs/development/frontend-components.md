@@ -47,12 +47,12 @@ Standard source includes these deliberate project adaptations:
 ## Theme and business compositions
 
 `web/src/index.css` owns the one theme: a single console token set (the
-Control room language) on `:root`, which every page reads, Portal, Setup,
-sign-in and Admin alike, and Base UI portals with them. Nothing selects on a
+Control room language) on `:root`, which every page reads, Quick Start,
+Status, Setup, sign-in and the workspaces alike, and Base UI portals with them. Nothing selects on a
 per-surface attribute. Shared primitives read tokens (`--ui-btn-*`,
 `--ui-field-*`, `--ui-tooltip-*`, `--ui-badge-*`, `--ui-empty-*`), which
 `web/unit/controlTokens.test.ts` checks are all declared. Route-specific
-layout CSS loads with its route (including PortalApp, Quick Start's
+layout CSS loads with its route (including the shell's `admin-shell.css`, Quick Start's
 `web/src/public/quick-start/quick-start.css`, CodeBlock, ConnectProject and
 the Admin workspaces' stylesheets), keeping it out of the initial shared
 assets. Generic components use shadcn semantic roles directly. Light tokens

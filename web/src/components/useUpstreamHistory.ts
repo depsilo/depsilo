@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
-import type { UpstreamItem } from '@/components/UpstreamCard'
+import type { UpstreamItem } from '@/components/Heartbeat'
 import { adminApi } from '@/lib/api'
 
 const timeFormatters = new Map<string, Intl.DateTimeFormat>()
