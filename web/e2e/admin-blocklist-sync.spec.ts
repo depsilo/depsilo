@@ -126,7 +126,7 @@ test('an isolated instance shows its last data and disables every sync action', 
   await expect(page.getByRole('button', { name: '立即同步' })).toBeDisabled()
   await expect(page.getByRole('button', { name: '完整检查' })).toBeDisabled()
   await expect(page.getByRole('button', { name: /立即下载|立即重试|执行/ })).toHaveCount(0)
-  const table = page.getByRole('region', { name: '恶意封锁生态表格' })
+  const table = page.getByRole('region', { name: '恶意包名单生态表格' })
   await expect(table.locator('[data-blocklist-ecosystem="pypi"]')).toContainText('沿用上次同步的数据')
   await expect(table.locator('[data-blocklist-ecosystem="pypi"]')).toContainText('12,169')
   await expect(table.locator('[data-blocklist-ecosystem="pypi"]')).toContainText('12,480 个条目')

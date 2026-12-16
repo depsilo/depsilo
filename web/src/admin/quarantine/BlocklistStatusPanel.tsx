@@ -22,7 +22,7 @@ interface BlocklistStatusPanelProps {
 }
 
 /**
- * The dataset (恶意包阻断) in one panel: the mode as the chip, in the
+ * The dataset (恶意包名单) in one panel: the mode as the chip, in the
  * product's words (拦截, or 仅提醒 in warn mode, never an action), the
  * readout strip (entries, check interval, source, proxy), the next-step
  * note, the per-ecosystem table, and the sync buttons in the footer.

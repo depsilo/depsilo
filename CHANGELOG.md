@@ -87,6 +87,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   arrives.
 - The access log's filter is labelled as what it filters by, the cache
   result (hit, miss, not recorded).
+- The known-malicious list has one name everywhere: Malware blocklist
+  (恶意包名单) for the Security capability and the Quarantine view, which
+  read Malicious package blocking (恶意包阻断) and 恶意封锁 before. A
+  request it stops is logged as 恶意包拦截 in Chinese.
 - The Needs attention page lists the same open problems, in the same words
   and order, as the Overview's open-problems panel.
 

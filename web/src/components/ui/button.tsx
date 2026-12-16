@@ -22,7 +22,7 @@ const buttonVariants = cva(
           'border-[var(--ui-btn-outline-border)] bg-[var(--ui-btn-outline-bg)] text-[color:var(--ui-btn-outline-fg)] hover:bg-[var(--ui-btn-outline-hover)] hover:text-accent-foreground dark:border-[var(--ui-btn-outline-border)] dark:bg-[var(--ui-btn-outline-bg)] dark:hover:bg-[var(--ui-btn-outline-hover)]',
         secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
         // Ghost text reads --ui-btn-ghost-fg, which only the Admin defines
-        // (--brand-text, spec §6); undefined, the colour inherits as before.
+        // (--foreground-2, neutral); undefined, the colour inherits as before.
         ghost: 'text-[color:var(--ui-btn-ghost-fg)] hover:bg-accent hover:text-accent-foreground dark:hover:bg-[var(--ui-btn-ghost-hover)]',
         // Upstream renders destructive as a tinted button; solid red with white
         // text lands at 2.9:1 in dark mode, so the tinted pair from the danger

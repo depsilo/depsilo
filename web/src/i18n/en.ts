@@ -2296,7 +2296,7 @@ const en = {
       capabilityAlertOnly: 'Alert only',
       capability_proxy_cache: 'Proxy cache',
       capability_manual_rules: 'Manual package rules',
-      capability_malicious_blocklist: 'Malicious package blocking',
+      capability_malicious_blocklist: 'Malware blocklist',
       capability_vulnerability_scanning: 'Vulnerability scanning',
       capability_minimum_release_age: 'Minimum release age',
       capability_tamper_alerts: 'Tamper alerts',

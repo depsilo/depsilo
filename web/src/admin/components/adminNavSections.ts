@@ -24,9 +24,9 @@ export function useAdminNavSections(): { sections: AdminNavSection[]; instance: 
   const activeRoute = resolveAdminRoute(pathname)
 
   const all = adminNavigationGroups.map((group): AdminNavSection => {
-    // The account page is the avatar menu's destination, not a workspace:
-    // no top-bar item claims it.
-    const active = activeRoute?.navGroup === group.id && activeRoute.id !== 'account'
+    // The account page (the avatar menu's destination) and Connect a client
+    // are not workspaces: no top-bar item claims them.
+    const active = activeRoute?.navGroup === group.id && activeRoute.id !== 'account' && activeRoute.id !== 'connect'
     return {
       id: group.id,
       label: t(group.titleKey),

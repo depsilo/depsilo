@@ -449,7 +449,7 @@ test('quarantine uses direct mobile lists and preserves named desktop table regi
   await expect(approvals).toBeHidden()
 
   await page.getByRole('group', { name: /拦截视图|Blocking view/ }).locator('[data-view="blocklist"]').click()
-  const overrides = page.getByRole('region', { name: /恶意封锁豁免表格|Malware override table/ })
+  const overrides = page.getByRole('region', { name: /恶意包名单豁免表格|Malware override table/ })
   const overrideList = page.locator('[data-quarantine-mobile-list="overrides"]')
   await expect(overrideList).toBeVisible()
   await expect(overrides).toBeHidden()

@@ -20,7 +20,7 @@ import { getApiError } from '@/lib/apiError'
 
 /**
  * 隔离与拦截: the header band holds the security tabs, the refresh control
- * (events and approvals) and the view switcher (拦截事件 / 年龄放行 / 恶意封锁).
+ * (events and approvals) and the view switcher (拦截事件 / 年龄放行 / 恶意包名单).
  * Filters and pages live in the search parameters, so every view survives a
  * reload and a shared link.
  */

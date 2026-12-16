@@ -169,7 +169,7 @@ test('malware blocklist separates ecosystems that keep their last data from ones
   await page.goto('/admin/quarantine?tab=blocklist')
   await expect(page.getByText('http://127.0.0.1:7890')).toBeVisible()
   await expect(page.getByText('来自 [egress] upstream_proxy')).toBeVisible()
-  const table = page.getByRole('region', { name: '恶意封锁生态表格' })
+  const table = page.getByRole('region', { name: '恶意包名单生态表格' })
   await expect(table.locator('[data-blocklist-ecosystem="pypi"]')).toContainText('继续以已有数据拦截')
   await expect(table.locator('[data-blocklist-ecosystem="maven"]')).toContainText('尚无数据，不拦截任何包')
   await expect(table.locator('[data-blocklist-failure="pypi"]')).toContainText('中国大陆')

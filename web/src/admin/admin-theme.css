@@ -242,9 +242,10 @@ html.dark[data-surface='admin'] {
   --ui-btn-leading-sm: 20px;
   --ui-btn-gap: 8px;
   --ui-btn-gap-sm: 8px;
-  /* Ghost buttons: --brand-text labels, --foreground-2 icon glyphs. Only the
-     Admin defines these; elsewhere the colour inherits. */
-  --ui-btn-ghost-fg: var(--brand-text);
+  /* Ghost buttons stay neutral (owner, 2026-12-16): --foreground-2 labels and
+     icon glyphs, --foreground on hover. Only the Admin defines these;
+     elsewhere the colour inherits. */
+  --ui-btn-ghost-fg: var(--foreground-2);
   --ui-btn-ghost-icon-fg: var(--foreground-2);
   /* The secondary button: --foreground text on the panel with the
      --border-strong ring, also inside a Notice's --foreground-2 copy. Only

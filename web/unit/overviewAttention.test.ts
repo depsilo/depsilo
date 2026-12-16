@@ -115,7 +115,7 @@ describe('protectionAttentionText (R-COPY-3, open point 19)', () => {
   for (const [lang, dict, locale] of cases) {
     it(`says a blocking list blocks in ${lang}: missing, stale and failed`, () => {
       expect(render(dict, text('missing', false, locale).title)).toBe(lang === 'zh' ? 'npm、PyPI 名单未到，暂不拦截' : 'npm, PyPI: list not downloaded, not blocking yet')
-      expect(render(dict, text('stale', false, locale).title)).toBe(lang === 'zh' ? '恶意包阻断数据过期（npm、PyPI）' : 'Malicious package blocking data is stale (npm, PyPI)')
+      expect(render(dict, text('stale', false, locale).title)).toBe(lang === 'zh' ? '恶意包名单数据过期（npm、PyPI）' : 'Malware blocklist data is stale (npm, PyPI)')
       expect(copy(dict, text('error', false, locale))).toMatch(lang === 'zh' ? /继续拦截/ : /keep blocking/)
       expect(copy(dict, text('error', false, locale, null))).toMatch(lang === 'zh' ? /暂不拦截/ : /not blocked/)
     })
