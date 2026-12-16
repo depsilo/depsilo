@@ -8,7 +8,7 @@ import (
 	"depsilo/internal/api"
 )
 
-func TestStartupPortalURL(t *testing.T) {
+func TestStartupWebURL(t *testing.T) {
 	tests := []struct {
 		name string
 		host string
@@ -26,8 +26,8 @@ func TestStartupPortalURL(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if got := startupPortalURL(test.host, 23333); got != test.want {
-				t.Fatalf("startupPortalURL(%q) = %q, want %q", test.host, got, test.want)
+			if got := startupWebURL(test.host, 23333); got != test.want {
+				t.Fatalf("startupWebURL(%q) = %q, want %q", test.host, got, test.want)
 			}
 		})
 	}
@@ -72,7 +72,7 @@ func TestWriteStartupSummaryForFirstRun(t *testing.T) {
 		"✓ Server ready",
 		"✓ Database ready",
 		"✓ Cache ready",
-		"Portal:\n  http://127.0.0.1:23333",
+		"Web UI:\n  http://127.0.0.1:23333",
 		"No administrator yet:\n  Package routes already work. Admin needs an administrator first.\n",
 		"Opened on this machine, Admin creates one without the token below.",
 		// The release workflow reads the token from this exact line.
@@ -138,7 +138,7 @@ func TestWriteStartupSummaryExplainsIgnoredAdministratorEnvironment(t *testing.T
 	for _, fragment := range []string{
 		"No administrator yet:",
 		"DEPSILO_ADMIN_USERNAME and DEPSILO_ADMIN_PASSWORD are ignored: they apply only\n  when a configuration file exists, so they created no administrator.",
-		"docs/deployment.md#scripted-setup",
+		"Open http://127.0.0.1:23333/admin to finish setup, or see docs/deployment.md#scripted-setup.",
 		"/admin to create the administrator.",
 	} {
 		if !strings.Contains(got, fragment) {
@@ -201,7 +201,7 @@ func TestWriteStartupSummaryForConfiguredServerOmitsBootstrapInstructions(t *tes
 		t.Fatal(err)
 	}
 	got := output.String()
-	if !strings.Contains(got, "Depsilo dev") || !strings.Contains(got, "Portal:\n  http://127.0.0.1:23333") {
+	if !strings.Contains(got, "Depsilo dev") || !strings.Contains(got, "Web UI:\n  http://127.0.0.1:23333") {
 		t.Fatalf("configured startup summary missing server details:\n%s", got)
 	}
 	for _, forbidden := range []string{"No administrator yet", "Setup reopened", "Bootstrap token", "must-not-appear", "finish setup", "depsilo setup token", "Initial administrator", "Generated password"} {

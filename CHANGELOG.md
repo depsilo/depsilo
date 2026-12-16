@@ -36,6 +36,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   workspaces as tabs, then the Developer Portal link, language, theme, instance
   management and an account menu. Narrow windows move the tabs into a menu
   sheet.
+- The startup summary names the address `Web UI:` instead of `Portal:`, and
+  the tray's entries are Open Depsilo (Quick Start) and Open Overview
+  instead of Open Portal and Open Admin Panel.
 - The Admin Overview is rebuilt around key data first: the service status
   and range sit in the header band, open problems lead the page, then eight
   KPI tiles, request activity beside the live readouts and recent requests,
@@ -107,6 +110,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   reads as blocked instead of unknown.
 - Copying a project's proxy URL or token confirms with Copied (已复制)
   instead of the untranslated word copied.
+- With `DEPSILO_ADMIN_USERNAME` and `DEPSILO_ADMIN_PASSWORD` ignored before
+  setup, the startup summary and the warning now say to open `/admin` to
+  finish setup, where setup runs, instead of sending the operator to the
+  Portal.
 
 ### Removed
 - The Admin rail's collapse preference, kept per browser, is gone with the

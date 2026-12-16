@@ -1008,7 +1008,7 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	summary.Blocklist = blocklistStartupLine(blCfg.IsEnabled(), cfg.Offline.Enabled, blocklistServed, blocklistStates)
 	zap.L().Info("server ready",
 		zap.String("addr", listener.Addr().String()),
-		zap.String("portal_url", summary.PortalURL),
+		zap.String("portal_url", summary.WebURL),
 		zap.Bool("setup_required", summary.SetupRequired),
 	)
 	if err := writeStartupSummary(os.Stderr, summary); err != nil {

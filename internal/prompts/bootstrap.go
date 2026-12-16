@@ -6,8 +6,8 @@ import (
 )
 
 // bootstrapSetting is the bootstrap prompt's entry for one ecosystem. Every
-// setting it names is one this repository already maintains: the Portal's
-// catalog in web/src/lib/ecosystemData.ts, the depsilo_configure MCP tool, or
+// setting it names is one this repository already maintains: Quick
+// Start's catalog in web/src/lib/ecosystemData.ts, the depsilo_configure MCP tool, or
 // the real-client images under testground/.
 type bootstrapSetting struct {
 	// ecosystem is the adapter name, as /api/v1/discover reports it.
@@ -55,8 +55,8 @@ var bootstrapSettings = []bootstrapSetting{
 }
 
 // bootstrapPlainHTTPNotes extend an entry when the service address is plain
-// HTTP; HTTPS needs none of them. The opt-ins are the Portal's
-// (web/src/lib/ecosystemData.ts).
+// HTTP; HTTPS needs none of them. The opt-ins are Quick
+// Start's (web/src/lib/ecosystemData.ts).
 var bootstrapPlainHTTPNotes = map[string]string{
 	// pip ignores an http:// index on a non-loopback host unless the host is
 	// trusted, so without it the two lines above fail on a LAN instance.
@@ -81,7 +81,7 @@ var bootstrapPlainHTTPNotes = map[string]string{
 
 // bootstrapOtherClients end the npm and pip entries: the other clients of the
 // ecosystem read settings of their own, which the integration guide's table
-// gives. The guide's scope ids are the Portal's, not the adapter names.
+// gives. The guide's scope ids are Quick Start's, not the adapter names.
 var bootstrapOtherClients = map[string]string{
 	"pypi": `
             uv, Poetry, PDM, Pipenv: see {{MIRROR_URL}}/api/v1/integration-prompt?ecosystem=python`,
@@ -216,7 +216,7 @@ changes and wait for approval.
 	}
 	out.WriteString(`   Dockerfiles and CI files have their own guide:
    {{MIRROR_URL}}/api/v1/integration-prompt`)
-	// The guide's scope ids are the Portal's, not the adapter names.
+	// The guide's scope ids are Quick Start's, not the adapter names.
 	var scopes []string
 	for _, scope := range [][2]string{{"apt", "debian (apt)"}, {"alpine", "alpine (apk)"}, {"docker", "container (Docker)"}} {
 		if served[scope[0]] {

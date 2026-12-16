@@ -10,7 +10,7 @@ import (
 )
 
 // IntegrationPromptHandler serves the transparent "rewrite this project to use
-// Depsilo" prompt that the Portal renders for users to paste into their coding
+// Depsilo" prompt that Quick Start renders for users to paste into their coding
 // LLM (Claude Code / Cursor / Copilot Chat).
 //
 // Distinct from DiscoverHandler.AgentPrompt — that prompt configures a
@@ -43,12 +43,12 @@ func (h *IntegrationPromptHandler) SetIsolated(isolated bool) {
 // gets a prompt that already references the URL they're looking at.
 //
 // Optional query param ?url=<override> lets the user pin a specific URL (e.g.
-// the internal LAN address when the Portal is reached via a public DNS name).
+// the internal LAN address when Quick Start is reached via a public DNS name).
 // The endpoint is anonymous and the value is written into every instruction
 // of the prompt, so only a bare http(s) origin is accepted; anything else is a
 // 400 with code INVALID_URL.
 //
-// Optional query param ?ecosystem=<id> (a Portal ecosystem id such as
+// Optional query param ?ecosystem=<id> (a Quick Start ecosystem id such as
 // "python") limits the prompt to that ecosystem; an unknown id is a 400 that
 // lists the accepted ones.
 func (h *IntegrationPromptHandler) Get(c *gin.Context) {

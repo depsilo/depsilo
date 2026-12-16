@@ -74,7 +74,7 @@ func TestWriteStartupSummaryPrintsTheBlocklistLine(t *testing.T) {
 	if err := writeStartupSummary(&output, summary); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(output.String(), "✓ Cache ready\n  Known-malicious blocklist: current for npm\n\nPortal:") {
+	if !strings.Contains(output.String(), "✓ Cache ready\n  Known-malicious blocklist: current for npm\n\nWeb UI:") {
 		t.Fatalf("summary = %q", output.String())
 	}
 }

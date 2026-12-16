@@ -39,7 +39,7 @@ type readinessResponse struct {
 // slowUpstreamLatencyMs is the average latency at which doctor calls a healthy
 // upstream slow. Keep it equal to publicUpstreamDegradedLatency in
 // internal/api/public/stats.go and DEGRADED_LATENCY_MS in
-// web/src/lib/upstreamStatus.ts, so doctor, status and the Portal agree.
+// web/src/lib/upstreamStatus.ts, so doctor, status and the Status page agree.
 const slowUpstreamLatencyMs = 1000
 
 // cacheFullHint names both remedies for a full cache: the size is automatic

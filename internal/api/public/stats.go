@@ -57,7 +57,7 @@ func (h *StatsHandler) StartTime() time.Time { return h.startTime }
 func (h *StatsHandler) SetIsolated(isolated bool) { h.isolated = isolated }
 
 // SetServedEcosystems records the ecosystems whose package routes answer
-// from this instance, so the Portal can tell a client guide for an
+// from this instance, so Quick Start can tell a client guide for an
 // ecosystem this instance does not serve from one it does.
 func (h *StatsHandler) SetServedEcosystems(names []string) {
 	h.served = append([]string(nil), names...)
@@ -128,7 +128,7 @@ func (h *StatsHandler) kpiSeries(since time.Time) []contract.StatsSeriesPoint {
 const latencyBuckets = 90
 const latencyIntervalMin = 16
 
-// Keep aligned with the shared Portal rule in web/src/lib/upstreamStatus.ts:
+// Keep aligned with the shared public status rule in web/src/lib/upstreamStatus.ts:
 // an available upstream becomes degraded at one second. The old 150 ms bar was
 // tuned for a same-region mirror and marked the whole service degraded on any
 // setup whose upstreams are overseas, which is most of them: healthy sources
@@ -267,7 +267,7 @@ func (h *StatsHandler) snapshot(now time.Time) contract.StatsResponse {
 	// 7-day rolling window (6 finished days + today). The daily rollup
 	// only holds FINISHED days (the compactor runs at UTC 00:05), so
 	// the week block sums access_log_daily for [today-6, yesterday] and
-	// adds today's totals computed above. Portal surfaces use this
+	// adds today's totals computed above. The public pages use this
 	// instead of the today block — a day-scoped hit rate resets at
 	// midnight and swings wildly at low sample counts.
 	var weekTotal, weekHits, weekBytesSaved int64
@@ -365,8 +365,8 @@ func (h *StatsHandler) snapshot(now time.Time) contract.StatsResponse {
 	}
 
 	// Extra indexes. An isolated instance answers every extra-index route
-	// with 503 OFFLINE_NO_UPSTREAM, so it reports none, and neither the
-	// Portal nor an MCP client offers an install command that would fail.
+	// with 503 OFFLINE_NO_UPSTREAM, so it reports none, and neither
+	// Quick Start nor an MCP client offers an install command that would fail.
 	extraIdxs := make([]contract.StatsExtraIndex, 0, len(h.extraIndexes))
 	if !h.isolated {
 		for _, idx := range h.extraIndexes {

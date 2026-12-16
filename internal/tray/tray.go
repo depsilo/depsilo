@@ -4,8 +4,8 @@
 //
 //	● Healthy · 87.3% hit · v0.8.0      (live status, refreshes every 5s)
 //	──────────────────────────────────
-//	Open Admin Panel
-//	Open Portal
+//	Open Depsilo
+//	Open Overview
 //	Run Doctor
 //	──────────────────────────────────
 //	Quit Depsilo
@@ -56,8 +56,8 @@ func Setup(opts Options) {
 	mStatus.Disable()
 
 	systray.AddSeparator()
-	mAdmin := systray.AddMenuItem("Open Admin Panel", "Open the admin UI in your browser")
-	mPortal := systray.AddMenuItem("Open Portal", "Open the user portal in your browser")
+	mHome := systray.AddMenuItem("Open Depsilo", "Open Quick Start and service status in your browser")
+	mOverview := systray.AddMenuItem("Open Overview", "Open the management Overview in your browser")
 	mDoctor := systray.AddMenuItem("Run Doctor", "Run end-to-end health diagnosis")
 
 	systray.AddSeparator()
@@ -71,10 +71,10 @@ func Setup(opts Options) {
 	go func() {
 		for {
 			select {
-			case <-mAdmin.ClickedCh:
-				openURL(opts.BaseURL + "/admin")
-			case <-mPortal.ClickedCh:
+			case <-mHome.ClickedCh:
 				openURL(opts.BaseURL + "/")
+			case <-mOverview.ClickedCh:
+				openURL(opts.BaseURL + "/admin")
 			case <-mDoctor.ClickedCh:
 				go runDoctor(opts.BaseURL) // off the click goroutine; doctor can take a few hundred ms
 			case <-mQuit.ClickedCh:

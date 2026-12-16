@@ -21,7 +21,7 @@ var registeredMachineRoots = [...]string{
 var fallbackOnlyMachineRoots = [...]string{
 	// Invalid aliases used by older or incorrectly generated client
 	// configuration. They remain machine namespaces so failures return a
-	// protocol 404 instead of the Portal document.
+	// protocol 404 instead of the web app document.
 	"/cargo",
 	"/docker",
 	"/pip",

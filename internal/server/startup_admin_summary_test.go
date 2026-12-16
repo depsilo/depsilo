@@ -134,7 +134,7 @@ func TestStartServerNeverPrintsSuppliedAdministratorPassword(t *testing.T) {
 	if strings.Contains(summary, supplied) || strings.Contains(summary, "Initial administrator") {
 		t.Fatalf("startup summary disclosed a supplied administrator password:\n%s", summary)
 	}
-	if !strings.Contains(summary, "Portal:") {
+	if !strings.Contains(summary, "Web UI:") {
 		t.Fatalf("startup summary was not captured:\n%s", summary)
 	}
 }
@@ -152,13 +152,13 @@ func TestStartServerListensOnIPv6HostWithOrWithoutBrackets(t *testing.T) {
 		t.Run(host, func(t *testing.T) {
 			summary, _ := startConfiguredServerOnHost(t, host, "ops", "Startup-summary-test-password-012345")
 
-			match := regexp.MustCompile(`(?m)^Portal:\n  (http://\[::1\]:\d+)$`).FindStringSubmatch(summary)
+			match := regexp.MustCompile(`(?m)^Web UI:\n  (http://\[::1\]:\d+)$`).FindStringSubmatch(summary)
 			if match == nil {
-				t.Fatalf("startup summary does not print the bracketed IPv6 Portal address:\n%s", summary)
+				t.Fatalf("startup summary does not print the bracketed IPv6 web UI address:\n%s", summary)
 			}
 			response, err := http.Get(match[1] + "/health")
 			if err != nil {
-				t.Fatalf("the printed Portal address does not answer: %v", err)
+				t.Fatalf("the printed web UI address does not answer: %v", err)
 			}
 			_ = response.Body.Close()
 			if response.StatusCode != http.StatusOK {

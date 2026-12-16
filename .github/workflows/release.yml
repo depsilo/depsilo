@@ -444,7 +444,7 @@ jobs:
             exit 1
           fi
           logs="$(docker logs "$container_id" 2>&1)"
-          grep -q 'Portal:' <<<"$logs"
+          grep -q 'Web UI:' <<<"$logs"
           grep -Eq 'Bootstrap token: [A-Za-z0-9_-]{24,}' <<<"$logs"
           test "$(docker inspect --format '{{.Config.User}}' "$container_id")" = "10001:10001"
           test "$(docker exec "$container_id" id -u)" = "10001"
@@ -490,7 +490,7 @@ jobs:
             | jq -e '.status == "ok"'
           configured=false
           for attempt in $(seq 1 30); do
-            startup_count="$(docker logs "$container_id" 2>&1 | grep -c 'Portal:' || true)"
+            startup_count="$(docker logs "$container_id" 2>&1 | grep -c 'Web UI:' || true)"
             if [ "$startup_count" -ge 2 ] \
               && curl --fail --silent "http://127.0.0.1:${port}/ready" >/dev/null \
               && curl --fail --silent "http://127.0.0.1:${port}/api/v1/setup/status" \

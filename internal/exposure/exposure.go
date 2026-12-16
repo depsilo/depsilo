@@ -1,12 +1,13 @@
 // Package exposure notices clients that reach this instance from public
 // networks.
 //
-// Package routes and the anonymous Portal answer without sign-in by design,
-// so an instance that the internet can reach is an open mirror: anyone can
-// download through it at the operator's bandwidth cost and read the Portal. A
-// Monitor records the public networks requests come from, in memory and
-// bounded, logs the first one once per process, and keeps the administrator's
-// acknowledgement that the exposure is intended. It never refuses a request.
+// Package routes and the public pages (Quick Start and Status) answer without
+// sign-in by design, so an instance that the internet can reach is an open
+// mirror: anyone can download through it at the operator's bandwidth cost and
+// read the public pages. A Monitor records the public networks requests come
+// from, in memory and bounded, logs the first one once per process, and keeps
+// the administrator's acknowledgement that the exposure is intended. It never
+// refuses a request.
 package exposure
 
 import (
@@ -56,7 +57,8 @@ const (
 	// Docker registry, an extra index, the compiler caches or the cascade
 	// relay.
 	RoutePackage Route = 1 << iota
-	// RoutePortal is the browser application outside Admin and its files.
+	// RoutePortal is the web app outside /admin (Quick Start, Status) and
+	// its files; "portal" stays its wire name.
 	RoutePortal
 	// RouteAPI is an API route outside Admin, the MCP endpoint and metrics.
 	RouteAPI

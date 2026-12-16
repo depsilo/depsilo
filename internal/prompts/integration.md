@@ -1,6 +1,6 @@
 # Package Mirror Integration Prompt
 
-> This file is the canonical prompt the Portal renders for users to paste into
+> This file is the canonical prompt Quick Start renders for users to paste into
 > their coding LLM (Claude Code, Cursor, Copilot Chat, …). Placeholders are
 > substituted at render time:
 >

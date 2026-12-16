@@ -2366,8 +2366,9 @@ export interface DiscoverResponse {
 
 /**
  * PublicClientRoute is a kind of route a client from a public network asked
- * for: a package route; the Portal and its files; another API route, the MCP
- * endpoint or metrics; or Admin, its pages, its API and sign-in. The liveness
+ * for: a package route; the public pages (Quick Start, Status; wire name
+ * "portal") and the web app's files; another API route, the MCP endpoint or
+ * metrics; or Admin, its pages, its API and sign-in. The liveness
  * and readiness probes do not count.
  */
 export const PublicClientRoutePackage = "package";

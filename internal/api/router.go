@@ -55,7 +55,7 @@ type Deps struct {
 	UpstreamRegistry *upstream.Registry
 	Ecosystems       []string
 	// ServedEcosystems are the ecosystems whose package routes answer from
-	// this instance, as discovery and the Portal report them: Ecosystems,
+	// this instance, as discovery and Quick Start report them: Ecosystems,
 	// except in isolated mode, which serves PyPI alone.
 	ServedEcosystems []string
 	CacheMgr         *cache.Manager
@@ -204,12 +204,12 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 
 	// Live "Now" strip — polled every 5s by authenticated Admin clients.
 	// It includes the most recent request identity, so it must not share the
-	// anonymous Portal status boundary. Reuses StatsHandler's startTime so
+	// anonymous public status boundary. Reuses StatsHandler's startTime so
 	// uptime values agree across endpoints.
 	nowHandler := public.NewNowHandler(deps.DB, deps.Pools, statsHandler.StartTime(), deps.TrafficMeter)
 
 	// Package inventory and request history belong to authenticated Operators.
-	// Keep this group separate from the anonymous Portal status surface.
+	// Keep this group separate from the anonymous public status pages.
 	packageHistoryRead := apiV1.Group("")
 	packageHistoryRead.Use(middleware.Authenticate(deps.Config.Auth.JWTSecret, deps.DB))
 	packageHistoryRead.Use(middleware.ReadRequired())

@@ -523,7 +523,7 @@ func EnsureInitialAdmin(database *gorm.DB, setupPending bool, newToken func() (s
 		// holds the bootstrap token.
 		zap.L().Warn("DEPSILO_ADMIN_USERNAME and DEPSILO_ADMIN_PASSWORD are ignored while initial setup is pending; " +
 			"they apply only when a configuration file exists. " +
-			"Finish setup in the Portal or see docs/deployment.md#scripted-setup")
+			"Open /admin in a browser to finish setup, or see docs/deployment.md#scripted-setup")
 		return InitialAdminOutcome{EnvironmentIgnored: true}, nil
 	}
 	var count int64

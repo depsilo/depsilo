@@ -23,7 +23,7 @@ import (
 // an upstream-health roll-up, a last-activity relative timestamp, and a
 // 30-point sparkline (1-minute buckets over the last 30 minutes).
 //
-// Distinct from /api/v1/stats — that endpoint serves the full Portal page
+// Distinct from /api/v1/stats — that endpoint serves the public Quick Start and Status pages
 // at a 30-second cadence and carries cache stats / top packages / extra
 // indexes. /now is a focused liveness signal.
 type NowHandler struct {

@@ -108,7 +108,7 @@ func (h *DiscoverHandler) catalog(base string) contract.DiscoverResponse {
 	// Upstreams, so agents get the same instructions either way.
 	// setup_required only says that no administrator exists yet.
 	setupRequired := h.setupPending()
-	agentSummary := "Use the bootstrap prompt for local developer-machine settings or the Portal integration prompt for project build/CI edits."
+	agentSummary := "Use the bootstrap prompt for local developer-machine settings or the project integration prompt (also on the Quick Start page) for project build/CI edits."
 	if h.isolated {
 		agentSummary += " This instance runs in isolated mode: it serves only the projects of its activated dependency sets on /pypi/simple/, every other package route answers 503 OFFLINE_NO_UPSTREAM, and it contacts no Upstream."
 	}
@@ -163,8 +163,8 @@ func (h *DiscoverHandler) catalog(base string) contract.DiscoverResponse {
 }
 
 // AgentPrompt returns the local developer-machine bootstrap prompt as plain
-// text. It is distinct from /api/v1/integration-prompt, which is the Portal's
-// project build/CI integration prompt.
+// text. It is distinct from /api/v1/integration-prompt, which is Quick
+// Start's project build/CI integration prompt.
 //
 // The text is prompts.Bootstrap, which "depsilo init-agent" also renders when
 // it cannot reach this endpoint. The operator-facing description is the "AI

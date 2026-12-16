@@ -316,6 +316,7 @@ func TestEnsureInitialAdminWarnsWhenEnvironmentIsIgnoredDuringSetup(t *testing.T
 			for _, fragment := range []string{
 				"DEPSILO_ADMIN_USERNAME and DEPSILO_ADMIN_PASSWORD are ignored",
 				"apply only when a configuration file exists",
+				"Open /admin in a browser to finish setup",
 				"docs/deployment.md#scripted-setup",
 			} {
 				if !strings.Contains(message, fragment) {

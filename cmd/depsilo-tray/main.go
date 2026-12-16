@@ -1,7 +1,7 @@
 // Command depsilo-tray runs Depsilo as a menu-bar (tray) application.
 // It starts the HTTP server in-process and renders a tray icon that
-// shows live service status, plus shortcuts to open the admin / portal
-// UIs and quit the service.
+// shows live service status, plus shortcuts to open Quick Start or the
+// management Overview and quit the service.
 //
 // Build:
 //

@@ -171,7 +171,7 @@ func (m *Monitor) logFirstSighting(network netip.Prefix, route Route) {
 			append(fields, zap.String("acknowledged_by", acknowledgement.By), zap.Time("acknowledged_at", acknowledgement.At))...)
 		return
 	}
-	zap.L().Warn("a client from a public network reached this instance: anyone who can reach it can download packages through it at this server's bandwidth cost and read the Portal. Restrict access with a firewall, a VPN or a reverse proxy, or acknowledge the exposure in Admin if it is intended",
+	zap.L().Warn("a client from a public network reached this instance: anyone who can reach it can download packages through it at this server's bandwidth cost and read its Quick Start and Status pages. Restrict access with a firewall, a VPN or a reverse proxy, or acknowledge the exposure in Admin if it is intended",
 		append(fields, zap.String("guide", guide))...)
 }
 

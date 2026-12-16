@@ -167,7 +167,7 @@ func TestFrontendFallbackKeepsBrowserRoutes(t *testing.T) {
 				t.Fatalf("content-type = %q, want text/html", contentType)
 			}
 			if !strings.Contains(response.Body.String(), `<div id="root"></div>`) {
-				t.Fatalf("body does not contain the Portal root: %q", response.Body.String())
+				t.Fatalf("body does not contain the web app root: %q", response.Body.String())
 			}
 			if requestPath != "/" && !headerContainsToken(response.Header(), "Vary", "Accept") {
 				t.Fatalf("Vary = %q, want it to contain Accept", response.Header().Values("Vary"))
@@ -223,7 +223,7 @@ func TestFrontendRootRemainsCanonicalEntry(t *testing.T) {
 				t.Fatalf("content-type = %q, want text/html", contentType)
 			}
 			if method == http.MethodGet && !strings.Contains(response.Body.String(), `<div id="root"></div>`) {
-				t.Fatalf("body does not contain the Portal root: %q", response.Body.String())
+				t.Fatalf("body does not contain the web app root: %q", response.Body.String())
 			}
 			if method == http.MethodHead && response.Body.Len() != 0 {
 				t.Fatalf("HEAD body = %q, want empty", response.Body.String())

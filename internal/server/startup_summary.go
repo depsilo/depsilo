@@ -12,8 +12,8 @@ import (
 )
 
 type startupSummary struct {
-	Version   string
-	PortalURL string
+	Version string
+	WebURL  string
 	// BindHost is the configured listen host as the operator wrote it.
 	BindHost       string
 	Port           int
@@ -54,7 +54,7 @@ var runningInContainer = api.RunningInContainer
 func newStartupSummary(version, bindHost string, port int, setupRequired bool, bootstrapToken string, tokenGenerated bool) startupSummary {
 	return startupSummary{
 		Version:        version,
-		PortalURL:      startupPortalURL(bindHost, port),
+		WebURL:         startupWebURL(bindHost, port),
 		BindHost:       bindHost,
 		Port:           port,
 		SetupRequired:  setupRequired,
@@ -73,7 +73,7 @@ func listenAddress(bindHost string, port int) string {
 	return net.JoinHostPort(host, strconv.Itoa(port))
 }
 
-func startupPortalURL(bindHost string, port int) string {
+func startupWebURL(bindHost string, port int) string {
 	host := strings.Trim(strings.TrimSpace(bindHost), "[]")
 	ip := net.ParseIP(host)
 	if host == "" || ip != nil && ip.IsUnspecified() {
@@ -109,7 +109,7 @@ func writeStartupSummary(writer io.Writer, summary startupSummary) error {
 		fmt.Fprintf(&output, "  %s\n", summary.Blocklist)
 	}
 	output.WriteString("\n")
-	fmt.Fprintf(&output, "Portal:\n  %s\n", summary.PortalURL)
+	fmt.Fprintf(&output, "Web UI:\n  %s\n", summary.WebURL)
 	if summary.SetupRequired {
 		if summary.SetupReopened {
 			output.WriteString("\nSetup reopened:\n")
@@ -118,7 +118,7 @@ func writeStartupSummary(writer io.Writer, summary startupSummary) error {
 		} else {
 			output.WriteString("\nNo administrator yet:\n")
 			output.WriteString("  Package routes already work. Admin needs an administrator first.\n")
-			if summary.TokenGenerated && !summary.InContainer && loopbackURL(summary.PortalURL) {
+			if summary.TokenGenerated && !summary.InContainer && loopbackURL(summary.WebURL) {
 				output.WriteString("  Opened on this machine, Admin creates one without the token below.\n")
 			}
 			output.WriteString("\n")
@@ -135,10 +135,10 @@ func writeStartupSummary(writer io.Writer, summary startupSummary) error {
 		fmt.Fprintf(&output, "  Retrieve the current bootstrap token: %s\n\n", api.SetupTokenCommand(summary.BindHost, summary.Port, summary.InContainer))
 		if summary.AdminEnvironmentIgnored {
 			output.WriteString("  DEPSILO_ADMIN_USERNAME and DEPSILO_ADMIN_PASSWORD are ignored: they apply only\n")
-			output.WriteString("  when a configuration file exists, so they created no administrator. Finish setup\n")
-			output.WriteString("  in the Portal, or see docs/deployment.md#scripted-setup.\n\n")
+			output.WriteString("  when a configuration file exists, so they created no administrator.\n")
+			fmt.Fprintf(&output, "  Open %s/admin to finish setup, or see docs/deployment.md#scripted-setup.\n\n", summary.WebURL)
 		}
-		fmt.Fprintf(&output, "Open %s/admin to create the administrator.\n", summary.PortalURL)
+		fmt.Fprintf(&output, "Open %s/admin to create the administrator.\n", summary.WebURL)
 	} else if summary.GeneratedAdminPassword != "" {
 		output.WriteString("\nInitial administrator:\n")
 		fmt.Fprintf(&output, "  Username: %s\n", summary.GeneratedAdminUsername)

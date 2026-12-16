@@ -55,7 +55,7 @@ type statsUpstream struct {
 // checked reports whether the Upstream's figures are results. Nothing has
 // measured an Upstream without observations, and an isolated instance
 // contacts none. A failure counts as a result without an observation: it
-// stays visible, as in the Portal.
+// stays visible, as on the Status page.
 func (u statsUpstream) checked(isolated bool) bool {
 	return !isolated && (u.HasObservations || !u.Healthy)
 }

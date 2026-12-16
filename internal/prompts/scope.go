@@ -7,8 +7,8 @@ import (
 )
 
 // EcosystemScope narrows the integration prompt to one ecosystem. The keys
-// are the Portal's ecosystem ids, so the Portal can ask for the prompt of the
-// ecosystem a user is looking at.
+// are Quick Start's ecosystem ids, so Quick Start can ask for the prompt of
+// the ecosystem a user is looking at.
 type EcosystemScope struct {
 	// Name is the ecosystem as users say it, e.g. "Python".
 	Name string

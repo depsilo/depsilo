@@ -36,7 +36,7 @@ const onboardingPolicyBlockResult = "blocked"
 
 // OnboardingHandler exposes the small instance-local state and event cursor
 // needed by the first-project flow. Request identity stays behind Admin read
-// authentication; the anonymous Portal never receives package history.
+// authentication; the anonymous public pages never receive package history.
 type OnboardingHandler struct {
 	db  *gorm.DB
 	now func() time.Time
