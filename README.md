@@ -68,7 +68,8 @@ Depsilo on one machine only, use `-p 127.0.0.1:23333:23333`.
 
 ### 2. Connect a client
 
-Open **<http://127.0.0.1:23333>**. Downloads already work through the built-in
+Open **<http://127.0.0.1:23333>**: Quick Start, with the service status one
+tab away. Downloads already work through the built-in
 upstreams, which pair a mainland-China mirror with the official source of each
 ecosystem (NuGet has only the official source); APT includes the official
 Debian and Ubuntu archives. Depsilo measures both from where it runs and keeps
@@ -85,8 +86,9 @@ published beyond `127.0.0.1`, as step 1 does.
 
 ### 3. Create an administrator (optional)
 
-Statistics, upstreams, policy and users live in Admin at
-**<http://127.0.0.1:23333/admin>**. There is no default password. Through
+Statistics, upstreams, policy and users live in the management workspaces at
+**<http://127.0.0.1:23333/admin>**, which join the same top bar once you sign
+in. There is no default password. Through
 Docker's published port, creating the first administrator asks for the
 bootstrap token:
 
@@ -94,9 +96,10 @@ bootstrap token:
 docker exec depsilo depsilo setup token
 ```
 
-Upstreams can be changed on the setup page or later under **Upstreams** in
-Admin, and **Connect a client** confirms each client's requests and cache
-results.
+Upstreams can be changed on the setup page or later under **Upstreams**.
+Signed in, the last step of each Quick Start guide, **Verify the first
+request**, confirms a client's requests and cache results; setup finishes
+there.
 
 The `depsilo-data` volume keeps configuration, credentials, the database and
 the cache. Depsilo downloads an ecosystem's known-malicious package data the

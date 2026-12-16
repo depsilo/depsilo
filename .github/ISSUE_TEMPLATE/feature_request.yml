@@ -13,7 +13,7 @@ body:
       options:
         - A package ecosystem or client Depsilo does not serve yet
         - An ecosystem Depsilo already serves
-        - Admin, Portal or depsilo command
+        - Web app (Quick Start, Status, management) or depsilo command
         - Deployment, storage or operations
         - Something else
     validations:

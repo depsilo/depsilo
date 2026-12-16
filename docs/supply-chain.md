@@ -22,7 +22,7 @@ persisted policy is applied.
 | Vulnerability auto-blocking | Safety-disabled for every ecosystem | OSV scan findings do not automatically create Package Rules. Reviewed manual rules remain available. |
 
 A policy refusal means the request reached Depsilo. Cache hits, misses, policy
-blocks and upstream errors have distinct outcomes in the Portal, Admin and
+blocks and upstream errors have distinct outcomes in Quick Start's verify step, Admin and
 request logs; a failed install alone does not identify which occurred.
 
 ## Known-malicious blocklist

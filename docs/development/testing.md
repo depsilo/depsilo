@@ -13,7 +13,7 @@ the changed interface.
 | Full Go | `make test-full` | No | Every production and cross-module Go package, uncached and without race instrumentation |
 | Race-sensitive Go | `make test-race` | No | Concurrency, streaming, scheduler, and lifecycle owners under the race detector |
 | Frontend unit | `npm --prefix web run test:unit` | No | Pure state/model/manifest logic |
-| UI smoke | `make test-ui` | No | Critical Portal/Admin/setup routes with mocked APIs |
+| UI smoke | `make test-ui` | No | Critical public-page, workspace, and setup routes, signed out and in, with mocked APIs |
 | Production UI smoke | `make test-ui-production` | No | One browser flow against the built Go binary and its embedded frontend |
 | Tagged integration | `make test-integration` | No | Local Depsilo process plus mock Upstream over HTTP |
 | Normal gate | `make check` | No | Lint, fast Go, frontend unit/build/bundle, binary, UI smoke |
@@ -106,7 +106,7 @@ release; the workflow covers only the first.
 | CLI command, flag, or output | `go test ./internal/cli -run TestName -count=1` | `make check`; `make verify` for daemon or process lifecycle |
 | HTTP/package protocol | adjacent Go tests + tagged integration case | `make verify` and relevant `make test-docker-<ecosystem>` when network is available |
 | Pure frontend model/manifest | focused Vitest file | `make check` |
-| Portal/Admin interaction | focused Playwright file | `make check`; full `make verify` for shared shell/primitives |
+| Web app interaction (public pages, workspaces) | focused Playwright file; `e2e/session-views.spec.ts` for anything the session gates | `make check`; full `make verify` for the shared shell, session, or primitives |
 | Embedded frontend or release delivery | `make test-ui-production` | `make test-ui-production` plus release checks |
 | Storage backend or schema compatibility | focused storage/migration test | `make test-s3`; `make verify` for a schema change |
 | Dependency sets, transfer bundles or isolated mode | focused `internal/distribution` or `internal/cli` test | `make verify`; `make test-offline-acceptance` when Docker and the network are available |

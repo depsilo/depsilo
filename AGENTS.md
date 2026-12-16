@@ -25,8 +25,10 @@ guides only when the current task needs them; do not preload historical plans.
   [ADR-0008](docs/adr/0008-dependency-cache-and-distribution.md).
 - The supported deployment authority is SQLite plus local or S3 object
   storage. Shared-database multi-instance/HA is not shipped.
-- The anonymous Portal handles connection guidance and status. Authenticated
-  Admin handles operations, policy, security, users, and settings.
+- One web app ([ADR-0013](docs/adr/0013-one-web-app.md)): signed out it shows
+  the public pages, Quick Start (`/`) and Status (`/monitor`); signing in adds
+  the management workspaces under `/admin/*` (operations, policy, security,
+  users, and settings) in the same top bar.
 - Minimum release age is enforced per ecosystem only where artifact-source and
   timestamp provenance is bound; the shipped state and each binding's
   strength live in
@@ -43,8 +45,8 @@ Use the narrowest current authority for the fact in question:
 - Product intent and claims: [PRODUCT.md](PRODUCT.md).
 - Domain language: [CONTEXT.md](CONTEXT.md).
 - Accepted architectural decisions: relevant files under [docs/adr](docs/adr).
-- UI contracts: the current Portal, Setup, and Admin implementation under
-  `web/src/` plus the tokens in `web/src/index.css`.
+- UI contracts: the current web app (public pages, Setup, and management
+  workspaces) under `web/src/` plus the tokens in `web/src/index.css`.
 - Admin runtime authority: [docs/admin-control-plane.md](docs/admin-control-plane.md).
 - Compatibility promises: [docs/compatibility.md](docs/compatibility.md).
 - Threat model and accepted risks: [docs/threat-model.md](docs/threat-model.md).
@@ -65,8 +67,9 @@ convenient document.
 - `internal/api/`: public and authenticated HTTP interfaces.
 - `internal/config/`: schema, precedence, validation, and durable settings.
 - `internal/db/`: SQLite models, repositories, and migrations.
-- `web/src/portal/`: anonymous onboarding and status UI.
-- `web/src/admin/`: authenticated operator UI.
+- `web/src/app/`: the one shell and route tree; session gating.
+- `web/src/public/`: Quick Start and Status, the pages anyone can open.
+- `web/src/admin/`: the signed-in management workspaces and the top bar.
 - `tests/integration/`: tagged HTTP tests with a local mock upstream.
 - `web/unit/`, `web/e2e/`: Vitest logic tests and Playwright user-flow tests.
 - `testground/`: network-dependent real package-manager clients.

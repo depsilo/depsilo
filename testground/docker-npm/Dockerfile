@@ -1,5 +1,5 @@
 # Real npm, pnpm, Yarn 1, Yarn 4 and Bun clients against Depsilo's npm route.
-# Each client reads its registry from the project file the Portal generates for
+# Each client reads its registry from the project file Quick Start generates for
 # it, installs lodash once (fresh) and once more from the lockfile that install
 # wrote (frozen). Every install starts with an empty client cache; see lib.sh.
 FROM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293
@@ -50,8 +50,8 @@ RUN . /fixture/lib.sh && cd npm && rm -rf node_modules \
 # was recorded against https://registry.npmjs.org. npm replaces the host of
 # each resolved URL with the configured registry and asks Depsilo for the
 # conventional tarball path, which Depsilo refuses because it serves only the
-# signed URLs it writes into package metadata. The remedy is the two steps the
-# Portal gives: rewrite the lockfile without resolved URLs, then install.
+# signed URLs it writes into package metadata. The remedy is the two steps
+# Quick Start gives: rewrite the lockfile without resolved URLs, then install.
 RUN . /fixture/lib.sh && cd npm-existing-lockfile \
     && echo "registry=${DEPSILO_NPM}" > .npmrc \
     && cold_start \
@@ -77,7 +77,7 @@ RUN . /fixture/lib.sh && mkdir pnpm && cd pnpm \
     && cold_start && pnpm add lodash@4.17.21 \
     && through_depsilo pnpm-lock.yaml && lodash_loads \
     && echo "pnpm $(pnpm --version): fresh install of lodash 4.17.21 OK"
-# trustLockfile is the setting the Portal names for pnpm 11 and later. Depsilo
+# trustLockfile is the setting Quick Start names for pnpm 11 and later. Depsilo
 # signs a new tarball URL into every metadata response, so the URL in the
 # lockfile never equals the one pnpm reads back, and without the setting the
 # frozen install stops with ERR_PNPM_TARBALL_URL_MISMATCH.

@@ -24,8 +24,9 @@ owner.
 | Database model/migration | `internal/db/` | migration and repository tests | relevant ADR |
 | Supply-chain rule | `internal/quarantine/`, `internal/blocklist/`, `internal/tamper/`, `internal/rules/`, `internal/security/` | adjacent tests + tagged integration | PRODUCT, relevant ADR/spec |
 | Compiler cache | `internal/compilecache/`, `internal/api/ccache.go`, `internal/api/sccache.go` | compile-cache Go tests | compiler-cache guide |
-| Public pages (Quick Start, Status) | `web/src/public/` | `web/e2e/quickstart-*.spec.ts`, `web/e2e/status-page.spec.ts` | [web/AGENTS.md](../../web/AGENTS.md) |
-| Admin UI | `web/src/admin/` | closest Admin Playwright spec; pure logic in `web/unit/` | [web/AGENTS.md](../../web/AGENTS.md), Admin authority guide |
+| Web app shell, session, sign-in gating, top bar | `web/src/app/` (shell, route tree, `RequireSignIn`), `web/src/lib/session.ts`, `web/src/admin/routes.ts` (manifest and `access` levels), `web/src/admin/components/adminNavSections.ts`, `web/src/admin/components/MainLayout.tsx` | `web/unit/session.test.ts`, `web/unit/navSections.test.ts`, `web/e2e/session-views.spec.ts`, `web/e2e/admin-shell.spec.ts`, `web/e2e/route-boundary.spec.ts`, `web/e2e/routing-resilience.spec.ts` | ADR-0013, [web/AGENTS.md](../../web/AGENTS.md) |
+| Public pages (Quick Start, Status) | `web/src/public/`; the signed-in verify step in `web/src/public/quick-start/verify/` | `web/e2e/quickstart-*.spec.ts`, `web/e2e/status-page.spec.ts` | [web/AGENTS.md](../../web/AGENTS.md) |
+| Management workspaces | `web/src/admin/` | closest Admin Playwright spec; pure logic in `web/unit/` | [web/AGENTS.md](../../web/AGENTS.md), Admin authority guide |
 | Shared UI primitive/theme | `web/src/components/ui/`, `web/src/components/`, `web/src/index.css` (the single `:root` token set) | focused browser/accessibility tests | [web/AGENTS.md](../../web/AGENTS.md), [component ownership](frontend-components.md) |
 | Release/build pipeline | `.github/workflows/`, `.goreleaser.yaml`, `Dockerfile`, scripts | `scripts/test-*.sh` | release verification guide |
 | Real client behavior | `testground/docker-<ecosystem>/` | `make test-docker-<ecosystem>` | testground README |
@@ -57,7 +58,7 @@ The lists below are kept by hand, so account for every affected interface:
    Upstreams turns a new ecosystem on only when `config.toml` lists
    `<ecosystem>.upstreams` or sets `builtin_upstreams = true`
    (`internal/upstream/bootstrap.go`).
-4. Portal configuration data and both locales:
+4. Quick Start configuration data and both locales:
    `web/src/lib/ecosystemData.ts`, `web/src/i18n/zh.ts`, and
    `web/src/i18n/en.ts`. The frontend's ecosystem lists are
    `web/src/lib/ecosystemTypes.ts`, `ADMIN_ECOSYSTEMS` in
@@ -72,7 +73,7 @@ Add a row for the new ecosystem to `cacheKeySamples` in
 It fails and names the list when the cache-kind, package-key, release-age,
 discover, or cascade list misses a catalog entry.
 `node scripts/test-vite-proxy-routes.mjs` does the same for the Vite prefix
-list, and `web/unit/catalogTranslations.test.ts` for the Portal catalog's
+list, and `web/unit/catalogTranslations.test.ts` for the Quick Start catalog's
 translation keys. No test compares the frontend lists in item 4 with the Go
 catalog. Other per-ecosystem switches exist (provenance wiring, package rules,
 SBOM, agent prompts): search for the name of an ecosystem with the same

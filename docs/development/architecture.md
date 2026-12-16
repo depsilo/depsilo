@@ -2,7 +2,9 @@
 
 Depsilo ships one Go process with an embedded React application. The backend is
 organized around protocol adapters feeding a shared cache and policy path; the
-frontend is split into an anonymous Portal and authenticated Admin surface.
+frontend is one web app whose public pages (Quick Start, Status) anyone can
+open and whose management workspaces appear after sign-in
+([ADR-0013](../adr/0013-one-web-app.md)).
 
 ## Startup flow
 
@@ -84,13 +86,35 @@ configuration/database seam.
 
 ## Frontend ownership
 
-`web/src/App.tsx` first applies the setup gate, then dispatches `/admin/*` to
-Admin and every other browser route to Portal.
+`web/src/App.tsx` mounts one lazy shell (`web/src/app/AppShell.tsx`) for every
+browser path; `web/src/app/AppRoutes.tsx` holds the route tree inside the one
+top bar (`web/src/admin/components/MainLayout.tsx`):
 
-- Portal is anonymous onboarding and service status. It must not expose Admin
-  records or operational history.
-- Admin is the authenticated control surface. Routes come from
-  `web/src/admin/routes.ts`; do not duplicate their paths in navigation code.
+```text
+/                 Quick Start   public
+/monitor          Status        public
+/admin            SetupGate     first-run setup gates this subtree only
+  login           Login         inside the shell
+  RequireSignIn   workspaces    'admin' access adds RequireAdministrator
+/admin/auth/complete            SSO hand-off, bare, outside the shell
+*                 shell 404
+```
+
+- The setup gate is a route element on `/admin/*` only. Quick Start, Status and
+  the package routes work before first-run setup.
+- The public pages are anonymous onboarding and service status. They read only
+  `/api/v1/stats`, `/latency-series`, `/integration-prompt` and, without a
+  token, `/setup/status`, and must not expose Admin records or operational
+  history. Signed in, Quick Start adds a lazy verify step
+  (`web/src/public/quick-start/verify/`) that reads onboarding status.
+- `web/src/lib/session.ts` owns the session (`useSession()`: anonymous,
+  checking, unverified, signed-in). The bar shows management tabs, the gear
+  and the account menu only for a resolved principal; sign-in, sign-out and
+  session expiry call `clearPrivateQueries`, which keeps the public query
+  roots so the public pages never blank.
+- The management workspaces are the authenticated control surface. Routes,
+  public ones included, come from `web/src/admin/routes.ts` (each with an
+  `access` level); do not duplicate their paths in navigation code.
 - TanStack Query owns server state. Mutation and stale-data behavior should be
   tested through visible outcomes, not React implementation details.
 - Chinese and English keys are a parity-checked interface.

@@ -17,6 +17,17 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   straight to the page.
 - Dragging a file over the drop target of the Security page's offline import
   highlights the target.
+- Signed in, each Quick Start guide whose package manager has a small test
+  request ends with Verify the first request: run one download and Depsilo
+  confirms the request, its delivery and the cache result in place, with the
+  Upstream notices, Docker Hub activation and the access-log link that the
+  Connect a client page had. The pip guide checks the user configuration, one
+  command with its own `--index-url`, or the active virtual environment, in
+  sh or PowerShell, and a reload resumes the check. `/?verify=1` opens it,
+  first-run Setup finishes there, and the Overview links to it until the
+  first download. Mark as done and Skip verification need write access; a
+  verified download still completes onboarding by itself. Signed out, the
+  step and its code are not loaded.
 
 ### Changed
 - The Admin, its sign-in page included, uses a new visual language: white
@@ -30,12 +41,29 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   close button is 24px. The live status dot pulses once every 2 seconds, the
   only animation that keeps running on a settled page, and an indeterminate
   transfer bar beside it holds still. An upstream's heartbeat detail is
-  drawn like the other tooltips. The Portal and first-run Setup look exactly
-  as before.
-- The Admin navigation moved from the left rail to a 48px top bar: the six
-  workspaces as tabs, then the Developer Portal link, language, theme, instance
-  management and an account menu. Narrow windows move the tabs into a menu
-  sheet.
+  drawn like the other tooltips.
+- The Portal and Admin are one web app in one visual style: signed out it
+  shows Quick Start and Status; signing in adds the management workspaces in
+  the same top bar. URLs are unchanged. The 48px bar replaces the Admin's
+  left rail and the Portal's header: Quick Start and Status first (the
+  Status tab carries the service status mark), then, once the signed-in
+  user is confirmed, Overview, Upstreams, Cache, Logs, Security and Projects,
+  then language, theme and either Sign in (Finish setup before the first
+  administrator exists) or instance management for administrators and the
+  account menu. Narrow windows move the tabs into a menu sheet. The brand
+  opens Quick Start, `/` stays Quick Start when signed in, sign-in and
+  first-run Setup open inside the bar, and signing out lands on Quick Start.
+  An expired session on Quick Start or Status turns the page signed-out
+  instead of redirecting, and a session that cannot be checked shows a retry
+  in the bar. Visitors who are not signed in never load a management page
+  or call a signed-in API.
+- Quick Start and Status take the console style. Quick Start opens with a
+  service strip (status, last hour, requests, hit rate, served, saved, cache
+  and failing upstreams), an ecosystem catalog panel with search and a guide
+  panel; the service address and its copy button sit in the page header.
+  Status (服务状态, formerly Monitor) shows upstream totals, the 7-day hit
+  rate and traffic saved, the last hour, and one dense table of upstreams by
+  ecosystem with search (`/` focuses it) and an Only issues filter.
 - The startup summary names the address `Web UI:` instead of `Portal:`, and
   the tray's entries are Open Depsilo (Quick Start) and Open Overview
   instead of Open Portal and Open Admin Panel.
@@ -118,6 +146,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 ### Removed
 - The Admin rail's collapse preference, kept per browser, is gone with the
   rail.
+- `/admin/connect` (Connect a client); first-client verification is the last
+  step of Quick Start for signed-in operators. An old link shows Page not
+  found once signed in.
+- The redirect that sent a new installation's operators to Connect a client
+  until onboarding ended. Signing in opens the page asked for; the Overview's
+  connection guide reminds until the first download.
+- The Developer Portal link and the Portal's own header, palette and status
+  cards.
 
 ## [0.16.0] - 2026-12-12
 

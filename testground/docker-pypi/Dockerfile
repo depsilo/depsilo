@@ -1,5 +1,5 @@
 # Real pip, uv, Poetry, Pipenv and PDM clients against Depsilo's PyPI route,
-# each configured the way the Portal shows it. uv, Poetry, Pipenv and PDM are
+# each configured the way Quick Start shows it. uv, Poetry, Pipenv and PDM are
 # installed through Depsilo themselves. Every step runs with no route to any
 # other host (see lib.sh), every install starts from an empty client cache,
 # and the lockfiles are checked to name Depsilo.
@@ -28,13 +28,13 @@ RUN . /fixture/lib.sh \
       uv==0.13.10 poetry==2.5.2 pipenv==2026.12.1 pdm==2.29.7 \
     && echo "installed $(uv --version), $(poetry --version), pipenv $(pipenv --version | cut -d' ' -f3) and PDM $(pdm --version | cut -d' ' -f3) through Depsilo OK"
 
-# uv pip with the Portal's environment form.
+# uv pip with Quick Start's environment form.
 RUN . /fixture/lib.sh && mkdir -p /test/uv-pip && cd /test/uv-pip \
     && uv venv --quiet \
     && UV_DEFAULT_INDEX="${INDEX}" UV_CACHE_DIR="$(fresh_cache)" uv pip install --quiet requests \
     && .venv/bin/python -c "import requests; print('uv pip install:', 'requests', requests.__version__, 'OK')"
 
-# A uv project with the Portal's [[tool.uv.index]] block: uv.lock must name
+# A uv project with Quick Start's [[tool.uv.index]] block: uv.lock must name
 # Depsilo as the registry and no public file URL, and a frozen sync into a new
 # environment from an empty cache installs from it.
 RUN . /fixture/lib.sh && mkdir -p /test/uv-project && cd /test/uv-project \
@@ -49,7 +49,7 @@ RUN . /fixture/lib.sh && mkdir -p /test/uv-project && cd /test/uv-project \
     && UV_CACHE_DIR="$(fresh_cache)" uv sync --quiet --frozen \
     && .venv/bin/python -c "import requests; print('uv lock and uv sync --frozen:', 'requests', requests.__version__, 'OK')"
 
-# A Poetry project with the Portal's source command: poetry.lock must take
+# A Poetry project with Quick Start's source command: poetry.lock must take
 # every package from that source, and an install into a new environment from
 # an empty cache uses it.
 RUN . /fixture/lib.sh && mkdir -p /test/poetry && cd /test/poetry \
@@ -65,7 +65,7 @@ RUN . /fixture/lib.sh && mkdir -p /test/poetry && cd /test/poetry \
     && POETRY_CACHE_DIR="$(fresh_cache)" poetry install --no-interaction --quiet \
     && .venv/bin/python -c "import requests; print('poetry add and poetry install:', 'requests', requests.__version__, 'OK')"
 
-# A Pipenv project with the Portal's Pipfile source: Pipfile.lock must name
+# A Pipenv project with Quick Start's Pipfile source: Pipfile.lock must name
 # Depsilo as its only source, and pipenv sync installs from it into a new
 # environment.
 RUN . /fixture/lib.sh && mkdir -p /test/pipenv && cd /test/pipenv \
@@ -77,7 +77,7 @@ RUN . /fixture/lib.sh && mkdir -p /test/pipenv && cd /test/pipenv \
     && PIPENV_CACHE_DIR="$(fresh_cache)" pipenv sync \
     && .venv/bin/python -c "import requests; print('pipenv lock and pipenv sync:', 'requests', requests.__version__, 'OK')"
 
-# A PDM project with the Portal's two commands (PDM, like pip, skips an http
+# A PDM project with Quick Start's two commands (PDM, like pip, skips an http
 # index unless verify_ssl is off for it): pdm add locks and installs, and
 # pdm sync installs the lockfile into a new environment.
 RUN . /fixture/lib.sh && mkdir -p /test/pdm && cd /test/pdm \

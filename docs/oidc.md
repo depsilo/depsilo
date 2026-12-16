@@ -5,7 +5,7 @@ Sources are added by protocol. This guide covers OIDC; directory authentication
 is described in the [LDAP / LDAPS guide](ldap.md). Casdoor is one tested OIDC
 provider, not a default source or a required identity system.
 The integration keeps the existing `admin` and `readonly` roles. It is optional
-and disabled by default; package clients and the anonymous Portal do not need
+and disabled by default; package clients and the public pages (Quick Start, Status) do not need
 to authenticate through it.
 
 ## Choose who owns account permissions

@@ -1670,7 +1670,7 @@ const en = {
       rebindFailed: 'Rebind failed: {{reason}}',
       viaDirect: 'Direct',
       quick: {
-        clientGuide: "Clients use this instance’s package endpoints. Choose configuration scope and shell, then verify downloads in the connection workspace.",
+        clientGuide: "Clients use this instance’s package endpoints. Choose configuration scope and shell, then verify downloads in the last step of Quick Start.",
         scopeHint: "Peering applies to supported package-manager upstreams, not Docker. Configuration does not prove relay connectivity; inspect logs for real request outcomes.",
         title: 'Quick connect',
         hint: 'Copy a command or configuration snippet.',

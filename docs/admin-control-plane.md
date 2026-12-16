@@ -163,7 +163,9 @@ route `GET /api/v1/admin/public-clients` returns the same object on its own.
 `networks` lists up to 32 public networks, an IPv4 /24 or an IPv6 /48 each,
 that requests came from since the process started, most recently seen first,
 with `first_seen_at`, `last_seen_at`, `requests` and `routes` (`package`,
-`portal`, `api`, `admin`). `other` sums the requests of further networks and
+`portal`, `api`, `admin`). `portal` is the wire name for the web app outside
+`/admin` (Quick Start, Status and the app's files); the Admin labels it Public
+pages. `other` sums the requests of further networks and
 is null while there are none. `acknowledgement` is null or `{by, at}`: the
 user name of the administrator who acknowledged the exposure, and when. No
 response or log line names a client address.
@@ -558,9 +560,17 @@ or fragments.
 
 ## Client connection verification
 
-The authenticated `/admin/connect` workspace is reusable. Its selected client,
-configuration scope, shell, observation cursors, and results survive a reload
-together; changing the selection or starting a new check creates a new baseline.
+First-client verification is the last step of Quick Start (`/`), shown only to
+a signed-in user and loaded as its own chunk; `/?verify=1` opens it expanded,
+and first-run Setup lands there. `/admin/connect` no longer exists. The step
+reuses the Quick Start selection: its ecosystem, manager tab (pip's user
+configuration, a one-command `--index-url`, or venv), the shell (sh or
+PowerShell), the observation cursors, and the results survive a reload
+together; changing the selection or starting a new check creates a new
+baseline. Marking onboarding done or skipping it needs `can_write`; a verified
+first download completes onboarding by itself. Signing in never redirects to
+the step: the Overview's connection guide stays the reminder until the first
+download.
 The service origin comes from the browser's current origin. Configuration is
 applied on the client device, not on the Depsilo server.
 

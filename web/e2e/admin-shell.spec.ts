@@ -285,6 +285,9 @@ test('the bar is sticky, 48px, and the header band starts 20px under it', async 
   await expect(bar).toHaveCSS('height', '48px')
   await expect(page.locator('aside')).toHaveCount(0)
   await expect(page.locator('main').getByRole('heading', { level: 1, name: 'Metadata refreshes' })).toHaveCount(1)
+  // The session, setup and route loading views draw the same band and are
+  // then replaced: measure the page's own band once they are gone.
+  await expect(page.locator('main :is([data-route-state="loading"], [data-admin-auth-state], [data-setup-gate-state])')).toHaveCount(0)
   const band = await page.locator('[data-admin-page-band]').boundingBox()
   expect(band).toMatchObject({ x: 24, y: 68, width: 1568, height: 44 })
   const tabs = await page.locator('[data-admin-page-navigation="logs"]').boundingBox()

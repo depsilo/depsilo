@@ -16,8 +16,9 @@ Run commands from `web/`, or use the root Make targets documented in
 
 The main surfaces are:
 
-- `src/portal/`: anonymous setup guidance and service status;
-- `src/admin/`: authenticated operations and policy UI;
+- `src/app/`: the one shell and route tree for every page;
+- `src/public/`: Quick Start and Status, open to anyone;
+- `src/admin/`: the signed-in management workspaces and the top bar;
 - `unit/`: fast Vitest logic and contract tests;
 - `e2e/`: Playwright user-flow and visual checks.
 

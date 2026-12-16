@@ -114,12 +114,28 @@ A parent Depsilo node that another node can use to reach an Upstream and reuse
 cached responses. Each node retains its own cache and policy authority.
 _Avoid_: Upstream (a peer is a Depsilo node, not a mirror), Proxy (that is the per-upstream HTTP proxy), Cluster (no shared control plane)
 
-**Portal**:
-The anonymous web surface for client connection guidance and service status.
+**Web App**:
+The one browser application Depsilo serves: one shell, one top bar, one visual
+style. Signed out it shows the **Public Pages**; signing in adds the
+**Management Workspaces** to the same bar.
+_Avoid_: Portal and Admin as two apps, Developer Portal
 
-**Admin**:
-The authenticated web surface where Operators manage the service, inspect
-dependency activity, and make policy decisions.
+**Public Pages**:
+The pages anyone can open without signing in: Quick Start (`/`, client
+connection guidance, with a verify step for signed-in users) and Status
+(`/monitor`, service and Upstream health). They read only anonymous endpoints.
+The wire names `portal` (the exposure route class and the public-clients route
+value) and `agent_setup.portal_url` still name them.
+_Avoid_: Portal (former name)
+
+**Management Workspaces**:
+The signed-in pages under `/admin/*` where Operators manage the service,
+inspect dependency activity, and make policy decisions: Overview, Upstreams,
+Cache, Logs, Security, Projects, and, for the `admin` role, the instance pages
+(Users, Authentication, Settings). "Admin" remains the short name for this
+area and its `/admin` paths; the `admin` role is the account role that sees the
+instance pages.
+_Avoid_: Admin Panel, a separate Admin app
 
 ### Dependency distribution
 
@@ -183,7 +199,7 @@ _Avoid_: Prefetch, Hidden traffic
 - An **Ecosystem** is the product-language name; an **Adapter** is its implementation. One Ecosystem ↔ one Adapter.
 - An **Upstream** belongs to exactly one **Ecosystem**.
 - An **Upstream** may egress through at most one **Cascade Peer**; the peer shares cache results, never the database or policy.
-- The **Portal** serves the first-90-seconds experience; the **Admin** serves everything after.
+- The **Public Pages** serve the first-90-seconds experience; the **Management Workspaces** serve everything after, in the same **Web App**.
 - An **Operator Account** may have more than one **Login Identity** while retaining
   one **Permission Source**; using an external identity does not elevate a locally
   managed account's permissions.
@@ -196,8 +212,8 @@ _Avoid_: Prefetch, Hidden traffic
 
 ## Example dialogue
 
-> **Designer:** "Should the audit log filter live on the Portal?"
-> **Domain expert:** "No — the Portal is anonymous, and audit log review is Operator work. Audit UI lives in Admin because that's where Operators do work."
+> **Designer:** "Should the audit log filter live on the Status page?"
+> **Domain expert:** "No — Status is a Public Page, and audit log review is Operator work. Audit UI lives in the Management Workspaces, which appear only after sign-in."
 
 > **Engineer:** "Does exporting a Cache Snapshot move the dependencies to another network?"
 > **Domain expert:** "A Cache Snapshot carries a manifest. A Transfer Bundle must also carry the artifacts and metadata needed for the declared Dependency Set."

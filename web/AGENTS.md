@@ -4,10 +4,20 @@ These instructions apply under `web/`. Read the root `AGENTS.md` first.
 
 ## Product surfaces
 
-- `src/portal`: anonymous connection guidance and service status.
-- `src/admin`: authenticated operational work; route ownership starts in
-  `src/admin/routes.ts`.
-- `src/setup`: first-run configuration before Portal/Admin dispatch.
+One web app (ADR-0013): one shell, one top bar, one token set. Signed out
+it shows the public pages; signing in adds the management workspaces.
+
+- `src/app`: the shell (`AppShell`), the route tree (`AppRoutes`), sign-in and
+  administrator gates, the sign-in button and the shell 404.
+- `src/public`: the public pages, Quick Start (`/`, with the signed-in-only
+  lazy `quick-start/verify/` step) and Status (`/monitor`).
+- `src/admin`: the management workspaces under `/admin/*` and the shell
+  chrome (top bar, navigation sheet, account menu, `AdminPage`). Route
+  ownership, public routes included, starts in `src/admin/routes.ts`.
+- `src/setup`: first-run configuration; `SetupGate` wraps `/admin/*` only, so
+  the public pages work before setup.
+- `src/lib/session.ts`: the session store (`useSession()`) and
+  `clearPrivateQueries`, which keeps the public query roots.
 - `src/components`: shared primitives; prefer these over page-local variants.
 - `src/lib`: typed transport contracts and pure domain helpers.
   `src/lib/generated/` is generated from `internal/api/contract` by
@@ -19,8 +29,13 @@ These instructions apply under `web/`. Read the root `AGENTS.md` first.
 
 ## Frontend invariants
 
-- Portal never exposes Admin logs, decisions, credentials, or operational
-  history.
+- The public pages never expose Admin logs, decisions, credentials, or
+  operational history, and never call authenticated APIs without a principal:
+  signed out they read only `/api/v1/stats`, `/latency-series`,
+  `/integration-prompt` and (without a token) `/setup/status`. Management
+  chrome is absent, not disabled, when signed out, and no management page or
+  verify chunk is fetched; `npm run check:bundle` and `e2e/session-views`
+  enforce it.
 - Use TanStack Query for server state. Preserve visible loading, initial error,
   stale-refresh, empty, permission, and mutation failure states.
 - Keep route paths in the route manifest rather than duplicating strings.

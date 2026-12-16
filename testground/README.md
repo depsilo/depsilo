@@ -93,8 +93,8 @@ was checked; a failed check prints a line starting with `FAILED:`.
 
 ## The PyPI fixture: pip, uv, Poetry, Pipenv and PDM
 
-`make test-docker-pypi` runs five real clients, each configured the way the
-Portal shows it: pip with the index URL and trusted host, then uv 0.13.10,
+`make test-docker-pypi` runs five real clients, each configured the way
+Quick Start shows it: pip with the index URL and trusted host, then uv 0.13.10,
 Poetry 2.5.2, Pipenv 2026.12.1 and PDM 2.29.7, which are installed through
 Depsilo themselves.
 

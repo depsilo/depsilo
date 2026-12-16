@@ -29,8 +29,9 @@ installed: download the archive for your platform from
 put `depsilo` on your `PATH`.
 
 Package downloads work as soon as Depsilo starts; creating an administrator
-at `/admin` is needed only for the Admin pages. Open
-`http://<server>:23333/` and follow the commands for your package manager. In
+at `/admin` is needed only for the management workspaces. Open
+`http://<server>:23333/` (Quick Start) and follow the commands for your
+package manager; signed in, its last step verifies the first request. In
 a Python or Node project, install one pinned dependency, then install it again
 from a clean environment or another machine, and confirm that the second
 install is served from the cache. A Node lockfile written against another

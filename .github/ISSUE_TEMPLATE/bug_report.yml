@@ -1,5 +1,5 @@
 name: Bug report
-description: A package install, a depsilo command or the Admin or Portal does not work as documented.
+description: A package install, a depsilo command or the web app does not work as documented.
 labels: ["bug"]
 body:
   - type: markdown
@@ -12,7 +12,7 @@ body:
     id: package-manager
     attributes:
       label: Package manager and version
-      description: The client that fails and its version, as its version command prints it. Write `none` when the problem is in the Admin, the Portal or a `depsilo` command.
+      description: The client that fails and its version, as its version command prints it. Write `none` when the problem is in the web app or a `depsilo` command.
       placeholder: pip 25.3
     validations:
       required: true
@@ -20,7 +20,7 @@ body:
     id: command
     attributes:
       label: Exact command
-      description: The full command that fails, and how the client reaches Depsilo (environment variable, configuration file or flag). For a problem in the Admin or the Portal, list the steps instead.
+      description: The full command that fails, and how the client reaches Depsilo (environment variable, configuration file or flag). For a problem in the web app, list the steps instead.
       placeholder: pip install --index-url https://depsilo.example/pypi/simple/ requests==2.32.3
       render: shell
     validations:

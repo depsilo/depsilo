@@ -44,7 +44,7 @@ docker run -d --name depsilo \
 - [ ] `/api/v1/discover` lists in `ecosystems` exactly the ecosystems this
       instance serves: 13 with the setup defaults, Hugging Face included, and
       14 once Helm has a chart repository; Docker OCI is served separately on
-      `/v2/`. The Portal marks the others as not enabled
+      `/v2/`. Quick Start marks the others as not enabled
 - [ ] Sign in to `/admin` with the administrator you created; there is no
       default `admin/admin` password
 - [ ] After a container restart, the configuration, database and cache are
@@ -117,15 +117,16 @@ GOPROXY=http://localhost:23333/go,direct \
 ### Other ecosystems
 
 Test cargo, maven, rubygems, composer, nuget, conda, cran, helm, huggingface,
-apt, alpine and Docker with the commands the Portal shows for this instance.
+apt, alpine and Docker with the commands Quick Start shows for this instance.
 The Docker daemon's `registry-mirrors` must point at the service's root URL;
 the client requests `/v2/` itself, so do not append `/docker/`.
 
 An ecosystem this instance does not serve answers `404 ECOSYSTEM_NOT_SERVED`
-and the Portal marks it as not enabled. The setup defaults serve neither Helm
+and Quick Start marks it as not enabled. The setup defaults serve neither Helm
 nor Docker: give Helm a chart repository in setup or in `config.toml`, and
-serve Docker by selecting **Enable Docker Hub** on the Admin page **Connect a
-client** or adding a registry to `config.toml`.
+serve Docker by selecting **Enable Docker Hub** in Docker's **Verify the first
+request** step of Quick Start (signed in as an administrator) or adding a
+registry to `config.toml`.
 
 ## 3. Functional checks
 

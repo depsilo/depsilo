@@ -109,12 +109,13 @@ PORT=18080 UI_PORT=15173 make dev-ui
 The Vite origin is a complete local test entry: it forwards the fixed package
 protocol catalog, Docker and project-scoped routes, compiler-cache routes, and
 the current runtime extra-index paths to the selected backend. This keeps
-configuration copied from the Portal valid when it contains the Vite origin.
+configuration copied from Quick Start valid when it contains the Vite origin.
 Use `make stop` if the terminal is terminated without allowing cleanup to run.
 
 ## First-run and local state
 
-- Package routes and the Portal work before first-run setup; Admin needs it.
+- Package routes and the public pages (Quick Start, Status) work before
+  first-run setup; the management workspaces under `/admin` need it.
   Setup opened directly on the machine at `127.0.0.1` or `localhost`
   (loopback, no proxy headers, not sent for another site's page) needs no
   token; otherwise it requires the bootstrap token. Read the current token

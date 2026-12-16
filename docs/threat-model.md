@@ -16,8 +16,11 @@ Depsilo sits on the dependency request path: package clients reach its proxy
 routes, Depsilo serves from its cache or fetches from the configured
 upstreams, and every artifact request passes the enforcement gates
 (known-malicious blocklist, snapshot-only mode, minimum release age).
-Operators additionally use the authenticated Admin surface; the anonymous
-Portal and the read-only MCP endpoint are separate surfaces.
+Operators additionally use the management workspaces, which one web app
+shows only after sign-in; the app's anonymous public pages (Quick Start and
+Status) and the read-only MCP endpoint are separate trust surfaces even though
+the public pages and the workspaces share one shell
+([ADR-0013](adr/0013-one-web-app.md)).
 
 Assumptions, all operator-controlled:
 
@@ -77,7 +80,7 @@ Assumptions, all operator-controlled:
 | Admin browser/API → control plane | JWT bearer sessions; read/write and local credential-management capability groups. OIDC sessions retain their independent expiry/revocation checks. |
 | Depsilo → configured identity provider | Authorization Code + PKCE, state/nonce, signed ID-token verification and matching UserInfo subject; HTTPS and same-issuer-origin endpoints. Explicit isolated loopback HTTP is development-only. |
 | MCP client → `/mcp` | Session JWT or API token with read capability, read-only tools, and resource reads never fetch caller-supplied hosts (SSRF contract test). |
-| Portal → anonymous status | Public by design; exposes service health and guidance only. The integration prompt (`GET /api/v1/integration-prompt`) writes a service address into instructions an AI agent follows, so its `url` parameter accepts only a bare `http` or `https` origin; any other value is refused with `400 INVALID_URL` instead of reaching the prompt. |
+| Public pages → anonymous status | Public by design; exposes service health and guidance only. Signed out, Quick Start and Status read only `/api/v1/stats`, `/api/v1/latency-series`, `/api/v1/integration-prompt` and, without a token, `/api/v1/setup/status`; they never call `/api/v1/auth/me` without a token, `/api/v1/admin/*`, `/api/v1/now`, `/api/v1/packages` or the event stream. Anonymous browsers download the shared shell's code (top bar, navigation sheet, account menu) but no management page chunk and not the signed-in verify step; the bundle check and a request-whitelist browser test enforce both. This replaces the former rule that visitors loaded no Admin shell code: code is shared, data stays gated by the server. The integration prompt (`GET /api/v1/integration-prompt`) writes a service address into instructions an AI agent follows, so its `url` parameter accepts only a bare `http` or `https` origin; any other value is refused with `400 INVALID_URL` instead of reaching the prompt. |
 | Monitoring and status clients → `/metrics`, `/api/v1/stats` | **Open by design.** Both answer without sign-in. `/metrics` exposes Prometheus series: requests per adapter, upstream requests per Upstream name, upstream exchanges per route (direct or peer), cache and compiler-cache size, policy-snapshot state, and process runtime. `/api/v1/stats` exposes the version, uptime, request and cache totals, a 5-minute request series, each Upstream's name, origin without credentials, and health, and the name, kind, and path of each configured extra index. Neither returns package names, client addresses, or credentials. The network restriction that `SECURITY.md` requires for the proxy covers both. |
 | Depsilo → upstream | HTTPS; per-ecosystem provenance binding to the serving upstream; HTTPS→HTTP downgrade rejected; guarded dialer re-checks the resolved IP at connect time (loopback, link-local, multicast, unspecified rejected). A built-in group serves from its mirror or its official source by measurement; an operator pins one with a lower priority number. Client credentials reach only Upstreams trusted with them (§5.14). |
 | Depsilo → collector (webhook / SIEM) | Operator-configured destinations; audit forwarding is at-least-once with a per-exporter cursor. |
@@ -687,8 +690,8 @@ before saving, and every start logs a warning that names the host.
 
 An instance that the internet can reach, such as a VPS listening on
 `0.0.0.0`, a port forward, or a cascade parent on a public address, serves
-anyone: package downloads at the operator's bandwidth cost, and the Portal's
-status and guidance. Proxy routes cannot require credentials (§4), so the
+anyone: package downloads at the operator's bandwidth cost, and the public
+pages' status and guidance (Quick Start and Status). Proxy routes cannot require credentials (§4), so the
 control is network reachability, which the operator owns.
 
 Depsilo adds a notice, not a gate; availability comes first. Each request's

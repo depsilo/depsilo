@@ -2,7 +2,8 @@
 
 ## Platform
 
-Self-hosted service with a web Portal, authenticated Admin, and CLI.
+Self-hosted service with one web app (public Quick Start and Status pages,
+signed-in management workspaces) and a CLI.
 
 ## Users
 
@@ -112,13 +113,15 @@ telemetry.
 ## Operating Context
 
 - Depsilo runs inside a developer's or small company's network as a single
-  binary or Docker container and exposes a web Portal, first-run Setup, and an
-  authenticated Admin UI.
+  binary or Docker container and exposes one web app: public Quick Start and
+  Status pages, first-run Setup, and, after sign-in, the management
+  workspaces in the same top bar and visual style.
 - Operators point existing package managers, CI jobs, AI coding agents, and
   optionally ccache or sccache clients at the service.
-- The Portal supports initial connection and live status. Admin supports
-  repeated work across cache, Upstreams, logs, policy, security, users, and
-  settings.
+- Quick Start supports initial connection (and, for a signed-in Operator,
+  verifying the first client request); Status shows live service health. The
+  management workspaces support repeated work across cache, Upstreams, logs,
+  policy, security, users, and settings.
 - Package-manager behavior should stay familiar to End Users. Policy failures
   must explain what was refused and what an Operator can do next.
 - Clients on one network can share one instance across many code projects.
@@ -248,8 +251,8 @@ telemetry.
 
 ## Evidence on Hand
 
-- The repository contains working backend, CLI, Portal, Setup, and Admin
-  implementations with unit, integration, and browser tests.
+- The repository contains working backend, CLI, and web app (public pages,
+  Setup, and management workspaces) implementations with unit, integration, and browser tests.
 - `README.md`, `CONTEXT.md`, `docs/DIRECTION.md`, and `docs/adr/` document
   current features, terminology, operating constraints, and prior strategic
   decisions.
@@ -286,5 +289,7 @@ telemetry.
 Chinese and English are supported product languages. UI work should continue
 to target WCAG 2.1 A/AA behavior, including keyboard access, visible focus,
 semantic status communication, sufficient contrast, responsive layouts, and
-respect for `prefers-reduced-motion`. Existing automated coverage is strongest
-for Admin; Portal and Setup should converge on the same product-wide standard.
+respect for `prefers-reduced-motion`. The public pages, Setup, and the
+management workspaces share one shell and one standard, and automated axe and
+contrast checks cover Quick Start, Status, and Setup as well as the
+workspaces.

@@ -71,6 +71,9 @@ means to match the brand.
   on a low-contrast blue or green background.
 - The mark must stay legible at 16, 24, 28 and 32px. Where the UI pairs the
   icon with text, write `Depsilo` with its official capitalization.
+- The web app's top bar shows the mark at 20px beside the wordmark
+  「Depsilo」 on every page, signed in or out; the brand links to Quick
+  Start (`/`).
 - Never use the logo as a status icon; health, cache hits and warnings keep
   their own semantic components.
 - SVGs are self-contained: no remote fonts, filters or other network
@@ -84,8 +87,8 @@ means to match the brand.
 
 ## Brand and product theme
 
-The product UI takes its colors from the design tokens in `web/src/index.css`
-(the Admin re-points them in `web/src/admin/admin-theme.css`), including the
+The product UI takes its colors from the one design token set on `:root` in
+`web/src/index.css`, which every page of the web app reads, including the
 `--logo-mark` tokens that `Logo.tsx` uses, and those tokens evolve
 independently of this guide. A brand update changes the mark, the wordmark,
 the favicon, the app icons and the brand copy; it does not change the

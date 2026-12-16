@@ -928,8 +928,8 @@ export function languageAdapters(language: Language): EcosystemType[] {
 }
 
 /**
- * Canonical package-manager catalog shared by Portal quick start and Admin
- * onboarding. A manager only exposes `test` when the command is known to be
+ * Canonical package-manager catalog shared by the Quick Start guides and
+ * their signed-in verify step. A manager only exposes `test` when the command is known to be
  * small, non-mutating, and capable of producing a real proxy request.
  */
 export const LANGUAGES: Language[] = LANGUAGE_DEFINITIONS

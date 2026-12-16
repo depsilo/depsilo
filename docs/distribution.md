@@ -242,7 +242,7 @@ only with the same bytes; a different SHA-256 under one filename returns
 ### What clients see
 
 Active sets are served on the ordinary PyPI route, so clients keep the index
-URL the Portal shows. The precedence is per project:
+URL Quick Start shows. The precedence is per project:
 
 - A project in any active set is answered **only** from the active sets. Its
   index lists their wheels; a version that is not in a set is missing to the
@@ -299,7 +299,7 @@ requires `[distribution] enabled = true` and cannot be combined with
   `"offline": true`, and the Admin Overview's status capsule names the mode
   after the service status (**Isolated mode**). `/api/v1/stats` reports
   `service.offline: true`, every Upstream with `has_observations: false`, and
-  no extra indexes, so the Portal offers no PyTorch index command;
+  no extra indexes, so Quick Start offers no PyTorch index command;
   Upstreams do not count toward its service status. `depsilo status` shows
   the mode and lists the Upstreams as not checked, and `depsilo doctor`
   reports the mode in place of an Upstream check.

@@ -280,8 +280,8 @@ matching URL when running [health checks](#health-checks).
 
 `depsilo-tray` is a menu-bar application for a desktop machine. It runs the
 complete Depsilo server inside its own process and adds a menu with a status
-line and the entries **Open Admin Panel**, **Open Portal**, **Run Doctor** and
-**Quit Depsilo**. Quitting the application stops the server.
+line and the entries **Open Depsilo** (Quick Start, `/`), **Open Overview**
+(`/admin`), **Run Doctor** and **Quit Depsilo**. Quitting the application stops the server.
 
 Each release carries two tray bundles, and each has its own `.sigstore.json`
 bundle for [release verification](release-verification.md):
@@ -337,7 +337,7 @@ cat ~/.depsilo/data/secrets/bootstrap.token
 ```
 
 The file is readable only by its owner, is rewritten at every start, and is
-removed when setup is complete. Then choose **Open Portal** and continue with
+removed when setup is complete. Then choose **Open Overview** and continue with
 [first-run setup](#first-run-setup).
 
 **Logs.** The application writes no log file. Its log and the startup summary
@@ -347,7 +347,7 @@ a terminal.
 ## First-run setup
 
 The startup summary reports server, database, and cache readiness and the
-Portal URL. For an unconfigured instance it also shows the generated bootstrap
+web UI address (`Web UI:`). For an unconfigured instance it also shows the generated bootstrap
 token, or notes that a token was supplied through `DEPSILO_BOOTSTRAP_TOKEN`.
 For a container, `docker logs depsilo` shows the summary. Retrieve the current
 token while the service is running:
@@ -390,13 +390,15 @@ A generated bootstrap token changes every time Depsilo starts, until setup is
 complete; print it again after a restart. A token preset through
 `DEPSILO_BOOTSTRAP_TOKEN` stays the same across restarts.
 
-**Before setup.** Setup is needed only for Admin. An instance without
+**Before setup.** Setup is needed only for the management workspaces under
+`/admin`. An instance without
 `config.toml` serves every ecosystem that has
 [built-in Upstreams](#built-in-upstreams), Hugging Face included (all but
 Helm and Docker), from those groups, and [sizes its cache](#cache-size) from
-the free disk space. The Portal, its client guide, the agent prompts, and
-`depsilo init-agent` work as on a configured instance. Admin and sign-in wait
-for setup, which starts when you open `/admin`. The form keeps the built-ins
+the free disk space. Quick Start, Status, the agent prompts, and
+`depsilo init-agent` work as on a configured instance; the top bar's
+**Finish setup** button opens `/admin`. The management workspaces and sign-in
+wait for setup, which starts when you open `/admin`. The form keeps the built-ins
 by default; finishing setup applies its choice when the service restarts.
 Cached files stay when the cache path is unchanged, and the form proposes the
 port already in use.
@@ -726,8 +728,8 @@ setup stays pending and the startup summary says so:
 
 ```text
   DEPSILO_ADMIN_USERNAME and DEPSILO_ADMIN_PASSWORD are ignored: they apply only
-  when a configuration file exists, so they created no administrator. Finish setup
-  in the Portal, or see docs/deployment.md#scripted-setup.
+  when a configuration file exists, so they created no administrator.
+  Open http://127.0.0.1:23333/admin to finish setup, or see docs/deployment.md#scripted-setup.
 ```
 
 Write the configuration file first, for example as
@@ -933,21 +935,23 @@ address, and together they share the 160 a minute.
 
 ## Client setup
 
-The Portal provides package-manager instructions; authenticated operators can
-reopen **Connect a client** from Overview. Configuration is generated from
-the browser's current origin, including the hostname, HTTPS, and custom port.
-Open Depsilo through the address that your client can reach. The Portal does
-not change configuration on your machine.
+Quick Start (`/`) provides package-manager instructions to anyone. For a
+signed-in user, each guide whose manager has a small test request ends with
+**Verify the first request**; first-run setup lands there, and the Overview
+links to it (`/?verify=1`) until the first download. Configuration is
+generated from the browser's current origin, including the hostname, HTTPS,
+and custom port. Open Depsilo through the address that your client can reach.
+Quick Start does not change configuration on your machine.
 
 The generated commands therefore contain the address in your browser. Opened
 at `http://127.0.0.1:23333`, they work only on the server itself. For clients
 on other machines, open Depsilo at the server's network address and copy the
 commands from there; a binary installation must first listen on that address
 (see [Binary installation](#binary-installation)). When the page is opened on
-a loopback address such as `127.0.0.1` or `localhost`, the Portal's Quick
-Start and **Connect a client** show a hint that says so.
+a loopback address such as `127.0.0.1` or `localhost`, Quick Start shows a
+hint that says so.
 
-The authenticated guide observes related requests and distinguishes artifact
+The verify step observes related requests and distinguishes artifact
 delivery from cache hits and policy blocks. Repeat the test following its
 instructions to check a cache hit: client caching, server cache rules, and
 expiry can affect the result. You can return to Overview at any time;
@@ -1019,8 +1023,8 @@ not routed through Depsilo for those resources.
 Every other ecosystem works without configuration, Hugging Face included (see
 [Hugging Face tokens](#hugging-face-tokens)). Two need a step of their own:
 
-- **Docker:** an administrator can select Docker in **Connect a client** and
-  initialize Docker Hub when no registries are configured, the configuration
+- **Docker:** a signed-in administrator can open Docker's **Verify the first
+  request** step in Quick Start and initialize Docker Hub when no registries are configured, the configuration
   file is writable, and no Docker environment override is active. Restart the
   service after saving. Existing custom registries remain file-managed under
   `[docker]` and `[[docker.registries]]`; ordinary Upstream management does not
@@ -1040,7 +1044,7 @@ Every other ecosystem works without configuration, Hugging Face included (see
   ```
 
   After activation, Admin's Upstreams page manages its Upstreams without
-  restarting. Until then the Portal's Helm guide says how to add a repository,
+  restarting. Until then Quick Start's Helm guide says how to add a repository,
   and `/helm` answers `404` with the code `ECOSYSTEM_NOT_SERVED`.
 
 Use [`config.example.toml`](../config.example.toml) for the relevant sections and
@@ -1432,11 +1436,12 @@ named, for example with `--cafile` for npm and `--cert` for pip.
 
 ## Instances reachable from the internet
 
-Package routes and the Portal answer without sign-in. An instance that the
+Package routes and the public pages (Quick Start and Status) answer without
+sign-in. An instance that the
 internet can reach, such as a VPS listening on `0.0.0.0`, a port forward on a
 home router, or a cascade parent on a public address, is therefore an open
 mirror: anyone can download through it at your bandwidth cost and read the
-Portal. Admin still needs a sign-in.
+public pages. The management workspaces still need a sign-in.
 
 Depsilo notices such clients and never refuses a request because of them. The
 first time a client from a public network reaches the process, it logs one
@@ -1444,13 +1449,13 @@ warning with the network, the kind of route, and what to do; here without its
 `ts` and `caller` fields:
 
 ```text
-{"level":"warn","msg":"a client from a public network reached this instance: anyone who can reach it can download packages through it at this server's bandwidth cost and read the Portal. Restrict access with a firewall, a VPN or a reverse proxy, or acknowledge the exposure in Admin if it is intended","network":"203.0.113.0/24","route":"package","guide":"docs/deployment.md#instances-reachable-from-the-internet"}
+{"level":"warn","msg":"a client from a public network reached this instance: anyone who can reach it can download packages through it at this server's bandwidth cost and read its Quick Start and Status pages. Restrict access with a firewall, a VPN or a reverse proxy, or acknowledge the exposure in Admin if it is intended","network":"203.0.113.0/24","route":"package","guide":"docs/deployment.md#instances-reachable-from-the-internet"}
 ```
 
 Admin's Overview and **Needs attention** page then list the notice among the
 open problems: what it means for downloads and bandwidth, and the networks the
 requests came from, each with the time it was first and last seen, its number
-of requests and what it asked for (packages, the Portal, the API or Admin).
+of requests and what it asked for (packages, the public pages, the API or Admin).
 The record names networks, a /24 for IPv4 and a /48 for IPv6, never client
 addresses. It keeps 32 networks and counts the requests of any further
 network together. It lives in the running process, so a restart empties it,
@@ -1542,17 +1547,17 @@ the priority, both members and their probe averages. To pin an Upstream, give
 it a priority number below the group's: priority 1 is always tried before the
 built-ins at 10.
 
-Admin, the Portal's Monitor and `depsilo status` mark an Upstream **In use**
+Admin, the Status page and `depsilo status` mark an Upstream **In use**
 when it leads its ecosystem or served a request in the last hour, and
 **Standby** otherwise. An unreachable standby Upstream, such as an official
 source that a network in mainland China blocks, neither degrades the service
 status nor fails `depsilo doctor`; an ecosystem without any healthy Upstream
-does both. Nor do the Portal's status band, Admin's Overview and **Needs
-attention** page, or **Connect a client** count it as a failing Upstream; the
-band, the **Needs attention** page and **Connect a client** show it apart,
+does both. Nor do Quick Start's service strip, Admin's Overview and **Needs
+attention** page, or the verify step count it as a failing Upstream; the
+strip, the **Needs attention** page and the verify step show it apart,
 without a warning, and the Overview's upstream health panel marks it
 **Standby · unreachable**. For
-Hugging Face, **Connect a client** adds that gated or private models need it
+Hugging Face, the verify step adds that gated or private models need it
 while no reachable Upstream receives client tokens.
 
 ## Built-in Upstreams
@@ -1630,7 +1635,7 @@ priority = 10
 ```
 
 Clients then use the channel `<Depsilo URL>/conda/conda-forge` and no
-`defaults` channels, as the Portal's Conda guide shows.
+`defaults` channels, as Quick Start's Conda guide shows.
 
 ## Hugging Face tokens
 
@@ -1983,7 +1988,8 @@ startup, like the file.
 Depsilo shows it in four places:
 
 - Admin → Upstreams, on the failing Upstream and in its check result.
-- Admin → **Connect a client**, in the warning for the selected ecosystem,
+- Quick Start → **Verify the first request** (signed in), in the warning for
+  the selected ecosystem,
   when an Upstream in use fails with the code `egress_fake_ip`.
 - `depsilo doctor`, when it has an Admin token in `DEPSILO_TOKEN` or
   `~/.config/depsilo/token`. Its Upstream health line then ends with the codes
@@ -2761,10 +2767,10 @@ revoke the API token in System management → Users.
 
 **Client settings.** A client that still points at a removed instance fails
 every install. A setting given as an option or as an environment variable of
-one command needs no undo. The commands below undo the settings that the
-Portal's commands store for the user:
+one command needs no undo. The commands below undo the settings that Quick
+Start's commands store for the user:
 
-| Client | The Portal's command | Undo |
+| Client | Quick Start's command | Undo |
 | --- | --- | --- |
 | pip | `pip config set global.index-url`, and `pip config set global.trusted-host` for a plain-HTTP address | `pip config unset global.index-url`, and `pip config unset global.trusted-host` if it was set |
 | PDM | `pdm config pypi.url`, and `pdm config pypi.verify_ssl false` for a plain-HTTP address | `pdm config -d pypi.url`, and `pdm config -d pypi.verify_ssl` if it was set |
@@ -2780,8 +2786,8 @@ Portal's commands store for the user:
 
 Notes on the table:
 
-- pip: **Connect a client** writes the two settings with `--user`, or with
-  `--site` for a virtual environment. Add the same flag to the undo, for
+- pip: the signed-in verify step's commands write the two settings with
+  `--user`, or with `--site` for a virtual environment. Add the same flag to the undo, for
   example `python3 -m pip config --user unset global.index-url` (`py` on
   Windows).
 - Bundler: for a project, the commands are
@@ -2789,18 +2795,18 @@ Notes on the table:
   `bundle config unset --local mirror.https://rubygems.org`. Without a
   flag, `bundle config unset mirror.https://rubygems.org` removes the
   setting from the project and from the user's settings. Bundler 1.x has no
-  `set` and `unset`: there the Portal gives
+  `set` and `unset`: there Quick Start gives
   `bundle config --local mirror.https://rubygems.org` (or `--global`), and
   `bundle config unset` exits with 0, removes nothing, and stores a
   meaningless `unset` setting instead. The undo on 1.x is
   `bundle config --delete mirror.https://rubygems.org`, which removes the
   setting from the project and from the user's settings.
-- Three of the Portal's commands change the project and not the user's
+- Three of Quick Start's commands change the project and not the user's
   settings. Undo them in the project: `poetry source remove depsilo` for
   Poetry, `yarn config unset npmRegistryServer` for Yarn 2+ (and
   `yarn config unset unsafeHttpWhitelist` if you set that for a plain-HTTP
   address), and the Bundler `--local` form above.
-- apt: the Portal's command rewrites
+- apt: Quick Start's command rewrites
   `/etc/apt/sources.list.d/debian.sources`. Put the original addresses back
   and run `sudo apt update`. If the file named `http://deb.debian.org`
   before, this does it, with `<url>` standing for the Depsilo address:

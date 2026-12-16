@@ -73,6 +73,10 @@ Coding agents should begin at [AGENTS.md](../AGENTS.md). Product scope lives in
   records the built-in Upstreams for every network, the equal-priority
   measured groups, public-first Hugging Face tokens and the automatic cache
   size.
+- [One web app](adr/0013-one-web-app.md) records that Quick Start, Status and
+  the management workspaces share one shell, top bar and visual style, that
+  first-client verification is the last step of Quick Start, and that the
+  anonymous data boundary is unchanged.
 - [Specs](specs/) and [research](research/) are dated evidence, not current
   implementation instructions. The running code and current guides may have
   evolved since they were written.
