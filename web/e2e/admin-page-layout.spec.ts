@@ -44,7 +44,8 @@ test('tab workspaces put their commands on the header band and the description u
   expect(geometry.tabs.bottom).toBe(geometry.band.bottom)
   expect(Math.abs(geometry.actions.middle - geometry.band.middle)).toBeLessThanOrEqual(1)
   expect(geometry.actions.left).toBeGreaterThan(geometry.tabs.right)
-  expect(geometry.description.top - geometry.band.bottom).toBe(4)
+  // Under the tabs' divider the description keeps an 8px gap, not 4.
+  expect(geometry.description.top - geometry.band.bottom).toBe(8)
 })
 
 test('cache capacity uses its real quota and omits the meter when the quota is unknown', async ({ page }) => {

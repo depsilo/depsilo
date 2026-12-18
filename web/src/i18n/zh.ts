@@ -2488,7 +2488,6 @@ const zh = {
         optionalGroup: '可选增强',
         compileCache: '编译缓存',
         notEnabled: '本实例未启用',
-        served: '本实例已启用',
       },
       notServed: {
         title: '本实例未启用 {{name}}',

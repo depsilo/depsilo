@@ -313,8 +313,8 @@ html[data-admin-immersive] .admin-topbar { display: none; }
   margin: 0;
   color: var(--foreground);
   font-family: inherit;
-  font-size: 16px;
-  line-height: 24px;
+  font-size: 18px;
+  line-height: 26px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -325,6 +325,9 @@ html[data-admin-immersive] .admin-topbar { display: none; }
   font-size: 13px;
   line-height: 20px;
 }
+/* Under the tabs' divider the description keeps the gap the header leaves
+   above the content, instead of sitting on the line. */
+.admin-page-band-tabs + .admin-page-description { margin-top: 8px; }
 
 /* Tabs: 16/24, 20 apart; the current tab's 2px underline sits on the band's
    full-width divider. The row never wraps while the band is wide. */

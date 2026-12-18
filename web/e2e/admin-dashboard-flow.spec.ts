@@ -90,7 +90,8 @@ test('Overview download flow runs upstream to clients and preserves byte metrics
   const hitRate = tile(page, 'hit-rate')
   await expect(hitRate.value).toHaveText('92.0%')
   await expect(hitRate.sub).toHaveText('命中 1,104 次')
-  await expect(hitRate.root.getByRole('img', { name: '1,104 / 1,200 个请求命中缓存' })).toBeVisible()
+  // A stat tile is its figure, label and change: no share bar beside the rate.
+  await expect(hitRate.root.locator('svg')).toHaveCount(0)
 
   const errors = tile(page, 'errors')
   await expect(errors.value).toHaveText('2')

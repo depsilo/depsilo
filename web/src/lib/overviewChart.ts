@@ -167,18 +167,6 @@ export function columnReadout(bucket: ActivityBucket, nowSeconds: number, locale
   }
 }
 
-export interface SparkSeries {
-  values: number[]
-  /** False when fewer than three buckets are non-zero: the slot stays empty rather than drawing one lone bar. */
-  visible: boolean
-}
-
-/** R-CHART-6: a KPI spark of discrete counts, drawn only when at least three buckets are non-zero. */
-export function sparkSeries(values: readonly number[]): SparkSeries {
-  const clean = values.map(value => (Number.isFinite(value) && value > 0 ? value : 0))
-  return { values: clean, visible: clean.filter(value => value > 0).length >= SPARK_MIN_ACTIVE }
-}
-
 /**
  * R-MOD-15: the live spark: requests in each of the last 30 one-minute
  * buckets, oldest first, always 30 slots so an idle half hour keeps its width.

@@ -67,8 +67,8 @@ function Entry({ id, name, title, icon, selected, onSelect, rail = false, served
         {name}
         {notServed && <span className="sr-only">{`, ${t('quickstart.catalog.notEnabled')}`}</span>}
       </span>
-      {!rail && served !== undefined && (
-        <StatusMark kind={served ? 'ok' : 'standby'} title={t(served ? 'quickstart.catalog.served' : 'quickstart.catalog.notEnabled')} className="qs-entry-mark" />
+      {!rail && notServed && (
+        <StatusMark kind="standby" title={t('quickstart.catalog.notEnabled')} className="qs-entry-mark" />
       )}
     </button>
   )
@@ -80,7 +80,8 @@ function matches(query: string, ...fields: string[]): boolean {
 
 /**
  * Quick Start's directory panel: AI setup first, the ecosystems by group in
- * dense 32px rows with a served or not-served mark, the compile cache last.
+ * dense 32px rows (a hollow mark only on the ones not served), the compile
+ * cache last.
  * Phones get one sideways-scrolling rail instead, so the configuration stays
  * within reach.
  */

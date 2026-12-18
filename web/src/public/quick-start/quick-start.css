@@ -8,6 +8,9 @@
   .qs-layout { grid-template-columns: 240px minmax(0, 1fr); }
 }
 .qs-layout > * { min-width: 0; }
+/* Each panel is as tall as its content: a short guide beside the long
+   directory would otherwise frame an empty band under its last step. */
+.qs-layout > .admin-panel { height: auto; }
 
 /* Directory panel. */
 .qs-catalog-nav { display: flex; min-width: 0; flex-direction: column; }

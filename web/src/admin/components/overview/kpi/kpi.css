@@ -62,11 +62,14 @@
   color: var(--muted-foreground);
   white-space: nowrap;
   cursor: pointer;
-  text-decoration: underline dotted var(--muted-foreground) 1px;
+  text-decoration: underline dotted transparent 1px;
   text-underline-offset: 3px;
   border-radius: var(--ui-radius-sm);
 }
+/* Eight dotted labels in one row read as noise; the definition link shows on
+   hover. Without hover (touch) the dotted line stays as the only cue. */
 .kpi-label:hover, .kpi-label[data-popup-open] { color: var(--foreground); text-decoration-color: var(--foreground); }
+@media (hover: none) { .kpi-label { text-decoration-color: var(--muted-foreground); } }
 .kpi-label:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .kpi-tone-icon { width: 14px; height: 14px; flex: none; color: var(--warn-text); }
 .kpi-tile[data-tone='danger'] .kpi-tone-icon { color: var(--danger-text); }
@@ -126,15 +129,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Marks: spark bars in the series colour (latest at full strength), the hit
-   share on its track, the cache meter (primitive) with the LRU tick. */
-.kpi-spark { display: block; }
-.kpi-spark rect { fill: var(--viz-hit); }
-.kpi-spark[data-series='fetched'] rect { fill: var(--viz-fetched); }
-.kpi-share { display: block; height: 6px; }
-.kpi-share-track { fill: var(--viz-track); }
-.kpi-share-hit { fill: var(--viz-hit); }
-.kpi-spark, .kpi-share, .kpi-meter { forced-color-adjust: none; }
+/* The one mark: the cache meter (primitive) with the LRU tick. */
+.kpi-meter { forced-color-adjust: none; }
 
 /* Definition popover: 13/20 body, the delta sentence and baseline, one link. */
 .kpi-help { width: 340px; }

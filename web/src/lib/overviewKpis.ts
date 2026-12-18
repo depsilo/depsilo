@@ -31,8 +31,6 @@ import {
   type DeltaIntent,
   type DeltaOptions,
 } from './numberFormat'
-import { sparkSeries } from './overviewChart'
-import type { ActivityBucket } from './overviewCockpit'
 import { cacheCapacityTone, failureTier, type AlertTone } from './overviewThresholds'
 import type { Text, TextRef } from './textRef'
 
@@ -52,13 +50,13 @@ export type KpiAvailability = 'measured' | 'zero' | 'partial' | 'unavailable'
 /** The page-wide statement a tile's state depends on (R-STATE-3), said once in the notice line. */
 export type KpiNotice = 'empty-period' | 'data-start' | 'zero-hits'
 
-export type KpiMark =
-  /** R-CHART-6: saved in the hit role, upstream in the fetched role; only when visible (≥3 non-zero buckets). */
-  | { kind: 'spark'; series: 'hit' | 'fetched'; values: number[] }
-  /** R-CHART-2, R-MOD-1: hits ÷ (hits + fetched) on a track; never below 20 requests. */
-  | { kind: 'share'; ratio: number }
-  /** R-MOD-6, R-CHART-5: usage on a track, a tick at the LRU threshold, warning fill above LRU + 5. */
-  | { kind: 'meter'; ratio: number; tick: number; warnAbove: number; tone: 'warning' | null }
+/**
+ * R-MOD-6, R-CHART-5: usage on a track, a tick at the LRU threshold, warning
+ * fill above LRU + 5. The only tile mark: a stat tile is its figure, label and
+ * change; the cache meter stays because the distance to the LRU threshold is
+ * information the figure alone does not give.
+ */
+export type KpiMark = { kind: 'meter'; ratio: number; tick: number; warnAbove: number; tone: 'warning' | null }
 
 export interface KpiDelta extends Delta {
   /** The dead band the tone was judged against (points or percent), null for a neutral metric. */
@@ -109,8 +107,6 @@ export interface KpiBandInput {
    * tile compares its own usage with the same rule.
    */
   problems?: readonly Pick<ServiceProblem, 'code'>[]
-  /** Activity buckets of the same range, for the saved and upstream sparks; omit while the trend is another range. */
-  sparkBuckets?: readonly ActivityBucket[]
   locale?: string
 }
 
@@ -198,7 +194,6 @@ interface BandContext {
   /** R-ENC-22: and also for the saving and the upstream traffic. */
   originComparable: boolean
   empty: boolean
-  buckets: readonly ActivityBucket[]
   locale: string
 }
 
@@ -247,13 +242,6 @@ function savedBytes(period: DashboardPeriod): number | null {
   return period.hit_requests > 0 ? period.saved_bytes : 0
 }
 
-/** R-CHART-6: a spark only with measured upstream traffic and at least three non-zero buckets. */
-function meteredSpark(context: BandContext, series: 'hit' | 'fetched', valueOf: (bucket: ActivityBucket) => number): KpiMark | null {
-  if (!context.scope.measured || context.buckets.length === 0) return null
-  const spark = sparkSeries(context.buckets.map(valueOf))
-  return spark.visible ? { kind: 'spark', series, values: spark.values } : null
-}
-
 function savedTile(context: BandContext): KpiTile {
   const { period, prev, locale } = context
   if (!period) return placeholder('cache', UNAVAILABLE_REASON)
@@ -269,9 +257,6 @@ function savedTile(context: BandContext): KpiTile {
       : period.bytes_served > 0 ? { key: 'overview.shareOfDownloads', params: { percent: formatPercent(saved / period.bytes_served, 0) } }
       : null,
     delta: context.originComparable && prev ? kpiDelta(context, 'relative', saved, savedBytes(prev), 'neutral') : null,
-    mark: meteredSpark(context, 'hit', bucket => (
-      bucket.hits > 0 ? Math.max(0, bucket.bytesHit + bucket.bytesMiss - bucket.bytesUpstream) : 0
-    )),
     notice: noticeOf(context, zeroHits),
   })
 }
@@ -292,7 +277,6 @@ function hitRateTile(context: BandContext): KpiTile {
     })
   }
   const ratio = hits / requests
-  const answered = hits + period.miss_requests
   return tile('hit-rate', {
     value: formatPercent(ratio, 1),
     availability: availabilityOf(context, hits),
@@ -300,7 +284,6 @@ function hitRateTile(context: BandContext): KpiTile {
     delta: context.comparable && prev
       ? kpiDelta(context, 'points', ratio, prev.hit_requests / prev.total_requests, 'higher-better', { deadBand: DELTA_DEADBAND.hitRatePoints })
       : null,
-    mark: answered > 0 ? { kind: 'share', ratio: hits / answered } : null,
     notice: noticeOf(context, hits <= 0),
   })
 }
@@ -328,7 +311,6 @@ function originTile(context: BandContext): KpiTile {
     availability: availabilityOf(context, period.upstream_bytes),
     context: { key: 'overview.originRequestsTotal', params: { count: period.upstream_requests, value: formatCount(period.upstream_requests, locale) } },
     delta: context.originComparable && prev ? kpiDelta(context, 'relative', period.upstream_bytes, prev.upstream_bytes, 'neutral') : null,
-    mark: meteredSpark(context, 'fetched', bucket => bucket.bytesUpstream),
     notice: noticeOf(context),
   })
 }
@@ -455,7 +437,6 @@ export function buildKpiBand(input: KpiBandInput): KpiTile[] {
     period, prev, range, scope, partial, comparable,
     originComparable: comparable && scope.prevMetered,
     empty: period?.total_requests === 0,
-    buckets: input.sparkBuckets ?? [],
     locale,
   }
   const tiles: Record<KpiTileId, KpiTile> = {

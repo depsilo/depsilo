@@ -2481,7 +2481,6 @@ const en = {
         optionalGroup: 'Optional',
         compileCache: 'Compile cache',
         notEnabled: 'Not enabled on this instance',
-        served: 'Enabled on this instance',
       },
       notServed: {
         title: '{{name}} is not enabled on this instance',

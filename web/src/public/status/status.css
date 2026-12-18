@@ -46,20 +46,19 @@
 .st-head-row > :nth-child(6) { grid-area: history; }
 .st-head-row > :nth-child(7) { grid-area: role; }
 
+/* The role is quiet text: in use reads in the primary text colour, standby
+   muted. Nearly every group has one in use, so a filled chip would repeat. */
 .st-role-chip {
   display: inline-flex;
   height: 20px;
   align-items: center;
-  padding: 0 6px;
-  border-radius: var(--ui-radius-sm);
-  background: var(--chip);
   color: var(--muted-foreground);
   font-size: 12px;
   line-height: 18px;
   font-weight: 500;
   white-space: nowrap;
 }
-.st-role-chip[data-upstream-role='in_use'] { background: var(--brand-soft); box-shadow: inset 0 0 0 1px var(--brand-border); color: var(--brand-text); }
+.st-role-chip[data-upstream-role='in_use'] { color: var(--foreground); }
 
 /* An ecosystem's caption row: icon, name and its healthy share. */
 .st-group-row { display: block; box-shadow: inset 0 -1px 0 var(--divider); }

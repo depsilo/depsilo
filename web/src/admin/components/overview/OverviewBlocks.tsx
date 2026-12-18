@@ -38,8 +38,6 @@ export default function OverviewBlocks({ data, page }: { data: OverviewData; pag
             runtime={data.runtime}
             runtimePending={queries.runtime.isPending && !queries.runtime.data}
             problems={service.status.problems}
-            trendPoints={data.trendPoints}
-            trendRange={data.trendData?.range}
           />
         </div>
       )}

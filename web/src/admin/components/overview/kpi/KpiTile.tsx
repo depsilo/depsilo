@@ -3,13 +3,13 @@ import { useTranslation } from 'react-i18next'
 
 import Icon from '@/components/Icon'
 import type { DashboardResponse } from '@/lib/adminApi.types'
-import { formatCount, formatPercent } from '@/lib/numberFormat'
+import { formatPercent } from '@/lib/numberFormat'
 import type { KpiTile as KpiTileModel, KpiTileId } from '@/lib/overviewKpis'
 
-import { useNumberLocale, useResolveText } from '../format'
+import { useResolveText } from '../format'
 import { KpiDelta } from './KpiDelta'
 import { KpiHelp } from './KpiHelp'
-import { KpiMeter, KpiShareBar, KpiSpark } from './KpiMarks'
+import { KpiMeter } from './KpiMarks'
 import { KpiValue } from './KpiValue'
 import { useTileFit } from './useTileFit'
 
@@ -21,17 +21,10 @@ const TEST_IDS: Partial<Record<KpiTileId, string>> = {
 }
 const BENEFITS: Partial<Record<KpiTileId, string>> = { cache: 'saved', 'hit-rate': 'hit', latency: 'latency' }
 
-function TileMark({ tile, overview }: { tile: KpiTileModel; overview?: DashboardResponse }) {
+function TileMark({ tile }: { tile: KpiTileModel }) {
   const { t } = useTranslation()
-  const locale = useNumberLocale()
   const mark = tile.mark
   if (!mark) return null
-  if (mark.kind === 'spark') return <KpiSpark values={mark.values} series={mark.series} />
-  if (mark.kind === 'share') {
-    const period = overview?.window
-    const label = t('overview.hitRateDetail', { hits: formatCount(period?.hit_requests, locale), total: formatCount(period?.total_requests, locale) })
-    return <KpiShareBar ratio={mark.ratio} label={label} />
-  }
   return (
     <KpiMeter
       ratio={mark.ratio}
@@ -88,7 +81,7 @@ export function KpiTile({ tile, overview }: { tile: KpiTileModel; overview?: Das
         <KpiValue tile={tile} valueRef={valueRef} />
         {tile.mark && (
           <div className="kpi-mark" data-yield={fit.markYields || undefined}>
-            <TileMark tile={tile} overview={overview} />
+            <TileMark tile={tile} />
           </div>
         )}
       </div>

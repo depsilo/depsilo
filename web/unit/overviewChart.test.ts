@@ -12,7 +12,6 @@ import {
   liveSparkSlots,
   LIVE_SPARK_SLOTS,
   maxColumnsFor,
-  sparkSeries,
 } from '../src/lib/overviewChart'
 import type { ActivityBucket } from '../src/lib/overviewCockpit'
 
@@ -121,12 +120,6 @@ describe('failure marker and unfinished bucket (R-MOD-10, R-MOD-11, R-CHART-11)'
 })
 
 describe('sparks (R-CHART-6, R-MOD-15)', () => {
-  it('draws a spark only with at least three non-zero buckets', () => {
-    expect(sparkSeries([0, 5, 0, 0])).toEqual({ values: [0, 5, 0, 0], visible: false })
-    expect(sparkSeries([1, 2, 3]).visible).toBe(true)
-    expect(sparkSeries([Number.NaN, -1, 2]).values).toEqual([0, 0, 2])
-  })
-
   it('lays the live spark into 30 minute slots, oldest first, zeros kept', () => {
     const now = 1_800_000_000
     const slots = liveSparkSlots([

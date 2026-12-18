@@ -12,7 +12,6 @@ import { serviceHealth, useServiceStats } from '@/lib/serviceStats'
 import { unreachableByRole } from '@/lib/upstreamGroups'
 import { PublicKpiBand, PublicKpiTile } from '@/public/PublicKpi'
 import { placePublicKpis } from '@/public/publicKpiLayout'
-import { LastHourSpark } from '@/public/status/LastHourBars'
 import { lastHourPoints, lastHourTotals } from '@/public/status/lastHour'
 
 /** Phones keep the service, the hour, today's requests and hit rate, and the mirrors. */
@@ -108,7 +107,6 @@ export default function ServiceStrip({ onOpenEcosystem }: Props) {
             value={stats ? (hourTotals.requests > 0 ? count(hourTotals.requests) : t('quickstart.status.noRequests')) : '—'}
             word={Boolean(stats) && hourTotals.requests === 0}
             empty={!stats || hourTotals.requests === 0}
-            mark={hourTotals.requests > 0 ? <LastHourSpark points={hour} /> : undefined}
             context={hourTotals.requests > 0 ? t('quickstart.status.lastHourHits', { hits: count(hourTotals.hits) }) : undefined}
           />
           <PublicKpiTile

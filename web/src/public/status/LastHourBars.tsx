@@ -38,15 +38,6 @@ function Bars({ points, width, height, gap }: { points: readonly StatsSeriesPoin
   )
 }
 
-/** The 48x20 spark of a KPI tile. */
-export function LastHourSpark({ points }: { points: readonly StatsSeriesPoint[] }) {
-  return (
-    <svg className="lh-svg" viewBox="0 0 48 20" width={48} height={20} preserveAspectRatio="none" aria-hidden="true">
-      <Bars points={points} width={48} height={20} gap={1} />
-    </svg>
-  )
-}
-
 interface LastHourPanelProps {
   stats?: StatsResponse
   pending: boolean
@@ -72,8 +63,8 @@ export function LastHourPanel({ stats, pending, failed }: LastHourPanelProps) {
       ) : (
         <div className="flex flex-col gap-2">
           <figure className="m-0" title={t('quickstart.status.lastHourHint')}>
-            <svg className="lh-svg lh-chart" viewBox="0 0 240 64" preserveAspectRatio="none" role="img" aria-label={t('quickstart.status.lastHourHint')}>
-              <Bars points={points} width={240} height={64} gap={4} />
+            <svg className="lh-svg lh-chart" viewBox="0 0 240 48" preserveAspectRatio="none" role="img" aria-label={t('quickstart.status.lastHourHint')}>
+              <Bars points={points} width={240} height={48} gap={4} />
             </svg>
             <figcaption className="lh-axis">
               <span>{t('status.lastHour.start')}</span>

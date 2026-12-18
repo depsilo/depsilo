@@ -17,10 +17,10 @@ for (const path of ['/admin/users', '/admin/authentication', '/admin/settings'])
     const denial = page.locator('[data-admin-access="denied"]')
     await expect(denial.getByRole('heading', { level: 1, name: '需要管理员权限' })).toBeVisible()
     await expect(denial).toBeFocused()
-    // The page band carries the title (16/24) instead of the workspace's
+    // The page band carries the title (18/26) instead of the workspace's
     // sub-page tabs, and one panel says why with the way back.
     await expect(denial.locator('[data-admin-page-band] [data-admin-page-title]')).toHaveText('需要管理员权限')
-    await expect(denial.locator('[data-admin-page-title]')).toHaveCSS('line-height', '24px')
+    await expect(denial.locator('[data-admin-page-title]')).toHaveCSS('line-height', '26px')
     await expect(denial.locator('[data-panel-state="empty"]')).toContainText('系统管理仅对管理员开放')
     await expect(page.locator('[data-admin-page-navigation="instance"]')).toHaveCount(0)
     await expect(page.getByRole('link', { name: '系统管理', exact: true })).toHaveCount(0)

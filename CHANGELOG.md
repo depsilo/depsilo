@@ -30,6 +30,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   step and its code are not loaded.
 
 ### Changed
+- Quieter figures on Quick Start, Status and the Overview: the KPI tiles show
+  their figure, label and change without sparklines or the hit-share bar (the
+  cache meter with its LRU tick stays), and Overview tile labels show their
+  dotted definition underline on hover only (always on touch screens). The
+  Quick Start directory marks only the ecosystems this instance does not
+  serve. On Status the upstream role is plain text (In use in the primary
+  text colour, Standby muted), and the last-hour bars are shorter and softer
+  beside the heartbeat table. Page titles are 18px, a tabbed workspace's
+  description sits 8px below the tabs, and Quick Start's guide panel ends at
+  its last step.
 - The Admin, its sign-in page included, uses a new visual language: white
   panels on a white page, each set off by a light 1px edge and a soft shadow
   (dark panels with a hairline edge on a near-black page in the dark theme),

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 
 import type { DashboardPeriod, RuntimeResponse } from '../src/lib/adminApi.types'
 import { NBSP, PLACEHOLDER } from '../src/lib/numberFormat'
-import type { ActivityBucket } from '../src/lib/overviewCockpit'
 import { buildKpiBand, dataScope, KPI_ORDER, type KpiBandInput, type KpiTile, type KpiTileId } from '../src/lib/overviewKpis'
 
 const nb = (text: string) => text.replaceAll(' ', NBSP)
@@ -103,8 +102,8 @@ describe('buildKpiBand: busy (R-KPI-8)', () => {
     expect(tiles.cache.delta?.sentence).toEqual({ key: 'overview.deltaDown', params: { value: '8%', range: { key: 'overview.prevRange.24h' } } })
   })
 
-  it('draws the hit-share bar and the cache meter, and leaves both alert tiles untoned', () => {
-    expect(tiles['hit-rate'].mark).toEqual({ kind: 'share', ratio: 43_958 / 48_205 })
+  it('draws only the cache meter, and leaves both alert tiles untoned', () => {
+    expect(tiles['hit-rate'].mark).toBeNull()
     expect(tiles['cache-usage'].mark).toEqual({ kind: 'meter', ratio: 0.61, tick: 0.9, warnAbove: 0.95, tone: null })
     expect(tiles.errors.tone).toBeNull()
     expect(tiles['cache-usage'].tone).toBeNull()
@@ -145,7 +144,7 @@ describe('buildKpiBand: the owner sparse window (R-KPI-5, R-KPI-8, OWNER Q2, Q5)
     expect(tiles['cache-usage']).toMatchObject({ value: '<1%', context: nb('11.6 KB / 222 GB'), tone: null })
   })
 
-  it('marks values as measured since the data start, with no delta and no spark', () => {
+  it('marks values as measured since the data start, with no delta', () => {
     expect(tiles.served).toMatchObject({ availability: 'partial', notice: 'data-start' })
     expect(tiles.origin).toMatchObject({ availability: 'partial', notice: 'data-start', mark: null })
     expect(Object.values(tiles).every(tile => tile.delta === null)).toBe(true)
@@ -170,7 +169,7 @@ describe('buildKpiBand: empty period and sample gates', () => {
     const at = (requests: number, hits: number) => band({ overview: overview(period({ total_requests: requests, hit_requests: hits, miss_requests: requests - hits })) })
     expect(at(19, 18)['hit-rate']).toMatchObject({ value: nb('18 / 19'), mark: null })
     expect(at(19, 18).errors.context).toMatchObject({ key: 'overview.errorsSmallSample' })
-    expect(at(20, 18)['hit-rate']).toMatchObject({ value: '90.0%', mark: { kind: 'share', ratio: 0.9 } })
+    expect(at(20, 18)['hit-rate']).toMatchObject({ value: '90.0%', mark: null })
     expect(at(20, 18).errors.context).toEqual({ key: 'overview.errorRate', params: { percent: '0%' } })
     expect(at(20, 0)['hit-rate']).toMatchObject({ value: '0%', availability: 'zero', notice: 'zero-hits' })
   })
@@ -263,19 +262,6 @@ describe('buildKpiBand: availability, tones and edges', () => {
     expect(band({ runtime: runtime({ logical_bytes: 500 * GB }) })['cache-usage'].mark).toMatchObject({ ratio: 1 })
   })
 
-  it('draws the saved and upstream sparks from three non-zero buckets of a metered period', () => {
-    const bucket = (index: number, hits: number, upstream: number): ActivityBucket => ({
-      start: index, dataStart: index, end: index + 1, requests: hits + 1, hits, misses: 1,
-      bytesHit: hits * 100, bytesMiss: 50, bytesUpstream: upstream, errors: 0,
-    })
-    const sparkBuckets = [bucket(0, 2, 10), bucket(1, 0, 20), bucket(2, 3, 30), bucket(3, 1, 40)]
-    const tiles = band({ overview: overview(busyWindow, busyPrev), sparkBuckets })
-    expect(tiles.cache.mark).toEqual({ kind: 'spark', series: 'hit', values: [240, 0, 320, 110] })
-    expect(tiles.origin.mark).toEqual({ kind: 'spark', series: 'fetched', values: [10, 20, 30, 40] })
-    expect(tiles.served.mark).toBeNull()
-    const thin = band({ overview: overview(busyWindow, busyPrev), sparkBuckets: sparkBuckets.slice(0, 2) })
-    expect([thin.cache.mark, thin.origin.mark]).toEqual([null, null])
-  })
 })
 
 describe('dataScope (R-ENC-19, R-ENC-22)', () => {

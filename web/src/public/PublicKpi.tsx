@@ -39,8 +39,6 @@ interface PublicKpiTileProps {
   word?: boolean
   /** The value is a placeholder: 400 weight, muted. */
   empty?: boolean
-  /** A 48x20 mark after the value (a spark); it narrows before the figure clips. */
-  mark?: ReactNode
   /** One 12/18 context line; text that does not fit ends in an ellipsis. */
   context?: ReactNode
   tone?: 'warning' | 'danger'
@@ -56,11 +54,11 @@ function clip(node: ReactNode) {
 }
 
 /**
- * One tile: rows 18 / 28 / 18 with 4px gaps (label, value and mark, one
- * context line), the Overview tile's geometry. A toned tile takes a 2px tone
+ * One tile: rows 18 / 28 / 18 with 4px gaps (label, value, one context
+ * line), the Overview tile's geometry. A toned tile takes a 2px tone
  * rule along its top; its words carry the tone as well.
  */
-export function PublicKpiTile({ id, placement, span, label, value, word, empty, mark, context, tone, toneIcon = true, loading, ...rest }: PublicKpiTileProps) {
+export function PublicKpiTile({ id, placement, span, label, value, word, empty, context, tone, toneIcon = true, loading, ...rest }: PublicKpiTileProps) {
   return (
     <div
       className="pk-tile"
@@ -83,10 +81,7 @@ export function PublicKpiTile({ id, placement, span, label, value, word, empty, 
       </div>
       <div className="pk-r2">
         {loading ? <Skeleton className="pk-skel h-5 w-20" /> : (
-          <>
-            <span className="pk-value" data-word={word || undefined} data-empty={empty || undefined}>{word ? clip(value) : value}</span>
-            {mark && <span className="pk-mark">{mark}</span>}
-          </>
+          <span className="pk-value" data-word={word || undefined} data-empty={empty || undefined}>{word ? clip(value) : value}</span>
         )}
       </div>
       <div className="pk-r3">{loading ? <Skeleton className="pk-skel w-24" /> : clip(context)}</div>

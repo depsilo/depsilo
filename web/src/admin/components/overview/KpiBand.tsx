@@ -6,7 +6,7 @@ import { VERIFY_CLIENT_HREF } from '@/admin/routes'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { KPI_ORDER, type KpiTileId } from '@/lib/overviewKpis'
-import type { DashboardRange, DashboardResponse, DashboardTrendPoint, RuntimeResponse } from '@/lib/adminApi.types'
+import type { DashboardResponse, RuntimeResponse } from '@/lib/adminApi.types'
 import type { ServiceProblem } from '@/lib/dashboardOverview'
 
 import { KpiTile } from './kpi/KpiTile'
@@ -27,9 +27,6 @@ export interface KpiBandProps {
   runtimePending: boolean
   /** ServiceStatusModel.problems: tile 8 is toned exactly when the B2 cache item exists (R-KPI-6). */
   problems: readonly ServiceProblem[]
-  /** Trend points for the saved and upstream sparks; draw them only when `trendRange === ctx.dataRange`. */
-  trendPoints: readonly DashboardTrendPoint[]
-  trendRange: DashboardRange | undefined
 }
 
 /** A tile at loaded geometry while its figures load (R-STATE-5): label, value and context bars. */
@@ -50,9 +47,9 @@ function SkeletonTile({ id }: { id: KpiTileId }) {
  * comes from buildKpiBand; a page-wide reason (stale, empty period, data
  * start) is B1's to say, never a tile's.
  */
-export default function KpiBand({ ctx, overview, failure, runtime, runtimePending, problems, trendPoints, trendRange }: KpiBandProps) {
+export default function KpiBand({ ctx, overview, failure, runtime, runtimePending, problems }: KpiBandProps) {
   const { t } = useTranslation()
-  const tiles = useKpiTiles({ overview, runtime, problems, trendPoints, trendRange, dataRange: ctx.dataRange, locale: ctx.locale })
+  const tiles = useKpiTiles({ overview, runtime, problems, locale: ctx.locale })
   if (failure && !overview) {
     return (
       <Card className="kpi-band kpi-error" data-dashboard-statistics-error data-dashboard-kpis>

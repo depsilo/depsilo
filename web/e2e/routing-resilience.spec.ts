@@ -182,9 +182,9 @@ test('authenticated Admin unknown paths render 404 inside the shell without dash
   await expect(notFound.getByRole('heading', { level: 1, name: '页面不存在' })).toBeVisible()
   await expect(notFound).toBeFocused()
   // The Admin's 404 is a page like any other: the title in the header band
-  // (16/24), one panel saying why, and the way back as a Button.
+  // (18/26), one panel saying why, and the way back as a Button.
   await expect(notFound.locator('[data-admin-page-band] [data-admin-page-title]')).toHaveText('页面不存在')
-  await expect(notFound.locator('[data-admin-page-title]')).toHaveCSS('font-size', '16px')
+  await expect(notFound.locator('[data-admin-page-title]')).toHaveCSS('font-size', '18px')
   await expect(notFound.locator('[data-admin-page-navigation]')).toHaveCount(0)
   await expect(notFound.locator('[data-panel-state="empty"]')).toContainText('当前地址没有对应页面')
   await expect(notFound.getByRole('link', { name: '返回总览' })).toHaveAttribute('data-slot', 'button')
