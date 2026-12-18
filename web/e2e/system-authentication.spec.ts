@@ -281,7 +281,7 @@ test('a writable local administrator API Token can edit and check but cannot sta
   await expect(page.getByLabel('认证源名称')).toBeEnabled()
   await expect(page.getByRole('button', { name: '检查配置', exact: true })).toBeEnabled()
   await expect(page.getByRole('button', { name: '试登录', exact: true })).toBeDisabled()
-  await expect(page.getByText('试登录需要当前浏览器使用本地管理员密码登录。API Token 可管理配置，但不能执行此浏览器验证。')).toBeVisible()
+  await expect(page.getByText('试登录需要当前浏览器使用本地管理员密码登录。API 令牌可管理配置，但不能执行此浏览器验证。')).toBeVisible()
 })
 
 test('initial load failure and stale configuration do not become a disabled provider', async ({ page }) => {

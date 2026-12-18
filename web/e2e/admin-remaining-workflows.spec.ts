@@ -30,9 +30,9 @@ test('project token rotation explains attribution impact and reveals the replace
   let rotations = 0
   await mockAdminApi(page, { ...projectMocks, 'POST /api/v1/admin/projects/7/token': () => { rotations++; return { token: 'depsilo_proj_fixture_new', proxy_url: 'https://wrong-origin.example/p/homelab' } } })
   await page.goto('/admin/projects?project=7')
-  await page.getByRole('button', { name: '重新生成 Token', exact: true }).click()
-  await expect(page.getByRole('dialog')).toContainText('旧 Token 将立即停止归集到此项目')
-  await page.getByRole('dialog').getByRole('button', { name: '重新生成 Token', exact: true }).click()
+  await page.getByRole('button', { name: '重新生成令牌', exact: true }).click()
+  await expect(page.getByRole('dialog')).toContainText('旧令牌将立即停止归集到此项目')
+  await page.getByRole('dialog').getByRole('button', { name: '重新生成令牌', exact: true }).click()
   await expect(page.getByRole('dialog')).toContainText('depsilo_proj_fixture_new')
   expect(rotations).toBe(1)
   await page.getByRole('dialog').getByRole('button', { name: '确定', exact: true }).click()

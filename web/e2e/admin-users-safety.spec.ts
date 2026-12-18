@@ -48,7 +48,7 @@ test('disabling a user requires confirmation, locks dismissal while pending, and
   const cancel = dialog.getByRole('button', { name: /取消|Cancel/ })
   const confirm = dialog.getByRole('button', { name: /禁用 operator|Disable operator/ })
   await expect(dialog).toContainText('operator')
-  await expect(dialog).toContainText(/登录会话和 API Token 将立即失效|login sessions and API tokens/)
+  await expect(dialog).toContainText(/登录会话和 API 令牌将立即失效|login sessions and API tokens/)
   await expect(cancel).toBeFocused()
   expect(requestCount).toBe(0)
 
@@ -127,7 +127,7 @@ test('revoking an API token names the affected client and preserves failures for
 
   const trigger = page.getByRole('button', { name: /^撤销$|^Revoke$/ })
   await trigger.click()
-  const dialog = page.getByRole('dialog', { name: /撤销 API Token|Revoke API token/ })
+  const dialog = page.getByRole('dialog', { name: /撤销 API 令牌|Revoke API token/ })
   const confirm = dialog.getByRole('button', { name: /确认撤销|Revoke token/ })
 
   await expect(dialog).toContainText('release-pipeline')
@@ -141,7 +141,7 @@ test('revoking an API token names the affected client and preserves failures for
   await confirm.click()
   await expect(dialog).not.toBeVisible()
   expect(requestCount).toBe(2)
-  await expect(page.getByText(/暂无 Token|No tokens/)).toBeVisible()
+  await expect(page.getByText(/暂无令牌|No tokens/)).toBeVisible()
 })
 
 test('enabling remains direct but exposes a visible failure with retry', async ({ page }) => {
@@ -192,9 +192,9 @@ test('one-time token stays visible until confirmed, then clears before another g
   await page.goto('/admin/users')
 
   await expect(page.getByRole('region', { name: '用户表格' })).toContainText('只读')
-  await expect(page.getByRole('region', { name: 'API Token 表格' })).toContainText('读写')
-  await page.getByRole('button', { name: '生成 Token' }).click()
-  const create = page.getByRole('dialog', { name: '生成 Token' })
+  await expect(page.getByRole('region', { name: 'API 令牌表格' })).toContainText('读写')
+  await page.getByRole('button', { name: '生成令牌' }).click()
+  const create = page.getByRole('dialog', { name: '生成令牌' })
   await create.getByRole('textbox', { name: '名称' }).fill('build-agent')
   await create.getByRole('button', { name: '生成', exact: true }).click()
   await started
@@ -203,12 +203,12 @@ test('one-time token stays visible until confirmed, then clears before another g
   await expect(create).toBeVisible()
   releaseRequest()
 
-  const result = page.getByRole('dialog', { name: 'Token 已生成' })
+  const result = page.getByRole('dialog', { name: '令牌已生成' })
   await expect(result).toContainText('one-time-secret-value')
   await result.getByRole('button', { name: '确定' }).click()
   await expect(result).toHaveCount(0)
   await expect(page.getByText('one-time-secret-value')).toHaveCount(0)
-  await page.getByRole('button', { name: '生成 Token' }).click()
+  await page.getByRole('button', { name: '生成令牌' }).click()
   await expect(create.getByRole('textbox', { name: '名称' })).toHaveValue('')
   await expect(create.getByRole('combobox', { name: '权限' })).toHaveValue('readonly')
 })

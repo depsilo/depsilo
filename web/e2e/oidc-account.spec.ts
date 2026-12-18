@@ -713,7 +713,7 @@ test('API-token sessions explain the interactive sign-in requirement without req
     'GET /api/v1/auth/identities': () => { reads++; return localIdentities },
   })
   await page.goto('/admin/account')
-  await expect(page.getByText('当前使用 API Token 访问。请通过交互式登录进入此页面，查看与管理登录方式。')).toBeVisible()
+  await expect(page.getByText('当前使用 API 令牌访问。请通过交互式登录进入此页面，查看与管理登录方式。')).toBeVisible()
   expect(reads).toBe(0)
 })
 

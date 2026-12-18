@@ -130,7 +130,7 @@ for (const routeCase of cases) {
       expect(await region.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true)
       if (routeCase.path === '/admin/users') {
         // The API-token table below is populated, named, and scrolls locally.
-        const tokensTable = page.getByRole('region', { name: /API Token 表格|API tokens table/ })
+        const tokensTable = page.getByRole('region', { name: /API 令牌表格|API tokens table/ })
         await expect(tokensTable).toBeVisible()
         expect(await tokensTable.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true)
         await expect(tokensTable.locator('tbody tr')).toHaveCount(1)

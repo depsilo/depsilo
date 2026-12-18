@@ -3,7 +3,8 @@
 // Spacing, the icon and the type read the --ui-empty-* tokens (:root in
 // index.css), which draw a quiet empty state (spec §6 and §9.2):
 // a centred 20px `--muted-foreground` icon with no bubble, a 13/20
-// `--foreground-2` phrase, an optional 12/18 sub-line, and `flex: 1` with a
+// `--foreground-2` phrase, an optional 12/18 sub-line up to 480px wide (40
+// Chinese characters, so most fit one line), and `flex: 1` with a
 // 72px minimum so it fills the slack it replaces. The glyph size is
 // `!important` because the unlayered `.icon` rule in index.css otherwise wins
 // over any utility.
@@ -29,7 +30,7 @@ function EmptyHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="empty-header"
-      className={cn("flex max-w-sm flex-col items-center gap-[var(--ui-empty-header-gap)]", className)}
+      className={cn("flex max-w-[480px] flex-col items-center gap-[var(--ui-empty-header-gap)]", className)}
       {...props}
     />
   )
@@ -70,7 +71,7 @@ function EmptyTitle({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="empty-title"
       className={cn(
-        "text-[length:var(--ui-empty-title-size)] leading-[var(--ui-empty-title-leading)] font-[number:var(--ui-empty-title-weight)] tracking-tight text-[color:var(--ui-empty-title-fg)]",
+        "text-[length:var(--ui-empty-title-size)] leading-[var(--ui-empty-title-leading)] font-[number:var(--ui-empty-title-weight)] text-[color:var(--ui-empty-title-fg)]",
         className
       )}
       {...props}

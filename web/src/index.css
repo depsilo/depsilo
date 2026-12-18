@@ -418,6 +418,14 @@ body, body * { letter-spacing: 0; }
   p { text-wrap: pretty; }
 }
 
+/* Chinese breaks between any two characters, so balancing a two-line
+   heading or empty-state phrase splits a word in half (管理接 / 口).
+   Chinese text wraps as pretty instead (it fills the line and only keeps
+   a lone last character company), and closing punctuation never starts a
+   line. Unlayered, so it also wins over a text-balance utility. */
+:lang(zh) :is(h1, h2, h3, h4, [data-slot='empty'], [data-slot='empty-content']) { text-wrap: pretty; }
+:lang(zh) body { line-break: strict; }
+
 /* Browser surfaces belong to the palette too. */
 ::selection { background: var(--primary); color: var(--primary-foreground); }
 

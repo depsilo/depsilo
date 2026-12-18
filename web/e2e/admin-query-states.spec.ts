@@ -379,11 +379,11 @@ const mutationCases: MutationCase[] = [
   {
     name: 'Token create', path: '/admin/users', endpoint: 'POST /api/v1/admin/tokens', status: 422,
     submit: async page => {
-      await page.getByRole('button', { name: /生成 Token/ }).click()
+      await page.getByRole('button', { name: /生成令牌/ }).click()
       await page.getByRole('dialog').getByLabel(/^名称$/).fill('fixture-token')
       await page.getByRole('dialog').getByRole('button', { name: /^生成$/ }).click()
     },
-    retained: page => page.getByRole('dialog', { name: /生成 Token/ }),
+    retained: page => page.getByRole('dialog', { name: /生成令牌/ }),
   },
   {
     name: 'Quarantine approval revoke', path: '/admin/quarantine', endpoint: 'DELETE /api/v1/admin/quarantine/approvals/1', status: 422,
