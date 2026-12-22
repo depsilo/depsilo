@@ -56,7 +56,8 @@ Docker Registry remains a separate privileged dind check:
 `make test-docker-docker`. It runs two clean Docker daemons against an
 unqualified Hub image and requires a higher Depsilo request count after the
 first pull and a higher cache-hit count after the second, waiting up to 30
-seconds for the batched access-log counters. On hosts that resolve
+seconds for the batched access-log counters. A third, uncounted run pulls an
+image that names the Depsilo host. On hosts that resolve
 public registries to other reserved or private synthetic IPs, Depsilo's
 outbound safety policy rejects the mirror request; Docker may silently fall
 back to Hub and this check correctly fails. Use public DNS for this

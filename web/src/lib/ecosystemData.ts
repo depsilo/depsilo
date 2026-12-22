@@ -574,10 +574,10 @@ const LANGUAGE_DEFINITIONS: Language[] = [
         ],
         tutorial: [
           'Depsilo exposes the OCI Distribution v2 API at the service root (/v2/), so the mirror URL is just {URL} — no /docker/ suffix.',
-          'insecure-registries is required when Depsilo is served over plain HTTP (typical for LAN deployments).',
+          'The mirror works over plain HTTP by itself. insecure-registries is only for pulls that name this host, such as docker pull {HOST}/library/alpine:3.19; over plain HTTP Docker refuses those without it.',
           'After editing daemon.json, restart Docker: sudo systemctl restart docker.',
           'On Docker Desktop, paste the JSON into Settings → Docker Engine and click Apply & Restart.',
-          'Mirrors only apply to docker.io — explicit pulls from {HOST}/… work without daemon changes.',
+          'Mirrors only apply to docker.io. An image of another registry that this server is configured for is pulled by naming this host: docker pull {HOST}/ghcr.io/….',
         ],
       },
       {

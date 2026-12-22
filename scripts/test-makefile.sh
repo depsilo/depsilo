@@ -242,7 +242,7 @@ printf '%s\n' depsilo-real-client-e2e-state-v1 \
 registry_dry_run=$(make -n -C "$ROOT" test-docker-docker DEPSILO_URL=http://127.0.0.1:24444)
 assert_contains "$registry_dry_run" "--build-arg DEPSILO_URL=http://127.0.0.1:24444"
 assert_contains "$registry_dry_run" "docker run --rm --privileged"
-assert_contains "$registry_dry_run" "second clean Docker client did not hit Depsilo cache"
+assert_before "$registry_dry_run" "second clean Docker client did not hit Depsilo cache" "/smoke.sh direct"
 
 # The docker:dind entrypoint assigns DOCKER_HOST=tcp://docker:2375 before the
 # fixture starts its nested daemon. Exercise the actual generated smoke script
@@ -255,7 +255,12 @@ dind_smoke="$TMP/docker-dind-smoke.sh"
 printf '%b' "$dind_smoke_escaped" > "$dind_smoke"
 dind_log="$TMP/docker-dind-dockerd.log"
 substitute_in_file "$dind_smoke" "/var/log/dockerd.log" "$dind_log"
+dind_registry_host="$TMP/docker-dind-registry-host"
+printf 'depsilo.example:23333' > "$dind_registry_host"
+substitute_in_file "$dind_smoke" "/registry-host" "$dind_registry_host"
 dind_pull_marker="$TMP/docker-dind-pull"
+dind_direct_marker="$TMP/docker-dind-direct"
+for dind_mode in "" direct; do
 if ! dind_smoke_output=$(
     export DOCKER_HOST=tcp://docker:2375
     dockerd() { :; }
@@ -272,17 +277,26 @@ if ! dind_smoke_output=$(
             (info) ;;
             ('pull alpine:3.18') : > "$dind_pull_marker" ;;
             ('image inspect alpine:3.18') ;;
+            ('image inspect depsilo.example:23333/library/busybox:1.36') ;;
+            ('pull depsilo.example:23333/library/busybox:1.36') : > "$dind_direct_marker" ;;
             (*) echo "unexpected docker command: $*" >&2; return 1 ;;
         esac
     }
     # shellcheck disable=SC1090 -- generated directly from the owned fixture.
-    source "$dind_smoke"
+    source "$dind_smoke" "$dind_mode"
   2>&1
 ); then
     fail "docker dind smoke did not bind its nested daemon: $dind_smoke_output"
 fi
+# The counters of the mirror run must not include a pull by host name, which
+# reaches Depsilo even when the mirror is not used.
+[[ -n "$dind_mode" || ! -f "$dind_direct_marker" ]] \
+    || fail "docker dind smoke pulls by host name in the run that proves the mirror"
+done
 [[ -f "$dind_pull_marker" ]] \
     || fail "docker dind smoke did not pull an unqualified Hub image through the configured mirror"
+[[ -f "$dind_direct_marker" ]] \
+    || fail "docker dind smoke did not pull an image by naming Depsilo's host"
 
 # Release qualification runs the offline acceptance through make: the target
 # must build the connected instance's binary before the script uses it.

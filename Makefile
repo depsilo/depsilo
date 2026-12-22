@@ -264,6 +264,8 @@ test-docker-docker: test-e2e-server  # opt-in: Docker Registry dind E2E
 		docker run --rm --privileged --add-host=$(DOCKER_HOST_ALIAS):host-gateway depsilo-test-docker; \
 		second_hits=$$(await_above '.today.hit_count' "$$first_hits"); \
 		test "$$second_hits" -gt "$$first_hits" || explain 'second clean Docker client did not hit Depsilo cache'; \
+		docker run --rm --privileged --add-host=$(DOCKER_HOST_ALIAS):host-gateway depsilo-test-docker /smoke.sh direct \
+			|| explain 'pull that names the Depsilo host failed'; \
 		echo "Docker proxy verified: requests $$before -> $$first, hits $$first_hits -> $$second_hits"
 
 test-e2e: $(TEST_DOCKER_ALL_TARGETS)  ## Run the 14 real-client E2E tests

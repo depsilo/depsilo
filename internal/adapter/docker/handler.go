@@ -55,6 +55,31 @@ func writeBadGateway(c *gin.Context, code string, err error) {
 	})
 }
 
+// answerFetchFailure answers a manifest, blob or tag list that Depsilo could
+// not fetch, and logs why. A 404 of the registry passes on as a 404: clients
+// ask for content that need not exist, such as the sha256-<digest> tag under
+// which Docker 29 looks for an image's attestations, and give up the pull
+// when the answer is a gateway error instead. Everything else is a 502.
+func (h *Handler) answerFetchFailure(c *gin.Context, reg *Registry, cacheKey string, start time.Time, err error, event string, fields ...zap.Field) {
+	fields = append([]zap.Field{requestIDField(c)}, append(fields, logError(err))...)
+	status := http.StatusBadGateway
+	if code, missing := missingContentCode(err); missing {
+		status = http.StatusNotFound
+		zap.L().Info(event, fields...)
+		message := clientErrorMessage(err, requestid.FromContext(c.Request.Context()))
+		c.JSON(status, gin.H{
+			"code":    code,
+			"message": message,
+			// The distribution specification's form, which clients read.
+			"errors": []gin.H{{"code": code, "message": message}},
+		})
+	} else {
+		zap.L().Error(event, fields...)
+		writeBadGateway(c, "UPSTREAM_UNAVAILABLE", err)
+	}
+	adapter.LogAccess(c.Request.Context(), h.db, "docker", c.Request.Method, cacheKey, false, reg.Name, time.Since(start), status, c.ClientIP(), 0)
+}
+
 type Handler struct {
 	cacheMgr *cache.Manager
 	cacheCfg config.CacheConfig
@@ -138,6 +163,7 @@ func (h *Handler) handleRequest(c *gin.Context) {
 func (h *Handler) handleManifest(c *gin.Context, reg *Registry, imageName, endpoint string, start time.Time) {
 	reference := strings.TrimPrefix(endpoint, "manifests/")
 	resolved := reference
+	cacheKey := ManifestCacheKey(reg.Name, imageName, reference)
 
 	if h.observationRequired {
 		digest, status, err := h.resolveManifestDigest(c.Request.Context(), reg, imageName, reference)
@@ -150,13 +176,17 @@ func (h *Handler) handleManifest(c *gin.Context, reg *Registry, imageName, endpo
 			})
 			return
 		case err != nil:
+			if _, missing := missingContentCode(err); missing {
+				h.answerFetchFailure(c, reg, cacheKey, start, err, "docker manifest digest resolution failed", zap.String("image", imageName), zap.String("ref", reference))
+				return
+			}
 			if status != 0 {
 				adapter.LogPolicyBlock(c.Request.Context(), "docker", imageName, reference, status, c.ClientIP())
 				c.Status(status)
 				return
 			}
 			zap.L().Error("docker manifest digest resolution failed", requestIDField(c), zap.String("image", imageName), zap.String("ref", reference), logError(err))
-			adapter.LogAccess(c.Request.Context(), h.db, "docker", c.Request.Method, ManifestCacheKey(reg.Name, imageName, reference), false, reg.Name, time.Since(start), http.StatusBadGateway, c.ClientIP(), 0)
+			adapter.LogAccess(c.Request.Context(), h.db, "docker", c.Request.Method, cacheKey, false, reg.Name, time.Since(start), http.StatusBadGateway, c.ClientIP(), 0)
 			writeBadGateway(c, "UPSTREAM_UNAVAILABLE", err)
 			return
 		}
@@ -186,7 +216,6 @@ func (h *Handler) handleManifest(c *gin.Context, reg *Registry, imageName, endpo
 		}
 	}
 
-	cacheKey := ManifestCacheKey(reg.Name, imageName, reference)
 	scope := fmt.Sprintf("repository:%s:pull", imageName)
 
 	if c.Request.Method == "HEAD" {
@@ -199,9 +228,7 @@ func (h *Handler) handleManifest(c *gin.Context, reg *Registry, imageName, endpo
 		return body, ct, sz, reg.Name, err
 	})
 	if err != nil {
-		zap.L().Error("docker manifest fetch failed", requestIDField(c), zap.String("image", imageName), zap.String("ref", reference), logError(err))
-		writeBadGateway(c, "UPSTREAM_UNAVAILABLE", err)
-		adapter.LogAccess(c.Request.Context(), h.db, "docker", c.Request.Method, cacheKey, false, reg.Name, time.Since(start), http.StatusBadGateway, c.ClientIP(), 0)
+		h.answerFetchFailure(c, reg, cacheKey, start, err, "docker manifest fetch failed", zap.String("image", imageName), zap.String("ref", reference))
 		return
 	}
 	defer result.Reader.Close()
@@ -219,9 +246,7 @@ func (h *Handler) handleBlob(c *gin.Context, reg *Registry, imageName, endpoint 
 		return body, ct, sz, reg.Name, err
 	})
 	if err != nil {
-		zap.L().Error("docker blob fetch failed", requestIDField(c), zap.String("digest", digest), logError(err))
-		writeBadGateway(c, "UPSTREAM_UNAVAILABLE", err)
-		adapter.LogAccess(c.Request.Context(), h.db, "docker", c.Request.Method, cacheKey, false, reg.Name, time.Since(start), http.StatusBadGateway, c.ClientIP(), 0)
+		h.answerFetchFailure(c, reg, cacheKey, start, err, "docker blob fetch failed", zap.String("digest", digest))
 		return
 	}
 	defer result.Reader.Close()
@@ -243,9 +268,7 @@ func (h *Handler) handleTagList(c *gin.Context, reg *Registry, imageName, rawQue
 		return body, ct, sz, reg.Name, err
 	})
 	if err != nil {
-		zap.L().Error("docker tags list failed", requestIDField(c), zap.String("image", imageName), logError(err))
-		writeBadGateway(c, "UPSTREAM_UNAVAILABLE", err)
-		adapter.LogAccess(c.Request.Context(), h.db, "docker", c.Request.Method, cacheKey, false, reg.Name, time.Since(start), http.StatusBadGateway, c.ClientIP(), 0)
+		h.answerFetchFailure(c, reg, cacheKey, start, err, "docker tags list failed", zap.String("image", imageName))
 		return
 	}
 	defer result.Reader.Close()

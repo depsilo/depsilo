@@ -329,6 +329,114 @@ func TestBadGatewayMessageNamesOnlyTheStageOriginAndReason(t *testing.T) {
 	}
 }
 
+// A registry that lacks a manifest, blob or tag list answers 404, and so does
+// Depsilo, in its own form and in the distribution specification's. Docker 29
+// asks for the attestation tag sha256-<digest> of every image, which most
+// images lack, and fails the pull on a 502. The answer is no fault of the
+// registry, so it leaves no error line. A 404 of the token realm does not say
+// that the content is missing and stays a 502.
+func TestMissingContentAnswersNotFound(t *testing.T) {
+	for _, tt := range []struct {
+		name, path  string
+		observation bool
+		registry    http.HandlerFunc
+		wantCode    string
+		wantMessage string
+	}{
+		{
+			name:        "tag that the registry does not know, with the observation-age gate on",
+			path:        "/v2/library/widget/manifests/sha256-f460",
+			observation: true,
+			registry:    answerWith(http.StatusNotFound, ""),
+			wantCode:    "MANIFEST_UNKNOWN",
+			wantMessage: "tag resolution failed at http://registry.example: returned 404",
+		},
+		{
+			name:        "attestation tag that the registry does not know",
+			path:        "/v2/library/widget/manifests/sha256-f460",
+			registry:    answerWith(http.StatusNotFound, `{"errors":[{"code":"MANIFEST_UNKNOWN","message":"INJECTED"}]}`),
+			wantCode:    "MANIFEST_UNKNOWN",
+			wantMessage: "manifest failed at http://registry.example: returned 404 (MANIFEST_UNKNOWN)",
+		},
+		{
+			name:        "repository that the registry does not know",
+			path:        "/v2/library/widget/manifests/latest",
+			registry:    answerWith(http.StatusNotFound, `{"errors":[{"code":"NAME_UNKNOWN"}]}`),
+			wantCode:    "NAME_UNKNOWN",
+			wantMessage: "manifest failed at http://registry.example: returned 404 (NAME_UNKNOWN)",
+		},
+		{
+			name:        "blob, answered without a specification code",
+			path:        "/v2/library/widget/blobs/sha256:4f1e",
+			registry:    answerWith(http.StatusNotFound, "<html>INJECTED</html>"),
+			wantCode:    "BLOB_UNKNOWN",
+			wantMessage: "blob failed at http://registry.example: returned 404",
+		},
+		{
+			name:        "tag list, answered without a specification code",
+			path:        "/v2/library/widget/tags/list",
+			registry:    answerWith(http.StatusNotFound, ""),
+			wantCode:    "NAME_UNKNOWN",
+			wantMessage: "tag list failed at http://registry.example: returned 404",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			registry := httptest.NewServer(tt.registry)
+			t.Cleanup(registry.Close)
+			core, logs := observer.New(zap.ErrorLevel)
+			t.Cleanup(zap.ReplaceGlobals(zap.New(core)))
+			router, database := newRoutedDockerRouter(t, config.RegistryConfig{Name: "hub", URL: "http://registry.example"},
+				egress.Policy{}, staticIPResolver{"registry.example": {{IP: net.ParseIP("93.184.216.34")}}},
+				mappedDialer{"93.184.216.34:80": registry.Listener.Addr().String()}.DialContext, tt.observation)
+
+			response := serveWithRequestID(router, http.MethodGet, tt.path, testRequestID)
+			var body struct {
+				Code, Message string
+				Errors        []struct{ Code, Message string }
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || response.Code != http.StatusNotFound {
+				t.Fatalf("answer = %d %s, want a 404 JSON body (%v)", response.Code, response.Body.String(), err)
+			}
+			if want := tt.wantMessage + testRequestSuffix; body.Code != tt.wantCode || body.Message != want {
+				t.Errorf("answer = %s %q, want %s %q", body.Code, body.Message, tt.wantCode, want)
+			}
+			if len(body.Errors) != 1 || body.Errors[0].Code != tt.wantCode || body.Errors[0].Message != body.Message {
+				t.Errorf("specification errors = %+v, want one %s with the same message", body.Errors, tt.wantCode)
+			}
+			if logged := loggedErrorsOf(logs, testRequestID); len(logged) != 0 {
+				t.Errorf("errors logged = %q, want none", logged)
+			}
+			var entries []db.AccessLog
+			if err := database.Where("request_id = ?", testRequestID).Find(&entries).Error; err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) != 1 || entries[0].StatusCode != http.StatusNotFound {
+				t.Errorf("access log entries = %+v, want one answered 404", entries)
+			}
+		})
+	}
+
+	t.Run("token realm", func(t *testing.T) {
+		realm := httptest.NewServer(http.NotFoundHandler())
+		t.Cleanup(realm.Close)
+		registry := httptest.NewServer(challengeWith(`Bearer realm="http://auth.example/token",service="registry.example"`))
+		t.Cleanup(registry.Close)
+		router, _ := newRoutedDockerRouter(t, config.RegistryConfig{Name: "hub", URL: "http://registry.example"}, egress.Policy{},
+			staticIPResolver{
+				"registry.example": {{IP: net.ParseIP("93.184.216.34")}},
+				"auth.example":     {{IP: net.ParseIP("93.184.216.35")}},
+			},
+			mappedDialer{
+				"93.184.216.34:80": registry.Listener.Addr().String(),
+				"93.184.216.35:80": realm.Listener.Addr().String(),
+			}.DialContext, false)
+		response := serveWithRequestID(router, http.MethodGet, "/v2/library/widget/manifests/latest", testRequestID)
+		if _, message := badGatewayBody(t, response); !strings.Contains(message, "token fetch failed at http://auth.example: returned 404") {
+			t.Fatalf("502 message = %q, want the token realm's 404", message)
+		}
+	})
+}
+
 // A 502 for unique-local IPv6 fake-IP names the host, the documented range of
 // proxy software or only "a unique-local address", and the remedy, through a
 // proxy and without one. Every address, which may be an internal network's,

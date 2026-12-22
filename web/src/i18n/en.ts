@@ -2696,7 +2696,7 @@ const en = {
           readOnly: 'config.toml is read-only. Add a Docker registry manually and restart Depsilo.',
           override: 'Docker settings are overridden by the server environment. Change the environment and restart Depsilo.',
           scope: 'A registry mirror covers Docker Hub only. Explicit Depsilo pulls use the service host; separate BuildKit builders and containerd need their own client configuration.',
-          clientNotes: 'For HTTP, configure the client as an insecure registry; for HTTPS, trust the server certificate. Restart the Docker daemon after editing its configuration. If no Docker request appears below, check the host address, TLS, daemon mirror settings and direct Docker Hub fallback. For 401/403 or policy blocks, inspect Access Logs. A second pull on the same daemon may use its local image cache; verify shared caching from another clean client.',
+          clientNotes: 'The mirror works over plain HTTP by itself; only pulls that name this host directly, such as docker pull <host>/library/alpine, need its insecure-registries entry. For HTTPS, Docker must trust the server certificate: it skips a mirror it does not trust without a message and pulls from Docker Hub. Restart the Docker daemon after editing its configuration. If no Docker request appears below, check the host address, TLS, daemon mirror settings and direct Docker Hub fallback. For 401/403 or policy blocks, inspect Access Logs. A second pull on the same daemon may use its local image cache; verify shared caching from another clean client.',
         },
       },
     },

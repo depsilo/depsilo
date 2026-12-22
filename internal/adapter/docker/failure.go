@@ -79,6 +79,31 @@ type registryFailure struct {
 	cause error
 }
 
+// missingContentCode reports whether err is a registry's own 404 for the
+// manifest, blob or tag list that Depsilo asked it for, and the specification
+// error code to answer with: the registry's, or the one of the request. A 404
+// of auth discovery or of a token realm says nothing about the content.
+func missingContentCode(err error) (code string, missing bool) {
+	var failure *registryFailure
+	if !errors.As(err, &failure) || failure.cause != nil || failure.status != http.StatusNotFound {
+		return "", false
+	}
+	switch failure.stage {
+	case stageManifest, stageTagResolution:
+		code = "MANIFEST_UNKNOWN"
+	case stageBlob:
+		code = "BLOB_UNKNOWN"
+	case stageTagList:
+		code = "NAME_UNKNOWN"
+	default:
+		return "", false
+	}
+	if len(failure.codes) > 0 {
+		code = failure.codes[0]
+	}
+	return code, true
+}
+
 // transportFailure explains a request that got no usable response. The hop is
 // the URL of Go's *url.Error: the request that failed after any redirects, or
 // the redirect target that CheckRedirect refused, which is resolved against

@@ -142,6 +142,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   and order, as the Overview's open-problems panel.
 
 ### Fixed
+- A manifest, blob or tag list that the registry does not have answers `404`
+  with the distribution specification's error code instead of `502`. Docker 29
+  asks for a tag that most images lack and failed `docker pull <host>/...` on
+  the `502`.
+- The MCP tool `depsilo_configure` adds pip's `trusted-host` for a plain-HTTP
+  address; without it pip ignored the index.
+- The Docker notes no longer ask for `insecure-registries` for a plain-HTTP
+  registry mirror. Only a pull that names the Depsilo host needs the entry.
 - The Overview's saving is no longer empty for a period that starts before
   the instance's database was created: metering starts with the database, so
   the period already holds every recorded request, and

@@ -127,7 +127,8 @@ make test-docker-docker
 The target pulls an unprefixed Docker Hub image with two independent dind
 clients whose image caches start empty, and checks Depsilo's request count and
 the second client's cache hits; the test fails when an image client falls back
-to Docker Hub without reaching Depsilo. It needs `jq`, `curl` and privileged
+to Docker Hub without reaching Depsilo. A third run then pulls an image that
+names the Depsilo host. It needs `jq`, `curl` and privileged
 Docker on the machine. When DNS resolves Docker Hub to a reserved or private
 address other than a fake-IP one, Depsilo's egress check refuses the request
 and Docker may fall back to a direct connection: use public DNS rather than

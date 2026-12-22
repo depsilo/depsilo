@@ -2703,7 +2703,7 @@ const zh = {
           readOnly: 'config.toml 不可写。请手动添加 Docker registry，然后重启 Depsilo。',
           override: '服务端环境变量覆盖了 Docker 配置。请调整环境变量并重启 Depsilo。',
           scope: 'registry mirror 仅覆盖 Docker Hub。显式拉取可使用 Depsilo 地址；独立 BuildKit 构建器和 containerd 需分别配置客户端。',
-          clientNotes: '使用 HTTP 时需在客户端声明不安全 registry；HTTPS 则需信任服务端证书。修改配置后重启 Docker daemon。如下面没有 Docker 请求，请检查地址、证书、daemon mirror 设置及是否回退到 Docker Hub。遇到 401/403 或策略拦截时查看访问日志。同一 daemon 再次拉取可能只命中本地镜像缓存；共享缓存需用另一台干净客户端验证。',
+          clientNotes: 'mirror 走 HTTP 无需额外声明；只有直接指定本机地址拉取（如 docker pull <host>/library/alpine）才需要 insecure-registries。使用 HTTPS 时 Docker 必须信任服务端证书，否则会不提示地跳过 mirror，改从 Docker Hub 拉取。修改配置后重启 Docker daemon。如下面没有 Docker 请求，请检查地址、证书、daemon mirror 设置及是否回退到 Docker Hub。遇到 401/403 或策略拦截时查看访问日志。同一 daemon 再次拉取可能只命中本地镜像缓存；共享缓存需用另一台干净客户端验证。',
         },
       },
     },

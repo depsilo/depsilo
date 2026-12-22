@@ -648,19 +648,25 @@ func (h *MCPHandler) toolDoctor(c *gin.Context) (any, error) {
 
 func (h *MCPHandler) toolConfigure(c *gin.Context, ecosystem string) (any, error) {
 	base := requestBase(c)
-	// Composer and .NET SDK 9 refuse a plain-HTTP source unless it opts in,
-	// as the bootstrap prompt says (internal/prompts); HTTPS needs neither.
+	// pip skips a plain-HTTP index on another host unless the host is trusted,
+	// and Composer and .NET SDK 9 refuse a plain-HTTP source unless it opts in,
+	// as the bootstrap prompt says (internal/prompts); HTTPS needs none of it.
+	pipHTTPShell, pipHTTPEnv, pipHTTPConfig, pipHTTPFlag := "", "", "", ""
 	composerHTTPOptIn, nugetHTTPOptIn := "", ""
-	if strings.HasPrefix(base, "http://") {
+	if host, plainHTTP := strings.CutPrefix(base, "http://"); plainHTTP {
+		pipHTTPShell = "\npip config set global.trusted-host " + host
+		pipHTTPEnv = "\nPIP_TRUSTED_HOST=" + host
+		pipHTTPConfig = "\ntrusted-host = " + host
+		pipHTTPFlag = " --trusted-host " + host
 		composerHTTPOptIn = "composer config -g secure-http false\n"
 		nugetHTTPOptIn = " --allow-insecure-connections"
 	}
 	snippets := map[string]map[string]string{
 		"pypi": {
-			"shell":  fmt.Sprintf("pip config set global.index-url %s/pypi/simple/", base),
-			"env":    fmt.Sprintf("PIP_INDEX_URL=%s/pypi/simple/", base),
-			"config": fmt.Sprintf("# ~/.config/pip/pip.conf\n[global]\nindex-url = %s/pypi/simple/", base),
-			"verify": fmt.Sprintf("pip install -i %s/pypi/simple/ --dry-run six", base),
+			"shell":  fmt.Sprintf("pip config set global.index-url %s/pypi/simple/", base) + pipHTTPShell,
+			"env":    fmt.Sprintf("PIP_INDEX_URL=%s/pypi/simple/", base) + pipHTTPEnv,
+			"config": fmt.Sprintf("# ~/.config/pip/pip.conf\n[global]\nindex-url = %s/pypi/simple/", base) + pipHTTPConfig,
+			"verify": fmt.Sprintf("pip install -i %s/pypi/simple/%s --dry-run six", base, pipHTTPFlag),
 		},
 		"npm": {
 			"shell":  fmt.Sprintf("npm config set registry %s/npm/", base),
@@ -717,7 +723,7 @@ func (h *MCPHandler) toolConfigure(c *gin.Context, ecosystem string) (any, error
 			"verify": fmt.Sprintf(`(release="v$(cut -d. -f1,2 /etc/alpine-release)"; repos="$(mktemp)"; trap 'rm -f "$repos"' 0; printf '%%s\n' "%s/alpine/${release}/main" "%s/alpine/${release}/community" > "$repos"; apk --repositories-file "$repos" update)`, base, base),
 		},
 		"docker": {
-			"config": fmt.Sprintf("# Host-level /etc/docker/daemon.json - show to the operator; do not edit automatically.\n# Use the service root; Docker requests /v2/ itself.\n{\"registry-mirrors\": [\"%s\"]}\n# For plain HTTP, also add the host to insecure-registries. Then restart Docker.", base),
+			"config": fmt.Sprintf("# Host-level /etc/docker/daemon.json - show to the operator; do not edit automatically.\n# Use the service root; Docker requests /v2/ itself.\n{\"registry-mirrors\": [\"%s\"]}\n# Then restart Docker. A mirror over plain HTTP needs no insecure-registries entry; only pulls that name this host directly do.", base),
 		},
 	}
 	if nugetHTTPOptIn != "" {

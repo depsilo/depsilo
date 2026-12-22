@@ -104,6 +104,35 @@ func TestMCPConfigureBundlerSnippetNamesItsScope(t *testing.T) {
 	}
 }
 
+// pip skips a plain-HTTP index on a LAN host unless the host is trusted, so
+// every pip snippet trusts it, with its port, for an http address only.
+func TestMCPConfigurePipTrustsAPlainHTTPHost(t *testing.T) {
+	for _, tc := range []struct {
+		target string
+		want   map[string]string
+	}{
+		{"http://10.0.0.2:23333/mcp", map[string]string{
+			"shell":  "pip config set global.index-url http://10.0.0.2:23333/pypi/simple/\npip config set global.trusted-host 10.0.0.2:23333",
+			"env":    "PIP_INDEX_URL=http://10.0.0.2:23333/pypi/simple/\nPIP_TRUSTED_HOST=10.0.0.2:23333",
+			"config": "# ~/.config/pip/pip.conf\n[global]\nindex-url = http://10.0.0.2:23333/pypi/simple/\ntrusted-host = 10.0.0.2:23333",
+			"verify": "pip install -i http://10.0.0.2:23333/pypi/simple/ --trusted-host 10.0.0.2:23333 --dry-run six",
+		}},
+		{"https://example.com/mcp", map[string]string{
+			"shell":  "pip config set global.index-url https://example.com/pypi/simple/",
+			"env":    "PIP_INDEX_URL=https://example.com/pypi/simple/",
+			"config": "# ~/.config/pip/pip.conf\n[global]\nindex-url = https://example.com/pypi/simple/",
+			"verify": "pip install -i https://example.com/pypi/simple/ --dry-run six",
+		}},
+	} {
+		setup := configureViaMCPAt(t, tc.target, "pypi")["setup"].(map[string]any)
+		for field, want := range tc.want {
+			if got := setup[field]; got != want {
+				t.Errorf("%s pypi setup.%s = %q, want %q", tc.target, field, got, want)
+			}
+		}
+	}
+}
+
 // Composer and .NET SDK 9 refuse a plain-HTTP source unless it opts in, so
 // the tool gives the opt-ins, the bootstrap prompt's, for an http address only.
 func TestMCPConfigureNuGetAndComposerOptInToPlainHTTP(t *testing.T) {
