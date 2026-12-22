@@ -150,6 +150,10 @@ func load(keyMode signingKeyLoadMode) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The environment may complete a file that names only one of the two.
+	if (cfg.Server.TLSCertFile == "") != (cfg.Server.TLSKeyFile == "") {
+		return nil, errors.New("server.tls_cert_file and server.tls_key_file must be set together")
+	}
 	if err := ValidateAuthenticationSources(cfg.Auth); err != nil {
 		return nil, err
 	}
@@ -303,6 +307,8 @@ func decodeViper(v *viper.Viper, base string) (*Config, error) {
 	if err := resolveConfigPaths(cfg, base); err != nil {
 		return nil, err
 	}
+	cfg.Server.TLSCertFile = strings.TrimSpace(cfg.Server.TLSCertFile)
+	cfg.Server.TLSKeyFile = strings.TrimSpace(cfg.Server.TLSKeyFile)
 	resolvedExtraIndexes, err := resolveExtraIndexPresets(cfg.ExtraIndexPresets, cfg.ExtraIndexes)
 	if err != nil {
 		return nil, err
@@ -581,6 +587,8 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("server.port", 23333)
 	v.SetDefault("server.log_level", "info")
 	v.SetDefault("server.trusted_proxies", []string{})
+	v.SetDefault("server.tls_cert_file", "")
+	v.SetDefault("server.tls_key_file", "")
 	v.SetDefault("database.driver", "sqlite")
 	v.SetDefault("database.dsn", "./data/depsilo.db")
 	v.SetDefault("storage.type", "local")

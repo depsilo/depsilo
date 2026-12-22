@@ -107,7 +107,7 @@ first time it serves a package from that ecosystem, once and resumably: about
 12 MB for PyPI and about 200 MB for npm. Afterwards it checks hourly for
 changes, a few MB a day. Until an ecosystem's data has arrived, its packages
 are served unchecked. For a lasting deployment, pin a release tag instead of
-`latest` and use a [TLS reverse proxy](docs/deployment.md#reverse-proxy-and-tls)
+`latest` and use [HTTPS](docs/deployment.md#https-from-certificate-files)
 for remote access. The [deployment guide](docs/deployment.md) covers Compose,
 custom ports and directories, backups and upgrades.
 

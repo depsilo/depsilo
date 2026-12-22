@@ -6,6 +6,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+- HTTPS without a reverse proxy. Depsilo serves it on the port that also
+  serves plain HTTP once `tls/fullchain.pem` and `tls/privkey.pem` are in the
+  state directory, and picks up a renewal within 10 seconds, both without a
+  setting or a restart. `[server] tls_cert_file` and `tls_key_file` name other
+  files. Plain HTTP stays and nothing is redirected. Files that cannot be
+  used, a missing intermediate certificate and a certificate that ends soon or
+  has ended appear in the log and under Needs attention, and
+  `GET /api/v1/admin/dashboard` reports `https`.
 - `GET /api/v1/admin/dashboard` reports `offline: true` in isolated mode,
   and the Admin Overview's status capsule then adds Isolated mode after the
   service status.

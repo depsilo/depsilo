@@ -58,9 +58,10 @@ type = "local"   # or "s3" with its own bucket
 ```
 
 `public_url` is the external origin clients use. For remote clients, set the
-address of the TLS reverse proxy in front of Depsilo, for example
-`https://depsilo.example.com`. The setting only validates requests and
-produces client configuration; it does not give Depsilo's HTTP listener TLS.
+`https://` address of Depsilo, for example `https://depsilo.example.com`. It
+comes from [certificate files](deployment.md#https-from-certificate-files) or
+a TLS reverse proxy. The setting only validates requests and produces client
+configuration; it does not turn HTTPS on.
 Behind a reverse proxy, expose the backend port only to the proxy, loopback or
 a trusted network. Combine a remote `http://` address with
 `allow_insecure_http = true` only on a trusted LAN or VPN; otherwise bearer

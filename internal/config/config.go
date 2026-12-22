@@ -278,6 +278,10 @@ type ServerConfig struct {
 	Port           int      `mapstructure:"port"`
 	LogLevel       string   `mapstructure:"log_level"`
 	TrustedProxies []string `mapstructure:"trusted_proxies"`
+	// TLSCertFile and TLSKeyFile name the PEM files that the port also serves
+	// HTTPS from; see Config.HTTPSFiles for the location used without them.
+	TLSCertFile string `mapstructure:"tls_cert_file"`
+	TLSKeyFile  string `mapstructure:"tls_key_file"`
 }
 
 type DatabaseConfig struct {

@@ -12,6 +12,7 @@ says otherwise.
 | Script the first run without the browser | [Scripted setup](deployment.md#scripted-setup) |
 | Fix a first run that does not work | [If the first run goes wrong](deployment.md#if-the-first-run-goes-wrong) |
 | Change `config.toml` of a container | [Editing config.toml in a container](deployment.md#editing-configtoml-in-a-container) |
+| Serve HTTPS with your own certificate | [HTTPS from certificate files](deployment.md#https-from-certificate-files) |
 | Serve clients through a reverse proxy | [Reverse proxy and TLS](deployment.md#reverse-proxy-and-tls) |
 | Remove Depsilo | [Uninstall](deployment.md#uninstall) |
 | Find configuration fields and defaults | [Configuration reference](../config.example.toml) |

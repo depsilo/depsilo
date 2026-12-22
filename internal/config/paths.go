@@ -77,10 +77,28 @@ func resolveConfigPaths(cfg *Config, base string) error {
 		&cfg.Distribution.TransferSigningKeyFile,
 		&cfg.Audit.CheckpointFile,
 		&cfg.Compliance.SigningKeyFile,
+		&cfg.Server.TLSCertFile,
+		&cfg.Server.TLSKeyFile,
 	} {
 		*path = resolvePath(*path, base)
 	}
 	return nil
+}
+
+// HTTPSFiles returns the PEM files of the HTTPS certificate chain and its
+// private key. Without [server] tls_cert_file and tls_key_file they are
+// tls/fullchain.pem and tls/privkey.pem in the state directory, certbot's
+// names, and configured is false: HTTPS is then on once both files exist.
+func (cfg *Config) HTTPSFiles() (certificate, key string, configured bool, err error) {
+	if cfg.Server.TLSCertFile != "" {
+		return cfg.Server.TLSCertFile, cfg.Server.TLSKeyFile, true, nil
+	}
+	base, err := pathBase(cfg.ConfigPath)
+	if err != nil {
+		return "", "", false, err
+	}
+	directory := filepath.Join(base, "tls")
+	return filepath.Join(directory, "fullchain.pem"), filepath.Join(directory, "privkey.pem"), false, nil
 }
 
 // resolvePath resolves one path. Space around a path is not part of it, as

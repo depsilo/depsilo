@@ -5,7 +5,7 @@ import { NBSP } from '../src/lib/numberFormat'
 import en from '../src/i18n/en'
 import zh from '../src/i18n/zh'
 import {
-  attentionOverflowText, boundedList, cacheAttentionText, diskAttentionText, policyAttentionText, protectionAttentionText, publicClientsFact,
+  attentionOverflowText, boundedList, cacheAttentionText, diskAttentionText, httpsAttentionText, policyAttentionText, protectionAttentionText, publicClientsFact,
 } from '../src/lib/overviewAttention'
 import type { TextRef } from '../src/lib/textRef'
 
@@ -103,6 +103,32 @@ function render(dict: Dict, ref: TextRef | string | null): string {
     return typeof value === 'object' ? render(dict, value) : String(value)
   })
 }
+
+describe('httpsAttentionText', () => {
+  const item = { problem: 'expiring', active: true, notAfter: new Date(2026, 11, 20, 8, 30).toISOString(), detail: '' } as const
+  const time = '12/20 08:30'
+
+  it('names the end of the certificate, and what clients see once it has ended', () => {
+    expect(httpsAttentionText(item, NOW)).toEqual({
+      title: { key: 'overview.httpsExpiring', params: { time } }, detail: { key: 'overview.httpsExpiringImpact' },
+    })
+    expect(httpsAttentionText({ ...item, problem: 'expired' }, NOW).detail).toEqual({ key: 'overview.httpsExpiredImpact', params: { time } })
+    expect(httpsAttentionText({ ...item, problem: 'expired', detail: 'stat privkey.pem: no such file or directory' }, NOW).detail).toEqual({
+      key: 'overview.httpsExpiredUnusable', params: { reason: 'stat privkey.pem: no such file or directory', time },
+    })
+    expect(httpsAttentionText({ ...item, problem: 'incomplete_chain' }, NOW).title).toEqual({ key: 'overview.httpsIncompleteChain' })
+  })
+
+  it('quotes why the files cannot be used, and whether HTTPS still answers', () => {
+    const detail = 'open /root/.depsilo/tls/privkey.pem: permission denied'
+    expect(httpsAttentionText({ ...item, problem: 'unusable', detail }, NOW).detail).toEqual({
+      key: 'overview.httpsUnusableActive', params: { reason: detail, time },
+    })
+    expect(httpsAttentionText({ problem: 'unusable', active: false, notAfter: null, detail }, NOW).detail).toMatchObject({
+      key: 'overview.httpsUnusableOff', params: { reason: detail },
+    })
+  })
+})
 
 describe('protectionAttentionText (R-COPY-3, open point 19)', () => {
   const two = new Date(2026, 11, 13, 10, 0).toISOString()

@@ -11,6 +11,11 @@ log_level = "info"
 # Empty means X-Forwarded-For / X-Real-IP are ignored. Add only the CIDRs of
 # reverse proxies you operate, for example ["127.0.0.1/32", "10.0.0.0/8"].
 trusted_proxies = []
+# The port also serves HTTPS once tls/fullchain.pem and tls/privkey.pem exist
+# beside this file; nothing needs to be set or restarted. Set both keys only
+# to use files elsewhere. See docs/deployment.md#https-from-certificate-files.
+# tls_cert_file = "/etc/letsencrypt/live/depsilo.example.com/fullchain.pem"
+# tls_key_file = "/etc/letsencrypt/live/depsilo.example.com/privkey.pem"
 
 # Every relative path in this file, such as `dsn` and the storage `path`
 # settings below, and every relative path in a DEPSILO_* variable resolves
@@ -153,8 +158,9 @@ on_load_error = "use_stale_then_allow"
 [compile_cache]
 enabled = false
 # The external origin that compiler-cache clients use. For a remote
-# deployment, use the address of a TLS reverse proxy, and open Depsilo's
-# backend HTTP port only to that proxy or a trusted network.
+# deployment, use an https:// address: this service's own with certificate
+# files, or a TLS reverse proxy's. Behind a proxy, open Depsilo's port only to
+# that proxy or a trusted network.
 public_url = "http://127.0.0.1:23333"
 # Turn on only on a trusted LAN/VPN, accepting that bearer tokens then travel
 # in plain text.

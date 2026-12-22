@@ -2,14 +2,16 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import PublicClientsNotice from '@/admin/components/PublicClientsNotice'
+import { useDeploymentGuideUrl } from '@/admin/deploymentGuide'
 import { ecosystemLabel } from '@/admin/operatorEcosystems'
 import { getAdminRouteHref } from '@/admin/routes'
 import { useFailureSummary } from '@/admin/upstreams/failureCopy'
 import type { PolicyStatus } from '@/lib/adminApi.types'
 import type { ServiceProblemCode } from '@/lib/dashboardOverview'
+import { HTTPS_SECTION } from '@/lib/deploymentGuide'
 import { formatCount } from '@/lib/numberFormat'
 import {
-  cacheAttentionText, diskAttentionText, policyAttentionText, protectionAttentionText, publicClientsFact, type AttentionText,
+  cacheAttentionText, diskAttentionText, httpsAttentionText, policyAttentionText, protectionAttentionText, publicClientsFact, type AttentionText,
 } from '@/lib/overviewAttention'
 import type { OverviewAttentionItem } from '@/lib/overviewCockpit'
 import { resolveText, type TextRef } from '@/lib/textRef'
@@ -60,6 +62,7 @@ interface Args {
 export function useAttentionView({ policy, lruThresholdPercent, locale, nowMs, onOpenStatus }: Args) {
   const { t } = useTranslation()
   const failureSummary = useFailureSummary()
+  const httpsGuideUrl = useDeploymentGuideUrl(HTTPS_SECTION)
   const text = (value: TextRef | string | null) => (value === null ? '' : resolveText(value, t))
   const fromModel = (value: AttentionText) => ({ title: text(value.title), detail: text(value.detail) })
   const link = (route: Route, label: string, search = '') => <PanelLink to={`${getAdminRouteHref(route)}${search}`}>{t(label)}</PanelLink>
@@ -81,6 +84,11 @@ export function useAttentionView({ policy, lruThresholdPercent, locale, nowMs, o
       }
       case 'disk':
         return { ...fromModel(diskAttentionText(item, locale)), actions: link('cache', 'dashboard.manageCache') }
+      case 'https':
+        return {
+          ...fromModel(httpsAttentionText(item, nowMs)),
+          actions: <a href={httpsGuideUrl} target="_blank" rel="noreferrer" className="ov-inline-action ov-link">{t('overview.httpsGuide')}</a>,
+        }
       case 'upstream': {
         const ecosystem = ecosystemLabel(item.upstream.adapter)
         const detail = [

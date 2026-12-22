@@ -99,6 +99,7 @@ export function useAttentionQueue() {
     upstreams: upstreamsQuery.data?.items,
     suggestionsTotal: suggestions?.total,
     publicClients: service.snapshot?.public_clients,
+    https: service.snapshot?.https,
     disk: diskAttention(buildDiskLine(runtime.data?.disk, locale)),
     protection: protectionIssues(buildProtectionRows(capabilities.data, blocklist.data, { locale, nowMs })),
   })

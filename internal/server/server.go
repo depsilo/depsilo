@@ -38,6 +38,7 @@ import (
 	"depsilo/internal/relay"
 	"depsilo/internal/rules"
 	"depsilo/internal/security"
+	"depsilo/internal/servetls"
 	"depsilo/internal/snapshot"
 	"depsilo/internal/sysmetrics"
 	"depsilo/internal/tamper"
@@ -717,6 +718,17 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	// notices it: it logs the first such client and tells Admin, and never
 	// refuses a request.
 	publicClients := exposure.NewMonitor(database)
+	// The port serves HTTPS too once certificate files are in place, also
+	// while the service runs. Files that cannot be used are reported and
+	// never keep the service from starting or from serving plain HTTP.
+	certificateFile, keyFile, httpsConfigured, err := cfg.HTTPSFiles()
+	if err != nil {
+		return nil, fmt.Errorf("locate the HTTPS certificate: %w", err)
+	}
+	httpsCertificate := servetls.NewCertificate(servetls.Files{Certificate: certificateFile, Key: keyFile, Optional: !httpsConfigured})
+	if err := submitBackground("HTTPS certificate watch", httpsCertificate.Run); err != nil {
+		return nil, err
+	}
 	r.Use(middleware.Recovery())
 	r.Use(middleware.RequestID())
 	r.Use(middleware.Logger())
@@ -793,6 +805,7 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		DependencyUsage:            usageReader,
 		Runtime:                    resourceSampler,
 		PublicClients:              publicClients,
+		HTTPS:                      httpsCertificate.Status,
 	})
 
 	// Project-scoped proxy routes (/p/:slug/...) share Registry-owned Pools
@@ -961,6 +974,7 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		MaxHeaderBytes:    1 << 20,
+		TLSConfig:         httpsCertificate.TLSConfig(),
 	}
 	lifecycle := registerServerLifecycle(srv, resources)
 	srv.Handler = lifecycle.track(requestScope.Wrap(r))
@@ -983,7 +997,7 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		registry.Start(serverCtx)
 	}
 
-	go serveHTTP(srv, listener)
+	go serveHTTP(srv, servetls.NewListener(listener, httpsCertificate, srv.TLSConfig, srv.ReadHeaderTimeout))
 	started = true
 	if shutdownTrigger.Done() != nil {
 		go shutdownWhenContextEnds(shutdownTrigger, serverCtx, srv)
@@ -999,6 +1013,7 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	)
 	summary.SetupReopened = config.SetupReplacesConfig(cfg)
 	summary.reportInitialAdmin(initialAdmin)
+	summary.HTTPS = httpsStartupLine(httpsCertificate.Status())
 	var blocklistStates map[string]db.BlocklistFeed
 	if blocklistStore != nil {
 		if blocklistStates, err = blocklistStore.FeedStates(serverCtx); err != nil {

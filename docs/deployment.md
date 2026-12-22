@@ -219,7 +219,8 @@ machines:
    into the `curl` checks.
 3. In the host firewall, allow the port only from the network your clients are
    on.
-4. For Admin access from other machines, put a
+4. For Admin access from other machines, add
+   [certificate files](#https-from-certificate-files) or put a
    [reverse proxy with TLS](#reverse-proxy-and-tls) in front of Depsilo. Over
    plain HTTP the administrator password crosses the network unencrypted.
 
@@ -1173,6 +1174,7 @@ same three values: the HTTP transport, the URL ending in `/mcp`, and the
 | Package cache | `~/.depsilo/data/cache` | `/root/.depsilo/data/cache` |
 | Compiler cache | `~/.depsilo/data/compile-cache` | `/root/.depsilo/data/compile-cache` |
 | [Dependency sets](distribution.md) | `~/.depsilo/data/distribution` | `/root/.depsilo/data/distribution` |
+| [HTTPS certificate](#https-from-certificate-files) | `~/.depsilo/tls` | `/root/.depsilo/tls` |
 
 The setup flow creates the state directory and writes its generated
 `config.toml` with the database and the package cache relative to it,
@@ -1276,6 +1278,8 @@ Advanced deployments can move each component independently:
 - `DEPSILO_CONFIG` selects a custom configuration file.
 - `DEPSILO_SERVER_HOST` and `DEPSILO_SERVER_PORT` select the listen address;
   an IPv6 host may be written with or without square brackets.
+- `DEPSILO_SERVER_TLS_CERT_FILE` and `DEPSILO_SERVER_TLS_KEY_FILE` select the
+  files of the [HTTPS certificate](#https-from-certificate-files).
 - `DEPSILO_DATABASE_DSN` selects a custom SQLite path. Options after a `?`
   go to the SQLite driver, but write transactions must begin `IMMEDIATE`, so
   startup refuses `_txlock` with another mode and `_time_format`, which makes
@@ -1298,9 +1302,99 @@ See [`config.example.toml`](../config.example.toml) for the complete schema and
 [Admin control plane](admin-control-plane.md) for runtime ownership and restart
 semantics.
 
+## HTTPS from certificate files
+
+Depsilo serves HTTPS itself, on the port that also serves plain HTTP, once
+its certificate is in the state root (see [Default paths](#default-paths)):
+
+| File | Content |
+| --- | --- |
+| `tls/fullchain.pem` | The certificate, followed by the intermediate certificates |
+| `tls/privkey.pem` | Its private key, without a passphrase |
+
+Nothing needs to be configured or restarted. Depsilo looks at the files every
+10 seconds: HTTPS starts when both are there, and a renewed certificate
+replaces the old one while the service runs.
+
+For the official container, run this on the Docker host, in the directory that
+holds the two files. It writes them as the container's own user:
+
+```bash
+docker exec -i depsilo sh -c 'umask 077 && mkdir -p /root/.depsilo/tls && cat > /root/.depsilo/tls/fullchain.pem' < fullchain.pem
+docker exec -i depsilo sh -c 'umask 077 && cat > /root/.depsilo/tls/privkey.pem' < privkey.pem
+```
+
+Then check from a client, without `-k`:
+
+```bash
+curl https://depsilo.example.com:23333/health
+```
+
+**The certificate.** Use a name in a domain you own and a certificate from a
+public authority. Package managers trust it without any setup. The service does
+not have to be reachable from the internet: with the ACME `DNS-01` challenge,
+the authority checks a DNS record. Let your ACME client write its full chain
+and key to the two files; it needs no reload command. certbot's `live/`
+directory holds only links to its `archive/` directory, so copy the files
+themselves, for example with a deploy hook that runs the two commands above in
+`$RENEWED_LINEAGE`. No public authority certifies a private IP address or a
+name such as `depsilo.local` or `depsilo.lan`. The certificate's name appears
+in public Certificate Transparency logs.
+
+A certificate from your own authority works as well, but only for clients that
+trust it. Every machine, container image and image build needs the authority's
+certificate, and several clients, such as npm, and uv on Linux, do not read the
+operating system's trust store. Where that is not in place already, plain HTTP
+takes less work.
+
+**The name.** Point the name at the server's address on your network, with an
+`A` record in the domain's public DNS or in your network's own DNS server.
+Some routers and resolvers, such as OpenWrt and pfSense, drop public answers
+that hold a private address; add an exception for the name there. A record in
+your own DNS server also keeps working while the internet connection is down.
+On a machine that runs proxy software in fake-IP mode, give the name a rule
+that connects directly.
+
+**The port.** `https://depsilo.example.com:23333` works with the port you
+already publish. For an address without a port, publish `443` too, for example
+with `--publish 443:23333`, or with a second line under `ports:` in
+`compose.yaml`.
+
+**Plain HTTP stays.** Clients set up with the `http://` address keep working,
+and nothing redirects them. Some need it: `apt` in `debian:slim` images has no
+list of authorities and refuses every HTTPS server until `ca-certificates` is
+installed. To protect the administrator password, open Admin at the
+`https://` address. Quick Start shows commands for the address it is opened
+at, without the plain-HTTP options when that is `https://`.
+
+**When something is wrong**, plain HTTP goes on, and the server log and Needs
+attention on the Admin Overview say what to do: the files cannot be read or do
+not belong together, the intermediate certificate is missing, or the
+certificate ends soon or has ended. A missing intermediate certificate is
+noticed only for public authorities. After a renewal that cannot be used, the
+previous certificate stays in use. The same happens when the files disappear;
+to turn HTTPS off, remove them and restart.
+
+Docker skips a registry mirror whose certificate it does not trust and pulls
+from Docker Hub without a message. After changing a mirror to `https://`, check
+that Admin → Access logs lists the pull.
+
+**Other locations.** `tls_cert_file` and `tls_key_file` under `[server]`, or
+`DEPSILO_SERVER_TLS_CERT_FILE` and `DEPSILO_SERVER_TLS_KEY_FILE`, name other
+files. Set both. A relative path resolves against the state root. Mount the
+directory of the files into a container, not the files themselves: Docker
+keeps showing the old file after a renewal that replaces it. For certbot that
+is all of `/etc/letsencrypt`, because `live/` links to `archive/`. The user
+that runs Depsilo, UID 10001 in the official image, must be able to read the
+files.
+
+`depsilo backup` does not include the certificate or its key.
+
 ## Reverse proxy and TLS
 
-Depsilo serves plain HTTP. For HTTPS, put a reverse proxy in front of it.
+Depsilo can serve HTTPS without a proxy; see
+[HTTPS from certificate files](#https-from-certificate-files). Use a proxy when
+you already run one, or need its other features.
 Keep Depsilo's own port away from other machines, so that clients cannot go
 around the proxy: leave the binary on `127.0.0.1`, or publish the container
 port on the Docker host's loopback address only, with

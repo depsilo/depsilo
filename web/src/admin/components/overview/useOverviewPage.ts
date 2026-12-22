@@ -49,6 +49,7 @@ export function useOverviewPage(range: DashboardRange, data: OverviewData, width
     suggestionsTotal: queries.suggestions.data,
     security: queries.security.data,
     publicClients: service.snapshot?.public_clients,
+    https: service.snapshot?.https,
     disk: diskAttention(diskLine),
     protection: protectionIssues(protectionRows),
   })

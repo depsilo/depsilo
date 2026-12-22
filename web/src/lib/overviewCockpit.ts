@@ -8,6 +8,8 @@ import type {
   CapabilityFact,
   DashboardRange,
   DashboardTrendPoint,
+  HTTPSProblem,
+  HTTPSStatus,
   PublicClientNetwork,
   PublicClientOther,
   PublicClients,
@@ -254,6 +256,25 @@ export interface DiskAttentionItem {
   totalBytes: number
 }
 
+/** The service's own HTTPS certificate has a problem; plain HTTP works throughout. */
+export interface HttpsAttentionItem {
+  kind: 'https'
+  key: 'https'
+  tone: 'warning' | 'danger'
+  problem: HTTPSProblem
+  /** Whether HTTPS connections are still answered, with an earlier certificate if the files are unusable. */
+  active: boolean
+  notAfter: string | null
+  detail: string
+}
+
+/** Clients refuse an expired certificate, so it alone is a failure in progress. */
+export function httpsAttention(https: HTTPSStatus | undefined): HttpsAttentionItem | null {
+  if (!https?.problem) return null
+  const { problem, active, not_after: notAfter, detail } = https
+  return { kind: 'https', key: 'https', tone: problem === 'expired' ? 'danger' : 'warning', problem, active, notAfter, detail }
+}
+
 /** R-ENC-32: a protection whose data failed, went stale, or is missing where traffic exists. */
 export interface ProtectionIssue {
   capability: ProtectionKey
@@ -275,26 +296,28 @@ export interface ProtectionAttentionItem extends ProtectionIssue {
   tone: 'warning'
 }
 
-export type OverviewAttentionItem = AttentionItem | DiskAttentionItem | ProtectionAttentionItem
+export type OverviewAttentionItem = AttentionItem | DiskAttentionItem | HttpsAttentionItem | ProtectionAttentionItem
 
 /**
  * R-STATE-4: the redesigned B2 list. Same items as buildAttentionItems plus
- * the disk and protection items, ordered danger, warning, info and within a
+ * the disk, HTTPS and protection items, ordered danger, warning, info and within a
  * tone: service problems (database, storage, signals, package rules, cache,
- * disk), upstreams, public clients, protection, security last. Rendered by
+ * disk, HTTPS), upstreams, public clients, protection, security last. Rendered by
  * overview/AttentionPanel.tsx (B2).
  */
 export function buildOverviewAttention(args: AttentionArgs & {
   disk?: Pick<DiskAttentionItem, 'tone' | 'usedRatio' | 'percent' | 'freeBytes' | 'totalBytes'> | null
+  https?: HTTPSStatus
   protection?: readonly ProtectionIssue[]
 }): OverviewAttentionItem[] {
   const parts = attentionParts(args)
   const disk: DiskAttentionItem[] = args.disk ? [{ kind: 'disk', key: 'disk', ...args.disk }] : []
+  const https = httpsAttention(args.https)
   const protection: ProtectionAttentionItem[] = (args.protection ?? []).map(issue => ({
     kind: 'protection', key: `protection:${issue.capability}:${issue.issue}`, tone: 'warning', ...issue,
   }))
   return sortByTone<OverviewAttentionItem>([
-    ...parts.problems, ...disk, ...parts.upstreams, ...parts.publicClients, ...protection, ...parts.security,
+    ...parts.problems, ...disk, ...(https ? [https] : []), ...parts.upstreams, ...parts.publicClients, ...protection, ...parts.security,
   ])
 }
 

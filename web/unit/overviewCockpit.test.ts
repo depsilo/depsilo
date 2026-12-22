@@ -16,6 +16,7 @@ import {
   buildOverviewAttention,
   findActivityBursts,
   groupUpstreamFleet,
+  httpsAttention,
   isActivityTick,
   isUtcDaySeries,
   knownTrendStep,
@@ -400,6 +401,7 @@ describe('buildOverviewAttention (R-STATE-4, R-IA-12, R-ENC-32)', () => {
       suggestionsTotal: 3,
       publicClients,
       disk: { tone: 'warning', usedRatio: 0.925, percent: '93', freeBytes: 71, totalBytes: 954 },
+      https: { active: true, names: ['depsilo.example'], not_after: '2026-12-30T00:00:00Z', problem: 'expiring', detail: '' },
       protection: [{ capability: 'malicious_blocklist', issue: 'error', ecosystems: ['npm', 'pypi'], lastSuccessAt: null, warnOnly: false }],
     })
     expect(items.map(item => [item.kind, item.tone])).toEqual([
@@ -407,12 +409,21 @@ describe('buildOverviewAttention (R-STATE-4, R-IA-12, R-ENC-32)', () => {
       ['problem', 'warning'],
       ['problem', 'warning'],
       ['disk', 'warning'],
+      ['https', 'warning'],
       ['upstream', 'warning'],
       ['public-clients', 'warning'],
       ['protection', 'warning'],
       ['security', 'info'],
     ])
     expect(items.find(item => item.kind === 'protection')?.key).toBe('protection:malicious_blocklist:error')
+  })
+
+  it('raises HTTPS only with a problem, and as danger only when clients are refused', () => {
+    const https = { active: true, names: ['depsilo.example'], not_after: '2026-12-30T00:00:00Z', problem: null, detail: '' }
+    expect(httpsAttention(undefined)).toBeNull()
+    expect(httpsAttention(https)).toBeNull()
+    expect(httpsAttention({ ...https, problem: 'expired' })?.tone).toBe('danger')
+    expect(httpsAttention({ ...https, problem: 'unusable' })?.tone).toBe('warning')
   })
 
   it('raises a danger disk item ahead of warnings and adds nothing without inputs', () => {

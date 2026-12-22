@@ -1,7 +1,7 @@
-import { useQuery, type QueryClient } from '@tanstack/react-query'
+import type { QueryClient } from '@tanstack/react-query'
 
-import { adminApi } from '@/lib/api'
-import { PUBLIC_ACCESS_SECTION, deploymentGuideUrl } from '@/lib/deploymentGuide'
+import { useDeploymentGuideUrl } from '@/admin/deploymentGuide'
+import { PUBLIC_ACCESS_SECTION } from '@/lib/deploymentGuide'
 
 /** The Settings query of the record of public clients and its acknowledgement. */
 export const PUBLIC_CLIENTS_QUERY_KEY = ['admin', 'public-clients'] as const
@@ -18,16 +18,7 @@ export function refreshPublicClients(queryClient: QueryClient) {
   ])
 }
 
-/**
- * The deployment guide's section on instances the internet can reach, for the
- * running release. It shares the shell's capability query for the version.
- */
+/** The deployment guide's section on instances the internet can reach, for the running release. */
 export function usePublicAccessGuideUrl(): string {
-  const query = useQuery({
-    queryKey: ['admin', 'capabilities', 'summary'],
-    queryFn: ({ signal }) => adminApi.getCapabilitySummary({ signal }),
-    staleTime: 60_000,
-    retry: false,
-  })
-  return deploymentGuideUrl(query.data?.data.version, PUBLIC_ACCESS_SECTION)
+  return useDeploymentGuideUrl(PUBLIC_ACCESS_SECTION)
 }

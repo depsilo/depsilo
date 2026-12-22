@@ -191,7 +191,9 @@ and **Be a parent**) and a link to the client connection guide.
 - **Credentials.** Upstream credentials are stripped before crossing a peer.
   If a peer must forward them, set `forward_credentials = true` on that peer
   and treat the peer as fully trusted; it can read every forwarded credential.
-- **TLS.** Prefer HTTPS peer URLs behind a TLS reverse proxy. Plain HTTP on a
+- **TLS.** Prefer HTTPS peer URLs, from
+  [certificate files](deployment.md#https-from-certificate-files) on the peer
+  or a TLS reverse proxy. Plain HTTP on a
   LAN exposes the shared token and all cached content to the path; the
   configuration requires the explicit `allow_insecure_http` opt-in for
   non-loopback hosts.

@@ -155,6 +155,19 @@ says whether archived days are included, and there is no `prev` block.
 The trend series for `all` is UTC days (weeks beyond about two years) from the
 oldest retained rollup day, because archived days carry no dates.
 
+## HTTPS certificate
+
+`GET /api/v1/admin/dashboard` reports the service's own certificate as `https`,
+independently of the selected range. `active` says whether the port answers
+HTTPS; behind a reverse proxy that terminates TLS it is false. `names` and
+`not_after` describe the certificate in use. `problem` is null, `unusable`,
+`expired`, `expiring` (less than a fifth of the lifetime left, at most 14
+days) or `incomplete_chain`. `detail` says why the files cannot be used, with
+the path of the file; it comes with `unusable`, and with `expired` when a
+renewal cannot replace the certificate that has ended. The files are the
+authority: Admin cannot change them.
+See [HTTPS from certificate files](deployment.md#https-from-certificate-files).
+
 ## Clients from public networks
 
 `GET /api/v1/admin/dashboard` reports `public_clients` independently of the

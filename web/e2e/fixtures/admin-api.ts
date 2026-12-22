@@ -193,6 +193,7 @@ const existingAdminApiDefaults: Record<string, JsonValue> = {
     cache_usage_percent: 12,
     cache_lru_threshold_percent: 90,
     public_clients: { networks: [], other: null, acknowledgement: null },
+    https: { active: false, names: [], not_after: null, problem: null, detail: '' },
   },
   'GET /api/v1/admin/public-clients': { networks: [], other: null, acknowledgement: null } satisfies PublicClients,
   'GET /api/v1/admin/runtime': {

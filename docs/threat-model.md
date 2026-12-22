@@ -24,10 +24,13 @@ the public pages and the workspaces share one shell
 
 Assumptions, all operator-controlled:
 
-1. Depsilo runs inside the operator's network boundary; TLS terminates in
-   front of it (nginx/Caddy/Traefik) as recommended in `SECURITY.md`.
+1. Depsilo runs inside the operator's network boundary. TLS terminates in
+   Depsilo, from the operator's certificate files, or in front of it
+   (nginx/Caddy/Traefik), as recommended in `SECURITY.md`. The port keeps
+   answering plain HTTP beside HTTPS and never redirects, so only a client that
+   uses an `https://` address is protected.
 2. The state directory (SQLite file, storage, config with secrets, signing
-   keys) is readable only by the service account.
+   keys, the HTTPS private key) is readable only by the service account.
 3. The host, container runtime, and reverse proxy are not compromised.
 4. `config.toml`, `.dev-jwt-secret`, and runtime data are never committed.
 5. A deployment serves one Depsilo process per SQLite database; HA is not a
@@ -421,8 +424,8 @@ may configure them or submit connection diagnostics. Same-origin HTTPS (or
 loopback development HTTP), bounded request size/time and login rate limits
 protect directory credential endpoints. The browser checks before sending
 passwords, including replacement service credentials; the API checks the same
-transport boundary. HTTPS Origin handling assumes a trusted TLS reverse proxy
-preserving Host and a private backend. It cannot prove TLS for arbitrary clients
+transport boundary. HTTPS Origin handling assumes that Depsilo terminates TLS
+itself, or a trusted TLS reverse proxy preserving Host and a private backend. It cannot prove TLS for arbitrary clients
 that forge headers, or undo a password already sent over plaintext HTTP.
 No recursive group expansion or directory synchronization is performed.
 

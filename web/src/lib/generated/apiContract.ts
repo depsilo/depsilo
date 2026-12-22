@@ -756,6 +756,37 @@ export interface DistributionImportResult {
 }
 
 //////////
+// source: https.go
+
+/**
+ * HTTPSProblem is why HTTPS needs an operator. unusable: the certificate
+ * files cannot be read or do not belong together, and an earlier certificate,
+ * if any, stays in use. expired: the certificate in use is not valid now, whatever the
+ * files are.
+ * expiring: it ends soon and should have been renewed. incomplete_chain: the
+ * file lacks the intermediate certificate, so package managers refuse it.
+ */
+export const HTTPSProblemUnusable = "unusable";
+export const HTTPSProblemExpired = "expired";
+export const HTTPSProblemExpiring = "expiring";
+export const HTTPSProblemIncompleteChain = "incomplete_chain";
+export type HTTPSProblem = typeof HTTPSProblemUnusable | typeof HTTPSProblemExpired | typeof HTTPSProblemExpiring | typeof HTTPSProblemIncompleteChain;
+/**
+ * HTTPSStatus is the https field of GET /admin/dashboard. Active reports that
+ * the service answers HTTPS from certificate files of its own; behind a
+ * reverse proxy that terminates TLS it is false. Names and NotAfter describe
+ * the certificate in use. Detail says why the files cannot be used, with the
+ * path of the file, and is empty while they are fine.
+ */
+export interface HTTPSStatus {
+  active: boolean;
+  names: string[];
+  not_after: string | null;
+  problem: HTTPSProblem | null;
+  detail: string;
+}
+
+//////////
 // source: identity.go
 
 /**
@@ -1441,8 +1472,8 @@ export interface DashboardTopPackage {
 /**
  * DashboardResponse answers GET /admin/dashboard. Prev is absent for the all
  * range, which has no previous period; CacheUsagePercent is absent when the
- * cache has no size quota. PublicClients and Offline, like Usage and
- * Upstreams, do not depend on the range.
+ * cache has no size quota. PublicClients, Offline and HTTPS, like
+ * Usage and Upstreams, do not depend on the range.
  */
 export interface DashboardResponse {
   usage: DashboardUsage;
@@ -1471,6 +1502,7 @@ export interface DashboardResponse {
    * and contacts no Upstream.
    */
   offline: boolean;
+  https: HTTPSStatus;
 }
 /**
  * DashboardTrendPoint is one bucket of the Overview trend. Bucket is unix

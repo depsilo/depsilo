@@ -8,7 +8,7 @@
 import type { PolicyStatus, PublicClients } from './adminApi.types'
 import { lruThresholdInForce } from './dashboardOverview'
 import { formatAgo, formatAnchor, formatBytes, formatClock, formatCount, formatElapsed, formatPercent, PLACEHOLDER } from './numberFormat'
-import type { DiskAttentionItem, ProtectionIssue } from './overviewCockpit'
+import type { DiskAttentionItem, HttpsAttentionItem, ProtectionIssue } from './overviewCockpit'
 import { protectionNoteKey } from './overviewResources'
 import type { TextRef } from './textRef'
 
@@ -100,6 +100,36 @@ export function diskAttentionText(
   return {
     title: { key: 'overview.problemDisk', params: { percent: disk.percent } },
     detail: { key: 'overview.diskImpact', params: { free: formatBytes(disk.freeBytes, locale), total: formatBytes(disk.totalBytes, locale) } },
+  }
+}
+
+/**
+ * The HTTPS item: what is wrong with the certificate, then what clients see
+ * and what to do. Files that cannot be used quote the server's reason, and
+ * say whether an earlier certificate still answers.
+ */
+export function httpsAttentionText(
+  item: Pick<HttpsAttentionItem, 'problem' | 'active' | 'notAfter' | 'detail'>,
+  nowMs = Date.now(),
+): AttentionText {
+  const time = item.notAfter ? formatAnchor(item.notAfter, nowMs) : PLACEHOLDER
+  switch (item.problem) {
+    case 'expired':
+      return {
+        title: { key: 'overview.httpsExpired' },
+        detail: item.detail
+          ? { key: 'overview.httpsExpiredUnusable', params: { reason: item.detail, time } }
+          : { key: 'overview.httpsExpiredImpact', params: { time } },
+      }
+    case 'expiring':
+      return { title: { key: 'overview.httpsExpiring', params: { time } }, detail: { key: 'overview.httpsExpiringImpact' } }
+    case 'incomplete_chain':
+      return { title: { key: 'overview.httpsIncompleteChain' }, detail: { key: 'overview.httpsIncompleteChainImpact' } }
+    case 'unusable':
+      return {
+        title: { key: 'overview.httpsUnusable' },
+        detail: { key: item.active ? 'overview.httpsUnusableActive' : 'overview.httpsUnusableOff', params: { reason: item.detail, time } },
+      }
   }
 }
 

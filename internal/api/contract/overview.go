@@ -128,8 +128,8 @@ type DashboardTopPackage struct {
 
 // DashboardResponse answers GET /admin/dashboard. Prev is absent for the all
 // range, which has no previous period; CacheUsagePercent is absent when the
-// cache has no size quota. PublicClients and Offline, like Usage and
-// Upstreams, do not depend on the range.
+// cache has no size quota. PublicClients, Offline and HTTPS, like
+// Usage and Upstreams, do not depend on the range.
 type DashboardResponse struct {
 	Usage          DashboardUsage       `json:"usage"`
 	Range          DashboardRangeSpan   `json:"range"`
@@ -150,7 +150,8 @@ type DashboardResponse struct {
 	// Offline is true in isolated mode ([offline] enabled, read at start):
 	// the instance serves only the projects of its activated dependency sets
 	// and contacts no Upstream.
-	Offline bool `json:"offline"`
+	Offline bool        `json:"offline"`
+	HTTPS   HTTPSStatus `json:"https"`
 }
 
 // DashboardTrendPoint is one bucket of the Overview trend. Bucket is unix

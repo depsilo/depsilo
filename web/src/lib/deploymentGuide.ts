@@ -5,6 +5,9 @@ const REPOSITORY = 'https://github.com/depsilo/depsilo'
 /** The deployment guide's section on instances that the internet can reach. */
 export const PUBLIC_ACCESS_SECTION = 'instances-reachable-from-the-internet'
 
+/** The deployment guide's section on serving HTTPS from certificate files. */
+export const HTTPS_SECTION = 'https-from-certificate-files'
+
 /**
  * The tag of the release a version names, such as `v0.16.0`, or undefined for
  * a development build. Build metadata is not part of a tag.

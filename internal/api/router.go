@@ -26,6 +26,7 @@ import (
 	"depsilo/internal/quarantine"
 	"depsilo/internal/rules"
 	"depsilo/internal/security"
+	"depsilo/internal/servetls"
 	"depsilo/internal/snapshot"
 	"depsilo/internal/sysmetrics"
 	"depsilo/internal/traffic"
@@ -110,6 +111,9 @@ type Deps struct {
 	// networks; its middleware runs on every route. Nil in isolated tests,
 	// where the record stays empty.
 	PublicClients *exposure.Monitor
+	// HTTPS reports the state of the service's own certificate; nil in
+	// isolated tests, where the dashboard reports plain HTTP.
+	HTTPS func() servetls.Status
 
 	// CacheMaxBytes is the package cache size of this run, automatic or
 	// fixed; CacheSizeAutomatic says which. Zero falls back to the fixed
@@ -292,6 +296,7 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 	// Dashboard
 	dashHandler := admin.NewDashboardHandler(deps.DB, deps.Pools, deps.Ecosystems, deps.Config.AccessLog.RollupEnabled, deps.cacheMaxBytes(), deps.Config.Cache.LRUThreshold, deps.DependencyUsage)
 	dashHandler.SetPublicClients(deps.PublicClients)
+	dashHandler.SetHTTPS(deps.HTTPS)
 	dashHandler.SetIsolated(offline)
 	adminRead.GET("/dashboard", dashHandler.GetDashboard)
 	adminRead.GET("/dashboard/recent-downloads", dashHandler.GetRecentDownloads)

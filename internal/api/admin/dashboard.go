@@ -14,6 +14,7 @@ import (
 	"depsilo/internal/api/contract"
 	"depsilo/internal/db"
 	"depsilo/internal/exposure"
+	"depsilo/internal/servetls"
 	"depsilo/internal/upstream"
 )
 
@@ -30,6 +31,7 @@ type DashboardHandler struct {
 	usage               accesslog.UsageReader
 	publicClients       *exposure.Monitor
 	isolated            bool
+	https               func() servetls.Status
 }
 
 func NewDashboardHandler(database *gorm.DB, pools map[string]*upstream.Pool, ecosystems []string, useRollup bool, maxBytes int64, lruThresholdPercent int, usageReaders ...accesslog.UsageReader) *DashboardHandler {
@@ -53,6 +55,12 @@ func NewDashboardHandler(database *gorm.DB, pools map[string]*upstream.Pool, eco
 // acknowledgement, to the dashboard. Without it the record is empty.
 func (h *DashboardHandler) SetPublicClients(monitor *exposure.Monitor) {
 	h.publicClients = monitor
+}
+
+// SetHTTPS adds the state of the service's own HTTPS certificate, read for
+// every answer. Without it the dashboard reports plain HTTP.
+func (h *DashboardHandler) SetHTTPS(status func() servetls.Status) {
+	h.https = status
 }
 
 // SetIsolated records that the instance runs in isolated mode ([offline]),
@@ -322,8 +330,25 @@ func (h *DashboardHandler) GetDashboard(c *gin.Context) {
 		return
 	}
 	response.PublicClients = publicClientsContract(publicClients)
+	response.HTTPS = h.httpsContract()
 
 	c.JSON(http.StatusOK, response)
+}
+
+func (h *DashboardHandler) httpsContract() contract.HTTPSStatus {
+	body := contract.HTTPSStatus{Names: []string{}}
+	if h.https == nil {
+		return body
+	}
+	status := h.https()
+	body.Active, body.Detail = status.Active, status.Detail
+	body.Names = append(body.Names, status.Names...)
+	body.NotAfter = contract.NullableTime(status.NotAfter)
+	if status.Problem != servetls.ProblemNone {
+		problem := contract.HTTPSProblem(status.Problem)
+		body.Problem = &problem
+	}
+	return body
 }
 
 func dashboardDatabaseError(c *gin.Context, err error) {

@@ -88,7 +88,7 @@ docker exec depsilo depsilo setup token
 `depsilo-data` 这个 Volume 保存配置、凭据、数据库和缓存。Depsilo 在首次提供某个生态的软件包时下载该生态的已知恶意包数据，
 只下载一次且可断点续传：PyPI 约 12 MB，npm 约 200 MB。此后每小时检查一次变更，每天的流量约为几 MB。
 在该生态的数据下载完成之前，其软件包照常提供，但不经过恶意包检查。长期部署时，请用明确的发行版本替换 `latest`，
-远程访问应通过[提供 TLS 的反向代理](deployment.md#reverse-proxy-and-tls)。
+远程访问应使用 [HTTPS](deployment.md#https-from-certificate-files)。
 Compose、自定义端口与目录、备份和升级见[部署指南](deployment.md)。
 
 <details>

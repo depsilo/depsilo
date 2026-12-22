@@ -146,7 +146,9 @@ When deploying Depsilo in production:
    supply `DEPSILO_AUTH_JWT_SECRET` or `jwt_secret` yourself, use at least 32
    random bytes with no surrounding whitespace, also when Depsilo binds to
    loopback behind a reverse proxy
-3. **Use HTTPS** via a reverse proxy (nginx, Caddy, Traefik)
+3. **Use HTTPS** from certificate files or via a reverse proxy (nginx, Caddy,
+   Traefik), and open Admin at the `https://` address: the port keeps answering
+   plain HTTP
 4. **Keep the listener on a trusted network.** Package routes, `/metrics`, and
    `/api/v1/stats` answer without sign-in by design, so anyone who can reach
    the port can download through Depsilo and read its usage statistics.

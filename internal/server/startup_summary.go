@@ -7,8 +7,10 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"depsilo/internal/api"
+	"depsilo/internal/servetls"
 )
 
 type startupSummary struct {
@@ -37,6 +39,24 @@ type startupSummary struct {
 	// Blocklist is one line about the known-malicious dataset, printed after
 	// the ready checks; empty prints nothing.
 	Blocklist string
+	// HTTPS is one line about the service's own certificate, printed under
+	// the web address; empty without certificate files.
+	HTTPS string
+}
+
+// httpsStartupLine describes HTTPS for the summary. The names are the ones
+// the certificate covers: whether they resolve to this machine is up to DNS.
+func httpsStartupLine(status servetls.Status) string {
+	switch {
+	case !status.Active && status.Problem != servetls.ProblemNone:
+		return "HTTPS is off: the certificate files cannot be used: " + status.Detail
+	case !status.Active:
+		return ""
+	case status.Problem == servetls.ProblemExpired:
+		return "HTTPS on the same port, but the certificate is not valid now (it ends " + status.NotAfter.Format(time.DateOnly) + ")"
+	default:
+		return "HTTPS on the same port for " + strings.Join(status.Names, ", ") + ", until " + status.NotAfter.Format(time.DateOnly)
+	}
 }
 
 // reportInitialAdmin carries the headless administrator outcome into the
@@ -110,6 +130,9 @@ func writeStartupSummary(writer io.Writer, summary startupSummary) error {
 	}
 	output.WriteString("\n")
 	fmt.Fprintf(&output, "Web UI:\n  %s\n", summary.WebURL)
+	if summary.HTTPS != "" {
+		fmt.Fprintf(&output, "  %s\n", summary.HTTPS)
+	}
 	if summary.SetupRequired {
 		if summary.SetupReopened {
 			output.WriteString("\nSetup reopened:\n")
