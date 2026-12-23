@@ -122,43 +122,10 @@ func (r *resolver) resolve(
 				redirectMetadata,
 				originResponse.Header,
 			)
-			if originResponse.StatusCode >= http.StatusBadRequest {
-				for _, name := range hfErrorPassthroughHeaders {
-					copyHeaderValues(headers, originResponse.Header, name)
-				}
-			}
-			normalizeResponseLinks(
-				headers,
-				selected.URL,
-				originResponse.Request.URL,
-				followedSameOriginRedirect,
-			)
-			if err := validateCanonicalCommit(target, originResponse.StatusCode, headers); err != nil {
-				_ = originResponse.Body.Close()
-				health.reportCriticalFailure()
+			size, err := finishResponseBody(health, inbound, target, originResponse, headers, inbound.Method, followedSameOriginRedirect)
+			if err != nil {
 				return nil, err
 			}
-			size, sizeErr := expectedResponseBodySize(
-				originResponse,
-				headers,
-				target,
-				inbound.Header.Values("Range"),
-			)
-			if sizeErr != nil {
-				_ = originResponse.Body.Close()
-				health.reportCriticalFailure()
-				return nil, sizeErr
-			}
-			if bodyErr := wrapMultipartPartialResponseBody(
-				originResponse,
-				headers,
-				inbound.Header.Values("Range"),
-			); bodyErr != nil {
-				_ = originResponse.Body.Close()
-				health.reportCriticalFailure()
-				return nil, bodyErr
-			}
-			wrapExpectedResponseBody(originResponse, inbound.Method, size)
 			health.observeOriginResponse(originResponse, inbound.Method)
 			return resolvedHTTPResponse(
 				originResponse,
@@ -241,38 +208,10 @@ func (r *resolver) resolve(
 			return nil, requestErr
 		}
 		headers := filterArtifactResponseHeaders(redirectMetadata, artifactResponse.Header)
-		if artifactResponse.StatusCode >= http.StatusBadRequest {
-			for _, name := range hfErrorPassthroughHeaders {
-				copyHeaderValues(headers, artifactResponse.Header, name)
-			}
-		}
-		normalizeResponseLinks(headers, selected.URL, artifactResponse.Request.URL, false)
-		if err := validateCanonicalCommit(target, artifactResponse.StatusCode, headers); err != nil {
-			_ = artifactResponse.Body.Close()
-			health.reportCriticalFailure()
+		size, err := finishResponseBody(health, inbound, target, artifactResponse, headers, http.MethodGet, false)
+		if err != nil {
 			return nil, err
 		}
-		size, sizeErr := expectedResponseBodySize(
-			artifactResponse,
-			headers,
-			target,
-			inbound.Header.Values("Range"),
-		)
-		if sizeErr != nil {
-			_ = artifactResponse.Body.Close()
-			health.reportCriticalFailure()
-			return nil, sizeErr
-		}
-		if bodyErr := wrapMultipartPartialResponseBody(
-			artifactResponse,
-			headers,
-			inbound.Header.Values("Range"),
-		); bodyErr != nil {
-			_ = artifactResponse.Body.Close()
-			health.reportCriticalFailure()
-			return nil, bodyErr
-		}
-		wrapExpectedResponseBody(artifactResponse, http.MethodGet, size)
 		health.observeArtifactResponse(artifactResponse)
 		return resolvedHTTPResponse(
 			artifactResponse,
@@ -281,6 +220,46 @@ func (r *resolver) resolve(
 			responseFromSignedArtifact,
 		), nil
 	}
+}
+
+// finishResponseBody completes the client headers of a final response and
+// guards its body: a canonical commit must match the requested one, and a body
+// that differs from its declared size or multipart ranges must fail while it
+// streams. It returns the expected body size, or -1 when that is unknown. On
+// an error it has closed the body and reported the failure to health. The
+// caller observes health afterwards, because that wraps the body again.
+func finishResponseBody(
+	health *exchangeHealthReporter,
+	inbound *http.Request,
+	target string,
+	response *http.Response,
+	headers http.Header,
+	method string,
+	followedSameOriginRedirect bool,
+) (int64, error) {
+	if response.StatusCode >= http.StatusBadRequest {
+		for _, name := range hfErrorPassthroughHeaders {
+			copyHeaderValues(headers, response.Header, name)
+		}
+	}
+	normalizeResponseLinks(headers, health.selected.URL, response.Request.URL, followedSameOriginRedirect)
+
+	requestedRanges := inbound.Header.Values("Range")
+	size := int64(-1)
+	err := validateCanonicalCommit(target, response.StatusCode, headers)
+	if err == nil {
+		size, err = expectedResponseBodySize(response, headers, target, requestedRanges)
+	}
+	if err == nil {
+		err = wrapMultipartPartialResponseBody(response, headers, requestedRanges)
+	}
+	if err != nil {
+		_ = response.Body.Close()
+		health.reportCriticalFailure()
+		return -1, err
+	}
+	wrapExpectedResponseBody(response, method, size)
+	return size, nil
 }
 
 func isCrossOriginCanonicalRelocation(
