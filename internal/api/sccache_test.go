@@ -46,6 +46,10 @@ func (storage *failingProbeStorage) Put(context.Context, string, io.Reader, int6
 }
 
 func newSCCacheFixture(t *testing.T, maxEntryBytes int64) sccacheFixture {
+	return newSCCacheFixtureWithTimeout(t, maxEntryBytes, time.Minute)
+}
+
+func newSCCacheFixtureWithTimeout(t *testing.T, maxEntryBytes int64, uploadTimeout time.Duration) sccacheFixture {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	database, err := db.Open("sqlite", filepath.Join(t.TempDir(), "sccache.db"))
@@ -63,7 +67,7 @@ func newSCCacheFixture(t *testing.T, maxEntryBytes int64) sccacheFixture {
 		MaxBytes: 1024, MaxEntries: 1000, MaxEntryBytes: maxEntryBytes,
 		NamespaceMaxBytes: 1024, NamespaceMaxEntries: 1000,
 		MaxConcurrentUploads: 4, MaxInflightUploadBytes: maxEntryBytes,
-		UploadTimeout: time.Minute, MaxConcurrentDownloads: 4, DownloadTimeout: time.Minute,
+		UploadTimeout: uploadTimeout, MaxConcurrentDownloads: 4, DownloadTimeout: time.Minute,
 		HighWatermarkPercent: 90,
 	})
 	if err != nil {

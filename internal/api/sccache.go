@@ -1,9 +1,7 @@
 package api
 
 import (
-	"context"
 	"encoding/xml"
-	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -11,7 +9,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"go.uber.org/zap"
 
 	"depsilo/internal/compilecache"
 )
@@ -30,14 +27,15 @@ const (
 // virtual directories and the startup probe stay in this Adapter, while only
 // validated 64-byte artifact identities enter the shared cache Module.
 type SCCacheHandler struct {
-	enabled    bool
-	service    *compilecache.Service
-	authorizer *compilecache.Authorizer
+	compileCacheTransport
 }
 
 // NewSCCacheHandler constructs the narrow WebDAV Adapter used by sccache.
 func NewSCCacheHandler(enabled bool, service *compilecache.Service, authorizer *compilecache.Authorizer) *SCCacheHandler {
-	return &SCCacheHandler{enabled: enabled, service: service, authorizer: authorizer}
+	return &SCCacheHandler{compileCacheTransport{
+		enabled: enabled, service: service, authorizer: authorizer,
+		protocol: compilecache.ProtocolSCCache, logName: "sccache",
+	}}
 }
 
 // Handle serves one sccache WebDAV data-plane request.
@@ -64,30 +62,9 @@ func (h *SCCacheHandler) Handle(c *gin.Context) {
 		defer finishDeadline()
 	}
 
-	if !h.enabled || h.service == nil || h.authorizer == nil {
-		h.record(operation, "disabled")
-		preventRequestBodyDrain(c)
-		c.Status(http.StatusNotFound)
-		return
-	}
-	namespace, err := compilecache.NormalizeNamespace(c.Param("namespace"))
-	if err != nil {
-		h.protocolError(c, operation, http.StatusBadRequest, "invalid namespace")
-		return
-	}
 	write := c.Request.Method == http.MethodPut || c.Request.Method == methodMkcol
-	if _, err := h.authorizer.Authenticate(c.Request.Context(), c.GetHeader("Authorization"), namespace, write); err != nil {
-		switch {
-		case errors.Is(c.Request.Context().Err(), context.DeadlineExceeded):
-			h.protocolError(c, operation, http.StatusRequestTimeout, "compiler-cache request timed out")
-		case errors.Is(err, compilecache.ErrAuthUnavailable):
-			h.protocolError(c, operation, http.StatusServiceUnavailable, "credential service is unavailable")
-		case errors.Is(err, compilecache.ErrForbidden):
-			h.protocolError(c, operation, http.StatusForbidden, "credential does not grant this access")
-		default:
-			c.Header("WWW-Authenticate", `Bearer realm="depsilo-compile-cache"`)
-			h.protocolError(c, operation, http.StatusUnauthorized, "invalid or expired credential")
-		}
+	namespace, ok := h.admit(c, operation, write)
+	if !ok {
 		return
 	}
 
@@ -233,140 +210,4 @@ func webDAVCollectionResponse(requestPath, canonical string) []byte {
 		`<D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype>` +
 		`<D:getlastmodified>` + webDAVCollectionModTime + `</D:getlastmodified><D:getcontentlength>0</D:getcontentlength>` +
 		`</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>`)
-}
-
-func (h *SCCacheHandler) head(c *gin.Context, id compilecache.ArtifactID) {
-	size, err := h.service.Stat(c.Request.Context(), id)
-	if err != nil {
-		h.serviceError(c, "head", err)
-		return
-	}
-	c.Header("Content-Type", "application/octet-stream")
-	c.Header("Content-Length", strconv.FormatInt(size, 10))
-	h.record("head", "hit")
-	c.Status(http.StatusOK)
-}
-
-func (h *SCCacheHandler) get(c *gin.Context, id compilecache.ArtifactID) {
-	entry, err := h.service.Open(c.Request.Context(), id)
-	if err != nil {
-		h.serviceError(c, "get", err)
-		return
-	}
-	closed := make(chan struct{})
-	stopClose := context.AfterFunc(c.Request.Context(), func() {
-		_ = entry.Body.Close()
-		close(closed)
-	})
-	defer func() {
-		if !stopClose() {
-			<-closed
-		}
-		if err := entry.Body.Close(); err != nil {
-			zap.L().Debug("close sccache response", zap.Error(err))
-		}
-	}()
-	h.record("get", "hit")
-	M.CompileCacheBytes.WithLabelValues(string(compilecache.ProtocolSCCache), "served").Add(float64(entry.Size))
-	c.DataFromReader(http.StatusOK, entry.Size, "application/octet-stream", entry.Body, nil)
-}
-
-func (h *SCCacheHandler) put(c *gin.Context, id compilecache.ArtifactID) {
-	size := c.Request.ContentLength
-	if size < 0 {
-		h.protocolError(c, "put", http.StatusLengthRequired, "Content-Length is required")
-		return
-	}
-	if size > h.service.MaxEntryBytes() {
-		h.protocolError(c, "put", http.StatusRequestEntityTooLarge, "entry exceeds max_entry_size_mb")
-		return
-	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, h.service.MaxEntryBytes()+1)
-	result, err := h.service.Put(c.Request.Context(), id, c.Request.Body, size)
-	if err != nil {
-		h.serviceError(c, "put", err)
-		return
-	}
-	M.CompileCacheBytes.WithLabelValues(string(compilecache.ProtocolSCCache), "stored").Add(float64(result.Size))
-	if result.Created {
-		h.record("put", "created")
-		c.Status(http.StatusCreated)
-		return
-	}
-	h.record("put", "overwritten")
-	c.Status(http.StatusNoContent)
-}
-
-func (h *SCCacheHandler) installUploadDeadline(c *gin.Context) func() {
-	uploadCtx, cancel := context.WithTimeout(c.Request.Context(), h.service.UploadTimeout())
-	c.Request = c.Request.WithContext(uploadCtx)
-	controller := http.NewResponseController(c.Writer)
-	body := c.Request.Body
-	finished := make(chan struct{})
-	stop := context.AfterFunc(uploadCtx, func() {
-		_ = controller.SetReadDeadline(time.Now())
-		_ = body.Close()
-		close(finished)
-	})
-	return func() {
-		if !stop() {
-			<-finished
-		}
-		cancel()
-	}
-}
-
-func (h *SCCacheHandler) installDownloadDeadline(c *gin.Context) func() {
-	downloadCtx, cancel := context.WithTimeout(c.Request.Context(), h.service.DownloadTimeout())
-	c.Request = c.Request.WithContext(downloadCtx)
-	controller := http.NewResponseController(c.Writer)
-	finished := make(chan struct{})
-	stop := context.AfterFunc(downloadCtx, func() {
-		_ = controller.SetWriteDeadline(time.Now())
-		close(finished)
-	})
-	return func() {
-		if !stop() {
-			<-finished
-		}
-		cancel()
-	}
-}
-
-func (h *SCCacheHandler) serviceError(c *gin.Context, operation string, err error) {
-	switch {
-	case errors.Is(err, compilecache.ErrNotFound):
-		h.protocolError(c, operation, http.StatusNotFound, "cache miss")
-	case errors.Is(err, compilecache.ErrInvalidKey), errors.Is(err, compilecache.ErrInvalidNamespace),
-		errors.Is(err, compilecache.ErrInvalidProtocol), errors.Is(err, compilecache.ErrInvalidSize),
-		errors.Is(err, compilecache.ErrSizeMismatch):
-		h.protocolError(c, operation, http.StatusBadRequest, "invalid cache entry")
-	case errors.Is(err, compilecache.ErrTooLarge):
-		h.protocolError(c, operation, http.StatusRequestEntityTooLarge, "entry is too large")
-	case errors.Is(err, compilecache.ErrInsufficientStorage):
-		h.protocolError(c, operation, http.StatusInsufficientStorage, "compiler cache is full")
-	case errors.Is(err, compilecache.ErrUploadBusy):
-		c.Header("Retry-After", "1")
-		h.protocolError(c, operation, http.StatusServiceUnavailable, "compiler-cache upload queue is full")
-	case errors.Is(err, compilecache.ErrDownloadBusy):
-		c.Header("Retry-After", "1")
-		h.protocolError(c, operation, http.StatusServiceUnavailable, "compiler-cache download concurrency is full")
-	case errors.Is(err, context.DeadlineExceeded):
-		h.protocolError(c, operation, http.StatusRequestTimeout, "compiler-cache request timed out")
-	case errors.Is(err, context.Canceled):
-		h.protocolError(c, operation, http.StatusServiceUnavailable, "compiler-cache request was canceled")
-	default:
-		zap.L().Warn("sccache operation failed", zap.String("operation", operation), zap.Error(err))
-		h.protocolError(c, operation, http.StatusServiceUnavailable, "compiler-cache storage is unavailable")
-	}
-}
-
-func (h *SCCacheHandler) protocolError(c *gin.Context, operation string, status int, message string) {
-	preventRequestBodyDrain(c)
-	h.record(operation, resultForStatus(status))
-	c.Data(status, "text/plain; charset=utf-8", []byte(message+"\n"))
-}
-
-func (h *SCCacheHandler) record(operation, result string) {
-	M.CompileCacheRequests.WithLabelValues(string(compilecache.ProtocolSCCache), operation, result).Inc()
 }

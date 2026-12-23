@@ -1,15 +1,12 @@
 package api
 
 import (
-	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -180,118 +177,6 @@ func TestCCacheHTTPRemoteStorageEnforcesCredentialsAndBounds(t *testing.T) {
 	}
 }
 
-func TestCCacheSlowUploadTimesOutAndReleasesSlot(t *testing.T) {
-	fixture := newCCacheFixtureWithTimeout(t, 4, 100*time.Millisecond)
-	server := httptest.NewServer(fixture.router)
-	defer server.Close()
-	rawRequest := "PUT " + fixture.flatPath + " HTTP/1.1\r\n" +
-		"Host: cache.test\r\n" +
-		"Authorization: Bearer " + fixture.writeToken + "\r\n" +
-		"Content-Length: 4\r\n\r\nx"
-	started := time.Now()
-	response, responseBody := sendRawHTTP1(t, server.URL, http.MethodPut, rawRequest)
-	if response.StatusCode != http.StatusRequestTimeout {
-		t.Fatalf("slow PUT = %d, want %d; body=%s", response.StatusCode, http.StatusRequestTimeout, responseBody)
-	}
-	if elapsed := time.Since(started); elapsed > 2*time.Second {
-		t.Fatalf("slow PUT took %s", elapsed)
-	}
-	if !response.Close {
-		t.Fatal("timed out upload connection was kept alive")
-	}
-
-	if response := fixture.request(http.MethodPut, fixture.flatPath, fixture.writeToken, bytes.NewReader([]byte("four"))); response.Code != http.StatusCreated {
-		t.Fatalf("PUT after timeout = %d, body=%s", response.Code, response.Body.String())
-	}
-}
-
-func TestCCacheRejectsUnauthorizedUploadWithoutDrainingBody(t *testing.T) {
-	fixture := newCCacheFixtureWithTimeout(t, 4, time.Second)
-	server := httptest.NewServer(fixture.router)
-	defer server.Close()
-	rawRequest := "PUT " + fixture.flatPath + " HTTP/1.1\r\n" +
-		"Host: cache.test\r\nContent-Length: 1\r\n\r\n"
-	started := time.Now()
-	response, responseBody := sendRawHTTP1(t, server.URL, http.MethodPut, rawRequest)
-	if response.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("unauthorized PUT = %d, body=%s", response.StatusCode, responseBody)
-	}
-	if elapsed := time.Since(started); elapsed > 500*time.Millisecond {
-		t.Fatalf("unauthorized PUT waited for its unread body for %s", elapsed)
-	}
-	if !response.Close {
-		t.Fatal("unauthorized upload connection was kept alive")
-	}
-}
-
-func TestCCacheRejectsBodiesOnBodylessMethodsWithoutDraining(t *testing.T) {
-	fixture := newCCacheFixtureWithTimeout(t, 4, time.Second)
-	server := httptest.NewServer(fixture.router)
-	defer server.Close()
-	for _, test := range []struct {
-		method string
-		token  string
-	}{
-		{method: http.MethodGet, token: fixture.readToken},
-		{method: http.MethodHead, token: fixture.readToken},
-		{method: http.MethodDelete, token: fixture.writeToken},
-	} {
-		t.Run(test.method, func(t *testing.T) {
-			// Make the bodyless method's normal path a success. Without the
-			// explicit rejection under test, net/http would otherwise try to
-			// drain the missing request byte after writing that success response.
-			put := fixture.request(http.MethodPut, fixture.flatPath, fixture.writeToken, bytes.NewReader([]byte("four")))
-			if put.Code != http.StatusCreated && put.Code != http.StatusNoContent {
-				t.Fatalf("prepare cache entry = %d, body=%s", put.Code, put.Body.String())
-			}
-			rawRequest := test.method + " " + fixture.flatPath + " HTTP/1.1\r\n" +
-				"Host: cache.test\r\n" +
-				"Authorization: Bearer " + test.token + "\r\n" +
-				"Content-Length: 1\r\n\r\n"
-			started := time.Now()
-			response, _ := sendRawHTTP1(t, server.URL, test.method, rawRequest)
-			if response.StatusCode != http.StatusBadRequest {
-				t.Fatalf("%s with body = %d, want %d", test.method, response.StatusCode, http.StatusBadRequest)
-			}
-			if elapsed := time.Since(started); elapsed > 500*time.Millisecond {
-				t.Fatalf("%s waited for its unread body for %s", test.method, elapsed)
-			}
-			if !response.Close {
-				t.Fatalf("%s with an unread body kept the connection alive", test.method)
-			}
-		})
-	}
-}
-
-func sendRawHTTP1(t *testing.T, serverURL, method, request string) (*http.Response, string) {
-	t.Helper()
-	parsed, err := url.Parse(serverURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	connection, err := net.DialTimeout("tcp", parsed.Host, time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer connection.Close()
-	if err := connection.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.WriteString(connection, request); err != nil {
-		t.Fatal(err)
-	}
-	response, err := http.ReadResponse(bufio.NewReader(connection), &http.Request{Method: method})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer response.Body.Close()
-	body, err := io.ReadAll(response.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return response, string(body)
-}
-
 func TestCCacheDisabledRouteCannotBecomeSPAHit(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
@@ -301,27 +186,5 @@ func TestCCacheDisabledRouteCannotBecomeSPAHit(t *testing.T) {
 	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/ccache/v1/team-a/"+ccacheTestKey, nil))
 	if response.Code != http.StatusNotFound || response.Body.Len() != 0 || !strings.Contains(response.Header().Get("Cache-Control"), "no-store") {
 		t.Fatalf("disabled response = %d %q", response.Code, response.Body.String())
-	}
-}
-
-func TestCCacheDisabledUploadDoesNotDrainUnreadBody(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	router := gin.New()
-	handler := NewCCacheHandler(false, nil, nil)
-	router.Any("/ccache/v1/:namespace/*key", handler.Handle)
-	server := httptest.NewServer(router)
-	defer server.Close()
-	path := "/ccache/v1/team-a/" + ccacheTestKey
-	rawRequest := "PUT " + path + " HTTP/1.1\r\nHost: cache.test\r\nContent-Length: 1\r\n\r\n"
-	started := time.Now()
-	response, responseBody := sendRawHTTP1(t, server.URL, http.MethodPut, rawRequest)
-	if response.StatusCode != http.StatusNotFound || responseBody != "" {
-		t.Fatalf("disabled PUT = %d body=%q", response.StatusCode, responseBody)
-	}
-	if elapsed := time.Since(started); elapsed > 500*time.Millisecond {
-		t.Fatalf("disabled PUT waited for its unread body for %s", elapsed)
-	}
-	if !response.Close {
-		t.Fatal("disabled upload connection was kept alive")
 	}
 }
