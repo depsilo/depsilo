@@ -11,13 +11,13 @@ import (
 
 // cascadeDocumentIndex records the byte ranges patchCascadeDocument may edit.
 // Only the [cascade] table and its [[cascade.peers]] array tables are ever
-// touched, so comments and operator-owned keys elsewhere survive verbatim.
+// touched, wherever they stand, so comments and operator-owned keys elsewhere
+// survive verbatim.
 type cascadeDocumentIndex struct {
 	hasSection bool
 	sectionEnd int
 	values     map[string]cascadeKeyRange
 	peerBlocks []documentRange
-	rootEnd    int
 	newline    string
 }
 
@@ -46,13 +46,6 @@ func patchCascadeDocument(
 	}
 
 	edits := make([]documentEdit, 0, len(index.values)+len(index.peerBlocks)+1)
-	inserts := map[int]string{}
-	addInsert := func(at int, text string) {
-		if text == "" {
-			return
-		}
-		inserts[at] += text
-	}
 
 	updates := make([]cascadeKeyValue, 0, 5)
 	if patch.Enabled != nil {
@@ -91,89 +84,94 @@ func patchCascadeDocument(
 		missing = append(missing, update)
 	}
 
-	peersChanged := patch.Peers != nil
-	peersHandled := false
-	if !index.hasSection {
-		// A missing section is created in one edit so scalars and peers cannot
-		// be inserted at conflicting offsets.
-		var block strings.Builder
-		if len(missing) > 0 || (peersChanged && len(settings.Peers) > 0) {
-			block.WriteString("[cascade]" + index.newline)
-			block.WriteString(renderCascadeKeys(missing, index.newline))
-			if peersChanged && len(settings.Peers) > 0 {
-				if len(missing) > 0 {
-					block.WriteString(index.newline)
-				}
-				block.WriteString(renderCascadePeers(settings.Peers, index.newline))
-			}
-			addInsert(index.rootEnd, withLeadingBlankLine(document, index.rootEnd, block.String(), index.newline))
-		}
-		peersHandled = true
-	} else {
-		if len(missing) > 0 {
-			addInsert(index.sectionEnd, renderCascadeKeys(missing, index.newline))
-		}
-		if peersChanged {
-			rendered := renderCascadePeers(settings.Peers, index.newline)
-			if len(index.peerBlocks) > 0 {
-				first := index.peerBlocks[0]
-				last := index.peerBlocks[len(index.peerBlocks)-1]
-				replacement := rendered
-				if replacement == "" && last.end < len(document) {
-					replacement = index.newline
-				}
-				if replacement != "" && last.end < len(document) &&
-					!strings.HasSuffix(replacement, index.newline+index.newline) {
-					replacement += index.newline
-				}
-				edits = append(edits, documentEdit{start: first.start, end: last.end, replacement: []byte(replacement)})
-				peersHandled = true
+	// Each new peer takes the place of one existing block, so tables and
+	// comments between the blocks stay where they are. Peers left over follow
+	// the last block, or the section when there is none.
+	added := ""
+	if patch.Peers != nil {
+		blocks, peers := index.peerBlocks, settings.Peers
+		for i, block := range blocks {
+			switch {
+			case i >= len(peers):
+				edits = append(edits, documentEdit{start: block.start, end: endOfRemoval(document, block)})
+			case i == len(blocks)-1:
+				edits = append(edits, documentEdit{start: block.start, end: block.end, replacement: []byte(renderCascadePeers(peers[i:], index.newline))})
+			default:
+				edits = append(edits, documentEdit{start: block.start, end: block.end, replacement: []byte(renderCascadePeers(peers[i:i+1], index.newline))})
 			}
 		}
-	}
-	if peersChanged && !peersHandled && len(settings.Peers) > 0 {
-		text := renderCascadePeers(settings.Peers, index.newline)
-		if existing := inserts[index.sectionEnd]; existing != "" {
-			text = index.newline + text
+		if len(blocks) == 0 {
+			added = renderCascadePeers(peers, index.newline)
 		}
-		addInsert(index.sectionEnd, text)
 	}
 
-	for at, text := range inserts {
+	text := renderCascadeKeys(missing, index.newline)
+	if text != "" && added != "" {
+		text += index.newline
+	}
+	text += added
+	if text != "" {
+		at := index.sectionEnd
+		if !index.hasSection {
+			at = len(document)
+			text = "[cascade]" + index.newline + text
+			if at > 0 {
+				text = index.newline + text
+			}
+		}
+		if at > 0 && document[at-1] != '\n' {
+			text = index.newline + text
+		}
+		// Last, so that it lands before a peer block that starts at the same
+		// offset (see applyDocumentEdits).
 		edits = append(edits, documentEdit{start: at, end: at, replacement: []byte(text)})
 	}
 	return applyDocumentEdits(document, edits), nil
 }
 
+// endOfRemoval extends the removal of a block over the blank lines after it
+// when a blank line also stands before it, so that one separator remains.
+func endOfRemoval(document []byte, block documentRange) int {
+	end := block.end
+	if block.start > 0 && !isBlankLine(document[lineStartAt(document, block.start-1):block.start]) {
+		return end
+	}
+	for end < len(document) {
+		next := lineEndAt(document, end)
+		if !isBlankLine(document[end:next]) {
+			break
+		}
+		end = next
+	}
+	return end
+}
+
+func isBlankLine(line []byte) bool {
+	return len(bytes.TrimSpace(line)) == 0
+}
+
 func indexCascadeDocument(document []byte) (cascadeDocumentIndex, error) {
 	index := cascadeDocumentIndex{
 		values:  make(map[string]cascadeKeyRange),
-		rootEnd: len(document),
 		newline: documentNewline(document),
 	}
 
 	var parser unstable.Parser
 	parser.KeepComments = true
 	parser.Reset(document)
-	type tableEntry struct {
-		path  []string
-		start int
-	}
-	tables := make([]tableEntry, 0)
 	var tablePath []string
-	foundTable := false
 	for parser.NextExpression() {
 		expression := parser.Expression()
 		switch expression.Kind {
 		case unstable.Table, unstable.ArrayTable:
 			path := nodeKey(expression)
-			start := lineStartAt(document, firstKeyOffset(expression))
-			if !foundTable {
-				index.rootEnd = start
-				foundTable = true
-			}
-			tables = append(tables, tableEntry{path: path, start: start})
 			tablePath = path
+			if isCascadePeersPath(path) {
+				index.peerBlocks = append(index.peerBlocks, documentRange{
+					start: lineStartAt(document, firstKeyOffset(expression)),
+					end:   lineEndAt(document, lastNodeEnd(expression)),
+				})
+			}
 			if len(path) == 1 && path[0] == "cascade" {
 				index.hasSection = true
 				index.sectionEnd = lineEndAt(document, lastNodeEnd(expression))
@@ -184,6 +182,12 @@ func indexCascadeDocument(document []byte) (cascadeDocumentIndex, error) {
 				return cascadeDocumentIndex{}, fmt.Errorf(
 					"cascade is an inline table; convert it to a [cascade] table before editing it here",
 				)
+			}
+			if isCascadePeersPath(tablePath) {
+				// The block ends with its last field: a comment after it may
+				// describe the next table.
+				index.peerBlocks[len(index.peerBlocks)-1].end = lineEndAt(document, lastNodeEnd(expression))
+				continue
 			}
 			if len(tablePath) != 1 || tablePath[0] != "cascade" || len(key) != 1 {
 				continue
@@ -210,17 +214,11 @@ func indexCascadeDocument(document []byte) (cascadeDocumentIndex, error) {
 	if err := parser.Error(); err != nil {
 		return cascadeDocumentIndex{}, fmt.Errorf("parse cascade configuration: %w", err)
 	}
-	for i, table := range tables {
-		if len(table.path) != 2 || table.path[0] != "cascade" || table.path[1] != "peers" {
-			continue
-		}
-		end := len(document)
-		if i+1 < len(tables) {
-			end = tables[i+1].start
-		}
-		index.peerBlocks = append(index.peerBlocks, documentRange{start: table.start, end: end})
-	}
 	return index, nil
+}
+
+func isCascadePeersPath(path []string) bool {
+	return len(path) == 2 && path[0] == "cascade" && path[1] == "peers"
 }
 
 // cascadeInlineValueRange returns the token between '=' and the end of an
@@ -293,14 +291,4 @@ func renderCascadePeers(peers []CascadePeerConfig, newline string) string {
 		}
 	}
 	return builder.String()
-}
-
-func withLeadingBlankLine(document []byte, at int, text, newline string) string {
-	if at == 0 {
-		return text
-	}
-	if at >= 2 && string(document[at-2:at]) == newline+newline {
-		return text
-	}
-	return newline + text
 }

@@ -173,7 +173,7 @@ func TestPatchCascadeDocumentEditsOnlyTheCascadeSection(t *testing.T) {
 		{
 			name:     "missing section",
 			document: "[custom]\nnote = \"keep\"",
-			want:     "[cascade]\nenabled = true\nmax_hops = 3\n\n[[cascade.peers]]\nname = \"hq\"\nurl = \"https://hq.example\"\ntoken = \"peer-token\"\n[custom]\nnote = \"keep\"",
+			want:     "[custom]\nnote = \"keep\"\n\n[cascade]\nenabled = true\nmax_hops = 3\n\n[[cascade.peers]]\nname = \"hq\"\nurl = \"https://hq.example\"\ntoken = \"peer-token\"\n",
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -181,6 +181,110 @@ func TestPatchCascadeDocumentEditsOnlyTheCascadeSection(t *testing.T) {
 				return patchCascadeDocument(document, settings, CascadeConfigPatch{Enabled: &enabled, MaxHops: &hops, SharedToken: &noToken, Peers: &peers})
 			})
 		})
+	}
+}
+
+// Peer tables may stand anywhere in the file. Replacing them must leave every
+// table and comment around them as the operator wrote it.
+func TestPatchCascadeDocumentKeepsWhatStandsBetweenPeers(t *testing.T) {
+	const old = "[[cascade.peers]]\nname = \"old\"\nurl = \"https://old.example\"\n"
+	const hq = "[[cascade.peers]]\nname = \"hq\"\nurl = \"https://hq.example\"\n"
+	const lab = "[[cascade.peers]]\nname = \"lab\"\nurl = \"https://lab.example\"\n"
+	const server = "# the listener\n[server]\nport = 1\n"
+	peers := func(names ...string) []CascadePeerConfig {
+		out := []CascadePeerConfig{}
+		for _, name := range names {
+			out = append(out, CascadePeerConfig{Name: name, URL: "https://" + name + ".example"})
+		}
+		return out
+	}
+	for _, test := range []struct {
+		name, document string
+		peers          []CascadePeerConfig
+		want           string
+	}{
+		{"another table between, same count", "[cascade]\n\n" + old + "\n" + server + "\n" + old + "\n[custom]\n", peers("hq", "lab"), "[cascade]\n\n" + hq + "\n" + server + "\n" + lab + "\n[custom]\n"},
+		{"another table between, fewer peers", "[cascade]\n\n" + old + "\n" + server + "\n" + old + "\n[custom]\n", peers("hq"), "[cascade]\n\n" + hq + "\n" + server + "\n[custom]\n"},
+		{"another table between, more peers", "[cascade]\n\n" + old + "\n" + server, peers("hq", "lab"), "[cascade]\n\n" + hq + "\n" + lab + "\n" + server},
+		{"another table between, no peers", "[cascade]\n\n" + old + "\n" + server + "\n" + old + "\n[custom]\n", nil, "[cascade]\n\n" + server + "\n[custom]\n"},
+		{"the section itself between", old + "\n[cascade]\nenabled = true\n" + old, peers("hq", "lab"), hq + "\n[cascade]\nenabled = true\nmax_hops = 3\n" + lab},
+		{"peers without the section", server + "\n" + old, peers("hq"), server + "\n" + hq + "\n[cascade]\nmax_hops = 3\n"},
+		{"comments above the next table", "[cascade]\n\n" + old + "# inside\nforward_credentials = true\n\n# next\n\n" + server, peers("hq"), "[cascade]\n\n" + hq + "\n# next\n\n" + server},
+		{"a value whose last line looks like a comment", "[cascade]\n\n" + old + "token = \"\"\"\\\n#0123456789abcdef\"\"\"\n\n" + server, nil, "[cascade]\n\n" + server},
+		{"no final newline", "[cascade]\nenabled = true", peers("hq"), "[cascade]\nenabled = true\nmax_hops = 3\n\n" + hq},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			hops := 3
+			patch := CascadeConfigPatch{Peers: &[]CascadePeerInput{}}
+			if strings.Contains(test.want, "max_hops") {
+				patch.MaxHops = &hops
+			}
+			requireDocumentEdit(t, test.document, test.want, func(document []byte) ([]byte, error) {
+				return patchCascadeDocument(document, CascadeConfig{MaxHops: hops, Peers: test.peers}, patch)
+			})
+		})
+	}
+}
+
+// Whatever the order of the tables, a saved peer list decodes to exactly the
+// new peers and every line outside the cascade tables survives in its order.
+func TestPatchCascadeDocumentInEveryTableOrder(t *testing.T) {
+	outside := []string{"# listener", "[server]", "port = 24000", "# notes", "[custom]", `note = "keep"`}
+	tables := []string{
+		"[cascade]\nenabled = true # on\ntoken = \"0123456789abcdef\"\n",
+		"[[cascade.peers]]\nname = \"one\"\nurl = \"https://one.example\"\n",
+		"[[cascade.peers]]\nname = \"two\"\nurl = \"https://two.example\"\n",
+		strings.Join(outside[:3], "\n") + "\n",
+		strings.Join(outside[3:], "\n") + "\n",
+	}
+	var orders [][]string
+	var permute func(done, rest []string)
+	permute = func(done, rest []string) {
+		orders = append(orders, append([]string(nil), done...)) // a missing table is a case too
+		for i, table := range rest {
+			others := append(append([]string(nil), rest[:i]...), rest[i+1:]...)
+			permute(append(done[:len(done):len(done)], table), others)
+		}
+	}
+	permute(nil, tables)
+
+	hops := 3
+	for _, order := range orders {
+		for _, separator := range []string{"", "\n"} {
+			for _, end := range []string{"", "\n"} {
+				document := strings.TrimSuffix(strings.Join(order, separator), "\n") + end
+				for count := 0; count <= 3; count++ {
+					peers := []CascadePeerConfig{}
+					for _, name := range []string{"a", "b", "c"}[:count] {
+						peers = append(peers, CascadePeerConfig{Name: name, URL: "https://" + name + ".example"})
+					}
+					got, err := patchCascadeDocument([]byte(document), CascadeConfig{MaxHops: hops, Peers: peers}, CascadeConfigPatch{MaxHops: &hops, Peers: &[]CascadePeerInput{}})
+					if err != nil {
+						t.Fatalf("%q: %v", document, err)
+					}
+					decoded, err := decodeConfigDocument(got)
+					if err != nil {
+						t.Fatalf("%q became %q: %v", document, got, err)
+					}
+					if decoded.Cascade.MaxHops != hops || len(decoded.Cascade.Peers) != count || count > 0 && !reflect.DeepEqual(decoded.Cascade.Peers, peers) {
+						t.Fatalf("%q became %q: cascade = %+v", document, got, decoded.Cascade)
+					}
+					kept := func(text string) (lines []string) {
+						for _, line := range strings.Split(text, "\n") {
+							for _, candidate := range outside {
+								if line == candidate {
+									lines = append(lines, line)
+								}
+							}
+						}
+						return lines
+					}
+					if want := kept(document); !reflect.DeepEqual(kept(string(got)), want) {
+						t.Fatalf("%q became %q: lines outside the cascade tables changed", document, got)
+					}
+				}
+			}
+		}
 	}
 }
 

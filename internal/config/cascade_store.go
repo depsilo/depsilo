@@ -192,6 +192,14 @@ func (s *Store) UpdateCascadeConfig(ctx context.Context, patch CascadeConfigPatc
 	if err != nil {
 		return CascadeConfigUpdate{}, &StoreError{Code: StoreInvalidSetting, Err: err}
 	}
+	// The editor finds [cascade] and [[cascade.peers]] tables with lower-case
+	// keys, but the loader also reads other forms, whose old values would win.
+	if !reflect.DeepEqual(fingerprintCascade(updatedConfig.Cascade), fingerprintCascade(cfg.Cascade)) {
+		return CascadeConfigUpdate{}, &StoreError{
+			Code: StoreInvalidSetting,
+			Err:  errors.New("config.toml writes the cascade settings in a form that cannot be edited here; convert them to a [cascade] table and [[cascade.peers]] tables with lower-case keys"),
+		}
+	}
 	if !configWritable(s.path) {
 		return CascadeConfigUpdate{}, &StoreError{
 			Code: StoreConfigReadOnly,

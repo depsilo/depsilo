@@ -150,6 +150,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   and order, as the Overview's open-problems panel.
 
 ### Fixed
+- Saving the cascade peers from Admin or `depsilo cascade` no longer deletes
+  other tables of `config.toml` that stand between two `[[cascade.peers]]`
+  blocks, or the comments above the table that follows them. Peers written
+  without a `[cascade]` table are replaced instead of duplicated, and a file
+  that ends without a newline can be saved. Cascade settings written in a form
+  Depsilo cannot edit, such as an inline list of peers, are refused; saving
+  them used to report success and change nothing.
 - A manifest, blob or tag list that the registry does not have answers `404`
   with the distribution specification's error code instead of `502`. Docker 29
   asks for a tag that most images lack and failed `docker pull <host>/...` on

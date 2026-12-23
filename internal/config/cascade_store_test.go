@@ -290,3 +290,27 @@ func containsString(values []string, want string) bool {
 	}
 	return false
 }
+
+// The loader reads forms the editor does not find. A save that would leave the
+// old value in effect must fail instead of reporting success.
+func TestUpdateCascadeConfigRefusesFormsItCannotEdit(t *testing.T) {
+	hops := 5
+	for _, test := range []struct {
+		document string
+		patch    CascadeConfigPatch
+	}{
+		{"[cascade]\npeers = [{name = \"hq\", url = \"https://hq.example\"}]\n", CascadeConfigPatch{Peers: &[]CascadePeerInput{}}},
+		{"[cascade]\n[[cascade.Peers]]\nname = \"hq\"\nurl = \"https://hq.example\"\n", CascadeConfigPatch{Peers: &[]CascadePeerInput{{Name: "lab", URL: "https://lab.example"}}}},
+		{"[cascade]\nMax_Hops = 2\n", CascadeConfigPatch{MaxHops: &hops}},
+	} {
+		store, path := newCascadeStoreFixture(t, test.document)
+		_, err := store.UpdateCascadeConfig(context.Background(), test.patch)
+		var storeErr *StoreError
+		if !errors.As(err, &storeErr) || storeErr.Code != StoreInvalidSetting {
+			t.Errorf("%q: error = %v, want %s", test.document, err, StoreInvalidSetting)
+		}
+		if after, readErr := os.ReadFile(path); readErr != nil || string(after) != test.document {
+			t.Errorf("%q changed to %q (%v)", test.document, after, readErr)
+		}
+	}
+}
