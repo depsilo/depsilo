@@ -79,8 +79,10 @@ It fails and names the list when the cache-kind, package-key, index-refresh,
 discover, or config-section list misses a catalog entry.
 `node scripts/test-vite-proxy-routes.mjs` does the same for the Vite prefix
 list, and `web/unit/catalogTranslations.test.ts` for the Quick Start catalog's
-translation keys. `npm --prefix web run type-check` fails when a hand-written
-list in item 4 misses a catalog id. Other per-ecosystem switches exist (provenance wiring, package rules,
+translation keys. `npm --prefix web run type-check` fails when
+`operatorEcosystems.ts` or `ecosystemTypes.ts` misses a catalog id. Nothing
+checks that the Quick Start catalog in `ecosystemData.ts` has an entry for each
+one. Other per-ecosystem switches exist (provenance wiring, package rules,
 SBOM, agent prompts): search for the name of an ecosystem with the same
 protocol shape.
 

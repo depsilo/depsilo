@@ -20,8 +20,10 @@ it shows the public pages; signing in adds the management workspaces.
   `clearPrivateQueries`, which keeps the public query roots.
 - `src/components`: shared primitives; prefer these over page-local variants.
 - `src/lib`: typed transport contracts and pure domain helpers.
-  `src/lib/generated/` is generated from `internal/api/contract` by
-  `make generate`; never edit it, and never redeclare one of its names in
+  `make generate` writes `src/lib/generated/`: `apiContract.ts` from
+  `internal/api/contract`, `ecosystemCatalog.ts` from `internal/ecosystem` and
+  `internal/packagepolicy`, and `setupUpstreamDefaults.ts` from
+  `internal/ecosystem`. Never edit it, and never redeclare one of its names in
   `adminApi.types.ts`.
 
 `PRODUCT.md` governs claims and personas. The implementation and the tokens in
