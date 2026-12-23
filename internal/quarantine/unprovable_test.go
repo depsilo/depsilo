@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"depsilo/internal/db"
-	"depsilo/internal/quarantine/resolvers"
 )
 
 // readingBlocklist matches the readings it lists, each with its override
@@ -67,7 +66,7 @@ func newUnprovableChecker(t *testing.T) *Checker {
 	return newChecker(t, Config{
 		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"pypi": "7d"},
-	}, resolvers.Registry{"pypi": canned{err: resolvers.ErrNotFound}}, time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC))
+	}, time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC))
 }
 
 func TestCheckUnprovableServesWithoutData(t *testing.T) {

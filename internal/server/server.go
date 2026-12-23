@@ -34,7 +34,6 @@ import (
 	"depsilo/internal/middleware"
 	"depsilo/internal/notify"
 	"depsilo/internal/quarantine"
-	"depsilo/internal/quarantine/resolvers"
 	"depsilo/internal/relay"
 	"depsilo/internal/rules"
 	"depsilo/internal/security"
@@ -444,8 +443,7 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		zap.L().Info("minimum release age quarantine disabled")
 	}
 	quarantineStore := quarantine.NewStore(database)
-	quarantineLookup := quarantine.NewLookup(quarantineStore, resolvers.NewRegistry())
-	quarantineChecker, err := quarantine.NewChecker(quarantinePolicy, quarantineLookup, quarantineStore)
+	quarantineChecker, err := quarantine.NewChecker(quarantinePolicy, quarantineStore)
 	if err != nil {
 		return nil, fmt.Errorf("quarantine checker: %w", err)
 	}

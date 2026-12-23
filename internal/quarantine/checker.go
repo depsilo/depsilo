@@ -9,7 +9,6 @@ import (
 	"go.uber.org/zap"
 
 	"depsilo/internal/db"
-	"depsilo/internal/quarantine/resolvers"
 )
 
 // Decision is what the adapter handler reads to know whether to
@@ -27,9 +26,10 @@ const (
 	CodeSnapshotBlocked  = "SNAPSHOT_BLOCKED"
 )
 
-// errMissingProvenance marks a source-bound request whose authenticated
-// metadata carried no publish time (or whose ecosystem has no bound source
-// path). It follows the same fail-closed matrix as an unsupported resolver.
+// errMissingProvenance marks a request under a positive threshold without a
+// usable source-bound publish time: its adapter presented no evidence, its
+// authenticated metadata carried no publish time, or its ecosystem has no
+// bound source path.
 var errMissingProvenance = errors.New("quarantine: authenticated metadata has no source-bound publish time")
 
 // Provenance is source-bound release evidence supplied by an adapter that has
@@ -76,8 +76,8 @@ type Decision struct {
 	Warned bool
 
 	// AgeAtCall is now - publishAt observed at decision time.
-	// Zero when the publish timestamp wasn't determined (e.g.
-	// allow-list match short-circuited the lookup).
+	// Zero when the publish time was not evaluated (e.g. an
+	// allow-list match decided first).
 	AgeAtCall time.Duration
 
 	// Threshold is the per-ecosystem window in effect at the call.
@@ -143,7 +143,6 @@ type SnapshotMatch struct {
 
 type Checker struct {
 	policy    *Policy
-	lookup    *Lookup
 	store     *Store
 	now       func() time.Time // injectable for tests
 	onBlock   OnBlockFn
@@ -171,7 +170,7 @@ func (c *Checker) SetSnapshotGate(gate SnapshotGate) {
 // Returns an error if the policy is in a mode this build doesn't
 // support yet — caller is expected to surface that at server boot
 // so the operator sees it before any request is served.
-func NewChecker(p *Policy, l *Lookup, s *Store) (*Checker, error) {
+func NewChecker(p *Policy, s *Store) (*Checker, error) {
 	if p == nil {
 		return nil, errors.New("quarantine: nil policy")
 	}
@@ -184,7 +183,6 @@ func NewChecker(p *Policy, l *Lookup, s *Store) (*Checker, error) {
 	}
 	return &Checker{
 		policy:        p,
-		lookup:        l,
 		store:         s,
 		now:           func() time.Time { return time.Now().UTC() },
 		blocklistMode: ModeBlock,
@@ -211,26 +209,21 @@ func (c *Checker) SetBlocklistMode(m Mode) {
 //  3. Operator has manually approved this exact version → Allow.
 //     No event written here — the approval itself was recorded
 //     when the admin created it (see Store.Approve).
-//  4. Lookup publish time:
-//     - ErrUpstreamUnavailable → Allow + log warn. We will NOT
-//     block a build because some upstream registry is having
-//     a bad day. An operator can't distinguish "malicious" from
-//     "registry 503'd this hour"; serving stays safer than
-//     silently breaking every CI run.
-//     - ErrNotFound + FailClosed → Block.
-//     - ErrUnsupported + FailClosed → Block (we don't have a
-//     resolver, can't make the decision, fail-closed says block).
-//     - Either of the above + !FailClosed → Allow + log warn.
+//  4. No source-bound publish time → Block with FailClosed, else Allow + log
+//     warn. A caller that presents no provenance lands here, so an adapter
+//     wired without its evidence never serves an unchecked version silently.
 //  5. now - publishAt < threshold → Block + record ActionBlocked.
 //  6. Otherwise → Allow.
+//
+// In warn mode, steps 4 and 5 serve and record ActionWarned instead of
+// blocking.
 func (c *Checker) Check(ctx context.Context, ecosystem, pkg, version, clientIP string) Decision {
 	return c.check(ctx, ecosystem, pkg, version, clientIP, nil)
 }
 
 // CheckWithProvenance evaluates the age gate against the adapter's
-// authenticated metadata timestamp instead of the public-registry resolver.
-// The adapter is responsible for having verified that SourceID names the
-// upstream that will serve the artifact.
+// authenticated metadata timestamp. The adapter is responsible for having
+// verified that SourceID names the upstream that will serve the artifact.
 func (c *Checker) CheckWithProvenance(
 	ctx context.Context,
 	ecosystem, pkg, version, clientIP string,
@@ -349,40 +342,31 @@ func (c *Checker) check(
 		}
 	}
 
-	// Step 4: resolve the publish time. A source-bound caller supplies the
-	// timestamp from the same authenticated metadata document that declared
-	// the artifact; anything else falls back to the registry lookup.
-	var publishAt time.Time
-	sourceNote := ""
-	if provenance != nil {
-		if !c.policy.SourceProvenanceBound(ecosystem) {
-			return c.handleLookupError(ctx, ecosystem, pkg, version, clientIP, threshold,
-				fmt.Errorf("%w: ecosystem %s has no source-bound provenance path", errMissingProvenance, ecosystem))
-		}
-		if provenance.SourceID == "" || provenance.PublishAt.IsZero() {
-			return c.handleLookupError(ctx, ecosystem, pkg, version, clientIP, threshold,
-				fmt.Errorf("%w: authenticated %s metadata carried no publish time", errMissingProvenance, ecosystem))
-		}
-		publishAt = provenance.PublishAt
-		sourceNote = fmt.Sprintf(" (source %s)", shortProvenanceSource(provenance.SourceID))
-	} else {
-		var err error
-		publishAt, err = c.lookup.Get(ctx, ecosystem, pkg, version)
-		if err != nil {
-			return c.handleLookupError(ctx, ecosystem, pkg, version, clientIP, threshold, err)
-		}
+	// Step 4: the publish time comes from the same authenticated metadata
+	// document that declared the artifact.
+	if provenance == nil {
+		return c.decideMissingProvenance(ctx, ecosystem, pkg, version, clientIP, threshold,
+			fmt.Errorf("%w: the %s request presented no release evidence", errMissingProvenance, ecosystem))
+	}
+	if !c.policy.SourceProvenanceBound(ecosystem) {
+		return c.decideMissingProvenance(ctx, ecosystem, pkg, version, clientIP, threshold,
+			fmt.Errorf("%w: ecosystem %s has no source-bound provenance path", errMissingProvenance, ecosystem))
+	}
+	if provenance.SourceID == "" || provenance.PublishAt.IsZero() {
+		return c.decideMissingProvenance(ctx, ecosystem, pkg, version, clientIP, threshold,
+			fmt.Errorf("%w: authenticated %s metadata carried no publish time", errMissingProvenance, ecosystem))
 	}
 
 	// Step 5 & 6: threshold check.
-	age := c.now().Sub(publishAt)
+	age := c.now().Sub(provenance.PublishAt)
 	if age < threshold {
 		origin := "was published"
-		if provenance != nil && provenance.Kind == ProvenanceKindFirstObserved {
+		if provenance.Kind == ProvenanceKindFirstObserved {
 			origin = "was first observed"
 		}
 		reason := fmt.Sprintf(
-			"version %s of %s %s %s ago, which is younger than the configured %s minimum release age for %s%s",
-			version, pkg, origin, formatAge(age), formatAge(threshold), ecosystem, sourceNote,
+			"version %s of %s %s %s ago, which is younger than the configured %s minimum release age for %s (source %s)",
+			version, pkg, origin, formatAge(age), formatAge(threshold), ecosystem, shortProvenanceSource(provenance.SourceID),
 		)
 		if c.policy.Mode == ModeWarn {
 			c.recordEvent(ctx, db.QuarantineEvent{
@@ -608,30 +592,15 @@ func shortProvenanceSource(sourceID string) string {
 	return sourceID[:maxLength] + "…"
 }
 
-// handleLookupError encapsulates the fail-closed/open policy on
-// resolver errors. Pulled out of Check for readability — the matrix
-// of sentinel errors × FailClosed × audit is a lot to read inline.
-func (c *Checker) handleLookupError(
+// decideMissingProvenance decides a version under a positive threshold whose
+// publish time is missing: it serves without FailClosed, serves with a warning
+// in warn mode, and refuses otherwise. err says what was missing.
+func (c *Checker) decideMissingProvenance(
 	ctx context.Context,
 	ecosystem, pkg, version, clientIP string,
 	threshold time.Duration,
 	err error,
 ) Decision {
-	// Upstream-unavailable is ALWAYS allow regardless of FailClosed.
-	// An operator setting FailClosed=true means "block when uncertain
-	// the version is safe," not "break my build whenever pypi.org
-	// 503's." We log so the operator can monitor upstream-health-
-	// driven serves, but the decision stays allow.
-	if errors.Is(err, resolvers.ErrUpstreamUnavailable) {
-		zap.L().Warn("quarantine: upstream registry unavailable, serving anyway",
-			zap.String("ecosystem", ecosystem),
-			zap.String("package", pkg),
-			zap.String("version", version),
-			zap.Error(err))
-		return Decision{Allowed: true, Threshold: threshold}
-	}
-
-	// NotFound + Unsupported follow FailClosed.
 	if !c.policy.FailClosed {
 		zap.L().Warn("quarantine: resolver returned terminal error, serving (fail-open)",
 			zap.String("ecosystem", ecosystem),
@@ -641,28 +610,10 @@ func (c *Checker) handleLookupError(
 		return Decision{Allowed: true, Threshold: threshold}
 	}
 
-	// FailClosed: block, but with a clear human reason so the
-	// operator sees what the resolver couldn't do.
-	var reason string
-	switch {
-	case errors.Is(err, resolvers.ErrNotFound):
-		reason = fmt.Sprintf(
-			"version %s of %s was not found on the upstream %s registry; quarantine is configured to fail-closed",
-			version, pkg, ecosystem,
-		)
-	case errors.Is(err, resolvers.ErrUnsupported):
-		reason = fmt.Sprintf(
-			"ecosystem %s does not have a quarantine resolver in this build; configured to fail-closed",
-			ecosystem,
-		)
-	case errors.Is(err, errMissingProvenance):
-		reason = fmt.Sprintf(
-			"version %s of %s has no source-bound publish time from its authenticated upstream; quarantine is configured to fail-closed",
-			version, pkg,
-		)
-	default:
-		reason = fmt.Sprintf("quarantine lookup failed: %v", err)
-	}
+	reason := fmt.Sprintf(
+		"version %s of %s has no source-bound publish time from its authenticated upstream; quarantine is configured to fail-closed",
+		version, pkg,
+	)
 	if c.policy.Mode == ModeWarn {
 		c.recordEvent(ctx, db.QuarantineEvent{
 			Ecosystem: ecosystem,

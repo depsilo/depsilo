@@ -86,6 +86,9 @@ Until then positive thresholds stay rejected at startup.
 
 ## Current gap
 
+This section describes the code before the binding. The public-registry
+resolvers and their lookup cache no longer exist.
+
 - `internal/quarantine/resolvers` queries fixed public registries
   (`registry.npmjs.org`, `pypi.org`, ...). The comment on `NewRegistry` states
   these resolvers cannot govern an arbitrary configured Upstream.

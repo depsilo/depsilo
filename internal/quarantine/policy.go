@@ -11,9 +11,7 @@
 //
 //	policy.go      — Config struct, mode enum, threshold defaults
 //	allowlist.go   — three-syntax pin matcher (glob / exact / range)
-//	store.go       — GORM models + persistence helpers
-//	timestamps.go  — per-package timestamp lookup cache
-//	resolvers/     — per-ecosystem upstream publish-time fetchers
+//	store.go       — approvals and decision events
 //	checker.go     — Decision engine: combines all of the above
 package quarantine
 
@@ -71,8 +69,8 @@ type Policy struct {
 
 	// Default threshold for ecosystems without an explicit entry.
 	// Zero means "no quarantine" — the checker short-circuits and
-	// returns Allowed=true without even calling the timestamp
-	// resolver. This is the Go-modules default per the
+	// returns Allowed=true without evaluating a publish time.
+	// This is the Go-modules default per the
 	// locked-in decisions (Go's checksum DB + version immutability
 	// already mitigate Shai-Hulud-class poisoning).
 	Default time.Duration
@@ -86,10 +84,9 @@ type Policy struct {
 	// version through without going through the approval flow.
 	Allow *AllowList
 
-	// FailClosed controls what happens when the timestamp resolver
-	// cannot determine the package's publish time because it was not found
-	// or the resolver is unsupported. True = treat as blocked; false = allow.
-	// A genuine upstream outage always allows with a warning.
+	// FailClosed controls what happens when a version under a positive
+	// threshold has no source-bound publish time. True = treat as blocked;
+	// false = allow with a logged warning.
 	FailClosed bool
 }
 
@@ -129,20 +126,18 @@ type Config struct {
 	// "<ecosystem>:<pattern>" string.
 	Allow []string `mapstructure:"allow"`
 
-	// FailClosed: true (default) blocks not-found/unsupported timestamps;
-	// false allows them. Upstream outages always allow with a warning.
+	// FailClosed: true (default) blocks a version whose publish time is
+	// missing; false allows it.
 	FailClosed *bool `mapstructure:"fail_closed"`
 }
 
 // DefaultThresholds returns the safe production profile. The gate itself
 // defaults off for new and empty configurations.
 //
-// Every ecosystem is currently zero. The configured artifact upstream may be
-// private or shadow a public registry, while the timestamp resolvers query
-// fixed public registries and the timestamp cache has no source identity. A
-// public release timestamp therefore cannot safely govern bytes selected from
-// an arbitrary source. Positive defaults return only after source provenance
-// is bound from metadata through artifact fetch and timestamp persistence.
+// Every ecosystem is zero. The configured artifact upstream may be private or
+// shadow a public registry, so a publish time governs an artifact only when
+// its adapter takes both from the same source. The operator sets a positive
+// threshold for an ecosystem with that binding.
 func DefaultThresholds() map[string]time.Duration {
 	return map[string]time.Duration{
 		"pypi":        0,
@@ -389,9 +384,7 @@ func (p *Policy) Threshold(ecosystem string) time.Duration {
 	return p.Default
 }
 
-// Enabled reports whether the policy has any effect for an ecosystem.
-// When threshold is zero AND there are no allow rules, the checker
-// can short-circuit without even reaching the timestamp resolver.
+// Enabled reports whether an ecosystem has a positive threshold.
 func (p *Policy) Enabled(ecosystem string) bool {
 	return p.Threshold(ecosystem) > 0
 }

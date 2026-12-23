@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"depsilo/internal/db"
-	"depsilo/internal/quarantine/resolvers"
 )
 
 type fakeSnapshotGate struct {
@@ -22,11 +21,13 @@ func (g fakeSnapshotGate) Check(context.Context, string, string, string) (Snapsh
 	return g.match, g.err
 }
 
-// newSnapshotGateChecker wires a checker whose age gate has a canned old
-// timestamp, so only the snapshot decision can change the outcome.
+// longPublished passes the age gate of newSnapshotGateChecker, so only the
+// snapshot decision can change the outcome.
+var longPublished = publishedAt(time.Now().Add(-30 * 24 * time.Hour))
+
 func newSnapshotGateChecker(t *testing.T, gate SnapshotGate) (*Checker, func() []db.QuarantineEvent) {
 	t.Helper()
-	database := newLookupDB(t)
+	database := newQuarantineDB(t)
 	store := NewStore(database)
 	policy, err := NewPolicyWithProvenance(Config{
 		MinReleaseAgeEnabled: true,
@@ -35,9 +36,7 @@ func newSnapshotGateChecker(t *testing.T, gate SnapshotGate) (*Checker, func() [
 	if err != nil {
 		t.Fatal(err)
 	}
-	checker, err := NewChecker(policy, NewLookup(store, resolvers.Registry{
-		"npm": canned{t: time.Now().Add(-30 * 24 * time.Hour)},
-	}), store)
+	checker, err := NewChecker(policy, store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +55,7 @@ func TestSnapshotGateBlocksArtifactsOutsideTheActiveSnapshot(t *testing.T) {
 	checker, listEvents := newSnapshotGateChecker(t, fakeSnapshotGate{
 		match: SnapshotMatch{Allowed: false, SnapshotID: 7, SnapshotName: "golden"},
 	})
-	decision := checker.Check(context.Background(), "npm", "left-pad", "1.3.0", "10.0.0.1")
+	decision := checker.CheckWithProvenance(context.Background(), "npm", "left-pad", "1.3.0", "10.0.0.1", longPublished)
 	if decision.Allowed || decision.Code != CodeSnapshotBlocked {
 		t.Fatalf("decision = %+v", decision)
 	}
@@ -73,7 +72,7 @@ func TestSnapshotGateAllowsPinnedArtifacts(t *testing.T) {
 	checker, listEvents := newSnapshotGateChecker(t, fakeSnapshotGate{
 		match: SnapshotMatch{Allowed: true, SnapshotID: 7, SnapshotName: "golden"},
 	})
-	decision := checker.Check(context.Background(), "npm", "left-pad", "1.3.0", "10.0.0.1")
+	decision := checker.CheckWithProvenance(context.Background(), "npm", "left-pad", "1.3.0", "10.0.0.1", longPublished)
 	if !decision.Allowed {
 		t.Fatalf("pinned decision = %+v", decision)
 	}
@@ -84,7 +83,7 @@ func TestSnapshotGateAllowsPinnedArtifacts(t *testing.T) {
 
 func TestSnapshotGateFailsClosedOnLookupError(t *testing.T) {
 	checker, listEvents := newSnapshotGateChecker(t, fakeSnapshotGate{err: errors.New("db down")})
-	decision := checker.Check(context.Background(), "npm", "left-pad", "1.3.0", "10.0.0.1")
+	decision := checker.CheckWithProvenance(context.Background(), "npm", "left-pad", "1.3.0", "10.0.0.1", longPublished)
 	if decision.Allowed || decision.Code != CodeSnapshotBlocked {
 		t.Fatalf("fail-closed decision = %+v", decision)
 	}

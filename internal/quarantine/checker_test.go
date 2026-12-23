@@ -7,36 +7,44 @@ import (
 	"testing"
 	"time"
 
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
+
 	"depsilo/internal/db"
-	"depsilo/internal/quarantine/resolvers"
 )
 
-// canned is a simple Resolver impl whose return is preset. Lets
-// checker tests run without any HTTP plumbing.
-type canned struct {
-	t   time.Time
-	err error
+func newQuarantineDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	d, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open in-memory sqlite: %v", err)
+	}
+	sqlDB, err := d.DB()
+	if err != nil {
+		t.Fatalf("get sql.DB: %v", err)
+	}
+	// :memory: SQLite gives each pool connection its own db — pin
+	// to one so the migrated schema is visible across goroutines.
+	sqlDB.SetMaxOpenConns(1)
+	if err := d.AutoMigrate(&db.ApprovedVersion{}, &db.QuarantineEvent{}); err != nil {
+		t.Fatalf("automigrate: %v", err)
+	}
+	return d
 }
 
-func (c canned) Lookup(_ context.Context, _, _ string) (time.Time, error) {
-	return c.t, c.err
+// publishedAt is source-bound release evidence with the given publish time.
+func publishedAt(publishAt time.Time) Provenance {
+	return Provenance{SourceID: "test-source", PublishAt: publishAt}
 }
 
-type resolverFunc func(pkg, version string) (time.Time, error)
-
-func (f resolverFunc) Lookup(_ context.Context, pkg, version string) (time.Time, error) {
-	return f(pkg, version)
-}
-
-// newChecker builds a Checker wired to an in-memory DB + a canned
-// resolver registry. `now` is fixed so age calculations are
-// deterministic.
-func newChecker(t *testing.T, cfg Config, reg resolvers.Registry, now time.Time) *Checker {
+// newChecker builds a Checker wired to an in-memory DB. `now` is fixed so age
+// calculations are deterministic.
+func newChecker(t *testing.T, cfg Config, now time.Time) *Checker {
 	t.Helper()
 	ageGateEnabled := cfg.MinReleaseAgeEnabled
-	// Production NewPolicy rejects every positive threshold until timestamp
-	// source provenance is wired. Checker tests inject that completed seam so
-	// the decision engine itself retains coverage without opening a config path.
+	// NewPolicy rejects a positive threshold for an ecosystem without bound
+	// provenance. Checker tests bind every ecosystem, so the decision engine is
+	// covered independently of what the composition root binds.
 	cfg.MinReleaseAgeEnabled = false
 	p, err := NewPolicy(cfg)
 	if err != nil {
@@ -44,8 +52,8 @@ func newChecker(t *testing.T, cfg Config, reg resolvers.Registry, now time.Time)
 	}
 	p.ageGateEnabled = ageGateEnabled
 	p.sourceProvenanceBound = func(string) bool { return true }
-	store := NewStore(newLookupDB(t))
-	c, err := NewChecker(p, NewLookup(store, reg), store)
+	store := NewStore(newQuarantineDB(t))
+	c, err := NewChecker(p, store)
 	if err != nil {
 		t.Fatalf("NewChecker: %v", err)
 	}
@@ -62,7 +70,7 @@ func TestChecker_RejectsServeLastEligible(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewPolicy: %v", err)
 	}
-	_, err = NewChecker(p, nil, nil)
+	_, err = NewChecker(p, nil)
 	if err == nil {
 		t.Fatal("NewChecker accepted serve_last_eligible; should reject until implemented")
 	}
@@ -76,7 +84,7 @@ func TestChecker_CheckWithProvenanceUsesAuthenticatedTimestamp(t *testing.T) {
 	c := newChecker(t, Config{
 		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"npm": "168h"},
-	}, nil, now)
+	}, now)
 	const sourceID = "c291cmNlLWJvdW5kLW5wbQ"
 
 	t.Run("young version blocked", func(t *testing.T) {
@@ -126,7 +134,7 @@ func TestChecker_DependencySetSkipsReleaseAgeButNotBlocklist(t *testing.T) {
 	c := newChecker(t, Config{
 		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"pypi": "168h"},
-	}, nil, now)
+	}, now)
 	set := Provenance{SourceID: "distribution:python@v1", Kind: ProvenanceKindDependencySet}
 	if d := c.CheckWithProvenance(context.Background(), "pypi", "fixture", "1.0.0", "", set); !d.Allowed {
 		t.Fatalf("activated dependency set without a publish time was refused: %#v", d)
@@ -138,9 +146,9 @@ func TestChecker_DependencySetSkipsReleaseAgeButNotBlocklist(t *testing.T) {
 }
 
 func TestChecker_EcosystemDisabled(t *testing.T) {
-	// Empty config defaults the entire age gate off → no resolver call ever.
+	// Empty config defaults the entire age gate off.
 	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
-	c := newChecker(t, Config{}, resolvers.Registry{}, now)
+	c := newChecker(t, Config{}, now)
 	d := c.Check(context.Background(), "go", "github.com/x/y", "v1.0.0", "127.0.0.1")
 	if !d.Allowed {
 		t.Errorf("go ecosystem (threshold 0) should always allow; got %+v", d)
@@ -152,42 +160,31 @@ func TestChecker_EcosystemDisabled(t *testing.T) {
 
 func TestChecker_ExplicitDisableSkipsPositiveThreshold(t *testing.T) {
 	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
-	calls := 0
 	c := newChecker(t, Config{
 		MinReleaseAgeEnabled: false,
 		MinReleaseAge:        map[string]string{"npm": "7d"},
-	}, resolvers.Registry{
-		"npm": resolverFunc(func(_, _ string) (time.Time, error) {
-			calls++
-			return now, nil
-		}),
 	}, now)
 
-	d := c.Check(context.Background(), "npm", "fresh-package", "1.0.0", "127.0.0.1")
+	d := c.CheckWithProvenance(context.Background(), "npm", "fresh-package", "1.0.0", "127.0.0.1", publishedAt(now))
 	if !d.Allowed || d.Threshold != 0 {
 		t.Fatalf("disabled gate decision = %+v, want allowed with zero threshold", d)
-	}
-	if calls != 0 {
-		t.Fatalf("resolver calls = %d, want 0 while gate is disabled", calls)
 	}
 }
 
 func TestChecker_BlocksUnderThreshold(t *testing.T) {
 	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
 	// Published 2 days ago, threshold 7d → block.
-	publishedAt := now.Add(-2 * 24 * time.Hour)
+	published := now.Add(-2 * 24 * time.Hour)
 	c := newChecker(t, Config{
 		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"npm": "7d"},
-	}, resolvers.Registry{
-		"npm": canned{t: publishedAt},
 	}, now)
 	var fired []db.QuarantineEvent
 	c.SetOnBlock(func(ev db.QuarantineEvent) {
 		fired = append(fired, ev)
 	})
 
-	d := c.Check(context.Background(), "npm", "lodash", "4.17.21", "10.0.0.1")
+	d := c.CheckWithProvenance(context.Background(), "npm", "lodash", "4.17.21", "10.0.0.1", publishedAt(published))
 	if d.Allowed {
 		t.Fatalf("expected Block; got %+v", d)
 	}
@@ -214,17 +211,15 @@ func TestChecker_BlocksUnderThreshold(t *testing.T) {
 func TestChecker_AllowsOverThreshold(t *testing.T) {
 	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
 	// Published 30 days ago, threshold 7d → allow.
-	publishedAt := now.Add(-30 * 24 * time.Hour)
+	published := now.Add(-30 * 24 * time.Hour)
 	c := newChecker(t, Config{
 		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"npm": "7d"},
-	}, resolvers.Registry{
-		"npm": canned{t: publishedAt},
 	}, now)
 	called := false
 	c.SetOnBlock(func(_ db.QuarantineEvent) { called = true })
 
-	d := c.Check(context.Background(), "npm", "react", "18.0.0", "")
+	d := c.CheckWithProvenance(context.Background(), "npm", "react", "18.0.0", "", publishedAt(published))
 	if !d.Allowed {
 		t.Fatalf("expected Allow; got %+v", d)
 	}
@@ -236,16 +231,14 @@ func TestChecker_AllowsOverThreshold(t *testing.T) {
 func TestChecker_AllowlistBypass(t *testing.T) {
 	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
 	// Published 1 minute ago — would normally be blocked.
-	publishedAt := now.Add(-1 * time.Minute)
+	published := now.Add(-1 * time.Minute)
 	c := newChecker(t, Config{
 		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"npm": "7d"},
 		Allow:                []string{"npm:@scope/internal-*"},
-	}, resolvers.Registry{
-		"npm": canned{t: publishedAt},
 	}, now)
 
-	d := c.Check(context.Background(), "npm", "@scope/internal-utils", "1.0.0", "")
+	d := c.CheckWithProvenance(context.Background(), "npm", "@scope/internal-utils", "1.0.0", "", publishedAt(published))
 	if !d.Allowed {
 		t.Fatalf("allow-list should bypass; got %+v", d)
 	}
@@ -261,12 +254,10 @@ func TestChecker_AllowlistBypass(t *testing.T) {
 
 func TestChecker_AdminApprovalBypass(t *testing.T) {
 	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
-	publishedAt := now.Add(-1 * time.Hour)
+	published := now.Add(-1 * time.Hour)
 	c := newChecker(t, Config{
 		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"npm": "7d"},
-	}, resolvers.Registry{
-		"npm": canned{t: publishedAt},
 	}, now)
 
 	// Pre-approve via the store (simulating an admin action).
@@ -274,7 +265,7 @@ func TestChecker_AdminApprovalBypass(t *testing.T) {
 		t.Fatalf("Approve: %v", err)
 	}
 
-	d := c.Check(context.Background(), "npm", "lodash", "4.17.99", "")
+	d := c.CheckWithProvenance(context.Background(), "npm", "lodash", "4.17.99", "", publishedAt(published))
 	if !d.Allowed {
 		t.Fatalf("admin-approved version should pass; got %+v", d)
 	}
@@ -287,63 +278,46 @@ func TestChecker_AdminApprovalBypass(t *testing.T) {
 	}
 }
 
-func TestChecker_UpstreamUnavailable_AlwaysAllows(t *testing.T) {
-	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
-	// FailClosed=true should NOT block on upstream-unavailable —
-	// "block when uncertain it's safe" is not the same as "break my
-	// build whenever pypi.org has a bad day."
-	failClosed := true
-	c := newChecker(t, Config{
-		MinReleaseAgeEnabled: true,
-		MinReleaseAge:        map[string]string{"npm": "7d"},
-		FailClosed:           &failClosed,
-	}, resolvers.Registry{
-		"npm": canned{err: resolvers.ErrUpstreamUnavailable},
-	}, now)
-
-	d := c.Check(context.Background(), "npm", "x", "1.0", "")
-	if !d.Allowed {
-		t.Errorf("upstream-unavailable should always allow even under FailClosed; got %+v", d)
-	}
-}
-
-func TestChecker_NotFound_FailClosed_Blocks(t *testing.T) {
+func TestChecker_MissingProvenance_FailClosed_Blocks(t *testing.T) {
 	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
 	failClosed := true
 	c := newChecker(t, Config{
 		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"npm": "7d"},
 		FailClosed:           &failClosed,
-	}, resolvers.Registry{
-		"npm": canned{err: resolvers.ErrNotFound},
 	}, now)
 
-	d := c.Check(context.Background(), "npm", "ghostpkg", "1.0", "")
-	if d.Allowed {
-		t.Fatalf("ErrNotFound + FailClosed should block; got %+v", d)
-	}
-	if !strings.Contains(d.Reason, "not found") {
-		t.Errorf("Reason should explain not-found; got %q", d.Reason)
+	const reason = "version 1.0 of ghostpkg has no source-bound publish time from its authenticated upstream; quarantine is configured to fail-closed"
+	d := c.CheckWithProvenance(context.Background(), "npm", "ghostpkg", "1.0", "", Provenance{SourceID: "test-source"})
+	if d.Allowed || d.Code != CodeQuarantined || d.Reason != reason {
+		t.Fatalf("decision = %+v, want a refusal with reason %q", d, reason)
 	}
 	if !hasEvent(t, c.store, ActionBlocked) {
 		t.Error("expected ActionBlocked event recorded")
 	}
+
+	// An adapter wired without its evidence is refused the same way.
+	d = c.Check(context.Background(), "npm", "ghostpkg", "1.0", "")
+	if d.Allowed || d.Code != CodeQuarantined || d.Reason != reason {
+		t.Fatalf("decision without provenance = %+v, want a refusal with reason %q", d, reason)
+	}
 }
 
-func TestChecker_NotFound_FailOpen_Allows(t *testing.T) {
+func TestChecker_MissingProvenance_FailOpen_Allows(t *testing.T) {
 	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
 	failOpen := false
 	c := newChecker(t, Config{
 		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"npm": "7d"},
 		FailClosed:           &failOpen,
-	}, resolvers.Registry{
-		"npm": canned{err: resolvers.ErrNotFound},
 	}, now)
 
-	d := c.Check(context.Background(), "npm", "ghostpkg", "1.0", "")
-	if !d.Allowed {
-		t.Errorf("ErrNotFound + FailClosed=false should allow; got %+v", d)
+	d := c.CheckWithProvenance(context.Background(), "npm", "ghostpkg", "1.0", "", Provenance{SourceID: "test-source"})
+	if !d.Allowed || d.Warned {
+		t.Errorf("missing publish time + FailClosed=false should allow without a warning; got %+v", d)
+	}
+	if hasEvent(t, c.store, ActionBlocked) || hasEvent(t, c.store, ActionWarned) {
+		t.Error("fail-open must not record an event")
 	}
 }
 
@@ -351,7 +325,7 @@ func TestChecker_UnsupportedEcosystemPositiveThresholdIsRejectedAtStartup(t *tes
 	failClosed := true
 	_, err := NewPolicy(Config{
 		MinReleaseAgeEnabled: true,
-		MinReleaseAge:        map[string]string{"exotic": "1d"}, // configured but no resolver
+		MinReleaseAge:        map[string]string{"exotic": "1d"}, // no adapter binds its publish time
 		FailClosed:           &failClosed,
 	})
 	if err == nil || !strings.Contains(err.Error(), "not supported safely") {
@@ -368,11 +342,9 @@ func TestChecker_EmptyVersion_Allows(t *testing.T) {
 	c := newChecker(t, Config{
 		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"npm": "7d"},
-	}, resolvers.Registry{
-		"npm": canned{err: errors.New("should not be called")},
 	}, now)
 
-	d := c.Check(context.Background(), "npm", "lodash", "", "")
+	d := c.CheckWithProvenance(context.Background(), "npm", "lodash", "", "", publishedAt(now))
 	if !d.Allowed {
 		t.Errorf("empty version should not block; got %+v", d)
 	}
@@ -380,18 +352,16 @@ func TestChecker_EmptyVersion_Allows(t *testing.T) {
 
 func TestChecker_OnBlockHookPanicIsRecovered(t *testing.T) {
 	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
-	publishedAt := now.Add(-2 * 24 * time.Hour)
+	published := now.Add(-2 * 24 * time.Hour)
 	c := newChecker(t, Config{
 		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"npm": "7d"},
-	}, resolvers.Registry{
-		"npm": canned{t: publishedAt},
 	}, now)
 
 	c.SetOnBlock(func(_ db.QuarantineEvent) { panic("synthetic") })
 	// Must NOT panic — recover inside checker keeps the gating
 	// decision honest even when an OnBlock implementation misbehaves.
-	d := c.Check(context.Background(), "npm", "x", "1.0", "")
+	d := c.CheckWithProvenance(context.Background(), "npm", "x", "1.0", "", publishedAt(published))
 	if d.Allowed {
 		t.Errorf("expected Block; got %+v", d)
 	}
@@ -458,7 +428,7 @@ func TestChecker_MalwareBlocksBeforeEverything(t *testing.T) {
 	// would normally allow. The malware match must win regardless.
 	c := newChecker(t, Config{
 		Allow: []string{"go:github.com/evil/*"},
-	}, resolvers.Registry{}, now)
+	}, now)
 	c.SetBlocklist(fakeBlocklist{match: &BlocklistMatch{SourceID: "MAL-2026-9999", Summary: "credential stealer"}})
 
 	var hookFired *db.QuarantineEvent
@@ -481,7 +451,7 @@ func TestChecker_MalwareBlocksBeforeEverything(t *testing.T) {
 
 func TestChecker_MalwareWarnModeServesAndRecords(t *testing.T) {
 	now := time.Date(2026, 7, 9, 12, 0, 0, 0, time.UTC)
-	c := newChecker(t, Config{}, resolvers.Registry{}, now)
+	c := newChecker(t, Config{}, now)
 	c.SetBlocklist(fakeBlocklist{match: &BlocklistMatch{SourceID: "MAL-2026-9999", Summary: "credential stealer"}})
 	c.SetBlocklistMode(ModeWarn)
 
@@ -505,14 +475,14 @@ func TestChecker_MalwareWarnModeServesAndRecords(t *testing.T) {
 
 func TestChecker_AgeWarnModeServesAndRecords(t *testing.T) {
 	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
-	publishedAt := now.Add(-24 * time.Hour)
+	published := now.Add(-24 * time.Hour)
 	c := newChecker(t, Config{
 		MinReleaseAgeEnabled: true,
 		Mode:                 "warn",
 		MinReleaseAge:        map[string]string{"npm": "7d"},
-	}, resolvers.Registry{"npm": canned{t: publishedAt}}, now)
+	}, now)
 
-	d := c.Check(context.Background(), "npm", "lodash", "4.17.99", "10.0.0.1")
+	d := c.CheckWithProvenance(context.Background(), "npm", "lodash", "4.17.99", "10.0.0.1", publishedAt(published))
 	if !d.Allowed || !d.Warned {
 		t.Fatalf("warn mode should allow and mark warned: %+v", d)
 	}
@@ -532,14 +502,14 @@ func TestChecker_AgeWarnModeFailClosedServes(t *testing.T) {
 		Mode:                 "warn",
 		MinReleaseAge:        map[string]string{"npm": "7d"},
 		FailClosed:           &failClosed,
-	}, resolvers.Registry{"npm": canned{err: resolvers.ErrNotFound}}, now)
+	}, now)
 
-	d := c.Check(context.Background(), "npm", "ghostpkg", "1.0.0", "10.0.0.1")
+	d := c.CheckWithProvenance(context.Background(), "npm", "ghostpkg", "1.0.0", "10.0.0.1", Provenance{SourceID: "test-source"})
 	if !d.Allowed || !d.Warned {
-		t.Fatalf("warn mode should allow fail-closed lookup and mark warned: %+v", d)
+		t.Fatalf("warn mode should allow a missing publish time and mark warned: %+v", d)
 	}
 	if !hasEvent(t, c.store, ActionWarned) {
-		t.Error("expected ActionWarned event recorded for fail-closed lookup")
+		t.Error("expected ActionWarned event recorded for a missing publish time")
 	}
 }
 
@@ -547,17 +517,17 @@ func TestChecker_MalwareOverrideFallsThroughToQuarantine(t *testing.T) {
 	now := time.Date(2026, 7, 9, 12, 0, 0, 0, time.UTC)
 	// Override exempts from the malware block — but the version is
 	// also 1 day old with a 7d threshold, so quarantine still blocks.
-	publishedAt := now.Add(-24 * time.Hour)
+	published := now.Add(-24 * time.Hour)
 	c := newChecker(t, Config{
 		MinReleaseAgeEnabled: true,
 		MinReleaseAge:        map[string]string{"npm": "7d"},
-	}, resolvers.Registry{"npm": canned{t: publishedAt}}, now)
+	}, now)
 	c.SetBlocklist(fakeBlocklist{
 		match:      &BlocklistMatch{SourceID: "MAL-2026-8888", Summary: "false positive"},
 		overridden: true,
 	})
 
-	d := c.Check(context.Background(), "npm", "disputed-pkg", "2.0.0", "10.0.0.1")
+	d := c.CheckWithProvenance(context.Background(), "npm", "disputed-pkg", "2.0.0", "10.0.0.1", publishedAt(published))
 	if d.Allowed {
 		t.Fatalf("override must not exempt from the age quarantine: %+v", d)
 	}
@@ -568,7 +538,7 @@ func TestChecker_MalwareOverrideFallsThroughToQuarantine(t *testing.T) {
 
 func TestChecker_MalwareOverrideLookupErrorBlocks(t *testing.T) {
 	now := time.Date(2026, 7, 9, 12, 0, 0, 0, time.UTC)
-	c := newChecker(t, Config{}, resolvers.Registry{}, now)
+	c := newChecker(t, Config{}, now)
 	// Confirmed match + failed override lookup → block (the safe
 	// direction for malware).
 	c.SetBlocklist(fakeBlocklist{
@@ -584,7 +554,7 @@ func TestChecker_MalwareOverrideLookupErrorBlocks(t *testing.T) {
 
 func TestChecker_BlocklistLookupErrorDegrades(t *testing.T) {
 	now := time.Date(2026, 7, 9, 12, 0, 0, 0, time.UTC)
-	c := newChecker(t, Config{}, resolvers.Registry{}, now)
+	c := newChecker(t, Config{}, now)
 	// No match + lookup error → degrade: the request proceeds through
 	// the rest of the chain (threshold 0 here → allow).
 	c.SetBlocklist(fakeBlocklist{err: errors.New("db unavailable")})

@@ -286,7 +286,7 @@ func newUnreachableIndexHandlerWithSnapshots(t *testing.T, dataset pypiDataset) 
 		t.Fatal(err)
 	}
 	store := quarantine.NewStore(database)
-	checker, err := quarantine.NewChecker(policy, quarantine.NewLookup(store, nil), store)
+	checker, err := quarantine.NewChecker(policy, store)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -182,12 +182,13 @@ Rebuilding those is now a low-ROI use of time. Updated T2:
 
 ### Task 1 — Minimum release age (quarantine)
 
-> **Current safety status:** request-time enforcement is temporarily disabled.
-> Configured artifacts may come from a private or mirrored Upstream while the
-> existing resolvers query public registries. The current build rejects every
-> positive enabled threshold until artifact-source identity is bound to the
-> timestamp source; historical approvals remain readable and revocable, but
-> new approvals are rejected. The task text below records the original design.
+> **Current status:** a positive threshold is accepted only for an ecosystem
+> whose adapter takes the artifact and its publish time from the same
+> configured Upstream; see the
+> [provenance spec](specs/2026-10-06-min-release-age-provenance.md). The task
+> text below records the original design, whose public-registry timestamp
+> lookups and their outage exception are not part of the product: a missing
+> publish time follows `fail_closed`.
 
 **Goal:** refuse to serve any package version whose upstream publish time is younger than
 a configurable threshold, so a freshly-poisoned version cannot enter a build before the
@@ -295,7 +296,7 @@ planned.
 **T1 Task 1 default:** the age gate is off. When enabled, the recommended profile is
 `pypi: 3d` · `npm: 7d` · `cargo: 3d` · `go: 0` (Go modules
 are immutable + checksum DB already mitigates) · `maven/nuget/rubygems: 3d`.
-Not-found/unsupported timestamp → **fail-closed**; upstream outage → allow + warning.
+Missing publish time → **fail-closed**.
 Allow-list supports glob
 (`npm:@scope/internal-*`), exact pin (`pypi:requests==2.32.3`), and range
 (`npm:react>=18.0.0`). Default mode = `block`. Approve action is admin-only with

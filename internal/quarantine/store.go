@@ -103,52 +103,6 @@ func NewStore(database *gorm.DB) *Store {
 	return &Store{db: database}
 }
 
-// LookupTimestamp returns the cached publish time for a version,
-// or (zero, false, nil) when no row exists yet. The boolean is the
-// "found" indicator — distinct from the time.Time zero value because
-// callers must NOT treat "not cached" as "published at epoch."
-func (s *Store) LookupTimestamp(ctx context.Context, ecosystem, pkg, version string) (time.Time, bool, error) {
-	if s == nil || s.db == nil {
-		return time.Time{}, false, nil
-	}
-	var row db.PackageTimestamp
-	err := s.db.WithContext(ctx).
-		Where("ecosystem = ? AND package = ? AND version = ?", ecosystem, pkg, version).
-		First(&row).Error
-	switch {
-	case err == nil:
-		return row.PublishAt, true, nil
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		return time.Time{}, false, nil
-	default:
-		return time.Time{}, false, fmt.Errorf("lookup timestamp: %w", err)
-	}
-}
-
-// SaveTimestamp upserts the cached publish time. Conflict on the
-// composite primary key updates publish_at — keeps the row count
-// stable if a resolver returns a more authoritative timestamp on a
-// re-fetch (rare but possible if the upstream API was returning a
-// stale response earlier).
-func (s *Store) SaveTimestamp(ctx context.Context, ecosystem, pkg, version string, publishAt time.Time) error {
-	if s == nil || s.db == nil {
-		return nil
-	}
-	row := db.PackageTimestamp{
-		Ecosystem: ecosystem,
-		Package:   pkg,
-		Version:   version,
-		PublishAt: publishAt,
-		CreatedAt: time.Now().UTC(),
-	}
-	return s.db.WithContext(ctx).
-		Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "ecosystem"}, {Name: "package"}, {Name: "version"}},
-			DoUpdates: clause.AssignmentColumns([]string{"publish_at"}),
-		}).
-		Create(&row).Error
-}
-
 // IsApproved reports whether the operator has manually approved this
 // specific (ecosystem, package, version). Permanent — no expiry.
 func (s *Store) IsApproved(ctx context.Context, ecosystem, pkg, version string) (bool, error) {

@@ -108,7 +108,7 @@ func newDockerTestHandler(t *testing.T, upstreamURL string, threshold string) (h
 		t.Fatalf("NewPolicyWithProvenance: %v", err)
 	}
 	store := quarantine.NewStore(database)
-	checker, err := quarantine.NewChecker(policy, quarantine.NewLookup(store, nil), store)
+	checker, err := quarantine.NewChecker(policy, store)
 	if err != nil {
 		t.Fatalf("NewChecker: %v", err)
 	}

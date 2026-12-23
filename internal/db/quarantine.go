@@ -3,21 +3,14 @@ package db
 import "time"
 
 // Models for the supply-chain quarantine subsystem (T1 Task 1 — minimum
-// release age). Helpers (Store, Lookup, Approve, RecordEvent) live in
+// release age). Helpers (Store, Approve, RecordEvent) live in
 // internal/quarantine; only the GORM types live here, matching the
 // existing convention (AuditLog / PackageRule / Vulnerability all sit
 // in db with their domain helpers in internal/{audit,rules,security}).
 
-// PackageTimestamp caches the upstream publish time of a single
-// (ecosystem, package, version). Looking up timestamps on every
-// request would hammer registry APIs (npm: ~100ms / pip: ~200ms /
-// docker: a token + manifest roundtrip), so we persist the answer
-// once and serve from the local DB forever after.
-//
-// Versions are immutable on every registry we proxy (Go modules
-// being the immutability champion but npm / pip / cargo also enforce
-// no-republish-under-same-version policies). That means a cached
-// timestamp is good forever; we never need TTL or refresh logic.
+// PackageTimestamp is a table nothing reads or writes: a publish time comes
+// from the serving Upstream's own metadata and is not stored here. The model
+// matches the table in schema.sql until a migration drops it.
 type PackageTimestamp struct {
 	Ecosystem string    `gorm:"size:32;primaryKey" json:"ecosystem"`
 	Package   string    `gorm:"size:256;primaryKey" json:"package"`

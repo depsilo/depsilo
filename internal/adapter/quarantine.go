@@ -69,7 +69,7 @@ type QuarantineProvenance struct {
 }
 
 // provenanceQuarantineChecker is the optional capability a checker implements
-// when it can consume source-bound evidence instead of a registry lookup.
+// when it can consume source-bound evidence.
 type provenanceQuarantineChecker interface {
 	CheckWithProvenance(
 		ctx context.Context,

@@ -54,7 +54,7 @@ func TestApprovalUsesDialectIdentity(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			store := NewStore(newLookupDB(t))
+			store := NewStore(newQuarantineDB(t))
 			if err := store.Approve(
 				context.Background(), test.ecosystem, test.approvedPackage,
 				test.approvedVersion, "reviewed by operator", 7,
@@ -89,7 +89,7 @@ func TestApprovalUsesDialectIdentity(t *testing.T) {
 func TestApproveCollapsesEquivalentVersions(t *testing.T) {
 	t.Parallel()
 
-	store := NewStore(newLookupDB(t))
+	store := NewStore(newQuarantineDB(t))
 	ctx := context.Background()
 	if err := store.Approve(ctx, "npm", "left-pad", "1.0.0+first", "first review", 3); err != nil {
 		t.Fatalf("first Approve: %v", err)
@@ -113,7 +113,7 @@ func TestApproveCollapsesEquivalentVersions(t *testing.T) {
 func TestRevokeRemovesLegacyDialectAliases(t *testing.T) {
 	t.Parallel()
 
-	store := NewStore(newLookupDB(t))
+	store := NewStore(newQuarantineDB(t))
 	legacy := db.ApprovedVersion{
 		Ecosystem: "PyPI", Package: "My_Pkg", Version: "v1.0-1",
 		Reason: "legacy approval", ApprovedBy: 2,
@@ -146,7 +146,7 @@ func TestRevokeRemovesLegacyDialectAliases(t *testing.T) {
 func TestApprovalRejectsInvalidCoordinate(t *testing.T) {
 	t.Parallel()
 
-	store := NewStore(newLookupDB(t))
+	store := NewStore(newQuarantineDB(t))
 	for _, test := range []struct {
 		name, ecosystem, pkg, version string
 	}{
