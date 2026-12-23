@@ -13,6 +13,7 @@ import { Notice } from '@/admin/components/Notice'
 import { PanelError, PanelLoading } from '@/admin/components/PanelState'
 import RefreshControl from '@/admin/components/RefreshControl'
 import StaleDataNotice from '@/admin/components/StaleDataNotice'
+import { cascadeInfoQuery, upstreamListQuery } from '@/admin/queries'
 import { useAppToast } from '@/components/Toast'
 import { usePrincipal } from '@/hooks/usePrincipal'
 import { adminApi } from '@/lib/api'
@@ -26,16 +27,10 @@ export default function Cascade() {
   const { canWrite, canManageCredentials } = usePrincipal()
 
   const infoQuery = useQuery({
-    queryKey: ['admin', 'cascade'],
-    queryFn: async ({ signal }) => (await adminApi.getCascadeInfo({ signal })).data,
-    retry: false,
+    ...cascadeInfoQuery,
     staleTime: 30_000,
   })
-  const upstreamsQuery = useQuery({
-    queryKey: ['admin', 'upstreams'],
-    queryFn: async ({ signal }) => (await adminApi.listUpstreams({ signal })).data,
-    retry: false,
-  })
+  const upstreamsQuery = useQuery(upstreamListQuery)
   const configQuery = useQuery({
     queryKey: ['admin', 'cascade-config'],
     queryFn: async ({ signal }) => (await adminApi.getCascadeConfig({ signal })).data,
@@ -72,8 +67,8 @@ export default function Cascade() {
           target: data.via ? data.via : t('cascade.viaDirect'),
         }),
       })
-      void queryClient.invalidateQueries({ queryKey: ['admin', 'upstreams'] })
-      void queryClient.invalidateQueries({ queryKey: ['admin', 'cascade'] })
+      void queryClient.invalidateQueries({ queryKey: upstreamListQuery.queryKey })
+      void queryClient.invalidateQueries({ queryKey: cascadeInfoQuery.queryKey })
     },
     onError: (error) => {
       toast.show({
@@ -105,8 +100,8 @@ export default function Cascade() {
   const showNotices = !canWrite || (config && !config.config_writable) || config?.pending_restart || showStale
   const invalidateAll = () => {
     void queryClient.invalidateQueries({ queryKey: ['admin', 'cascade-config'] })
-    void queryClient.invalidateQueries({ queryKey: ['admin', 'cascade'] })
-    void queryClient.invalidateQueries({ queryKey: ['admin', 'upstreams'] })
+    void queryClient.invalidateQueries({ queryKey: cascadeInfoQuery.queryKey })
+    void queryClient.invalidateQueries({ queryKey: upstreamListQuery.queryKey })
   }
 
   return (

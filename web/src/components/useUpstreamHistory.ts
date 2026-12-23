@@ -1,8 +1,8 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
+import { upstreamLatenciesQuery } from '@/admin/queries'
 import type { UpstreamItem } from '@/components/Heartbeat'
-import { adminApi } from '@/lib/api'
 
 const timeFormatters = new Map<string, Intl.DateTimeFormat>()
 
@@ -35,11 +35,9 @@ export function useUpstreamHistory(upstreams: UpstreamItem[]) {
   )).sort((left, right) => left - right), [upstreams])
 
   const { data, isError, isRefetchError, isSuccess, refetch } = useQuery({
-    queryKey: ['admin', 'upstreams', 'latencies', '24h'],
-    queryFn: ({ signal }) => adminApi.getUpstreamLatencies('24h', { signal }),
+    ...upstreamLatenciesQuery,
     staleTime: 55_000,
     refetchInterval: 60000,
-    retry: false,
     enabled: heartbeatUpstreamIDs.length > 0,
   })
 

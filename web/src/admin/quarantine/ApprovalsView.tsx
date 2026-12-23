@@ -8,6 +8,7 @@ import { ListPanel } from '@/admin/components/ListPanel'
 import { Notice } from '@/admin/components/Notice'
 import { PanelEmpty, PanelError, PanelLoading } from '@/admin/components/PanelState'
 import StaleDataNotice from '@/admin/components/StaleDataNotice'
+import { capabilitySummaryQuery } from '@/admin/queries'
 import { failureMessage } from '@/admin/security/queryFailure'
 import Icon from '@/components/Icon'
 import { useAppToast } from '@/components/Toast'
@@ -36,11 +37,9 @@ export default function ApprovalsView(props: ApprovalsViewProps) {
   const [form, setForm] = useState<ApprovalForm>({ ecosystem: params.get('ecosystem') || '', package: params.get('package') || '', version: params.get('version') || '', reason: '' })
   function closeCreate() { setCreateOpen(false); setParams(current => { const next = new URLSearchParams(current); next.delete('draft'); next.delete('version'); return next }, { replace: true }) }
   const capabilityQ = useQuery({
-    queryKey: ['admin', 'capabilities', 'summary'],
-    queryFn: ({ signal }) => adminApi.getCapabilitySummary({ signal }),
+    ...capabilitySummaryQuery,
     enabled: props.canWrite,
     staleTime: 30_000,
-    retry: false,
   })
   const activeEcosystems = (capabilityQ.data?.data.capabilities ?? [])
     .filter(fact => fact.name === 'minimum_release_age' && fact.support === 'supported'

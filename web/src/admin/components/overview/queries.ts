@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 
+import { capabilitySummaryQuery } from '@/admin/queries'
 import type { DashboardRange, NowResponse, RuntimeResponse } from '@/lib/adminApi.types'
 import { adminApi, statsApi } from '@/lib/api'
 import { RECENT_SLOTS } from '@/lib/overviewLive'
@@ -129,8 +130,7 @@ export function useSecuritySummary() {
 /** Shares the shell's capability query, so the Overview adds no request for it. */
 export function useCapabilityFacts() {
   return useQuery({
-    queryKey: ['admin', 'capabilities', 'summary'],
-    queryFn: ({ signal }) => adminApi.getCapabilitySummary({ signal }),
+    ...capabilitySummaryQuery,
     select: response => response.data.capabilities ?? [],
     staleTime: 60_000,
     // A full-screen Overview never regains focus, so coverage refreshes on a timer.

@@ -2,7 +2,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
-import { adminApi } from '@/lib/api'
+import { capabilitySummaryQuery } from '@/admin/queries'
 import { buildVersionLabel, providedBuildValue } from '@/lib/buildVersion'
 
 interface AdminVersionBadgeProps {
@@ -27,11 +27,9 @@ interface AdminVersionBadgeProps {
 export default function AdminVersionBadge({ version, versionPending, detailed }: AdminVersionBadgeProps) {
   const { t } = useTranslation()
   const query = useQuery({
-    queryKey: ['admin', 'capabilities', 'summary'],
-    queryFn: ({ signal }) => adminApi.getCapabilitySummary({ signal }),
+    ...capabilitySummaryQuery,
     enabled: detailed,
     staleTime: 60_000,
-    retry: false,
   })
   const build = (detailed ? query.data?.data : undefined) ?? { version }
   // Signed out, a failed stats poll reads "—" (version unavailable), not an

@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
 
+import { cancelUpstreamListRead, upstreamLatenciesQuery, upstreamListQuery } from '@/admin/queries'
 import { useAppToast } from '@/components/Toast'
 import { adminApi } from '@/lib/api'
 import { upstreamStatus } from '@/lib/upstreamStatus'
-import type { AdminUpstreamListResponse } from '@/lib/adminApi.types'
 
 import type { CheckRecord } from './CheckResults'
 import type { RuntimeCheckOutcome, UpstreamRuntimeModel } from './runtimeModel'
@@ -28,7 +28,7 @@ export function useUpstreamChecks(runtimeModel: UpstreamRuntimeModel) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const toast = useAppToast()
-  const cancelListRead = () => queryClient.cancelQueries({ queryKey: ['admin', 'upstreams'], exact: true })
+  const cancelListRead = () => cancelUpstreamListRead(queryClient)
   const [checking, setChecking] = useState(false)
   const [checkingIds, setCheckingIds] = useState<ReadonlySet<number>>(() => new Set())
   const [checkProgress, setCheckProgress] = useState({ completed: 0, total: 0 })
@@ -49,9 +49,9 @@ export function useUpstreamChecks(runtimeModel: UpstreamRuntimeModel) {
   }
 
   function rememberChecks(outcomes: RuntimeCheckOutcome[]) {
-    const latest = queryClient.getQueryData<AdminUpstreamListResponse>(['admin', 'upstreams'])
+    const latest = queryClient.getQueryData(upstreamListQuery.queryKey)
     const reconciliation = runtimeModel.applyChecks(latest, outcomes)
-    if (reconciliation.data) queryClient.setQueryData(['admin', 'upstreams'], reconciliation.data)
+    if (reconciliation.data) queryClient.setQueryData(upstreamListQuery.queryKey, reconciliation.data)
     const receivedAt = new Date().toISOString()
     const records: CheckRecord[] = reconciliation.accepted.map(result => ({ upstream: result.upstream, result, receivedAt }))
     for (const failure of reconciliation.failures) {
@@ -69,12 +69,12 @@ export function useUpstreamChecks(runtimeModel: UpstreamRuntimeModel) {
   }
 
   async function checkAll() {
-    if (checking || checkingIds.size > 0 || (queryClient.getQueryData<AdminUpstreamListResponse>(['admin', 'upstreams'])?.items ?? []).length === 0) return
+    if (checking || checkingIds.size > 0 || (queryClient.getQueryData(upstreamListQuery.queryKey)?.items ?? []).length === 0) return
     setChecking(true)
     setBulkCheckSummary(null)
     setCheckFailures(new Set())
     setCheckRecords([])
-    const allUpstreams = queryClient.getQueryData<AdminUpstreamListResponse>(['admin', 'upstreams'])?.items ?? []
+    const allUpstreams = queryClient.getQueryData(upstreamListQuery.queryKey)?.items ?? []
     setCheckProgress({ completed: 0, total: allUpstreams.length })
     try {
       await cancelListRead()
@@ -109,10 +109,10 @@ export function useUpstreamChecks(runtimeModel: UpstreamRuntimeModel) {
         }
       })
       await Promise.all(workers)
-      const latest = queryClient.getQueryData<AdminUpstreamListResponse>(['admin', 'upstreams'])
+      const latest = queryClient.getQueryData(upstreamListQuery.queryKey)
       const reconciliation = runtimeModel.applyChecks(latest, outcomes)
       if (reconciliation.data) {
-        queryClient.setQueryData<AdminUpstreamListResponse>(['admin', 'upstreams'], reconciliation.data)
+        queryClient.setQueryData(upstreamListQuery.queryKey, reconciliation.data)
       }
       const accepted = reconciliation.accepted
       const failedIDs = new Set(reconciliation.failures.map(failure => failure.upstreamId))
@@ -124,7 +124,7 @@ export function useUpstreamChecks(runtimeModel: UpstreamRuntimeModel) {
         requestFailed: failedIDs.size,
       }
       setBulkCheckSummary(summary)
-      void queryClient.invalidateQueries({ queryKey: ['admin', 'upstreams', 'latencies', '24h'] })
+      void queryClient.invalidateQueries({ queryKey: upstreamLatenciesQuery.queryKey })
     } finally {
       setChecking(false)
     }
@@ -132,7 +132,7 @@ export function useUpstreamChecks(runtimeModel: UpstreamRuntimeModel) {
 
   async function checkOne(id: number) {
     if (checking || checkingIds.has(id)) return
-    const current = queryClient.getQueryData<AdminUpstreamListResponse>(['admin', 'upstreams'])
+    const current = queryClient.getQueryData(upstreamListQuery.queryKey)
     const upstream = current?.items.find((item) => item.id === id)
     if (!upstream) return
     const ticket = runtimeModel.beginCheck(upstream)
@@ -145,8 +145,8 @@ export function useUpstreamChecks(runtimeModel: UpstreamRuntimeModel) {
       const reconciliation = rememberChecks([{ status: 'fulfilled', ticket, result }])
       const acceptedResult = reconciliation.accepted[0]
       if (!acceptedResult || !reconciliation.data) return
-      queryClient.setQueryData<AdminUpstreamListResponse>(['admin', 'upstreams'], reconciliation.data)
-      void queryClient.invalidateQueries({ queryKey: ['admin', 'upstreams', 'latencies', '24h'] })
+      queryClient.setQueryData(upstreamListQuery.queryKey, reconciliation.data)
+      void queryClient.invalidateQueries({ queryKey: upstreamLatenciesQuery.queryKey })
       const probe = acceptedResult.check
       toast.show({
         tone: probe.healthy ? 'success' : 'warning',

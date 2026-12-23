@@ -10,6 +10,7 @@ import { useNavigate } from 'react-router'
 import { useAttentionView } from '@/admin/components/overview/attentionText'
 import { useBlocklistStatus, useCapabilityFacts, useNow, useReadiness, useRuntime } from '@/admin/components/overview/queries'
 import { useServiceStatus } from '@/admin/components/overview/useServiceStatus'
+import { upstreamListQuery } from '@/admin/queries'
 import { getAdminRouteHref } from '@/admin/routes'
 import { usePolicyStatus } from '@/admin/usePolicyStatus'
 import { adminApi } from '@/lib/api'
@@ -62,10 +63,8 @@ export function useAttentionQueue() {
     retry: false,
   })
   const upstreamsQuery = useQuery({
-    queryKey: ['admin', 'upstreams'],
-    queryFn: async ({ signal }) => (await adminApi.listUpstreams({ signal })).data,
+    ...upstreamListQuery,
     refetchInterval: 30_000,
-    retry: false,
   })
   const suggestionsQuery = useQuery({
     queryKey: ['admin', 'security', 'suggestions', ATTENTION_SUGGESTIONS_PAGE],

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 
-import { adminApi } from '@/lib/api'
+import { capabilitySummaryQuery } from '@/admin/queries'
 import { deploymentGuideUrl } from '@/lib/deploymentGuide'
 
 /**
@@ -9,10 +9,8 @@ import { deploymentGuideUrl } from '@/lib/deploymentGuide'
  */
 export function useDeploymentGuideUrl(section: string): string {
   const query = useQuery({
-    queryKey: ['admin', 'capabilities', 'summary'],
-    queryFn: ({ signal }) => adminApi.getCapabilitySummary({ signal }),
+    ...capabilitySummaryQuery,
     staleTime: 60_000,
-    retry: false,
   })
   return deploymentGuideUrl(query.data?.data.version, section)
 }

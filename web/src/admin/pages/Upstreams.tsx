@@ -10,6 +10,7 @@ import { PanelEmpty, PanelError, PanelLoading } from '@/admin/components/PanelSt
 import { AdminPanel } from '@/admin/components/AdminPanel'
 import StaleDataNotice from '@/admin/components/StaleDataNotice'
 import { ecosystemLabel } from '@/admin/operatorEcosystems'
+import { cancelUpstreamListRead, cascadeInfoQuery, upstreamLatenciesQuery, upstreamListQuery } from '@/admin/queries'
 import { CheckResults } from '@/admin/upstreams/CheckResults'
 import { createUpstreamRuntimeModel } from '@/admin/upstreams/runtimeModel'
 import UpstreamFilters, { type StatusOption, type UpstreamHealth, type UpstreamStatusFilter } from '@/admin/upstreams/UpstreamFilters'
@@ -32,7 +33,7 @@ import { formatTime } from '@/lib/utils'
 import { setupUpstreamDefaults } from '@/lib/generated/setupUpstreamDefaults'
 import { upstreamStatus } from '@/lib/upstreamStatus'
 import { missingBuiltins, needsAttention } from '@/lib/upstreamGroups'
-import type { AdminUpstream, AdminUpstreamListResponse } from '@/lib/adminApi.types'
+import type { AdminUpstream } from '@/lib/adminApi.types'
 
 // The built-in Upstream names of each ecosystem, for Restore built-in upstreams.
 const builtInNames = new Map<string, string[]>(
@@ -95,16 +96,12 @@ export default function Upstreams() {
   }, [])
 
   const { data, error, isPending, isError, isRefetchError, isFetching, dataUpdatedAt, refetch } = useQuery({
-    queryKey: ['admin', 'upstreams'],
-    queryFn: async ({ signal }) => (await adminApi.listUpstreams({ signal })).data,
-    retry: false,
+    ...upstreamListQuery,
     refetchInterval: checking || checkingIds.size > 0 || dialogOpen || deleteTarget ? false : 60_000,
     refetchOnWindowFocus: !checking && checkingIds.size === 0 && !dialogOpen && !deleteTarget,
   })
   const { data: cascadeInfo, isPending: cascadePending, isError: cascadeError, refetch: refetchCascade } = useQuery({
-    queryKey: ['admin', 'cascade'],
-    queryFn: async ({ signal }) => (await adminApi.getCascadeInfo({ signal })).data,
-    retry: false,
+    ...cascadeInfoQuery,
     staleTime: 5 * 60 * 1000,
   })
   const allUpstreams = useMemo(() => data?.items ?? [], [data])
@@ -147,15 +144,15 @@ export default function Upstreams() {
     ].some(value => value.toLowerCase().includes(normalizedSearch))
   })
 
-  const cancelListRead = () => queryClient.cancelQueries({ queryKey: ['admin', 'upstreams'], exact: true })
+  const cancelListRead = () => cancelUpstreamListRead(queryClient)
 
   const deleteMutation = useMutation({
     onMutate: cancelListRead,
     mutationFn: (id: number) => adminApi.deleteUpstream(id),
     onSuccess: ({ data }) => {
       setBulkCheckSummary(null)
-      queryClient.setQueryData<AdminUpstreamListResponse>(
-        ['admin', 'upstreams'],
+      queryClient.setQueryData(
+        upstreamListQuery.queryKey,
         current => runtimeModel.applyMutation(current, { kind: 'deleted', upstreamId: data.deleted_id }),
       )
       removeCheckFailure(data.deleted_id)
@@ -194,7 +191,7 @@ export default function Upstreams() {
     await Promise.allSettled([
       refetch(),
       refetchCascade(),
-      queryClient.invalidateQueries({ queryKey: ['admin', 'upstreams', 'latencies', '24h'] }),
+      queryClient.invalidateQueries({ queryKey: upstreamLatenciesQuery.queryKey }),
     ])
   }
 

@@ -3,11 +3,12 @@ import { useTranslation } from 'react-i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 import { standardUpstreamEcosystems } from '@/admin/operatorEcosystems'
+import { cancelUpstreamListRead, upstreamListQuery } from '@/admin/queries'
 import { useAppToast } from '@/components/Toast'
 import type { UpstreamItem } from '@/components/Heartbeat'
 import { adminApi } from '@/lib/api'
 import { defaultForwardCredentials, forwardsCredentialsToThirdParty, parseRepos, validRepos, validUpstreamURL } from '@/lib/upstreamGroups'
-import type { AdminUpstreamListResponse, UpstreamMutationRequest } from '@/lib/adminApi.types'
+import type { UpstreamMutationRequest } from '@/lib/adminApi.types'
 
 import { normalizeProbeInterval } from './probeInterval'
 import type { UpstreamRuntimeModel } from './runtimeModel'
@@ -29,7 +30,7 @@ export function useUpstreamEditor(runtimeModel: UpstreamRuntimeModel, canWrite: 
   const queryClient = useQueryClient()
   const toast = useAppToast()
   const { setBulkCheckSummary, removeCheckFailure } = checks
-  const cancelListRead = () => queryClient.cancelQueries({ queryKey: ['admin', 'upstreams'], exact: true })
+  const cancelListRead = () => cancelUpstreamListRead(queryClient)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editId, setEditId] = useState<number | null>(null)
   const [form, setForm] = useState<UpstreamMutationRequest>(() => emptyForm(''))
@@ -45,8 +46,8 @@ export function useUpstreamEditor(runtimeModel: UpstreamRuntimeModel, canWrite: 
     mutationFn: (request: UpstreamMutationRequest) => adminApi.createUpstream(request),
     onSuccess: ({ data: runtime }) => {
       setBulkCheckSummary(null)
-      queryClient.setQueryData<AdminUpstreamListResponse>(
-        ['admin', 'upstreams'],
+      queryClient.setQueryData(
+        upstreamListQuery.queryKey,
         current => runtimeModel.applyMutation(current, { kind: 'saved', upstream: runtime }),
       )
       closeDialog()
@@ -58,8 +59,8 @@ export function useUpstreamEditor(runtimeModel: UpstreamRuntimeModel, canWrite: 
     mutationFn: ({ id, request }: { id: number; request: UpstreamMutationRequest }) => adminApi.updateUpstream(id, request),
     onSuccess: ({ data: runtime }) => {
       setBulkCheckSummary(null)
-      queryClient.setQueryData<AdminUpstreamListResponse>(
-        ['admin', 'upstreams'],
+      queryClient.setQueryData(
+        upstreamListQuery.queryKey,
         current => runtimeModel.applyMutation(current, { kind: 'saved', upstream: runtime }),
       )
       removeCheckFailure(runtime.id)
@@ -77,7 +78,7 @@ export function useUpstreamEditor(runtimeModel: UpstreamRuntimeModel, canWrite: 
   }
 
   function openCreate() {
-    const ecosystem = (queryClient.getQueryData<AdminUpstreamListResponse>(['admin', 'upstreams'])?.items ?? [])[0]?.adapter_type ?? standardUpstreamEcosystems[0].id
+    const ecosystem = (queryClient.getQueryData(upstreamListQuery.queryKey)?.items ?? [])[0]?.adapter_type ?? standardUpstreamEcosystems[0].id
     createMutation.reset()
     setForm(emptyForm(ecosystem))
     setFieldErrors({})
@@ -86,7 +87,7 @@ export function useUpstreamEditor(runtimeModel: UpstreamRuntimeModel, canWrite: 
   }
 
   function openEdit(item: UpstreamItem) {
-    const runtime = (queryClient.getQueryData<AdminUpstreamListResponse>(['admin', 'upstreams'])?.items ?? []).find((candidate) => candidate.id === item.id)
+    const runtime = (queryClient.getQueryData(upstreamListQuery.queryKey)?.items ?? []).find((candidate) => candidate.id === item.id)
     if (!runtime) return
     updateMutation.reset()
     setFieldErrors({})
@@ -143,7 +144,7 @@ export function useUpstreamEditor(runtimeModel: UpstreamRuntimeModel, canWrite: 
   // own proxy) they came from, so a lockfile that recorded them stops
   // resolving once any of them changes. The hint goes under the first changed
   // field of URL, proxy and name.
-  const saved = editId !== null ? (queryClient.getQueryData<AdminUpstreamListResponse>(['admin', 'upstreams'])?.items ?? []).find(candidate => candidate.id === editId) : undefined
+  const saved = editId !== null ? (queryClient.getQueryData(upstreamListQuery.queryKey)?.items ?? []).find(candidate => candidate.id === editId) : undefined
   const saveError = editId !== null ? updateMutation.error : createMutation.error
   return {
     dialogOpen, editId, form, setForm, fieldErrors, setFieldErrors, reposText, setReposText, confirmations, setConfirmations,

@@ -38,6 +38,9 @@ it shows the public pages; signing in adds the management workspaces.
   enforce it.
 - Use TanStack Query for server state. Preserve visible loading, initial error,
   stale-refresh, empty, permission, and mutation failure states.
+- Export the query for a resource that more than one file reads or writes as
+  `queryOptions` (management resources: `src/admin/queries.ts`); readers
+  spread it and add their own timing, writers use its `queryKey`.
 - Keep route paths in the route manifest rather than duplicating strings.
 - Derive the service origin from `window.location.origin`.
 - Update `src/i18n/zh.ts` and `src/i18n/en.ts` together; placeholders must match.
