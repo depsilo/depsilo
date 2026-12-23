@@ -14,6 +14,7 @@ import (
 
 	"depsilo/internal/adapter/packagekey"
 	"depsilo/internal/api/public"
+	"depsilo/internal/cacheindex"
 	"depsilo/internal/config"
 	"depsilo/internal/db"
 	"depsilo/internal/ecosystem"
@@ -27,11 +28,11 @@ import (
 // cacheKeySamples holds, for each standard-upstream ecosystem, one metadata
 // and one artifact cache key in the shape its adapter generates, and the
 // package the artifact key names. A new ecosystem needs a row here; the row
-// then requires its cases in packagekey.Classify, packagekey.ExtractName and
-// packagekey.IsPackageFile.
+// then requires its cases in packagekey.Classify, packagekey.ExtractName,
+// packagekey.IsPackageFile and cacheindex.StandardPath.
 var cacheKeySamples = map[string]struct{ metadata, artifact, packageName string }{
 	"pypi":        {"pypi/simple/requests/index.html", "pypi/files/packages/ab/cd/requests-2.31.0-py3-none-any.whl", "requests"},
-	"apt":         {"apt/ubuntu/dists/jammy/InRelease", "apt/ubuntu/pool/main/c/curl/curl_8.1.0-1_amd64.deb", "curl"},
+	"apt":         {"apt/ubuntu/ubuntu/dists/jammy/InRelease", "apt/ubuntu/ubuntu/pool/main/c/curl/curl_8.1.0-1_amd64.deb", "curl"},
 	"npm":         {"npm-exact-v1/left-pad/metadata.json", "npm-exact-v1/left-pad/-/left-pad-1.3.0.tgz", "left-pad"},
 	"go":          {"go/example.com/mod/@v/list", "go/example.com/mod/@v/v1.0.0.zip", "example.com/mod"},
 	"cargo":       {"cargo/index/se/rd/serde", "cargo/crates/serde/1.0.0.crate", "serde"},
@@ -83,6 +84,20 @@ func TestEveryStandardEcosystemNamesThePackageOfItsArtifactKey(t *testing.T) {
 			t.Errorf("packagekey.IsPackageFile(%q) = %t for artifact %q and %t for metadata %q, want true and false", definition.Name,
 				packagekey.IsPackageFile(definition.Name, sample.artifact), sample.artifact,
 				packagekey.IsPackageFile(definition.Name, sample.metadata), sample.metadata)
+		}
+	}
+}
+
+func TestEveryStandardEcosystemCanRefreshItsIndex(t *testing.T) {
+	for _, definition := range ecosystem.StandardUpstreamDefinitions() {
+		// Without a case the Cache page offers no refresh for the ecosystem's
+		// indexes, and the proactive update producer cannot fetch them.
+		entry := db.CacheEntry{AdapterType: definition.Name, CacheKind: db.CacheKindMetadata, Key: cacheKeySamples[definition.Name].metadata}
+		path, err := cacheindex.StandardPath(entry)
+		if err != nil {
+			t.Errorf("%s: %v (internal/cacheindex/standard.go)", definition.Name, err)
+		} else if !strings.HasPrefix(path, definition.Route+"/") {
+			t.Errorf("cacheindex.StandardPath(%q) = %q, want a path under %s", entry.Key, path, definition.Route)
 		}
 	}
 }

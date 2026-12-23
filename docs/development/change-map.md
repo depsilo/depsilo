@@ -11,6 +11,7 @@ owner.
 | Config field or precedence | `internal/config/`, `config.example.toml`; a filesystem path setting also joins `resolveConfigPaths` in `internal/config/paths.go`, which resolves it against the state directory | `internal/config/*_test.go` | Admin authority guide, [Default paths](../deployment.md#default-paths) |
 | Package protocol | `internal/adapter/<ecosystem>/` | adjacent adapter tests | relevant dated spec only if needed |
 | Shared cache behavior | `internal/cache/` | adjacent cache tests | cache interfaces in source |
+| Index refresh | `internal/cacheindex/` (cache key to public route), `internal/api/cache_index_refresh.go` (replays the route) | `internal/cacheindex/*_test.go`, `internal/api/cache_index_refresh_test.go`, `internal/ecosystem/coverage_test.go` | none |
 | Retained dependency-set preparation | `internal/distribution/`, `internal/api/admin/distribution.go`, `internal/cli/distribution.go`, `internal/cli/distribution_transfer.go` | distribution Store/storage/transfer, API, and CLI tests; `make test-s3` for S3; `make test-offline-acceptance` end to end | [Preparation catalog and transfer bundles](../distribution.md) |
 | Upstream selection/health | `internal/upstream/` (measured groups in `rank.go`, probes in `probe.go` and `health.go`, built-in rows in `bootstrap.go`) | adjacent upstream tests, `tests/integration/selection_test.go` | ADR-0001, ADR-0012, Admin authority guide |
 | Upstream egress guard, default proxy, declared private ranges, check failure reasons | `internal/egress/`, `internal/upstream/request.go`, `internal/upstream/failure.go`, `internal/config/egress.go`; Docker registries: `internal/adapter/docker/egress.go` | `internal/egress/*_test.go`, `internal/upstream/egress_failure_test.go`, `internal/upstream/request_test.go`, `internal/adapter/docker/egress_test.go`, `internal/server/docker_egress_test.go` | [Upstream network egress](../deployment.md#upstream-network-egress) |
@@ -44,8 +45,10 @@ The lists below are kept by hand, so account for every affected interface:
    and freshness classes (immutable or revalidated) are both classified by
    `packagekey.Classify` in `internal/adapter/packagekey/freshness.go`, package
    names and package files are read from cache keys in
-   `internal/adapter/packagekey/extract.go` and `classify.go`, and the catalog
-   entry's `ReleaseAge` states which release-age evidence the adapter supplies.
+   `internal/adapter/packagekey/extract.go` and `classify.go`, an index key is
+   mapped back to its public route for a refresh in
+   `internal/cacheindex/standard.go`, and the catalog entry's `ReleaseAge`
+   states which release-age evidence the adapter supplies.
 2. Root and project-scoped routing where applicable: both follow the catalog
    entry's `Route`. The development proxy keeps its own prefix list in
    `web/vite.config.ts`.
@@ -71,8 +74,8 @@ The lists below are kept by hand, so account for every affected interface:
 
 Add a row for the new ecosystem to `cacheKeySamples` in
 `internal/ecosystem/coverage_test.go` and run `go test ./internal/ecosystem`.
-It fails and names the list when the cache-kind, package-key, discover,
-or config-section list misses a catalog entry.
+It fails and names the list when the cache-kind, package-key, index-refresh,
+discover, or config-section list misses a catalog entry.
 `node scripts/test-vite-proxy-routes.mjs` does the same for the Vite prefix
 list, and `web/unit/catalogTranslations.test.ts` for the Quick Start catalog's
 translation keys. No test compares the frontend lists in item 4 with the Go

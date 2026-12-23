@@ -15,105 +15,13 @@ import (
 
 	"depsilo/internal/adapter/pypi"
 	"depsilo/internal/cache"
+	"depsilo/internal/cacheindex"
 	"depsilo/internal/config"
 	"depsilo/internal/db"
 	"depsilo/internal/rules"
 	"depsilo/internal/traffic"
 	"depsilo/internal/upstream"
 )
-
-func TestCacheIndexProxyPathSupportsConfiguredExtraPyPIIndex(t *testing.T) {
-	for _, key := range []string{
-		"extra:private/simple/pillow/index.html",
-		"extra:private/simple/pillow/_signed/v1/" + strings.Repeat("a", 64) + "/index.html",
-	} {
-		entry := db.CacheEntry{
-			AdapterType: "extra:private",
-			CacheKind:   db.CacheKindMetadata,
-			Key:         key,
-		}
-		got, err := cacheIndexProxyPath(entry, []config.ExtraIndexConfig{{Name: "private", Path: "python/private"}}, config.DockerConfig{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got != "/python/private/simple/pillow/" {
-			t.Fatalf("extra index proxy path = %q", got)
-		}
-	}
-
-	entry := db.CacheEntry{AdapterType: "extra:private", CacheKind: db.CacheKindMetadata, Key: "extra:private/simple/pillow/index.html"}
-	if _, err := cacheIndexProxyPath(entry, []config.ExtraIndexConfig{{Name: "private", Path: "../admin"}}, config.DockerConfig{}); err == nil {
-		t.Fatal("unsafe configured route was accepted")
-	}
-}
-
-func TestCacheIndexProxyPathSupportsPyTorchChannelFamily(t *testing.T) {
-	entry := db.CacheEntry{
-		AdapterType: "extra:pytorch",
-		CacheKind:   db.CacheKindMetadata,
-		Key:         "extra:pytorch/channels/rocm6.4/simple/torch/index.html",
-	}
-	indexes := []config.ExtraIndexConfig{{
-		Name: "pytorch", Kind: config.ExtraIndexKindPyTorch, Path: "pypi-torch",
-	}}
-	got, err := cacheIndexProxyPath(entry, indexes, config.DockerConfig{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != "/pypi-torch/rocm6.4/simple/torch/" {
-		t.Fatalf("PyTorch channel proxy path = %q", got)
-	}
-
-	entry.Key = "extra:pytorch/channels/../simple/torch/index.html"
-	if _, err := cacheIndexProxyPath(entry, indexes, config.DockerConfig{}); err == nil {
-		t.Fatal("unsafe PyTorch channel cache key was accepted")
-	}
-}
-
-func TestCacheIndexProxyPathSupportsDockerMetadata(t *testing.T) {
-	dockerConfig := config.DockerConfig{
-		DefaultRegistry: "dockerhub",
-		Registries: []config.RegistryConfig{
-			{Name: "dockerhub", URL: "https://registry-1.docker.io"},
-			{Name: "private", URL: "https://registry.example.com:5443"},
-		},
-	}
-	tests := []struct {
-		name  string
-		entry db.CacheEntry
-		want  string
-	}{
-		{
-			name: "tag list",
-			entry: db.CacheEntry{AdapterType: "docker", CacheKind: db.CacheKindMetadata,
-				Key: "docker/dockerhub/tags/library/alpine/list"},
-			want: "/v2/registry-1.docker.io/library/alpine/tags/list",
-		},
-		{
-			name: "tagged manifest in non-default registry",
-			entry: db.CacheEntry{AdapterType: "docker", CacheKind: db.CacheKindMetadata,
-				Key: "docker/private/manifests/team/app/v1.2.3"},
-			want: "/v2/registry.example.com:5443/team/app/manifests/v1.2.3",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := cacheIndexProxyPath(tt.entry, nil, dockerConfig)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got != tt.want {
-				t.Fatalf("docker proxy path = %q, want %q", got, tt.want)
-			}
-		})
-	}
-
-	digest := db.CacheEntry{AdapterType: "docker", CacheKind: db.CacheKindMetadata,
-		Key: "docker/dockerhub/manifests/library/alpine/sha256__abc"}
-	if _, err := cacheIndexProxyPath(digest, nil, dockerConfig); err == nil {
-		t.Fatal("digest-addressed Docker manifest was accepted as mutable metadata")
-	}
-}
 
 // The relayed Go checksum database is cached as metadata, yet nothing in it is
 // an index: a refresh must be refused before any route is asked.
@@ -146,7 +54,7 @@ func TestCacheIndexRefresherRefusesTheGoChecksumDatabase(t *testing.T) {
 
 	// A module version list is still refreshable through the same seam.
 	list := db.CacheEntry{ID: 8, AdapterType: "go", CacheKind: db.CacheKindMetadata, Key: "go/example.com/mod/@v/list"}
-	if path, err := cacheIndexProxyPath(list, nil, config.DockerConfig{}); err != nil || path != "/go/example.com/mod/@v/list" {
+	if path, err := (cacheindex.Routes{}).Path(list); err != nil || path != "/go/example.com/mod/@v/list" {
 		t.Fatalf("module version list proxy path = %q, %v", path, err)
 	}
 }
