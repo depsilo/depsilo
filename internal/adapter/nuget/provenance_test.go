@@ -23,25 +23,15 @@ func TestRegistrationBasePathPrefersSemver2(t *testing.T) {
 	t.Parallel()
 	index := []byte(`{
 		"resources": [
-			{"@id": "https://example.test/v3/registration/", "@type": "RegistrationsBaseUrl"},
-			{"@id": "https://example.test/v3/registration5-gz-semver2/", "@type": "RegistrationsBaseUrl/3.6.0"},
-			{"@id": "https://example.test/v3/registration3/", "@type": ["RegistrationsBaseUrl/3.4.0"]}
+			{"@id": "__BASE_URL__/nuget/v3/registration/", "@type": "RegistrationsBaseUrl"},
+			{"@id": "__BASE_URL__/nuget/v3/registration5-gz-semver2/", "@type": "RegistrationsBaseUrl/3.6.0"},
+			{"@id": "__BASE_URL__/nuget/v3/registration3/", "@type": ["RegistrationsBaseUrl/3.4.0"]},
+			{"@id": "https://elsewhere.test/v3/registration9/", "@type": "RegistrationsBaseUrl/3.6.0"}
 		]
 	}`)
 	path, ok := registrationBasePath(index)
 	if !ok || path != "/v3/registration5-gz-semver2/" {
 		t.Fatalf("registrationBasePath = %q, %v", path, ok)
-	}
-
-	if path, ok := registrationPagePath(
-		"https://example.test/v3/registration5-gz-semver2/acme/lib/page/1.0.0/2.0.0.json",
-		"/v3/registration5-gz-semver2/",
-	); !ok || path != "/v3/registration5-gz-semver2/acme/lib/page/1.0.0/2.0.0.json" {
-		t.Fatalf("absolute page path = %q, %v", path, ok)
-	}
-	if path, ok := registrationPagePath("page/1.0.0.json", "/v3/registration5-gz-semver2/acme/lib/"); !ok ||
-		path != "/v3/registration5-gz-semver2/acme/lib/page/1.0.0.json" {
-		t.Fatalf("relative page path = %q, %v", path, ok)
 	}
 }
 

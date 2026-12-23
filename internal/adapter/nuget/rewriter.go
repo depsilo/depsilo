@@ -31,11 +31,6 @@ var nugetOrgAPI = &url.URL{Scheme: "https", Host: "api.nuget.org"}
 // through Depsilo.
 func RewriteServiceIndex(data []byte, baseURL, upstreamURL string) ([]byte, error) {
 	baseURL = strings.TrimRight(baseURL, "/")
-	upstreamBase, err := url.Parse(upstreamURL)
-	if err != nil {
-		upstreamBase = nil
-	}
-
 	var doc map[string]interface{}
 	if err := json.Unmarshal(data, &doc); err != nil {
 		return nil, err
@@ -63,12 +58,8 @@ func RewriteServiceIndex(data []byte, baseURL, upstreamURL string) ([]byte, erro
 		}
 		if id, ok := rMap["@id"].(string); ok {
 			// e.g. "https://api.nuget.org/v3-flatcontainer/" -> "<base>/nuget/v3-flatcontainer/"
-			suffix, under := upstreamResourceSuffix(upstreamBase, id)
-			if !under {
-				suffix, under = upstreamResourceSuffix(nugetOrgAPI, id)
-			}
-			if under {
-				rMap["@id"] = baseURL + "/nuget" + suffix
+			if path, ok := upstreamPath(upstreamURL, id); ok {
+				rMap["@id"] = baseURL + "/nuget" + path
 			}
 		}
 		filtered = append(filtered, res)
@@ -76,6 +67,18 @@ func RewriteServiceIndex(data []byte, baseURL, upstreamURL string) ([]byte, erro
 	doc["resources"] = filtered
 
 	return json.Marshal(doc)
+}
+
+// upstreamPath returns the path below the Upstream's base URL at which the
+// Upstream serves a URL that one of its documents names, following the rules
+// of RewriteServiceIndex.
+func upstreamPath(upstreamURL, id string) (string, bool) {
+	if base, err := url.Parse(upstreamURL); err == nil {
+		if path, ok := upstreamResourceSuffix(base, id); ok {
+			return path, true
+		}
+	}
+	return upstreamResourceSuffix(nugetOrgAPI, id)
 }
 
 // upstreamResourceSuffix returns the part of id after the Upstream base URL,

@@ -30,6 +30,15 @@ compound ranges such as `^1.2.3`, `~1.2`, `1.x`, or `>=1 <2` are rejected.
 | Docker | OCI registry/image/tag-or-digest identity | No Package Rule support; policy remains owned by the separate OCI control plane |
 | Hugging Face | Hub repository identity | No Package Rule support; repository policy remains on the quarantine surface |
 
+A NuGet feed announces the base address of its packages in its service index:
+nuget.org uses `v3-flatcontainer/`, a private feed such as BaGet `v3/package/`.
+Package Rules, the known-malicious blocklist, snapshot-only mode and the
+minimum release age apply below any of them, because the protocol fixes the rest
+of the path, `<id>/<version>/<id>.<version>.nupkg`. A request that would deliver
+a package from an address of another form, such as
+`/nuget/packages/<id>.<version>.nupkg` or the V2 `api/v2/package/` route, is
+refused with `403 PACKAGE_UNIDENTIFIED`. NuGet V3 clients do not use one.
+
 ## Automatic OSV scan identities
 
 Automatic vulnerability scans have a separate identity requirement from
@@ -45,7 +54,7 @@ query the intended package.
 | Composer | Enabled for trusted identities | Only exact `p2/<vendor>/<package>[~dev].json` metadata and reversible `dist/<vendor>/<package>/<reference>.<type>` cache keys establish `vendor/package`; `packages.json`, malformed `p2` paths, indexes, and arbitrary passthrough paths stay unidentified and are skipped |
 | Cargo | Enabled for trusted artifact identities | Only exact `cargo/crates/<name>/<version>.crate` keys are scanned; sparse-index and other metadata keys stay unidentified and are skipped |
 | CRAN | Enabled for trusted artifact identities | Only strict source, archive, Windows-binary, and macOS-binary artifact paths are scanned; `PACKAGES` indexes, installers, and ambiguous paths stay unidentified and are skipped |
-| NuGet | Disabled | Flat-container paths lowercase the registry's canonical package ID |
+| NuGet | Disabled | Package download paths lowercase the registry's canonical package ID |
 | RubyGems | Disabled | Platform artifact filenames do not expose a reversible name/version/platform boundary |
 | Conda, Alpine, Helm, Docker, Hugging Face | Disabled | No configured OSV ecosystem mapping |
 

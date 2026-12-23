@@ -141,7 +141,14 @@ func TestParseNugetPath(t *testing.T) {
 		// The filename must bind the same id and version as the path.
 		{"/v3-flatcontainer/serilog/3.1.1/other.3.1.1.nupkg", "", ""},
 		{"/v3-flatcontainer/serilog/3.1.1/serilog.3.0.0.nupkg", "", ""},
-		// Extra path segments are not part of the canonical flat-container route.
+		// A private feed chooses another base address, or none.
+		{"v3/package/serilog/3.1.1/serilog.3.1.1.nupkg", "serilog", "3.1.1"},
+		{"api/nuget/v3/team/serilog/3.1.1/serilog.3.1.1.nupkg", "serilog", "3.1.1"},
+		{"serilog/3.1.1/serilog.3.1.1.nupkg", "serilog", "3.1.1"},
+		{"3.1.1/serilog.3.1.1.nupkg", "", ""},
+		{"packages/serilog.3.1.1.nupkg", "", ""},
+		{"api/v2/package/serilog/3.1.1", "", ""},
+		// Extra path segments are not part of the download route.
 		{"/v3-flatcontainer/serilog/3.1.1/serilog.3.1.1.nupkg/extra", "", ""},
 		{"/v3-flatcontainer//3.1.1/.3.1.1.nupkg", "", ""},
 		// Wrong endpoint.

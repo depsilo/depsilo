@@ -150,6 +150,21 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   and order, as the Overview's open-problems panel.
 
 ### Fixed
+- Package Rules, the known-malicious blocklist, snapshot-only mode and the
+  minimum release age apply to every NuGet package that Depsilo serves. They
+  covered only addresses under `v3-flatcontainer/`, so the packages of a
+  private feed with another base address, such as BaGet's `v3/package/`, and
+  nuget.org's own `/packages/<id>.<version>.nupkg` were served unchecked. A
+  package requested from an address that does not name it as the NuGet protocol
+  does is now refused with `403 PACKAGE_UNIDENTIFIED`.
+- NuGet package IDs may hold letters of any script, as NuGet itself allows.
+  Such a package was refused with `503 PACKAGE_POLICY_UNEVALUABLE`.
+- A client that disconnected while Depsilo looked up a NuGet package's publish
+  time no longer makes the next requests for that package fail for 30 seconds.
+- Depsilo rewrites a NuGet service index again after the feed's URL is
+  corrected, instead of keeping the addresses it derived from the old one.
+- The minimum release age finds publish times in a NuGet feed whose URL has a
+  path, such as a Nexus repository; it looked for them at the wrong address.
 - Packages are recorded under the right name and version. Names with hyphens
   and versions with a suffix were split in the wrong place, for four in ten
   Conda files (`scikit-learn` read as `scikit`), one in twenty gems

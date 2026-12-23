@@ -227,19 +227,12 @@ func trimNugetQueryMarker(path string) string {
 	return nugetQueryMarker.ReplaceAllString(path, "$1")
 }
 
-// parseNugetPackagePath reads <id>/<version>/<id>.<version>.nupkg, or the
-// <id>.nuspec beside it, below any package base address: nuget.org uses v3-flatcontainer/, while a private feed
-// such as BaGet uses v3/package/.
+// parseNugetPackagePath reads a package download, or the <id>.nuspec beside it.
 func parseNugetPackagePath(path string) (id, version string) {
-	segments := strings.Split(path, "/")
-	if len(segments) < 4 {
-		return "", ""
-	}
-	id, version, filename := segments[len(segments)-3], segments[len(segments)-2], segments[len(segments)-1]
-	if strings.EqualFold(filename, id+".nuspec") && version != "" {
+	if id, version, filename := nugetPackageFile(path); id != "" && strings.EqualFold(filename, id+".nuspec") {
 		return id, version
 	}
-	return ParseNugetPath("v3-flatcontainer/" + id + "/" + version + "/" + filename)
+	return ParseNugetPath(path)
 }
 
 // decodeDigestReference restores the colon of a digest, which cache keys

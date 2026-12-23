@@ -105,7 +105,9 @@ feed, a `404` for the record and stays within a per-run cap. PyPI legacy
 archive formats and RubyGems gems resolve identity from registry metadata;
 when it cannot be proven, the artifact is refused if a reading of its
 filename is known-malicious, if snapshot-only mode excludes every reading, or
-if a minimum release age covers the ecosystem.
+if a minimum release age covers the ecosystem. A NuGet package is served only
+from an address that names its ID and version as the protocol does; any other
+response that contains one is refused with `403 PACKAGE_UNIDENTIFIED`.
 
 **Residual:** the dataset is third-party; with the default `1h` interval and
 edge caching, data lags OSV by up to about two hours. A mirror without the

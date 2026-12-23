@@ -62,6 +62,8 @@ func TestNuGetPackageIDValidationAndNormalization(t *testing.T) {
 	for input, want := range map[string]string{
 		"Newtonsoft.Json": "newtonsoft.json",
 		"Contoso_Core-1":  "contoso_core-1",
+		"Café.工具":         "café.工具",
+		"\u212Aafka":      "kafka", // the Kelvin sign, which a feed lowercases to k
 	} {
 		got, err := dialect.NormalizePackageName(input)
 		if err != nil {
@@ -75,7 +77,10 @@ func TestNuGetPackageIDValidationAndNormalization(t *testing.T) {
 		"foo-",
 		"contoso../id",
 		"foo/bar",
-		"café",
+		"foo.",
+		"foo;x",
+		"fo%6f",
+		"fo\u00ADo",
 		strings.Repeat("a", 101),
 	} {
 		if _, err := dialect.NormalizePackageName(invalid); err == nil {

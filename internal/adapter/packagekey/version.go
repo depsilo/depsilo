@@ -335,29 +335,31 @@ func mavenVersionLikeMavenToken(token string) bool {
 }
 
 // ParseNugetPath extracts (id, version) from
-// /v3-flatcontainer/<id>/<version>/<id>.<version>.nupkg — the canonical
-// NuGet download shape. NuGet ids are lowercased on the wire; we
-// preserve whatever case is in the URL because policy rules, approvals
-// and the blocklist normalize the id when they compare it.
+// <base>/<id>/<version>/<id>.<version>.nupkg, the download shape that the
+// NuGet protocol fixes. The base is the feed's own choice, announced in its
+// service index: nuget.org uses v3-flatcontainer/, BaGet v3/package/. NuGet
+// ids are lowercased on the wire; we preserve whatever case is in the URL
+// because policy rules, approvals and the blocklist normalize the id when
+// they compare it.
 func ParseNugetPath(path string) (id, version string) {
-	p := strings.TrimPrefix(path, "/")
-	if !strings.HasPrefix(p, "v3-flatcontainer/") {
+	id, version, filename := nugetPackageFile(path)
+	if id == "" || !strings.EqualFold(filename, id+"."+version+".nupkg") {
 		return "", ""
 	}
-	parts := strings.Split(p, "/")
-	if len(parts) != 4 {
-		return "", ""
+	return id, version
+}
+
+// nugetPackageFile splits <base>/<id>/<version>/<filename>.
+func nugetPackageFile(path string) (id, version, filename string) {
+	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	if len(parts) < 3 {
+		return "", "", ""
 	}
-	for _, part := range parts {
-		if part == "" {
-			return "", ""
-		}
+	id, version, filename = parts[len(parts)-3], parts[len(parts)-2], parts[len(parts)-1]
+	if id == "" || version == "" {
+		return "", "", ""
 	}
-	wantFilename := parts[1] + "." + parts[2] + ".nupkg"
-	if !strings.EqualFold(parts[3], wantFilename) {
-		return "", ""
-	}
-	return parts[1], parts[2]
+	return id, version, filename
 }
 
 // ParseCondaPath extracts (channel/name, version) from

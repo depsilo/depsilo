@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // nugetDialect keeps package selectors exact-only while applying NuGetVersion
@@ -30,30 +31,32 @@ func validateNuGetPackageName(name string) error {
 	if err := validatePackageNameInput(name); err != nil {
 		return err
 	}
-	if len(name) > 100 {
+	if utf8.RuneCountInString(name) > 100 {
 		return fmt.Errorf("NuGet package ID exceeds 100 characters")
 	}
-	if !isNuGetPackageWord(name[0]) {
-		return fmt.Errorf("NuGet package ID must start with an ASCII letter, digit, or underscore")
+	separated := true
+	for _, character := range name {
+		switch {
+		case isNuGetPackageWord(character):
+			separated = false
+		case character != '.' && character != '-':
+			return fmt.Errorf("NuGet package ID contains invalid character %q", character)
+		case separated:
+			return fmt.Errorf("NuGet package ID separator must stand between letters, digits, or underscores")
+		default:
+			separated = true
+		}
 	}
-	for index := 0; index < len(name); {
-		if isNuGetPackageWord(name[index]) {
-			index++
-			continue
-		}
-		if name[index] != '.' && name[index] != '-' {
-			return fmt.Errorf("NuGet package ID contains invalid character %q", name[index])
-		}
-		index++
-		if index == len(name) || !isNuGetPackageWord(name[index]) {
-			return fmt.Errorf("NuGet package ID separator must be followed by an ASCII letter, digit, or underscore")
-		}
+	if separated {
+		return fmt.Errorf("NuGet package ID must end with a letter, digit, or underscore")
 	}
 	return nil
 }
 
-func isNuGetPackageWord(character byte) bool {
-	return isASCIIAlphanumeric(character) || character == '_'
+// isNuGetPackageWord reports whether NuGet's ID pattern, whose \w is .NET's,
+// accepts the character. IDs on private feeds may hold letters of any script.
+func isNuGetPackageWord(character rune) bool {
+	return unicode.In(character, unicode.L, unicode.Mn, unicode.Nd, unicode.Pc)
 }
 
 func normalizeNuGetPackagePrefix(prefix string) (string, error) {
@@ -68,7 +71,7 @@ func normalizeNuGetPackagePrefix(prefix string) (string, error) {
 			return "", candidateErr
 		}
 	}
-	return lowerASCII(prefix), nil
+	return strings.ToLower(prefix), nil
 }
 
 func normalizeNuGetPackageGlob(pattern string) (string, error) {

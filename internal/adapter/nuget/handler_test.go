@@ -18,6 +18,7 @@ import (
 	"depsilo/internal/adapter"
 	"depsilo/internal/adapter/adaptertest"
 	"depsilo/internal/adapter/packagekey"
+	"depsilo/internal/cache"
 	"depsilo/internal/config"
 	"depsilo/internal/db"
 	"depsilo/internal/upstream"
@@ -288,5 +289,46 @@ func TestServiceIndexRoutesACustomFeedThroughTheProxy(t *testing.T) {
 	defer fetchedMu.Unlock()
 	if strings.Join(fetched, " ") != strings.Join(want, " ") {
 		t.Fatalf("feed requests = %q, want %q", fetched, want)
+	}
+}
+
+// The stored service index is matched against the URL of the Upstream that
+// served it. After an operator corrects that URL, a 304 from the same feed
+// must not keep the resources that were matched against the old one.
+func TestServiceIndexIsRewrittenAgainForACorrectedUpstreamURL(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	var feed *httptest.Server
+	feed = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", `"index"`)
+		if r.Header.Get("If-None-Match") == `"index"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		_, _ = io.WriteString(w, `{"resources":[{"@id":"`+feed.URL+`/v3/package/","@type":"PackageBaseAddress/3.0.0"}]}`)
+	}))
+	t.Cleanup(feed.Close)
+	manager, database, _ := adaptertest.NewManager(t, cache.Options{MetadataTTL: 20 * time.Millisecond})
+	get := func(upstreamURL string) string {
+		pool, err := upstream.NewPool([]config.UpstreamConfig{{Name: "feed", URL: upstreamURL, Priority: 1, ProbeMode: "passive"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		router := gin.New()
+		New(manager, upstream.NewPassiveRecoverySelector(pool), config.CacheConfig{}, database).Register(router.Group("/nuget"))
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/nuget/v3/index.json", nil))
+		return response.Body.String()
+	}
+	if body := get(strings.Replace(feed.URL, "127.0.0.1", "localhost", 1)); !strings.Contains(body, feed.URL) {
+		t.Fatalf("index under another name = %s", body)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		body := get(feed.URL)
+		if strings.Contains(body, "/nuget/v3/package/") {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("index after the correction = %s", body)
+		}
 	}
 }

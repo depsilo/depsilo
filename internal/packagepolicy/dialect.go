@@ -59,7 +59,7 @@ func dialectForRevision1(ecosystem string) (PackagePolicyDialect, error) {
 		return debianDialect{}, nil
 	case "nuget":
 		return nugetDialect{exactDialect: exactDialect{
-			normalizeName:   lowerASCII,
+			normalizeName:   strings.ToLower,
 			validateName:    validateNuGetPackageName,
 			normalizePrefix: normalizeNuGetPackagePrefix,
 			normalizeGlob:   normalizeNuGetPackageGlob,
