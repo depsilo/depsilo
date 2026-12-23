@@ -149,3 +149,16 @@ export function validUpstreamURL(value: string): boolean {
     return false
   }
 }
+
+/**
+ * The rule for a proxy URL, an Upstream's own or the outbound one: any http or
+ * https URL with a host. An Upstream's URL has the stricter validUpstreamURL.
+ */
+export function isHTTPURL(value: string): boolean {
+  try {
+    const parsed = new URL(value)
+    return Boolean(parsed.host) && (parsed.protocol === 'http:' || parsed.protocol === 'https:')
+  } catch {
+    return false
+  }
+}

@@ -1,20 +1,15 @@
-import { Toggle } from '@/components/ui/toggle'
 import { Field, FieldLabel, FieldError, FieldDescription } from '@/components/ui/field'
 import axios from 'axios'
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
-import EcosystemIcon, { type EcosystemType } from '../components/EcosystemIcon'
 import Icon from '../components/Icon'
 import { Input } from '@/components/ui/input'
-import { NativeSelect } from '@/components/ui/native-select'
 import { adminApi, authApi, setupApi, type SetupRequired } from '../lib/api'
-import type { SetupRequest } from '../lib/adminApi.types'
-import { defaultForwardCredentials, forwardsCredentialsToThirdParty, parseRepos, validRepos, validUpstreamURL } from '../lib/upstreamGroups'
 import { adminLoginURL } from '../lib/adminLoginDestination'
 import { ldapBrowserCredentialsAllowed } from '../lib/ldapBrowserOrigin'
-import { passwordIssue, passwordLimits } from '../lib/passwordPolicy'
+import { passwordLimits } from '../lib/passwordPolicy'
 import { announceSessionChange } from '@/lib/session'
 import { writeLocalStorage } from '../lib/storage'
 import CodeBlock from '@/components/CodeBlock'
@@ -23,7 +18,13 @@ import AdminPage from '@/admin/components/AdminPage'
 import { AdminPanel } from '@/admin/components/AdminPanel'
 import { Notice } from '@/admin/components/Notice'
 import { VERIFY_CLIENT_HREF } from '@/admin/routes'
-import { BUILTIN_PRIORITY, ecosystemDefaults, setupEcosystemPayload, upstreamHost, type UpstreamDefault } from './defaults'
+import AdvancedSettings from './AdvancedSettings'
+import EcosystemUpstreams from './EcosystemUpstreams'
+import { waitForReconnect } from './reconnect'
+import {
+  buildSetupRequest, initialSetupDraft, validateSetupDraft,
+  type SetupDraftChange, type SetupField, type SetupMessage,
+} from './setupDraft'
 import './setup.css'
 
 interface SetupWizardProps {
@@ -33,64 +34,6 @@ interface SetupWizardProps {
 
 type SetupPhase = 'editing' | 'saving' | 'restarting' | 'restart_required' | 'failed' | 'ready'
 
-const reconnectTimeoutMs = 30_000
-const reconnectInitialDelayMs = 1_500
-const reconnectIntervalMs = 1_000
-const reconnectAttemptTimeoutMs = 2_500
-
-function abortableDelay(ms: number, signal: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
-    if (signal.aborted) {
-      reject(new DOMException('Aborted', 'AbortError'))
-      return
-    }
-    const handleAbort = () => {
-      window.clearTimeout(timer)
-      reject(new DOMException('Aborted', 'AbortError'))
-    }
-    const timer = window.setTimeout(() => {
-      signal.removeEventListener('abort', handleAbort)
-      resolve()
-    }, ms)
-    signal.addEventListener('abort', handleAbort, { once: true })
-  })
-}
-
-async function probeHealth(target: URL, signal: AbortSignal) {
-  const attempt = new AbortController()
-  const cancelAttempt = () => attempt.abort()
-  signal.addEventListener('abort', cancelAttempt, { once: true })
-  const timeout = window.setTimeout(cancelAttempt, reconnectAttemptTimeoutMs)
-  try {
-    const response = await fetch(target, {
-      cache: 'no-store',
-      mode: 'cors',
-      signal: attempt.signal,
-    })
-    return response.ok
-  } catch {
-    if (signal.aborted) throw new DOMException('Aborted', 'AbortError')
-    return false
-  } finally {
-    window.clearTimeout(timeout)
-    signal.removeEventListener('abort', cancelAttempt)
-  }
-}
-
-async function waitForReconnect(reconnectURL: string, signal: AbortSignal) {
-  const deadline = Date.now() + reconnectTimeoutMs
-  const healthURL = new URL('/health', reconnectURL)
-  await abortableDelay(reconnectInitialDelayMs, signal)
-  while (Date.now() < deadline) {
-    if (await probeHealth(healthURL, signal)) return
-    const remaining = deadline - Date.now()
-    if (remaining > 0) {
-      await abortableDelay(Math.min(reconnectIntervalMs, remaining), signal)
-    }
-  }
-  throw new Error('SETUP_RECONNECT_TIMEOUT')
-}
-
 // Moves focus to the bootstrap token field. A plain focus() scrolls only the
 // input into view and can leave its label above the top.
 function revealTokenField(input: HTMLInputElement | null) {
@@ -98,28 +41,8 @@ function revealTokenField(input: HTMLInputElement | null) {
   input?.closest('[data-slot="field"]')?.scrollIntoView({ block: 'center' })
 }
 
-function usernameValid(username: string) {
-  return /^[\p{L}\p{N}][\p{L}\p{N}._-]{2,63}$/u.test(username)
-}
-
-// A fixed cache size the server accepts, in whole GB.
-function validCacheSize(value: string) {
-  const size = Number(value)
-  return Number.isInteger(size) && size >= 1 && size <= 100000
-}
-
-// The outbound proxy's rule. An Upstream URL has its own, validUpstreamURL.
-function validHTTPURL(value: string) {
-  try {
-    const parsed = new URL(value)
-    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.host)
-  } catch {
-    return false
-  }
-}
-
 export default function SetupWizard({ status }: SetupWizardProps) {
-  const { listenPort, tokenCommand, configExists } = status
+  const { tokenCommand, configExists } = status
   const { t } = useTranslation()
   // The status answer says whether this browser's requests need the token,
   // but the server decides again for the request that completes setup, for
@@ -128,33 +51,7 @@ export default function SetupWizard({ status }: SetupWizardProps) {
   // the page offers no way past.
   const [tokenAsked, setTokenAsked] = useState(false)
   const tokenRequired = status.tokenRequired || tokenAsked
-  // Start from the port in use: the value is written to config.toml, so a
-  // fixed default would move a server started with another port.
-  const [port, setPort] = useState(listenPort)
-  const [storagePath, setStoragePath] = useState('./data/cache')
-  const [adminUsername, setAdminUsername] = useState('admin')
-  const [adminPassword, setAdminPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
-  const [bootstrapToken, setBootstrapToken] = useState('')
-  // Every ecosystem with built-in Upstreams starts enabled; Helm ships none,
-  // so it starts off until the operator adds a chart repository.
-  const [selectedEcosystems, setSelectedEcosystems] = useState<Set<string>>(
-    () => new Set(ecosystemDefaults.filter((ecosystem) => ecosystem.upstreams.length > 0).map((ecosystem) => ecosystem.key)),
-  )
-  const [upstreams, setUpstreams] = useState<Record<string, UpstreamDefault[]>>(() => {
-    const defaults: Record<string, UpstreamDefault[]> = {}
-    for (const ecosystem of ecosystemDefaults) {
-      defaults[ecosystem.key] = ecosystem.upstreams.map((upstream) => ({
-        ...upstream,
-        repos: upstream.repos ? [...upstream.repos] : undefined,
-      }))
-    }
-    return defaults
-  })
-  // 0 sizes the cache automatically at every start; a fixed size is typed.
-  const [cacheMode, setCacheMode] = useState<'automatic' | 'fixed'>('automatic')
-  const [cacheSizeGB, setCacheSizeGB] = useState(() => String(status.cacheAutomaticSizeGB || 20))
-  const [egressProxy, setEgressProxy] = useState('')
+  const [draft, setDraft] = useState(() => initialSetupDraft(status))
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [expandedEcosystem, setExpandedEcosystem] = useState<string | null>(null)
   const [attemptedSubmit, setAttemptedSubmit] = useState(false)
@@ -178,42 +75,20 @@ export default function SetupWizard({ status }: SetupWizardProps) {
   const localTokenCommand = tokenCommand
   const submitting = phase === 'saving'
   const reconnecting = phase === 'restarting' || phase === 'ready'
-  const selectedList = ecosystemDefaults.filter((ecosystem) => selectedEcosystems.has(ecosystem.key))
 
-  const usernameError = attemptedSubmit && !usernameValid(adminUsername)
-    ? t('setup.admin_username_error')
-    : undefined
-  // An empty field asks for a password instead of calling it too short.
-  const currentPasswordIssue = adminPassword ? passwordIssue(adminUsername, adminPassword) : 'required'
-  const passwordError = (attemptedSubmit || adminPassword.length > 0) && currentPasswordIssue
-    ? t(`setup.password_${currentPasswordIssue}`, passwordLimits)
-    : undefined
-  const confirmPasswordError = attemptedSubmit || confirmPassword.length > 0
-    ? !confirmPassword
-      ? t('setup.confirm_password_required')
-      : adminPassword !== confirmPassword
-        ? t('setup.password_mismatch')
-        : undefined
-    : undefined
-  const bootstrapTokenError = !tokenRequired
-    ? undefined
-    : attemptedSubmit && !bootstrapToken.trim()
-      ? t('setup.bootstrap_token_required')
-      : tokenRejected
-        ? t('setup.bootstrap_token_rejected')
-        : undefined
-  const portError = attemptedSubmit && (port < 1 || port > 65535)
-    ? t('setup.port_error')
-    : undefined
-  const storageError = attemptedSubmit && !storagePath.trim()
-    ? t('setup.storage_path_error')
-    : undefined
-  const cacheSizeError = attemptedSubmit && cacheMode === 'fixed' && !validCacheSize(cacheSizeGB)
-    ? t('setup.cache_size_error')
-    : undefined
-  const egressProxyError = attemptedSubmit && egressProxy.trim() && !validHTTPURL(egressProxy.trim())
-    ? t('setup.egress_proxy_error')
-    : undefined
+  const validation = validateSetupDraft(draft, { tokenRequired })
+  const messageText = (message: SetupMessage | undefined) => message && t(message.key, message.params)
+  // The model says what is wrong; the page shows it after the first submit,
+  // and the two password fields already while the operator types.
+  const errorText = (field: SetupField) => {
+    const typed = (field === 'adminPassword' || field === 'confirmPassword') && draft[field].length > 0
+    return attemptedSubmit || typed ? messageText(validation.errors[field]) : undefined
+  }
+  const usernameError = errorText('adminUsername')
+  const passwordError = errorText('adminPassword')
+  const confirmPasswordError = errorText('confirmPassword')
+  const bootstrapTokenError = errorText('bootstrapToken')
+    ?? (tokenRequired && tokenRejected ? t('setup.bootstrap_token_rejected') : undefined)
 
   // The server refused the token: the field is enabled again in the same
   // render that marks it invalid, so move focus to it here.
@@ -231,80 +106,8 @@ export default function SetupWizard({ status }: SetupWizardProps) {
     if (redirectTimerRef.current !== null) window.clearTimeout(redirectTimerRef.current)
   }, [])
 
-  const toggleEcosystem = useCallback((key: string) => {
-    setSelectedEcosystems((previous) => {
-      const next = new Set(previous)
-      if (next.has(key)) next.delete(key)
-      else next.add(key)
-      return next
-    })
-  }, [])
-
-  const updateUpstream = useCallback(
-    (ecosystemKey: string, index: number, change: Partial<UpstreamDefault>) => {
-      setUpstreams((previous) => {
-        const list = [...(previous[ecosystemKey] || [])]
-        // An edited row is the operator's: it is no longer marked official.
-        list[index] = { ...list[index], ...change, official: undefined }
-        return { ...previous, [ecosystemKey]: list }
-      })
-    },
-    [],
-  )
-
-  // A row added beside the built-ins joins their group at the same priority.
-  const addUpstream = useCallback((ecosystemKey: string) => {
-    setUpstreams((previous) => {
-      const list = [...(previous[ecosystemKey] || [])]
-      list.push({ name: '', url: '', priority: BUILTIN_PRIORITY })
-      return { ...previous, [ecosystemKey]: list }
-    })
-  }, [])
-
-  const removeUpstream = useCallback((ecosystemKey: string, index: number) => {
-    setUpstreams((previous) => {
-      const list = [...(previous[ecosystemKey] || [])]
-      list.splice(index, 1)
-      return { ...previous, [ecosystemKey]: list }
-    })
-  }, [])
-
-  function firstConfigurationIssue() {
-    if (port < 1 || port > 65535) return { message: t('setup.port_error') }
-    if (!storagePath.trim()) return { message: t('setup.storage_path_error') }
-    if (cacheMode === 'fixed' && !validCacheSize(cacheSizeGB)) return { message: t('setup.cache_size_error') }
-    if (egressProxy.trim() && !validHTTPURL(egressProxy.trim())) return { message: t('setup.egress_proxy_error') }
-    if (selectedEcosystems.size === 0) return { message: t('setup.ecosystem_required') }
-
-    for (const ecosystem of selectedList) {
-      const sources = upstreams[ecosystem.key] || []
-      const payload = setupEcosystemPayload(ecosystem.upstreams, sources)
-      if (!payload.builtin_upstreams && payload.upstreams.length === 0) {
-        return {
-          message: ecosystem.upstreams.length === 0
-            ? t('setup.repository_required', { name: ecosystem.label })
-            : t('setup.upstream_required', { name: ecosystem.label }),
-          ecosystemKey: ecosystem.key,
-        }
-      }
-      for (const source of sources) {
-        if (!source.name.trim() || source.priority < 1 || !validRepos(source.repos ?? [])) {
-          return {
-            message: t('setup.upstream_invalid', { name: ecosystem.label }),
-            ecosystemKey: ecosystem.key,
-          }
-        }
-        // The server refuses such a URL (INVALID_UPSTREAM), as the start
-        // after setup would; name the rule before sending anything.
-        if (!validUpstreamURL(source.url.trim())) {
-          return {
-            message: t('setup.upstream_url_invalid', { name: ecosystem.label }),
-            ecosystemKey: ecosystem.key,
-          }
-        }
-      }
-    }
-    return null
+  const changeDraft = (change: SetupDraftChange) => {
+    setDraft((latest) => ({ ...latest, ...(typeof change === 'function' ? change(latest) : change) }))
   }
 
   // Codes of POST /api/v1/setup/complete that the operator can act on. Any
@@ -339,7 +142,7 @@ export default function SetupWizard({ status }: SetupWizardProps) {
       if (new URL(target).origin === window.location.origin) {
         try {
           const response = await authApi.login(
-            { username: adminUsername.trim(), password: adminPassword },
+            { username: draft.adminUsername.trim(), password: draft.adminPassword },
             { signal: controller.signal },
           )
           if (writeLocalStorage('token', response.data.token)) {
@@ -380,16 +183,13 @@ export default function SetupWizard({ status }: SetupWizardProps) {
     setSubmitError('')
     setTokenRejected(false)
 
-    const configurationIssue = firstConfigurationIssue()
-    const accountInvalid = !usernameValid(adminUsername) || currentPasswordIssue !== null ||
-      adminPassword !== confirmPassword || !confirmPassword ||
-      (tokenRequired && !bootstrapToken.trim())
-    if (accountInvalid || configurationIssue) {
+    if (!validation.valid) {
+      const { configurationIssue } = validation
       if (configurationIssue) {
         setAdvancedOpen(true)
         if (configurationIssue.ecosystemKey) setExpandedEcosystem(configurationIssue.ecosystemKey)
       }
-      setSubmitError(configurationIssue?.message || '')
+      setSubmitError(messageText(configurationIssue) || '')
       focusFirstInvalidField()
       return
     }
@@ -398,25 +198,7 @@ export default function SetupWizard({ status }: SetupWizardProps) {
     setPhase('saving')
     setReconnectURL('')
     try {
-      const ecosystems: NonNullable<SetupRequest['ecosystems']> = {}
-      for (const ecosystem of ecosystemDefaults) {
-        const enabled = selectedEcosystems.has(ecosystem.key)
-        ecosystems[ecosystem.key] = enabled
-          ? { enabled, ...setupEcosystemPayload(ecosystem.upstreams, upstreams[ecosystem.key] || []) }
-          : { enabled, builtin_upstreams: false, upstreams: [] }
-      }
-
-      const response = await setupApi.complete(
-        {
-          server: { port },
-          storage: { path: storagePath.trim() },
-          admin: { username: adminUsername, password: adminPassword },
-          ecosystems,
-          cache: { max_size_gb: cacheMode === 'fixed' ? Number(cacheSizeGB) : 0 },
-          egress: { upstream_proxy: egressProxy.trim() },
-        },
-        bootstrapToken.trim() || undefined,
-      )
+      const response = await setupApi.complete(buildSetupRequest(draft), draft.bootstrapToken.trim() || undefined)
 
       // The listener's internal port does not describe the browser's route
       // through a reverse proxy or a container port mapping.
@@ -501,315 +283,6 @@ export default function SetupWizard({ status }: SetupWizardProps) {
     )
   }
 
-  function renderAdvancedSettings() {
-    return (
-      <details
-        open={advancedOpen}
-        onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
-        data-setup-panel
-        className="setup-panel overflow-hidden rounded-lg bg-card shadow-[var(--shadow-card)]"
-      >
-        <summary className="stripe-focus-ring flex min-h-[var(--ui-panel-head)] cursor-pointer py-1.5 list-none items-center gap-3 rounded-lg px-3 text-left [&::-webkit-details-marker]:hidden">
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-[var(--muted)] text-[var(--muted-foreground)]">
-            <Icon name="tune" size="sm" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-[14px] font-semibold leading-5 text-[var(--foreground)]">{t('setup.advanced_settings')}</span>
-            <span className="mt-0.5 block text-[12px] leading-[18px] text-[var(--muted-foreground)]">
-              {t('setup.advanced_summary', { port, count: selectedEcosystems.size })}
-            </span>
-          </span>
-          <Icon
-            name="expand_more"
-            size="sm"
-            className={`shrink-0 transition-transform duration-[var(--ui-transition-duration)] ${advancedOpen ? 'rotate-180' : ''}`}
-          />
-        </summary>
-
-        <div className="px-3 pb-3 pt-3 shadow-[inset_0_1px_0_var(--divider)]">
-          <p className="mb-4 max-w-[68ch] text-[13px] leading-5 text-[var(--muted-foreground)]">
-            {t('setup.advanced_hint')}
-          </p>
-
-          <section aria-labelledby="setup-runtime-heading">
-            <h2 id="setup-runtime-heading" className="mb-3 text-[14px] font-[600] leading-5 text-[var(--foreground)]">
-              {t('setup.runtime_settings')}
-            </h2>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field invalid={Boolean(portError)} disabled={submitting}>
-                <FieldLabel>{t('setup.port')}</FieldLabel>
-                <Input aria-invalid={Boolean(portError) || undefined}
-                  type="number"
-                  value={port}
-                  min={1}
-                  max={65535}
-                  disabled={submitting}
-                  onChange={(event) => setPort(Number(event.target.value))}
-                />
-                {(portError) && <FieldError match>{portError}</FieldError>}
-              </Field>
-              <Field invalid={Boolean(storageError)} disabled={submitting}>
-                <FieldLabel>{t('setup.storage_path')}</FieldLabel>
-                <Input aria-invalid={Boolean(storageError) || undefined} className="font-mono"
-                  value={storagePath}
-                  disabled={submitting}
-                  onChange={(event) => setStoragePath(event.target.value)}
-                />
-                {(storageError) && <FieldError match>{storageError}</FieldError>}
-              </Field>
-              <Field invalid={Boolean(cacheSizeError)} disabled={submitting}>
-                <FieldLabel>{t('setup.cache_size')}</FieldLabel>
-                <NativeSelect
-                  value={cacheMode}
-                  disabled={submitting}
-                  onChange={(event) => setCacheMode(event.target.value === 'fixed' ? 'fixed' : 'automatic')}
-                >
-                  <option value="automatic">
-                    {status.cacheAutomaticSizeGB !== null
-                      ? t('setup.cache_size_automatic_now', { size: status.cacheAutomaticSizeGB })
-                      : t('setup.cache_size_automatic')}
-                  </option>
-                  <option value="fixed">{t('setup.cache_size_fixed')}</option>
-                </NativeSelect>
-                <FieldDescription>{t('setup.cache_size_hint')}</FieldDescription>
-              </Field>
-              {cacheMode === 'fixed' && (
-                <Field invalid={Boolean(cacheSizeError)} disabled={submitting}>
-                  <FieldLabel>{t('setup.cache_size_gb')}</FieldLabel>
-                  <Input aria-invalid={Boolean(cacheSizeError) || undefined}
-                    type="number"
-                    min={1}
-                    max={100000}
-                    value={cacheSizeGB}
-                    disabled={submitting}
-                    onChange={(event) => setCacheSizeGB(event.target.value)}
-                  />
-                  {(cacheSizeError) && <FieldError match>{cacheSizeError}</FieldError>}
-                </Field>
-              )}
-            </div>
-            <details className="mt-4" data-setup-egress-proxy open={Boolean(egressProxyError) || undefined}>
-              <summary className="stripe-focus-ring w-fit cursor-pointer rounded-sm text-[13px] font-[500] text-[var(--foreground)]">
-                {t('setup.egress_proxy')}
-              </summary>
-              <Field className="mt-3" invalid={Boolean(egressProxyError)} disabled={submitting}>
-                <FieldLabel>{t('setup.egress_proxy_url')}</FieldLabel>
-                <Input aria-invalid={Boolean(egressProxyError) || undefined} className="font-mono"
-                  value={egressProxy}
-                  placeholder="http://127.0.0.1:7890"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  disabled={submitting}
-                  onChange={(event) => setEgressProxy(event.target.value)}
-                />
-                {(egressProxyError) ? <FieldError match>{egressProxyError}</FieldError> : <FieldDescription>{t('setup.egress_proxy_hint')}</FieldDescription>}
-              </Field>
-            </details>
-          </section>
-
-          <section aria-labelledby="setup-ecosystems-heading" className="mt-7">
-            <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
-              <div>
-                <h2 id="setup-ecosystems-heading" className="text-[14px] font-[600] leading-5 text-[var(--foreground)]">
-                  {t('setup.select_ecosystems')}
-                </h2>
-                <p className="mt-1 text-[12px] leading-[18px] text-[var(--muted-foreground)]">{t('setup.select_ecosystems_hint')}</p>
-              </div>
-              <span className="font-mono text-[12px] leading-[18px] text-[var(--muted-foreground)]">
-                {t('setup.enabled_count', { count: selectedEcosystems.size })}
-              </span>
-            </div>
-            <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2">
-              {ecosystemDefaults.map((ecosystem) => {
-                const selected = selectedEcosystems.has(ecosystem.key)
-                return (
-                  <Toggle
-                    key={ecosystem.key}
-                    type="button"
-                    pressed={selected}
-                    disabled={submitting}
-                    className="stripe-focus-ring flex min-h-[var(--ui-control-md)] items-center gap-2 rounded-md border px-2.5 text-left transition-[background,border-color,color] duration-[var(--ui-transition-duration)]"
-                    style={{
-                      borderColor: selected ? 'var(--brand)' : 'var(--border)',
-                      background: selected ? 'var(--brand-soft)' : 'var(--card)',
-                      color: selected ? 'var(--brand-text)' : 'var(--foreground)',
-                    }}
-                    onPressedChange={() => toggleEcosystem(ecosystem.key)}
-                  >
-                    <EcosystemIcon type={ecosystem.key as EcosystemType} size={17} decorative />
-                    <span className="min-w-0 flex-1 text-[12px] font-[500] leading-[18px]">{ecosystem.label}</span>
-                    <Icon name={selected ? 'check' : 'add'} size="sm" />
-                  </Toggle>
-                )
-              })}
-            </div>
-            {attemptedSubmit && selectedEcosystems.size === 0 && (
-              <p role="alert" className="mt-2 text-[12px] leading-[18px] text-[var(--danger-text)]">
-                {t('setup.ecosystem_required')}
-              </p>
-            )}
-          </section>
-
-          <section aria-labelledby="setup-upstreams-heading" className="mt-7">
-            <div className="mb-3">
-              <h2 id="setup-upstreams-heading" className="text-[14px] font-[600] leading-5 text-[var(--foreground)]">
-                {t('setup.configure_upstreams')}
-              </h2>
-              <p className="mt-1 text-[12px] leading-[18px] text-[var(--muted-foreground)]">{t('setup.configure_upstreams_hint')}</p>
-            </div>
-            <div className="space-y-2">
-              {selectedList.map((ecosystem) => {
-                const expanded = expandedEcosystem === ecosystem.key
-                const ecosystemUpstreams = upstreams[ecosystem.key] || []
-                const panelId = `setup-${ecosystem.key}-upstreams`
-                const payload = setupEcosystemPayload(ecosystem.upstreams, ecosystemUpstreams)
-                const automaticHosts = ecosystem.upstreams
-                  .map((upstream) => upstream.official
-                    ? t('setup.official_host', { host: upstreamHost(upstream.url) })
-                    : upstreamHost(upstream.url))
-                  .join(', ')
-                return (
-                  <div key={ecosystem.key} data-setup-ecosystem={ecosystem.key} className="overflow-hidden rounded-md border border-[var(--border)]">
-                    <Button
-                      variant="ghost"
-                      type="button"
-                      aria-expanded={expanded}
-                      aria-controls={panelId}
-                      aria-label={t('setup.customize_named', { name: ecosystem.label })}
-                      disabled={submitting}
-                      className="stripe-focus-ring flex min-h-[var(--ui-row-default)] w-full items-center gap-2.5 px-3 text-left text-[var(--foreground)] transition-colors duration-[var(--ui-transition-duration)] hover:bg-[var(--accent)]"
-                      onClick={() => setExpandedEcosystem(expanded ? null : ecosystem.key)}
-                    >
-                      <EcosystemIcon type={ecosystem.key as EcosystemType} size={16} decorative />
-                      <span className="min-w-0 flex-1 truncate text-[13px] font-[500]">{ecosystem.label}</span>
-                      <span data-setup-upstream-summary className="min-w-0 max-w-[60%] truncate text-[12px] leading-[18px] text-[var(--muted-foreground)]">
-                        {payload.builtin_upstreams
-                          ? payload.upstreams.length > 0
-                            ? t('setup.automatic_summary_with_rows', { hosts: automaticHosts, count: payload.upstreams.length })
-                            : t('setup.automatic_summary', { hosts: automaticHosts })
-                          : t('setup.upstreams_count_value', { count: ecosystemUpstreams.length })}
-                      </span>
-                      <span className="shrink-0 text-[12px] leading-[18px] font-[500] text-[var(--brand-text)]">{t('setup.customize')}</span>
-                      <Icon name="expand_more" size="sm" className={`transition-transform duration-[var(--ui-transition-duration)] ${expanded ? 'rotate-180' : ''}`} />
-                    </Button>
-                    {expanded && (
-                      <div id={panelId} className="space-y-4 border-t border-[var(--border)] bg-[var(--muted)] p-3 sm:p-4">
-                        <p className="text-[12px] leading-[18px] text-[var(--muted-foreground)]">
-                          {ecosystem.upstreams.length === 0
-                            ? t('setup.no_builtins_hint', { name: ecosystem.label })
-                            : payload.builtin_upstreams
-                              ? t('setup.builtins_kept_hint')
-                              : t('setup.builtins_replaced_hint')}
-                        </p>
-                        {ecosystem.key === 'huggingface' && (
-                          <p data-setup-hf-token-note className="text-[12px] leading-[18px] text-[var(--muted-foreground)]">
-                            {t('setup.hf_token_note')}
-                          </p>
-                        )}
-                        {ecosystemUpstreams.map((upstream, index) => {
-                          const trusted = upstream.forward_credentials ?? defaultForwardCredentials(upstream.url)
-                          const urlInvalid = attemptedSubmit && !validUpstreamURL(upstream.url.trim())
-                          return (
-                          <div key={`${ecosystem.key}-${index}`} className="space-y-3">
-                          <div
-                            className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.5fr)_80px_40px] sm:items-end"
-                          >
-                            <Field disabled={submitting}>
-                              <FieldLabel>{t('setup.upstream_name')}</FieldLabel>
-                              <Input
-                                value={upstream.name}
-                                disabled={submitting}
-                                onChange={(event) => updateUpstream(ecosystem.key, index, { name: event.target.value })}
-                              />
-                            </Field>
-                            <Field invalid={urlInvalid} disabled={submitting}>
-                              <FieldLabel>{t('setup.upstream_url')}</FieldLabel>
-                              <Input aria-invalid={urlInvalid || undefined} className="font-mono"
-                                value={upstream.url}
-                                disabled={submitting}
-                                onChange={(event) => updateUpstream(ecosystem.key, index, { url: event.target.value })}
-                              />
-                            </Field>
-                            <Field disabled={submitting}>
-                              <FieldLabel>{t('setup.priority')}</FieldLabel>
-                              <Input
-                                type="number"
-                                value={upstream.priority}
-                                min={1}
-                                disabled={submitting}
-                                onChange={(event) => updateUpstream(ecosystem.key, index, { priority: Number(event.target.value) })}
-                              />
-                            </Field>
-                            <Button
-                              type="button"
-                              variant="destructive"
-                              size="sm"
-                              className="min-h-[var(--ui-control-md)] min-w-[var(--ui-control-md)] px-2"
-                              disabled={submitting}
-                              aria-label={t('setup.remove_upstream', {
-                                name: upstream.name || `${ecosystem.label} ${index + 1}`,
-                              })}
-                              onClick={() => removeUpstream(ecosystem.key, index)}
-                            >
-                              <Icon name="delete" size="sm" />
-                            </Button>
-                          </div>
-                          {ecosystem.key === 'apt' && (
-                            <Field disabled={submitting}>
-                              <FieldLabel>{t('setup.repos')}</FieldLabel>
-                              <Input className="font-mono"
-                                value={(upstream.repos ?? []).join(', ')}
-                                placeholder="debian, debian-security"
-                                disabled={submitting}
-                                onChange={(event) => updateUpstream(ecosystem.key, index, { repos: parseRepos(event.target.value) })}
-                              />
-                              <FieldDescription>{t('setup.repos_hint')}</FieldDescription>
-                            </Field>
-                          )}
-                          {ecosystem.key === 'huggingface' && (
-                            <div className="space-y-1">
-                              <label className="flex min-h-[var(--ui-row-default)] items-center gap-2 text-[12px] leading-[18px] text-[var(--foreground)]">
-                                <input
-                                  type="checkbox"
-                                  className="size-4"
-                                  checked={trusted}
-                                  disabled={submitting}
-                                  onChange={(event) => updateUpstream(ecosystem.key, index, { forward_credentials: event.target.checked })}
-                                />
-                                {t('setup.forward_credentials')}
-                              </label>
-                              {forwardsCredentialsToThirdParty(upstream.url, trusted) && (
-                                <p role="note" data-setup-trust-warning className="text-[12px] leading-[18px] text-[var(--warn-text)]">
-                                  {t('upstreams.forwardCredentialsWarning')}
-                                </p>
-                              )}
-                            </div>
-                          )}
-                          </div>
-                          )
-                        })}
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={submitting}
-                          onClick={() => addUpstream(ecosystem.key)}
-                        >
-                          <Icon name="add" size="sm" />
-                          {t('setup.add_upstream')}
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          </section>
-        </div>
-      </details>
-    )
-  }
-
   const reconnectFailure = phase === 'failed' && Boolean(reconnectURL)
 
   return (
@@ -843,9 +316,9 @@ export default function SetupWizard({ status }: SetupWizardProps) {
                     <FieldLabel>{t('setup.admin_username')}</FieldLabel>
                     <Input aria-invalid={Boolean(usernameError) || undefined}
                       autoComplete="username"
-                      value={adminUsername}
+                      value={draft.adminUsername}
                       disabled={submitting}
-                      onChange={(event) => setAdminUsername(event.target.value)}
+                      onChange={(event) => changeDraft({ adminUsername: event.target.value })}
                     />
                     {(usernameError) && <FieldError match>{usernameError}</FieldError>}
                   </Field>
@@ -861,10 +334,10 @@ export default function SetupWizard({ status }: SetupWizardProps) {
                         autoCorrect="off"
                         spellCheck={false}
                         ref={tokenInputRef}
-                        value={bootstrapToken}
+                        value={draft.bootstrapToken}
                         disabled={submitting}
                         onChange={(event) => {
-                          setBootstrapToken(event.target.value)
+                          changeDraft({ bootstrapToken: event.target.value })
                           setTokenRejected(false)
                         }}
                       />
@@ -876,9 +349,9 @@ export default function SetupWizard({ status }: SetupWizardProps) {
                     <Input aria-invalid={Boolean(passwordError) || undefined}
                       type="password"
                       autoComplete="new-password"
-                      value={adminPassword}
+                      value={draft.adminPassword}
                       disabled={submitting}
-                      onChange={(event) => setAdminPassword(event.target.value)}
+                      onChange={(event) => changeDraft({ adminPassword: event.target.value })}
                     />
                     {(passwordError) ? <FieldError match>{passwordError}</FieldError> : <FieldDescription>{t('setup.admin_password_hint', passwordLimits)}</FieldDescription>}
                   </Field>
@@ -887,9 +360,9 @@ export default function SetupWizard({ status }: SetupWizardProps) {
                     <Input aria-invalid={Boolean(confirmPasswordError) || undefined}
                       type="password"
                       autoComplete="new-password"
-                      value={confirmPassword}
+                      value={draft.confirmPassword}
                       disabled={submitting}
-                      onChange={(event) => setConfirmPassword(event.target.value)}
+                      onChange={(event) => changeDraft({ confirmPassword: event.target.value })}
                     />
                     {(confirmPasswordError) && <FieldError match>{confirmPasswordError}</FieldError>}
                   </Field>
@@ -932,7 +405,24 @@ export default function SetupWizard({ status }: SetupWizardProps) {
               </AdminPanel>
             )}
 
-            {renderAdvancedSettings()}
+            <AdvancedSettings
+              open={advancedOpen}
+              onOpenChange={setAdvancedOpen}
+              draft={draft}
+              onChange={changeDraft}
+              errorText={errorText}
+              disabled={submitting}
+              cacheAutomaticSizeGB={status.cacheAutomaticSizeGB}
+            >
+              <EcosystemUpstreams
+                draft={draft}
+                onChange={changeDraft}
+                invalidURLs={attemptedSubmit ? validation.invalidUpstreamURLs : undefined}
+                expandedKey={expandedEcosystem}
+                onExpandedKeyChange={setExpandedEcosystem}
+                disabled={submitting}
+              />
+            </AdvancedSettings>
 
             {submitError && !reconnectURL && (
               <Notice tone="danger">{submitError}</Notice>

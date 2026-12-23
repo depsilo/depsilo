@@ -19,16 +19,6 @@ export const emptyForm = (ecosystem: string): UpstreamMutationRequest => ({
   probe_mode: 'active', probe_interval: '30m', via: '',
 })
 
-// The rule for an Upstream's proxy. Its URL has its own, validUpstreamURL.
-export function isHTTPURL(value: string): boolean {
-  try {
-    const parsed = new URL(value)
-    return Boolean(parsed.host) && (parsed.protocol === 'http:' || parsed.protocol === 'https:')
-  } catch {
-    return false
-  }
-}
-
 // Whether an edit changes where a built-in points or what it is trusted with,
 // which makes it the operator's row (the server clears builtin).
 export function identityChanged(saved: AdminUpstream, next: UpstreamMutationRequest): boolean {

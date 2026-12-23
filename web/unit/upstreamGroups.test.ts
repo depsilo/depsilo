@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   defaultForwardCredentials,
   forwardsCredentialsToThirdParty,
+  isHTTPURL,
   missingBuiltins,
   needsAttention,
   parseRepos,
@@ -114,6 +115,15 @@ describe('upstream priority groups', () => {
       'https://mirror.example/simple#',
     ]) {
       expect(validUpstreamURL(refused), refused).toBe(false)
+    }
+  })
+
+  it('checks a proxy URL by its scheme and host alone', () => {
+    for (const accepted of ['http://127.0.0.1:7890', 'https://user:secret@proxy.example', 'http://proxy.example/?a=b']) {
+      expect(isHTTPURL(accepted), accepted).toBe(true)
+    }
+    for (const refused of ['', 'proxy.example:3128', '127.0.0.1:7890', 'socks5://127.0.0.1:1080', 'http://']) {
+      expect(isHTTPURL(refused), refused).toBe(false)
     }
   })
 })

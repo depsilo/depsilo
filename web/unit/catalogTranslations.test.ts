@@ -6,8 +6,9 @@ import { CLIENT_CONNECTION_LANGUAGES, getClientConnection } from '../src/lib/cli
 import { LANGUAGES, ecosystemLabelKey, groupLabelKey, managerHintKey } from '../src/lib/ecosystemData'
 import en from '../src/i18n/en'
 import zh from '../src/i18n/zh'
+import { initialSetupDraft, validateSetupDraft, type SetupDraft } from '../src/setup/setupDraft'
 
-// The catalog builds or stores these keys as data, so `make lint-i18n`, which
+// The catalog and the setup draft build or store these keys as data, so `make lint-i18n`, which
 // only reads literal t('...') calls, cannot report a missing one.
 const locales = { en: en.translation, zh: zh.translation }
 
@@ -59,7 +60,7 @@ describe('catalog translation keys', () => {
   })
 
   it('every password rule the setup page can report exists in both languages', () => {
-    // SetupWizard builds `setup.password_<issue>` from the policy's answer;
+    // setupDraft builds `setup.password_<issue>` from the policy's answer;
     // the shared vectors name every issue the policy can give.
     const { vectors } = JSON.parse(readFileSync(fileURLToPath(
       new URL('../../internal/credential/testdata/password_vectors.json', import.meta.url)), 'utf8')) as {
@@ -68,6 +69,26 @@ describe('catalog translation keys', () => {
     const issues = new Set(['required', ...vectors.map(vector => vector.reason).filter(Boolean)])
     expect(issues.size).toBe(7)
     expect([...issues].map(issue => `setup.password_${issue}`).flatMap(missing)).toEqual([])
+  })
+
+  it('every problem the setup draft can report exists in both languages', () => {
+    const initial = initialSetupDraft({ listenPort: 23333, cacheAutomaticSizeGB: null })
+    const helm = (rows: SetupDraft['upstreams'][string]) => ({ selected: new Set(['helm']), upstreams: { helm: rows } })
+    const broken: Partial<SetupDraft>[] = [
+      { adminUsername: '', port: 0, storagePath: '', cacheMode: 'fixed', cacheSizeGB: '', egressProxy: 'proxy', selected: new Set() },
+      { adminPassword: 'one', confirmPassword: 'other' },
+      { selected: new Set(['pypi']), upstreams: { pypi: [] } },
+      helm([]),
+      helm([{ name: '', url: '', priority: 10 }]),
+      helm([{ name: 'charts', url: '', priority: 10 }]),
+    ]
+    const keys = new Set(broken.flatMap(change => {
+      const { errors, configurationIssue } = validateSetupDraft({ ...initial, ...change }, { tokenRequired: true })
+      return [...Object.values(errors), ...(configurationIssue ? [configurationIssue] : [])].map(message => message.key)
+    }))
+    // Nine field errors, a short and a mismatched password, four Upstream problems.
+    expect(keys.size).toBe(15)
+    expect([...keys].flatMap(missing)).toEqual([])
   })
 
   it('reports a key that no language defines', () => {

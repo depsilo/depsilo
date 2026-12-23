@@ -7,12 +7,12 @@ import { cancelUpstreamListRead, upstreamListQuery } from '@/admin/queries'
 import { useAppToast } from '@/components/Toast'
 import type { UpstreamItem } from '@/components/Heartbeat'
 import { adminApi } from '@/lib/api'
-import { defaultForwardCredentials, forwardsCredentialsToThirdParty, parseRepos, validRepos, validUpstreamURL } from '@/lib/upstreamGroups'
+import { defaultForwardCredentials, forwardsCredentialsToThirdParty, isHTTPURL, parseRepos, validRepos, validUpstreamURL } from '@/lib/upstreamGroups'
 import type { UpstreamMutationRequest } from '@/lib/adminApi.types'
 
 import { normalizeProbeInterval } from './probeInterval'
 import type { UpstreamRuntimeModel } from './runtimeModel'
-import { emptyForm, identityChanged, isHTTPURL, utf8ByteLength, type SaveConfirmation, type UpstreamFieldErrors } from './upstreamForm'
+import { emptyForm, identityChanged, utf8ByteLength, type SaveConfirmation, type UpstreamFieldErrors } from './upstreamForm'
 
 interface CheckHooks {
   setBulkCheckSummary: (value: null) => void
