@@ -432,8 +432,12 @@ func TestSumDBRevalidatesTheTreeHeadAndKeepsRecordsWithoutATamperAlert(t *testin
 	}
 	expect("at first", map[string]string{latest: sumDBLatest, lookup: sumDBLookup, tile: "tile:tile/8/0/000"})
 
-	time.Sleep(2 * ttl)
+	// The first answer was stored after it was served, so it expires at a
+	// moment this test does not know.
 	mirror.grow(sumDBGrown)
+	for deadline := time.Now().Add(5 * time.Second); getSumDB(engine, latest).Body.String() != sumDBGrown && time.Now().Before(deadline); {
+		time.Sleep(ttl)
+	}
 	grown := map[string]string{latest: sumDBGrown, lookup: sumDBLookup, tile: "tile:tile/8/0/000"}
 	expect("once the tree has grown", grown)
 	// The tree head was replaced, not only passed through.
