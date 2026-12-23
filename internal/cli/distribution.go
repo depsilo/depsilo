@@ -48,7 +48,8 @@ func printDistributionHelp() {
 }
 
 // distributionArgs holds the options and the one positional argument of a
-// distribution subcommand. An empty string means the option was not given.
+// distribution subcommand. An empty string means the option was not given,
+// except for serverURL, which defaults to the configured server.
 type distributionArgs struct {
 	serverURL     string
 	manifestPath  string
@@ -60,8 +61,10 @@ type distributionArgs struct {
 	activate      bool
 }
 
-// parseDistributionArgs reads the options all subcommands share and rejects
-// the ones that belong to another subcommand.
+// parseDistributionArgs reads the options of every subcommand but prepare.
+// It rejects misplaced pagination, --out, --bundle and --activate, but accepts
+// --manifest and --objects for any command: one that does not take them has to
+// refuse them itself, see hasStageInput.
 func parseDistributionArgs(command string, args []string) (distributionArgs, error) {
 	parsed := distributionArgs{serverURL: getServerURL(), page: 1, perPage: 20}
 	paginationSet := false
