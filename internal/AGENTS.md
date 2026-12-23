@@ -52,7 +52,8 @@ Keep behavior tests beside the owning package. Use the interface as the test
 surface and avoid exporting internals only for tests.
 
 An HTTP response body is a type in `internal/api/contract` (rules in its
-`doc.go`), not a `gin.H` map; run `make generate` after changing one.
+`doc.go`); run `make generate` after changing one. `gin.H` is only for error
+bodies, which carry `code` and `message` (`internal/api/error_body_test.go`).
 
 `make lint-go` runs staticcheck (`staticcheck.conf`) and fails on any function
 deadcode finds unreachable from the binaries and tests. Both tools are pinned
