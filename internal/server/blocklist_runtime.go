@@ -176,8 +176,9 @@ func blocklistStartupLine(enabled, offline bool, served []string, states map[str
 	if len(failing) > 0 {
 		hint := "see the blocklist status in Admin"
 		switch failingKind {
-		case "egress_fake_ip", "egress_shared_address", "egress_reserved", "egress_private", "egress_proxy",
-			"dns", "timeout", "tls", "connection_refused", "network":
+		case upstream.FailureFakeIP, upstream.FailureSharedAddress, upstream.FailureReserved, upstream.FailurePrivate,
+			upstream.FailureEgressProxy, upstream.FailureDNS, upstream.FailureTimeout, upstream.FailureTLS,
+			upstream.FailureRefused, upstream.FailureNetwork:
 			hint = "set [egress] upstream_proxy or supply_chain.blocklist.mirror_url"
 		}
 		return fmt.Sprintf("%slast sync failed for %s (%s): %s", prefix, strings.Join(failing, ", "), failingKind, hint)
