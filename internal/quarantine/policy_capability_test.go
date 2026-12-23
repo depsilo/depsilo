@@ -1,6 +1,7 @@
 package quarantine
 
 import (
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -202,5 +203,35 @@ func TestMinimumReleaseAgeDefaultNeverEnablesUnknownEcosystem(t *testing.T) {
 	_, err := NewPolicy(Config{MinReleaseAgeEnabled: true, MinReleaseAge: map[string]string{"default": "1d"}})
 	if err == nil || !strings.Contains(err.Error(), "source provenance") {
 		t.Fatalf("NewPolicy(default threshold) error = %v, want source-provenance rejection", err)
+	}
+}
+
+// Each ecosystem's evidence is listed here independently of the catalog that
+// the policy derives it from.
+func TestMinimumReleaseAgeEvidenceNeedingAcknowledgement(t *testing.T) {
+	approximate := map[string]bool{"conda": true, "cran": true, "maven": true, "alpine": true, "helm": true}
+	observed := map[string]bool{"docker": true}
+	for _, ecosystem := range []string{
+		"pypi", "npm", "go", "cargo", "maven", "rubygems", "composer",
+		"nuget", "conda", "cran", "helm", "alpine", "docker",
+		"huggingface", "apt", "unknown-future", "",
+	} {
+		if got := approximateCapable(ecosystem); got != approximate[ecosystem] {
+			t.Errorf("approximateCapable(%q) = %t, want %t", ecosystem, got, approximate[ecosystem])
+		}
+		if got := observationCapable(ecosystem); got != observed[ecosystem] {
+			t.Errorf("observationCapable(%q) = %t, want %t", ecosystem, got, observed[ecosystem])
+		}
+	}
+}
+
+func TestDefaultThresholdsAreZeroForEveryEcosystem(t *testing.T) {
+	want := map[string]time.Duration{
+		"pypi": 0, "npm": 0, "go": 0, "cargo": 0, "maven": 0, "rubygems": 0,
+		"composer": 0, "nuget": 0, "conda": 0, "cran": 0, "helm": 0,
+		"alpine": 0, "docker": 0, "huggingface": 0, "apt": 0,
+	}
+	if got := DefaultThresholds(); !maps.Equal(got, want) {
+		t.Fatalf("DefaultThresholds() = %v, want %v", got, want)
 	}
 }

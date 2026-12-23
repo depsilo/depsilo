@@ -29,6 +29,7 @@ import (
 	"depsilo/internal/db"
 	"depsilo/internal/digest"
 	"depsilo/internal/distribution"
+	"depsilo/internal/ecosystem"
 	"depsilo/internal/exposure"
 	"depsilo/internal/identity"
 	"depsilo/internal/middleware"
@@ -419,10 +420,9 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	// gate is off unless min_release_age_enabled is set. Failure to build the
 	// checker (e.g. an unsupported mode) is a startup error.
 	//
-	// npm, PyPI, and Composer are source-bound: their adapters carry an
-	// authenticated publish time together with the artifact reference. Every
-	// other positive threshold is rejected until its metadata path binds the
-	// same way.
+	// A positive threshold is accepted for an ecosystem whose catalog entry
+	// records source-bound release-age evidence, and for the weaker kinds once
+	// the operator acknowledges them. Every other one is rejected.
 	quarantinePolicy, err := quarantine.NewPolicyWithProvenance(quarantine.Config{
 		MinReleaseAgeEnabled: cfg.SupplyChain.MinReleaseAgeEnabled,
 		MinReleaseAge:        cfg.SupplyChain.MinReleaseAge,
@@ -1032,18 +1032,10 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 }
 
 // sourceBoundMinimumReleaseAge reports whether an ecosystem's adapter carries
-// an authenticated publish time together with the artifact reference. Keep it
-// in sync with the adapter wiring in this package:
-//   - npm: packument time[version] signed into the tarball token
-//   - pypi: PEP 691 upload-time signed into the artifact reference
-//   - composer: p2 metadata time passed with the declared dist artifact
-func sourceBoundMinimumReleaseAge(ecosystem string) bool {
-	switch ecosystem {
-	case "npm", "pypi", "composer", "nuget", "cargo", "rubygems":
-		return true
-	default:
-		return false
-	}
+// an authenticated publish time together with the artifact reference.
+func sourceBoundMinimumReleaseAge(name string) bool {
+	definition, _ := ecosystem.Lookup(name)
+	return definition.ReleaseAge == ecosystem.ReleaseAgeSourceBound
 }
 
 func newServerRuntimeContext(parent context.Context) (context.Context, context.CancelFunc) {

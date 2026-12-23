@@ -44,9 +44,8 @@ The lists below are kept by hand, so account for every affected interface:
    and freshness classes (immutable or revalidated) are both classified by
    `packagekey.Classify` in `internal/adapter/packagekey/freshness.go`, package
    names and package files are read from cache keys in
-   `internal/adapter/packagekey/extract.go` and `classify.go`, and the default
-   minimum release age is set in
-   `internal/quarantine/policy.go`.
+   `internal/adapter/packagekey/extract.go` and `classify.go`, and the catalog
+   entry's `ReleaseAge` states which release-age evidence the adapter supplies.
 2. Root and project-scoped routing where applicable: both follow the catalog
    entry's `Route`. The development proxy keeps its own prefix list in
    `web/vite.config.ts`.
@@ -72,8 +71,8 @@ The lists below are kept by hand, so account for every affected interface:
 
 Add a row for the new ecosystem to `cacheKeySamples` in
 `internal/ecosystem/coverage_test.go` and run `go test ./internal/ecosystem`.
-It fails and names the list when the cache-kind, package-key, release-age,
-discover, or config-section list misses a catalog entry.
+It fails and names the list when the cache-kind, package-key, discover,
+or config-section list misses a catalog entry.
 `node scripts/test-vite-proxy-routes.mjs` does the same for the Vite prefix
 list, and `web/unit/catalogTranslations.test.ts` for the Quick Start catalog's
 translation keys. No test compares the frontend lists in item 4 with the Go

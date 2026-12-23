@@ -17,7 +17,6 @@ import (
 	"depsilo/internal/config"
 	"depsilo/internal/db"
 	"depsilo/internal/ecosystem"
-	"depsilo/internal/quarantine"
 )
 
 // The catalog drives routing, setup validation and upstream bootstrap, but
@@ -84,15 +83,6 @@ func TestEveryStandardEcosystemNamesThePackageOfItsArtifactKey(t *testing.T) {
 			t.Errorf("packagekey.IsPackageFile(%q) = %t for artifact %q and %t for metadata %q, want true and false", definition.Name,
 				packagekey.IsPackageFile(definition.Name, sample.artifact), sample.artifact,
 				packagekey.IsPackageFile(definition.Name, sample.metadata), sample.metadata)
-		}
-	}
-}
-
-func TestEveryEcosystemHasADefaultMinimumReleaseAge(t *testing.T) {
-	thresholds := quarantine.DefaultThresholds()
-	for _, definition := range ecosystem.All() {
-		if _, ok := thresholds[definition.Name]; !ok {
-			t.Errorf("%s: missing from quarantine.DefaultThresholds (internal/quarantine/policy.go)", definition.Name)
 		}
 	}
 }

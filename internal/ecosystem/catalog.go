@@ -4,6 +4,30 @@
 // one dependency-free place.
 package ecosystem
 
+// ReleaseAgeEvidence says what an ecosystem's adapter can prove about when an
+// artifact was published, and so whether a minimum release age may govern it.
+// Record evidence here only with the adapter code and its wiring in
+// internal/server that supplies it: the startup check accepts a positive
+// threshold on the strength of this value.
+type ReleaseAgeEvidence int
+
+const (
+	// ReleaseAgeNone means no publish time is bound to the artifact, so a
+	// positive threshold is refused at startup.
+	ReleaseAgeNone ReleaseAgeEvidence = iota
+	// ReleaseAgeSourceBound means the serving Upstream's own metadata states
+	// the publish time of the exact artifact.
+	ReleaseAgeSourceBound
+	// ReleaseAgeApproximate means the serving Upstream's Last-Modified stands
+	// in for the publish time. The operator acknowledges the weaker timestamp
+	// in supply_chain.approximate_sources.
+	ReleaseAgeApproximate
+	// ReleaseAgeFirstObserved means the age starts when this instance first
+	// saw the artifact's digest. The operator acknowledges it in
+	// supply_chain.observation_sources.
+	ReleaseAgeFirstObserved
+)
+
 // Definition describes one ecosystem and the features that apply to it.
 //
 // StandardUpstreams means the ecosystem uses config.AdapterConfig and the
@@ -34,24 +58,25 @@ type Definition struct {
 	ProbePath            string
 	RepoScopedUpstreams  bool
 	CredentialForwarding bool
+	ReleaseAge           ReleaseAgeEvidence
 }
 
 var definitions = [...]Definition{
-	{Name: "pypi", Route: "/pypi", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "PyPI", MaliciousDataset: true, ProbePath: "simple/pip/"},
+	{Name: "pypi", Route: "/pypi", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "PyPI", MaliciousDataset: true, ProbePath: "simple/pip/", ReleaseAge: ReleaseAgeSourceBound},
 	{Name: "apt", Route: "/apt", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "Debian", ProbePath: "debian/dists/", RepoScopedUpstreams: true},
-	{Name: "npm", Route: "/npm", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "npm", MaliciousDataset: true, ProbePath: "npm"},
+	{Name: "npm", Route: "/npm", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "npm", MaliciousDataset: true, ProbePath: "npm", ReleaseAge: ReleaseAgeSourceBound},
 	{Name: "go", Route: "/go", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "Go", MaliciousDataset: true, ProbePath: "golang.org/x/mod/@v/list"},
-	{Name: "cargo", Route: "/crates", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "crates.io", MaliciousDataset: true, ProbePath: "config.json"},
-	{Name: "maven", Route: "/maven", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "Maven", MaliciousDataset: true, ProbePath: "org/apache/maven/maven-core/maven-metadata.xml"},
-	{Name: "rubygems", Route: "/rubygems", StandardUpstreams: true, AvailableInSetup: true, OSVName: "RubyGems", MaliciousDataset: true, ProbePath: "info/rake"},
-	{Name: "composer", Route: "/composer", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "Packagist", MaliciousDataset: true, ProbePath: "packages.json"},
-	{Name: "nuget", Route: "/nuget", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "NuGet", MaliciousDataset: true, ProbePath: "v3/index.json"},
-	{Name: "conda", Route: "/conda", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, ProbePath: "pkgs/main/noarch/repodata.json"},
-	{Name: "cran", Route: "/cran", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "CRAN", ProbePath: "src/contrib/PACKAGES"},
-	{Name: "alpine", Route: "/alpine", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, ProbePath: "latest-stable/main/x86_64/APKINDEX.tar.gz"},
-	{Name: "helm", Route: "/helm", StandardUpstreams: true, AvailableInSetup: true, ProbePath: "index.yaml"},
+	{Name: "cargo", Route: "/crates", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "crates.io", MaliciousDataset: true, ProbePath: "config.json", ReleaseAge: ReleaseAgeSourceBound},
+	{Name: "maven", Route: "/maven", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "Maven", MaliciousDataset: true, ProbePath: "org/apache/maven/maven-core/maven-metadata.xml", ReleaseAge: ReleaseAgeApproximate},
+	{Name: "rubygems", Route: "/rubygems", StandardUpstreams: true, AvailableInSetup: true, OSVName: "RubyGems", MaliciousDataset: true, ProbePath: "info/rake", ReleaseAge: ReleaseAgeSourceBound},
+	{Name: "composer", Route: "/composer", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "Packagist", MaliciousDataset: true, ProbePath: "packages.json", ReleaseAge: ReleaseAgeSourceBound},
+	{Name: "nuget", Route: "/nuget", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "NuGet", MaliciousDataset: true, ProbePath: "v3/index.json", ReleaseAge: ReleaseAgeSourceBound},
+	{Name: "conda", Route: "/conda", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, ProbePath: "pkgs/main/noarch/repodata.json", ReleaseAge: ReleaseAgeApproximate},
+	{Name: "cran", Route: "/cran", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, OSVName: "CRAN", ProbePath: "src/contrib/PACKAGES", ReleaseAge: ReleaseAgeApproximate},
+	{Name: "alpine", Route: "/alpine", StandardUpstreams: true, AvailableInSetup: true, RuleEnforcement: true, ProbePath: "latest-stable/main/x86_64/APKINDEX.tar.gz", ReleaseAge: ReleaseAgeApproximate},
+	{Name: "helm", Route: "/helm", StandardUpstreams: true, AvailableInSetup: true, ProbePath: "index.yaml", ReleaseAge: ReleaseAgeApproximate},
 	{Name: "huggingface", Route: "/huggingface", StandardUpstreams: true, AvailableInSetup: true, ProbePath: "api/models/google-bert/bert-base-uncased", CredentialForwarding: true},
-	{Name: "docker", Route: "/v2"},
+	{Name: "docker", Route: "/v2", ReleaseAge: ReleaseAgeFirstObserved},
 }
 
 // The malicious-package status API has historically exposed this order. Keep

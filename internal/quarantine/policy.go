@@ -19,6 +19,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"depsilo/internal/ecosystem"
 )
 
 // Mode controls what the checker does when a version is younger than
@@ -139,23 +141,11 @@ type Config struct {
 // its adapter takes both from the same source. The operator sets a positive
 // threshold for an ecosystem with that binding.
 func DefaultThresholds() map[string]time.Duration {
-	return map[string]time.Duration{
-		"pypi":        0,
-		"npm":         0,
-		"go":          0,
-		"cargo":       0,
-		"maven":       0,
-		"rubygems":    0,
-		"composer":    0,
-		"nuget":       0,
-		"conda":       0,
-		"cran":        0,
-		"helm":        0,
-		"alpine":      0,
-		"docker":      0,
-		"huggingface": 0,
-		"apt":         0,
+	thresholds := make(map[string]time.Duration)
+	for _, definition := range ecosystem.All() {
+		thresholds[definition.Name] = 0
 	}
+	return thresholds
 }
 
 // SupportsMinimumReleaseAge reports whether an ecosystem is in the static
@@ -339,32 +329,23 @@ func (p *Policy) ObservationProvenance(ecosystem string) bool {
 	return p.observationProvenance[strings.ToLower(strings.TrimSpace(ecosystem))]
 }
 
-// approximateCapable lists the ecosystems whose adapters already provide
-// Last-Modified provenance. Other Last-Modified-capable ecosystems are added
-// here as their slices land; before that, listing them in approximate_sources
-// does not make a positive threshold safe. The operator must still acknowledge
-// a listed ecosystem through approximate_sources.
-func approximateCapable(ecosystem string) bool {
-	switch ecosystem {
-	case "conda", "cran", "maven", "alpine", "helm":
-		return true
-	default:
-		return false
-	}
+// approximateCapable reports whether an ecosystem's adapter provides
+// Last-Modified provenance. The operator must still acknowledge it through
+// approximate_sources; listing any other ecosystem there does not make a
+// positive threshold safe.
+func approximateCapable(name string) bool {
+	definition, _ := ecosystem.Lookup(name)
+	return definition.ReleaseAge == ecosystem.ReleaseAgeApproximate
 }
 
-// observationCapable lists the ecosystems whose adapters record a first-seen
-// timestamp for the exact artifact. Docker joins first: its registries expose
-// no portable publish time, but the digest identity plus our own observation
+// observationCapable reports whether an ecosystem's adapter records a
+// first-seen timestamp for the exact artifact. A Docker registry exposes no
+// portable publish time, but the digest identity plus our own observation
 // gives a gate the publisher cannot forge. The operator must still
-// acknowledge the ecosystem through observation_sources.
-func observationCapable(ecosystem string) bool {
-	switch ecosystem {
-	case "docker":
-		return true
-	default:
-		return false
-	}
+// acknowledge it through observation_sources.
+func observationCapable(name string) bool {
+	definition, _ := ecosystem.Lookup(name)
+	return definition.ReleaseAge == ecosystem.ReleaseAgeFirstObserved
 }
 
 // Threshold returns the threshold for a given ecosystem, falling
