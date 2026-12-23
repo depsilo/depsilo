@@ -139,7 +139,7 @@ func (h *Handler) handleDist(c *gin.Context, path string) {
 	}
 	fullName := vendor + "/" + pkg
 	start := time.Now()
-	cacheKey := DistCacheKey(vendor, pkg, reference, ext)
+	cacheKey := DistCacheKey(vendor, pkg, versionNorm, reference, ext)
 
 	entry, err := h.resolveDistEntryMemoized(c.Request.Context(), vendor, pkg, versionNorm, reference)
 	if err != nil {
@@ -151,6 +151,9 @@ func (h *Handler) handleDist(c *gin.Context, path string) {
 		c.JSON(http.StatusNotFound, gin.H{"code": "NOT_FOUND", "message": "version not present in upstream metadata"})
 		return
 	}
+	// The metadata names the release from here on: the request may spell the
+	// version freely, since the reference alone finds the entry.
+	cacheKey = DistCacheKey(vendor, pkg, entry.Version, reference, ext)
 	// The extension must match the metadata's dist type: it feeds the
 	// cache key, and accepting arbitrary client-supplied values would
 	// let unauthenticated requests store the same artifact under
@@ -169,8 +172,8 @@ func (h *Handler) handleDist(c *gin.Context, path string) {
 		return
 	}
 
-	// The key and the path name the archive by its source reference; only the
-	// metadata entry names the release.
+	// The path may name another version than the archive's; the metadata entry
+	// names the release.
 	adapter.BindIdentity(c, "composer", fullName, entry.Version)
 
 	// Quarantine gate with the pretty version and the p2 entry's own

@@ -74,9 +74,10 @@ func TestExtractNameUsesOnlyStrictComposerIdentity(t *testing.T) {
 		{key: "composer/p2/monolog/monolog~dev.json", want: "monolog/monolog"},
 		{key: "composer/p2/Symfony/Console.json", want: "Symfony/Console"},
 		// The dist mirror cache key is reversible: the two coordinate segments
-		// are retained while the reference and extension identify one artifact.
-		{key: "composer/dist/monolog/monolog/abcdef.zip", want: "monolog/monolog"},
-		{key: "composer/dist/monolog/monolog/abcdef.tar.gz", want: "monolog/monolog"},
+		// are retained while the version, reference and extension identify one
+		// artifact.
+		{key: "composer/dist/monolog/monolog/3.8.1/abcdef.zip", want: "monolog/monolog"},
+		{key: "composer/dist/monolog/monolog/dev-feature%2Fx/abcdef.tar.gz", want: "monolog/monolog"},
 		// Global metadata, incomplete coordinates, and look-alike paths must not
 		// become package identities merely because they contain a package-like
 		// token.
@@ -90,11 +91,13 @@ func TestExtractNameUsesOnlyStrictComposerIdentity(t *testing.T) {
 		{key: "composer/p2/monolog/monolog/extra.json", want: ""},
 		{key: "composer/p2//monolog.json", want: ""},
 		{key: "composer/p2/monolog/monolog%2Fextra.json", want: ""},
-		{key: "composer/dist/monolog/monolog/abcdef", want: ""},
-		{key: "composer/dist/monolog/monolog/abcdef.zip/extra", want: ""},
-		{key: "composer/dist/not-a-package/abcdef.zip", want: ""},
-		{key: "composer/dist/monolog//abcdef.zip", want: ""},
-		{key: "composer/dist/monolog/monolog/.zip", want: ""},
+		{key: "composer/dist/monolog/monolog/3.8.1/abcdef", want: ""},
+		{key: "composer/dist/monolog/monolog/3.8.1/abcdef.zip/extra", want: ""},
+		{key: "composer/dist/monolog/monolog/abcdef.zip", want: ""},
+		{key: "composer/dist/monolog/monolog//abcdef.zip", want: ""},
+		{key: "composer/dist/not-a-package/3.8.1/abcdef.zip", want: ""},
+		{key: "composer/dist/monolog//3.8.1/abcdef.zip", want: ""},
+		{key: "composer/dist/monolog/monolog/3.8.1/.zip", want: ""},
 	} {
 		test := test
 		t.Run(test.key, func(t *testing.T) {

@@ -73,7 +73,7 @@ func TestManagerObservesOnlyKeysWithABaseline(t *testing.T) {
 	if got := rec.observed(); len(got) != 0 {
 		t.Fatalf("keys without a baseline were observed: %+v", got)
 	}
-	result, err := m.Get(context.Background(), "composer/dist/acme/lib/0123.zip", "composer", constantFetch("zip"))
+	result, err := m.Get(context.Background(), "composer/dist/acme/lib/1.0.0/0123.zip", "composer", constantFetch("zip"))
 	_ = readResult(t, result, err)
 	waitFor(t, func() bool { return len(rec.observed()) == 1 })
 	if got := rec.observed()[0]; got.Mode != packagekey.BaselineTrack {

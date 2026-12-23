@@ -14,7 +14,7 @@ func TestIdentityOfPrefersTheEstablishedIdentityOfTheArtifact(t *testing.T) {
 		name, adapter, key string
 		want               Identity
 	}{
-		{"the artifact", "composer", "composer/dist/acme/tool/0a1b2c.zip", Identity{"composer", "acme/tool", "v1.2.0"}},
+		{"the artifact", "composer", "composer/dist/acme/tool/v1.2.0/0a1b2c.zip", Identity{"composer", "acme/tool", "v1.2.0"}},
 		{"metadata read on the way", "composer", "composer/p2/acme/other.json", Identity{"composer", "acme/other", ""}},
 		{"another ecosystem", "cargo", "cargo/crates/serde/1.0.0.crate", Identity{"cargo", "serde", "1.0.0"}},
 	} {
@@ -71,7 +71,7 @@ func TestIdentityReadFromTheKey(t *testing.T) {
 		{"docker", "docker/hub/manifests/library/nginx/latest", "library/nginx", "latest"},
 		{"docker", "docker/hub/manifests/library/nginx/sha256__0a1b", "library/nginx", "sha256:0a1b"},
 		{"docker", "docker/hub/blobs/sha256__0a1b", "", ""},
-		{"composer", "composer/dist/monolog/monolog/0a1b2c.zip", "monolog/monolog", ""},
+		{"composer", "composer/dist/monolog/monolog/3.8.1/0a1b2c.zip", "monolog/monolog", ""},
 		// One project has one name, however its files spell it.
 		{"pypi", "pypi/files/packages/ab/cd/Typing_Extensions-4.12.2-py3-none-any.whl", "typing-extensions", "4.12.2"},
 		{"pypi", "pypi/files/packages/ab/cd/scikit-learn-1.3.0.tar.gz", "", ""},

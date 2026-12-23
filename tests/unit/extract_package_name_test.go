@@ -131,7 +131,7 @@ func TestExtractPackageName_Composer(t *testing.T) {
 	}{
 		{"composer/p2/monolog/monolog.json", "monolog/monolog"},
 		{"composer/p2/monolog/monolog~dev.json", "monolog/monolog"},
-		{"composer/dist/monolog/monolog/abc123.zip", "monolog/monolog"},
+		{"composer/dist/monolog/monolog/3.8.1/abc123.zip", "monolog/monolog"},
 	}
 	for _, tt := range tests {
 		got := packagekey.ExtractName("composer", tt.key)

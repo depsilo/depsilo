@@ -196,8 +196,13 @@ func TestCacheKey_Composer_DevMetadata(t *testing.T) {
 }
 
 func TestCacheKey_Composer_Dist(t *testing.T) {
-	key := composerAdapter.DistCacheKey("monolog", "monolog", "abc123", "zip")
-	if key != "composer/dist/monolog/monolog/abc123.zip" {
+	key := composerAdapter.DistCacheKey("monolog", "monolog", "3.8.1", "abc123", "zip")
+	if key != "composer/dist/monolog/monolog/3.8.1/abc123.zip" {
+		t.Errorf("got %s", key)
+	}
+	// A branch name may hold slashes; it stays one part of the key.
+	key = composerAdapter.DistCacheKey("monolog", "monolog", "dev-feature/x", "abc123", "zip")
+	if key != "composer/dist/monolog/monolog/dev-feature%2Fx/abc123.zip" {
 		t.Errorf("got %s", key)
 	}
 }

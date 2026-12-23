@@ -92,7 +92,7 @@ func TestClassifyAssignsEveryKeyShapeItsFreshnessClass(t *testing.T) {
 		{adapter: "rubygems", key: "rubygems/info/rake", want: R, metadata: true},
 
 		// Composer.
-		{adapter: "composer", key: "composer/dist/acme/lib/0123abcd.zip", want: I, baseline: BaselineTrack},
+		{adapter: "composer", key: "composer/dist/acme/lib/1.0.0/0123abcd.zip", want: I, baseline: BaselineTrack},
 		{adapter: "composer", key: "composer/p2/acme/lib.json", want: R, metadata: true},
 		{adapter: "composer", key: "composer/packages.json", want: R, metadata: true},
 

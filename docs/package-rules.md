@@ -76,7 +76,7 @@ query the intended package.
 | PyPI | Enabled for trusted identities | Simple-index keys and strict PEP 427 wheel or PEP 625 sdist filenames are normalized; other artifact filenames stay unidentified and are skipped |
 | APT | Disabled | A `.deb` or `.udeb` identifies a binary package, while Debian OSV records use the source package; repository metadata keys identify neither one package nor that mapping |
 | npm, Go, Maven | Enabled | Cache identity is accepted only from each adapter's authoritative route or key shape and then ecosystem-normalized |
-| Composer | Enabled for trusted identities | Only exact `p2/<vendor>/<package>[~dev].json` metadata and reversible `dist/<vendor>/<package>/<reference>.<type>` cache keys establish `vendor/package`; `packages.json`, malformed `p2` paths, indexes, and arbitrary passthrough paths stay unidentified and are skipped |
+| Composer | Enabled for trusted identities | Only exact `p2/<vendor>/<package>[~dev].json` metadata and reversible `dist/<vendor>/<package>/<version>/<reference>.<type>` cache keys establish `vendor/package`; `packages.json`, malformed `p2` paths, indexes, and arbitrary passthrough paths stay unidentified and are skipped |
 | Cargo | Enabled for trusted artifact identities | Only exact `cargo/crates/<name>/<version>.crate` keys are scanned; sparse-index and other metadata keys stay unidentified and are skipped |
 | CRAN | Enabled for trusted artifact identities | Only files named `<package>_<version>` with the extension of an R package are scanned; `PACKAGES` indexes, installers, and ambiguous names stay unidentified and are skipped |
 | NuGet | Disabled | Package download paths lowercase the registry's canonical package ID |

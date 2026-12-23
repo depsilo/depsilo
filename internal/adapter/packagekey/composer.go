@@ -24,7 +24,8 @@ func ParseComposerPath(path string) (string, bool) {
 }
 
 // ParseComposerRequestPath extracts the identity carried by a Composer HTTP
-// route. The dist mirror URL has one more route component than its cache key:
+// route. The dist mirror URL names the normalized version, where its cache key
+// has the one the metadata declares:
 // `dist/<vendor>/<package>/<version_normalized>/<reference>.<type>`. The
 // normalized version is returned for callers that need an audit target, but
 // it is not treated as an operator-visible pretty version by Composer's
@@ -72,15 +73,15 @@ func parseComposerP2Path(path string) (string, bool) {
 }
 
 func parseComposerDistPath(path string) (string, bool) {
-	// DistCacheKey intentionally omits version_normalized because the
-	// reference is the immutable artifact identity. Its generated shape is
-	// exactly dist/<vendor>/<package>/<reference>.<type>. A strict three-part
-	// split keeps arbitrary metadata paths from being interpreted as packages.
+	// The shape composer.DistCacheKey generates is exactly
+	// dist/<vendor>/<package>/<version>/<reference>.<type>, with the version
+	// escaped into one part. A strict four-part split keeps arbitrary metadata
+	// paths from being interpreted as packages.
 	parts := strings.Split(path, "/")
-	if len(parts) != 3 {
+	if len(parts) != 4 || parts[2] == "" {
 		return "", false
 	}
-	artifact := parts[2]
+	artifact := parts[3]
 	dot := strings.LastIndexByte(artifact, '.')
 	if dot <= 0 || dot == len(artifact)-1 || !validComposerArtifactToken(artifact) {
 		return "", false

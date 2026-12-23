@@ -40,7 +40,7 @@ var cacheKeySamples = map[string]struct{ metadata, artifact, packageName, versio
 	"cargo":       {"cargo/index/se/rd/serde", "cargo/crates/serde/1.0.0.crate", "serde", "1.0.0"},
 	"maven":       {"maven/org/example/demo/maven-metadata.xml", "maven/org/example/demo/1.0/demo-1.0.jar", "org.example:demo", "1.0"},
 	"rubygems":    {"rubygems/info/rails", "rubygems/gems/rails-7.1.0.gem", "rails", "7.1.0"},
-	"composer":    {"composer/p2/monolog/monolog.json", "composer/dist/monolog/monolog/0123456789abcdef.zip", "monolog/monolog", ""},
+	"composer":    {"composer/p2/monolog/monolog.json", "composer/dist/monolog/monolog/3.8.1/0123456789abcdef.zip", "monolog/monolog", ""},
 	"nuget":       {"nuget/v3/index.json", "nuget/v3-flatcontainer/newtonsoft.json/13.0.3/newtonsoft.json.13.0.3.nupkg", "newtonsoft.json", "13.0.3"},
 	"conda":       {"conda/pkgs/main/linux-64/repodata.json", "conda/pkgs/main/linux-64/numpy-1.26.0-py311_0.conda", "numpy", "1.26.0"},
 	"cran":        {"cran/src/contrib/PACKAGES", "cran/src/contrib/dplyr_1.1.4.tar.gz", "dplyr", "1.1.4"},
