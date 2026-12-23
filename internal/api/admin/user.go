@@ -192,15 +192,9 @@ func mutationPrincipal(c *gin.Context) (middleware.Principal, error) {
 	return principal, nil
 }
 
-func effectiveAdmin(user db.User) bool {
-	return user.Role == "admin" && user.Enabled && user.PermissionSource == "local" && user.PasswordHash != ""
-}
-
-func anotherEffectiveAdminExists(tx *gorm.DB, excludedID uint) (bool, error) {
+func anotherLoginableAdministratorExists(tx *gorm.DB, excludedID uint) (bool, error) {
 	var count int64
-	err := tx.Model(&db.User{}).
-		Where("role = ? AND enabled = ? AND id != ? AND permission_source = ? AND password_hash <> ''", "admin", true, excludedID, "local").
-		Count(&count).Error
+	err := db.LoginableAdministrators(tx).Where("id != ?", excludedID).Count(&count).Error
 	return count > 0, err
 }
 
@@ -272,7 +266,7 @@ func (h *UserHandler) Update(c *gin.Context) {
 			}
 			return err
 		}
-		if target.PermissionSource != "" && target.PermissionSource != "local" && (req.Password != nil || req.Role != nil) {
+		if !target.IsLocalAccount() && (req.Password != nil || req.Role != nil) {
 			return errManagedIdentity
 		}
 		credentialChanged := false
@@ -302,8 +296,8 @@ func (h *UserHandler) Update(c *gin.Context) {
 		if target.ID == principal.ID && (selfDisable || selfDemote) {
 			return errSelfLockout
 		}
-		if effectiveAdmin(target) && (selfDisable || selfDemote) {
-			another, err := anotherEffectiveAdminExists(tx, target.ID)
+		if target.IsLoginableAdministrator() && (selfDisable || selfDemote) {
+			another, err := anotherLoginableAdministratorExists(tx, target.ID)
 			if err != nil {
 				return err
 			}
@@ -353,11 +347,11 @@ func (h *UserHandler) Delete(c *gin.Context) {
 			}
 			return err
 		}
-		if target.PermissionSource != "" && target.PermissionSource != "local" {
+		if !target.IsLocalAccount() {
 			return errManagedIdentity
 		}
-		if effectiveAdmin(target) {
-			another, err := anotherEffectiveAdminExists(tx, target.ID)
+		if target.IsLoginableAdministrator() {
+			another, err := anotherLoginableAdministratorExists(tx, target.ID)
 			if err != nil {
 				return err
 			}

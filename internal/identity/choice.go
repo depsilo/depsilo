@@ -81,7 +81,7 @@ func (m *Manager) ResolveChoice(ctx context.Context, key, action, username, pass
 		var user db.User
 		username = strings.TrimSpace(username)
 		err := m.db.WithContext(ctx).Where("username = ?", username).First(&user).Error
-		if err != nil || username == "" || len(username) > 255 || !user.Enabled || !localPassword(user) || len(password) > 1024 || bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)) != nil {
+		if err != nil || username == "" || len(username) > 255 || !user.Enabled || !user.HasLocalPassword() || len(password) > 1024 || bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)) != nil {
 			m.mu.Lock()
 			if retained, ok := m.choices[key]; ok {
 				retained.Busy = false

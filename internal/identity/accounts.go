@@ -15,10 +15,6 @@ import (
 	"depsilo/internal/db"
 )
 
-func localPassword(user db.User) bool {
-	return (user.PermissionSource == "local" || user.PermissionSource == "") && user.PasswordHash != ""
-}
-
 // ProvePassword verifies an enabled local account without treating a bound
 // external login as authority to manage credentials. The handler rate-limits it.
 func (m *Manager) ProvePassword(ctx context.Context, userID uint, version uint64, password string) (db.User, error) {
@@ -30,7 +26,7 @@ func (m *Manager) ProvePassword(ctx context.Context, userID uint, version uint64
 		m.recordDenial(ctx, userID, ErrProof)
 		return db.User{}, ErrProof
 	}
-	if !user.Enabled || user.CredentialVersion != version || !localPassword(user) {
+	if !user.Enabled || user.CredentialVersion != version || !user.HasLocalPassword() {
 		m.recordDenial(ctx, userID, ErrDenied)
 		return db.User{}, ErrDenied
 	}
@@ -69,7 +65,7 @@ func (m *Manager) apply(ctx context.Context, txn transaction, auth authenticated
 			if err := tx.First(&user, txn.UserID).Error; err != nil {
 				return ErrDenied
 			}
-			if !user.Enabled || !localPassword(user) || user.CredentialVersion != txn.CredentialVersion {
+			if !user.Enabled || !user.HasLocalPassword() || user.CredentialVersion != txn.CredentialVersion {
 				return ErrDenied
 			}
 			if findErr == nil {
@@ -124,7 +120,7 @@ func (m *Manager) apply(ctx context.Context, txn transaction, auth authenticated
 				return err
 			}
 		}
-		if user.PermissionSource != m.Protocol() && !localPassword(user) {
+		if user.PermissionSource != m.Protocol() && !user.HasLocalPassword() {
 			return ErrDenied
 		}
 		now := time.Now().UTC()
@@ -168,7 +164,7 @@ func (m *Manager) Unlink(ctx context.Context, userID uint, version uint64, ident
 		if err := tx.First(&current, userID).Error; err != nil {
 			return ErrDenied
 		}
-		if !current.Enabled || !localPassword(current) || current.CredentialVersion != user.CredentialVersion {
+		if !current.Enabled || !current.HasLocalPassword() || current.CredentialVersion != user.CredentialVersion {
 			return ErrDenied
 		}
 		var linked db.ExternalIdentity

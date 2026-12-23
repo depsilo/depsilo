@@ -263,7 +263,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
-	if !user.Enabled || (user.PermissionSource != "" && user.PermissionSource != "local") || user.PasswordHash == "" {
+	if !user.Enabled || !user.HasLocalPassword() {
 		c.JSON(http.StatusUnauthorized, gin.H{"code": "UNAUTHORIZED", "message": "user disabled"})
 		return
 	}
@@ -391,9 +391,7 @@ func CreateInitialAdmin(database *gorm.DB, username, password string) error {
 		return err
 	}
 	var count int64
-	if err := database.Model(&db.User{}).
-		Where("role = ? AND enabled = ? AND permission_source = ? AND password_hash <> ''", "admin", true, "local").
-		Count(&count).Error; err != nil {
+	if err := db.LoginableAdministrators(database).Count(&count).Error; err != nil {
 		return fmt.Errorf("count administrators: %w", err)
 	}
 	if count > 0 {
@@ -421,7 +419,7 @@ func CreateInitialAdmin(database *gorm.DB, username, password string) error {
 // resetting an administrator from a surviving database.
 func VerifyExistingAdminCredentials(database *gorm.DB, username, password string) error {
 	var user db.User
-	if err := database.Where("username = ? AND role = ? AND enabled = ? AND permission_source = ? AND password_hash <> ''", username, "admin", true, "local").First(&user).Error; err != nil {
+	if err := db.LoginableAdministrators(database.Where("username = ?", username)).First(&user).Error; err != nil {
 		return ErrExistingAdminCredentialMismatch
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
@@ -449,9 +447,7 @@ func ReconcileSetupState(database *gorm.DB, cfg *config.Config) error {
 		return nil
 	}
 	var count int64
-	if err := database.Model(&db.User{}).
-		Where("role = ? AND enabled = ? AND permission_source = ? AND password_hash <> ''", "admin", true, "local").
-		Count(&count).Error; err != nil {
+	if err := db.LoginableAdministrators(database).Count(&count).Error; err != nil {
 		return fmt.Errorf("count loginable administrators: %w", err)
 	}
 	if count > 0 {
@@ -527,9 +523,7 @@ func EnsureInitialAdmin(database *gorm.DB, setupPending bool, newToken func() (s
 		return InitialAdminOutcome{EnvironmentIgnored: true}, nil
 	}
 	var count int64
-	if err := database.Model(&db.User{}).
-		Where("role = ? AND enabled = ? AND permission_source = ? AND password_hash <> ''", "admin", true, "local").
-		Count(&count).Error; err != nil {
+	if err := db.LoginableAdministrators(database).Count(&count).Error; err != nil {
 		return InitialAdminOutcome{}, fmt.Errorf("count administrators: %w", err)
 	}
 	if count > 0 {

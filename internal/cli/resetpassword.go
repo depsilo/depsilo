@@ -316,7 +316,7 @@ func resetPasswordInDatabase(databasePath, connectionOptions, username string, s
 	// The same conditions as password login and the Admin user update: an
 	// account whose permissions an identity provider owns has no local
 	// password, and a disabled account cannot sign in with any password.
-	if !localAccount(*target) {
+	if !target.IsLocalAccount() {
 		return fail("account %s is managed by an external identity provider (%s). Such accounts sign in through their provider and have no local password.", terminalSafe(target.Username), terminalSafe(target.PermissionSource))
 	}
 	if !target.Enabled {
@@ -369,14 +369,10 @@ func resetPasswordInDatabase(databasePath, connectionOptions, username string, s
 	return *target, 0
 }
 
-func localAccount(account db.User) bool {
-	return account.PermissionSource == "" || account.PermissionSource == "local"
-}
-
 func printLocalAccounts(out io.Writer, databasePath string, users []db.User) {
 	local := make([]db.User, 0, len(users))
 	for _, account := range users {
-		if localAccount(account) {
+		if account.IsLocalAccount() {
 			local = append(local, account)
 		}
 	}

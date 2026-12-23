@@ -177,7 +177,7 @@ func (h *OIDCHandler) Identities(c *gin.Context) {
 		oidcError(c, identity.ErrUnavailable)
 		return
 	}
-	local := (user.PermissionSource == "local" || user.PermissionSource == "") && user.PasswordHash != ""
+	local := user.HasLocalPassword()
 	items := make([]contract.LoginIdentity, 0, len(rows))
 	bound := make(map[string]bool)
 	for _, row := range rows {

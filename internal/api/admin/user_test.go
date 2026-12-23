@@ -735,7 +735,7 @@ func TestUserMutationsStopWhenAdminCountFails(t *testing.T) {
 			if err := database.First(&saved, target.ID).Error; err != nil {
 				t.Fatalf("reload: %v", err)
 			}
-			if !effectiveAdmin(saved) {
+			if !saved.IsLoginableAdministrator() {
 				t.Fatalf("admin changed despite count failure: %#v", saved)
 			}
 		})
