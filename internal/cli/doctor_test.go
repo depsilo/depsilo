@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"depsilo/internal/version"
 )
 
 func TestDoctorFailsWhenServiceIsNotReady(t *testing.T) {
@@ -546,6 +548,208 @@ func TestDoctorExplainsUpstreamFailures(t *testing.T) {
 				return
 			}
 			t.Fatalf("doctor JSON omitted the Upstream health check; output=%s", output)
+		})
+	}
+}
+
+// The operator reads this text, and a script reads the exit code beside it.
+// Together the cases print every outcome of the version and hit-rate checks,
+// and the requests show when doctor asks the authenticated endpoints.
+func TestDoctorPrintsTheReportAndExitsByItsWorstCheck(t *testing.T) {
+	const doctorRequests = "/health /api/v1/setup/status /ready /api/v1/admin/cache/distribution /api/v1/stats"
+	for _, test := range []struct {
+		name         string
+		cliVersion   string
+		routes       map[string]string
+		wantExit     int
+		wantRequests string
+		want         string
+	}{
+		{
+			name:       "all checks pass",
+			cliVersion: "0.16.0",
+			routes: map[string]string{
+				"/health":                          `{"status":"healthy","version":"0.16.0","uptime":"3h"}`,
+				"/ready":                           `{"status":"ready","checks":{"storage":"ready","database":"ready"}}`,
+				"/api/v1/admin/cache/distribution": `{"total_size":1073741824,"max_size":2147483648,"usage_percent":50}`,
+				"/api/v1/stats": `{"service":{"uptime_seconds":10800},"today":{"total_requests":10,"hit_rate":0.625},"upstreams":[` +
+					`{"name":"official","adapter":"pypi","healthy":true,"has_observations":true,"in_use":true}]}`,
+			},
+			wantRequests: doctorRequests,
+			want: `
+Depsilo Doctor
+
+[ OK ]  Service reachable       http://depsilo
+[ OK ]  Service status          healthy, uptime 3h
+[ OK ]  Service readiness       ready (database=ready, storage=ready)
+[ OK ]  Version match           CLI and server both at 0.16.0
+[ OK ]  Storage backend         1.0 GB / 2.0 GB used (50.0%)
+[ OK ]  Upstream health         all 1 upstreams healthy
+[ OK ]  Cache hit rate          62.5% today
+
+Summary: 7 ok · 0 warning · 0 failed · 0 info
+`,
+		},
+		{
+			name:       "warnings only",
+			cliVersion: "0.16.0",
+			routes: map[string]string{
+				"/health":                          `{"status":"degraded","version":"0.15.0","uptime":"3h"}`,
+				"/ready":                           `{"checks":{"database":"ready"},"status":"ready"}`,
+				"/api/v1/admin/cache/distribution": `{"total_size":96,"max_size":100,"usage_percent":96}`,
+				"/api/v1/stats": `{"service":{"uptime_seconds":3600},"today":{"total_requests":10,"hit_rate":0.299},"upstreams":[` +
+					`{"name":"official","adapter":"pypi","healthy":true,"avg_latency_ms":1200,"has_observations":true,"in_use":true},` +
+					`{"name":"standby","adapter":"pypi","healthy":false,"has_observations":true}]}`,
+			},
+			wantRequests: doctorRequests,
+			want: `
+Depsilo Doctor
+
+[ OK ]  Service reachable       http://depsilo
+[WARN]  Service status          degraded
+[ OK ]  Service readiness       ready (database=ready)
+[WARN]  Version match           CLI 0.16.0 vs server 0.15.0
+[WARN]  Storage backend         96 B / 100 B used (96.0%, cleanup threshold 90%): LRU cleanup is not keeping up
+[INFO]  Standby upstreams       1 unreachable, every ecosystem still has a healthy upstream: pypi/standby
+[WARN]  Upstream health         0 healthy, 1 slow: pypi/official (1200ms)
+[WARN]  Cache hit rate          29.9% (below 30%)
+
+Summary: 2 ok · 5 warning · 0 failed · 1 info
+
+Suggestions:
+  · Service status: check server logs (journalctl -u depsilo or docker logs)
+  · Version match: rebuild or reinstall so both sides match
+  · Storage backend: depsilo flush, free disk space, or set a larger fixed cache.max_size_gb in config.toml (0 sizes the cache from free space)
+  · Cache hit rate: pre-fetch popular packages: depsilo warmup <eco> <pkg>...
+`,
+		},
+		{
+			name:       "failures",
+			cliVersion: "dev",
+			routes: map[string]string{
+				"/health":                          `{"status":"unhealthy","version":"0.16.0","uptime":"3h"}`,
+				"/ready":                           `{}`,
+				"/api/v1/setup/status":             `{"needs_setup":true}`,
+				"/api/v1/admin/cache/distribution": `{"total_size":100,"max_size":100,"usage_percent":100}`,
+				"/api/v1/stats": `{"service":{"uptime_seconds":7200},"today":{"total_requests":0},"upstreams":[` +
+					`{"name":"official","adapter":"pypi","healthy":false}]}`,
+				"/api/v1/admin/upstreams": `{"items":[{"healthy":false,"last_failure":{"code":"dns"}}]}`,
+			},
+			wantExit:     1,
+			wantRequests: doctorRequests + " /api/v1/admin/upstreams",
+			want: `
+Depsilo Doctor
+
+[ OK ]  Service reachable       http://depsilo
+[INFO]  Administrator           not created yet; package routes work, Admin needs one
+[FAIL]  Service status          unhealthy
+[FAIL]  Service readiness       HTTP 200
+[INFO]  Version match           CLI dev, server 0.16.0 (dev build)
+[FAIL]  Storage backend         100 B / 100 B used (100.0%, full)
+[FAIL]  Upstream health         no healthy upstream for pypi; 1/1 failed: pypi/official; failure codes: dns x1
+[INFO]  Cache hit rate          no traffic today
+
+Summary: 1 ok · 0 warning · 4 failed · 3 info
+
+Suggestions:
+  · Administrator: open http://depsilo/admin to create it
+  · Service status: check server logs (journalctl -u depsilo or docker logs)
+  · Service readiness: check database and storage availability in the server logs
+  · Storage backend: depsilo flush, free disk space, or set a larger fixed cache.max_size_gb in config.toml (0 sizes the cache from free space)
+  · Upstream health: open /admin/upstreams or verify network reachability
+  · Cache hit rate: configure a client: depsilo activate
+`,
+		},
+		{
+			name:       "isolated server without a status or a version",
+			cliVersion: "0.16.0",
+			routes: map[string]string{
+				"/health":       `{"offline":true}`,
+				"/ready":        `{"status":"ready"}`,
+				"/api/v1/stats": `{"service":{"uptime_seconds":7200},"today":{"total_requests":10,"hit_rate":0.3}}`,
+			},
+			wantRequests: doctorRequests,
+			want: `
+Depsilo Doctor
+
+[ OK ]  Service reachable       http://depsilo
+[INFO]  Mode                    isolated (offline.enabled): serves only the projects of the activated dependency sets on /pypi/simple/; Upstreams are not contacted
+[WARN]  Service status          unknown (no status field in /health response)
+[ OK ]  Service readiness       ready
+[INFO]  Version match           CLI 0.16.0, server  (dev build)
+[INFO]  Storage backend         admin API requires auth (set DEPSILO_TOKEN to inspect)
+[INFO]  Cache hit rate          30.0% (modest)
+
+Summary: 2 ok · 1 warning · 0 failed · 4 info
+`,
+		},
+		{
+			name:       "public stats missing",
+			cliVersion: "0.16.0",
+			routes: map[string]string{
+				"/health": `{"status":"healthy","version":"0.16.0","uptime":"1m"}`,
+				"/ready":  `{"status":"ready"}`,
+			},
+			wantRequests: doctorRequests,
+			want: `
+Depsilo Doctor
+
+[ OK ]  Service reachable       http://depsilo
+[ OK ]  Service status          healthy, uptime 1m
+[ OK ]  Service readiness       ready
+[ OK ]  Version match           CLI and server both at 0.16.0
+[INFO]  Storage backend         admin API requires auth (set DEPSILO_TOKEN to inspect)
+[INFO]  Upstream health         public stats endpoint unreachable
+
+Summary: 4 ok · 0 warning · 0 failed · 2 info
+`,
+		},
+		{
+			name:         "service unreachable",
+			cliVersion:   "0.16.0",
+			wantExit:     1,
+			wantRequests: "/health",
+			want: `
+Depsilo Doctor
+
+[FAIL]  Service reachable       HTTP 404
+
+Summary: 0 ok · 0 warning · 1 failed · 0 info
+
+Suggestions:
+  · Service reachable: start the server: depsilo serve  (or: depsilo start --daemon)
+`,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var requests []string
+			service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests = append(requests, r.URL.Path)
+				body, ok := test.routes[r.URL.Path]
+				if !ok {
+					http.NotFound(w, r)
+					return
+				}
+				_, _ = io.WriteString(w, body)
+			}))
+			defer service.Close()
+			t.Setenv("DEPSILO_URL", service.URL)
+			t.Setenv("DEPSILO_TOKEN", "doctor-admin-token")
+			original := version.Version
+			version.Version = test.cliVersion
+			defer func() { version.Version = original }()
+
+			output, exitCode := captureCLIStdout(t, func() int { return Run("doctor", nil) })
+			output = strings.ReplaceAll(output, service.URL, "http://depsilo")
+			if exitCode != test.wantExit {
+				t.Errorf("exit code = %d, want %d", exitCode, test.wantExit)
+			}
+			if got := strings.Join(requests, " "); got != test.wantRequests {
+				t.Errorf("requests = %s, want %s", got, test.wantRequests)
+			}
+			if output != strings.TrimPrefix(test.want, "\n") {
+				t.Errorf("report:\n%s\nwant:%s", output, test.want)
+			}
 		})
 	}
 }

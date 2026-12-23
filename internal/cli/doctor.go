@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"depsilo/internal/upstream"
 	"depsilo/internal/version"
 )
 
@@ -51,30 +52,25 @@ func runDoctor(args []string) int {
 	jsonMode, _ := stripJSONFlag(args)
 	baseURL := getServerURL()
 
-	checks := []doctorCheck{}
-	hasFail := false
-
-	// 1. Reachability + health
 	var health healthResponse
-	httpStatus, err := getJSON(baseURL+"/health", &health)
-	if err != nil || httpStatus != 200 {
+	healthStatus, err := getJSON(baseURL+"/health", &health)
+	if err != nil || healthStatus != 200 {
 		msg := "unreachable at " + baseURL
 		if err != nil {
 			msg = err.Error()
 		}
-		checks = append(checks, doctorCheck{
+		return finalizeDoctor([]doctorCheck{{
 			Name:    "Service reachable",
 			Level:   levelFail,
 			Message: msg,
 			Hint:    "start the server: depsilo serve  (or: depsilo start --daemon)",
-		})
-		return finalizeDoctor(checks, jsonMode, baseURL, true, false)
+		}}, jsonMode, baseURL, false)
 	}
-	checks = append(checks, doctorCheck{
+	checks := []doctorCheck{{
 		Name:    "Service reachable",
 		Level:   levelOK,
 		Message: baseURL,
-	})
+	}}
 
 	// An isolated instance contacts no Upstream, so there is no Upstream
 	// health to check; the mode line takes the place of that check.
@@ -100,290 +96,317 @@ func runDoctor(args []string) int {
 		})
 	}
 
-	switch health.Status {
-	case "healthy":
-		checks = append(checks, doctorCheck{
-			Name:    "Service status",
-			Level:   levelOK,
-			Message: "healthy, uptime " + health.Uptime,
-		})
-	case "":
-		checks = append(checks, doctorCheck{
-			Name:    "Service status",
-			Level:   levelWarn,
-			Message: "unknown (no status field in /health response)",
-		})
-	default:
-		level := levelWarn
-		hint := "check server logs (journalctl -u depsilo or docker logs)"
-		if health.Status == "failed" || health.Status == "unhealthy" {
-			level = levelFail
-			hasFail = true
-		}
-		checks = append(checks, doctorCheck{
-			Name:    "Service status",
-			Level:   level,
-			Message: health.Status,
-			Hint:    hint,
-		})
-	}
+	checks = append(checks, checkServiceStatus(health))
 
 	var readiness readinessResponse
-	readyStatus, readyErr := getJSONAnyStatus(baseURL+"/ready", &readiness)
-	if readyErr == nil && readyStatus == 200 && readiness.Status == "ready" {
-		checks = append(checks, doctorCheck{
-			Name:    "Service readiness",
-			Level:   levelOK,
-			Message: formatReadiness(readiness),
-		})
-	} else {
-		message := formatReadiness(readiness)
-		if readyErr != nil {
-			message = readyErr.Error()
-		} else if message == "" {
-			message = fmt.Sprintf("HTTP %d", readyStatus)
-		}
-		checks = append(checks, doctorCheck{
-			Name:    "Service readiness",
-			Level:   levelFail,
-			Message: message,
-			Hint:    "check database and storage availability in the server logs",
-		})
-		hasFail = true
-	}
+	readyStatus, err := getJSONAnyStatus(baseURL+"/ready", &readiness)
+	checks = append(checks, checkReadiness(readiness, readyStatus, err))
 
-	// 2. Version skew (CLI vs server)
-	cliVer := version.Version
-	switch {
-	case cliVer == health.Version:
-		checks = append(checks, doctorCheck{
-			Name:    "Version match",
-			Level:   levelOK,
-			Message: "CLI and server both at " + cliVer,
-		})
-	case cliVer == "dev" || health.Version == "":
-		checks = append(checks, doctorCheck{
-			Name:    "Version match",
-			Level:   levelInfo,
-			Message: fmt.Sprintf("CLI %s, server %s (dev build)", cliVer, health.Version),
-		})
-	default:
-		checks = append(checks, doctorCheck{
-			Name:    "Version match",
-			Level:   levelWarn,
-			Message: fmt.Sprintf("CLI %s vs server %s", cliVer, health.Version),
-			Hint:    "rebuild or reinstall so both sides match",
-		})
-	}
+	checks = append(checks, checkVersions(version.Version, health.Version))
 
-	// 3. Storage backend (uses admin API; tolerates auth failure)
+	// The Admin API needs a token; without one the storage check is a note.
 	var dist cacheDistResponse
-	distStatus, distErr := getJSON(baseURL+"/api/v1/admin/cache/distribution", &dist)
-	switch {
-	case distErr != nil || distStatus == 401 || distStatus == 403:
-		checks = append(checks, doctorCheck{
-			Name:    "Storage backend",
-			Level:   levelInfo,
-			Message: "admin API requires auth (set DEPSILO_TOKEN to inspect)",
-		})
-	case distStatus != 200:
-		checks = append(checks, doctorCheck{
-			Name:    "Storage backend",
-			Level:   levelWarn,
-			Message: fmt.Sprintf("distribution endpoint returned HTTP %d", distStatus),
-		})
-	default:
-		usage := dist.UsagePercent
-		size := formatBytes(dist.TotalSize) + " / " + formatBytes(dist.MaxSize)
-		// Versioned artifacts never expire, so a healthy cache fills up to the
-		// LRU threshold and stays just below it; only usage beyond that means
-		// cleanup is falling behind.
-		threshold := dist.LRUThresholdPercent
-		if threshold <= 0 {
-			threshold = defaultLRUThresholdPercent
-		}
-		switch {
-		case usage >= 100:
-			checks = append(checks, doctorCheck{
-				Name:    "Storage backend",
-				Level:   levelFail,
-				Message: fmt.Sprintf("%s used (%.1f%%, full)", size, usage),
-				Hint:    cacheFullHint,
-			})
-			hasFail = true
-		case usage > float64(threshold+5):
-			checks = append(checks, doctorCheck{
-				Name:  "Storage backend",
-				Level: levelWarn,
-				Message: fmt.Sprintf("%s used (%.1f%%, cleanup threshold %d%%): LRU cleanup is not keeping up",
-					size, usage, threshold),
-				Hint: cacheFullHint,
-			})
-		default:
-			checks = append(checks, doctorCheck{
-				Name:    "Storage backend",
-				Level:   levelOK,
-				Message: fmt.Sprintf("%s used (%.1f%%)", size, usage),
-			})
-		}
-	}
+	distStatus, err := getJSON(baseURL+"/api/v1/admin/cache/distribution", &dist)
+	checks = append(checks, checkStorage(dist, distStatus, err))
 
-	// 4. Upstreams + 5. Hit rate (public /api/v1/stats, no auth needed)
+	// The public stats need no token.
 	var stats statsResponse
-	statsStatus, statsErr := getJSON(baseURL+"/api/v1/stats", &stats)
-	if statsErr != nil || statsStatus != 200 {
+	statsStatus, err := getJSON(baseURL+"/api/v1/stats", &stats)
+	if err != nil || statsStatus != 200 {
 		checks = append(checks, doctorCheck{
 			Name:    "Upstream health",
 			Level:   levelInfo,
 			Message: "public stats endpoint unreachable",
 		})
-		return finalizeDoctor(checks, jsonMode, baseURL, hasFail, setupRequired)
+		return finalizeDoctor(checks, jsonMode, baseURL, setupRequired)
 	}
+	if !health.Offline {
+		checks = append(checks, checkUpstreams(stats.Upstreams, func() (map[string]int, bool) {
+			return upstreamFailureCodes(baseURL)
+		})...)
+	}
+	checks = append(checks, checkHitRate(stats))
 
+	return finalizeDoctor(checks, jsonMode, baseURL, setupRequired)
+}
+
+func checkServiceStatus(health healthResponse) doctorCheck {
+	const name = "Service status"
+	switch health.Status {
+	case "healthy":
+		return doctorCheck{
+			Name:    name,
+			Level:   levelOK,
+			Message: "healthy, uptime " + health.Uptime,
+		}
+	case "":
+		return doctorCheck{
+			Name:    name,
+			Level:   levelWarn,
+			Message: "unknown (no status field in /health response)",
+		}
+	}
+	level := levelWarn
+	if health.Status == "failed" || health.Status == "unhealthy" {
+		level = levelFail
+	}
+	return doctorCheck{
+		Name:    name,
+		Level:   level,
+		Message: health.Status,
+		Hint:    "check server logs (journalctl -u depsilo or docker logs)",
+	}
+}
+
+func checkReadiness(readiness readinessResponse, status int, err error) doctorCheck {
+	const name = "Service readiness"
+	message := formatReadiness(readiness)
+	if err == nil && status == 200 && readiness.Status == "ready" {
+		return doctorCheck{Name: name, Level: levelOK, Message: message}
+	}
+	if err != nil {
+		message = err.Error()
+	} else if message == "" {
+		message = fmt.Sprintf("HTTP %d", status)
+	}
+	return doctorCheck{
+		Name:    name,
+		Level:   levelFail,
+		Message: message,
+		Hint:    "check database and storage availability in the server logs",
+	}
+}
+
+func checkVersions(cli, server string) doctorCheck {
+	const name = "Version match"
 	switch {
-	case health.Offline:
-		// The Mode check above stands in for the Upstream check.
-	case len(stats.Upstreams) == 0:
-		checks = append(checks, doctorCheck{
-			Name:    "Upstream health",
+	case cli == server:
+		return doctorCheck{
+			Name:    name,
+			Level:   levelOK,
+			Message: "CLI and server both at " + cli,
+		}
+	case cli == "dev" || server == "":
+		return doctorCheck{
+			Name:    name,
+			Level:   levelInfo,
+			Message: fmt.Sprintf("CLI %s, server %s (dev build)", cli, server),
+		}
+	default:
+		return doctorCheck{
+			Name:    name,
+			Level:   levelWarn,
+			Message: fmt.Sprintf("CLI %s vs server %s", cli, server),
+			Hint:    "rebuild or reinstall so both sides match",
+		}
+	}
+}
+
+func checkStorage(dist cacheDistResponse, status int, err error) doctorCheck {
+	const name = "Storage backend"
+	if err != nil || status == 401 || status == 403 {
+		return doctorCheck{
+			Name:    name,
+			Level:   levelInfo,
+			Message: "admin API requires auth (set DEPSILO_TOKEN to inspect)",
+		}
+	}
+	if status != 200 {
+		return doctorCheck{
+			Name:    name,
+			Level:   levelWarn,
+			Message: fmt.Sprintf("distribution endpoint returned HTTP %d", status),
+		}
+	}
+	usage := dist.UsagePercent
+	size := formatBytes(dist.TotalSize) + " / " + formatBytes(dist.MaxSize)
+	// Versioned artifacts never expire, so a healthy cache fills up to the
+	// LRU threshold and stays just below it; only usage beyond that means
+	// cleanup is falling behind.
+	threshold := dist.LRUThresholdPercent
+	if threshold <= 0 {
+		threshold = defaultLRUThresholdPercent
+	}
+	switch {
+	case usage >= 100:
+		return doctorCheck{
+			Name:    name,
+			Level:   levelFail,
+			Message: fmt.Sprintf("%s used (%.1f%%, full)", size, usage),
+			Hint:    cacheFullHint,
+		}
+	case usage > float64(threshold+5):
+		return doctorCheck{
+			Name:  name,
+			Level: levelWarn,
+			Message: fmt.Sprintf("%s used (%.1f%%, cleanup threshold %d%%): LRU cleanup is not keeping up",
+				size, usage, threshold),
+			Hint: cacheFullHint,
+		}
+	default:
+		return doctorCheck{
+			Name:    name,
+			Level:   levelOK,
+			Message: fmt.Sprintf("%s used (%.1f%%)", size, usage),
+		}
+	}
+}
+
+// upstreamTally sorts the Upstreams by what doctor says about them. An
+// Upstream is in exactly one of healthy, unchecked, slow and failed.
+type upstreamTally struct {
+	healthy   int
+	unchecked int
+	slow      []string
+	failed    []string
+	// unserved names the ecosystems without a healthy member.
+	unserved []string
+}
+
+func tallyUpstreams(upstreams []statsUpstream) upstreamTally {
+	var tally upstreamTally
+	ecosystems := []string{}
+	served := map[string]bool{}
+	for _, u := range upstreams {
+		if _, seen := served[u.Adapter]; !seen {
+			ecosystems = append(ecosystems, u.Adapter)
+			served[u.Adapter] = false
+		}
+		if u.Healthy {
+			served[u.Adapter] = true
+		}
+		switch {
+		case !u.Healthy:
+			tally.failed = append(tally.failed, u.Adapter+"/"+u.Name)
+		case !u.checked(false):
+			tally.unchecked++
+		case u.InUse && u.AvgLatencyMs >= slowUpstreamLatencyMs:
+			tally.slow = append(tally.slow, fmt.Sprintf("%s/%s (%dms)", u.Adapter, u.Name, u.AvgLatencyMs))
+		default:
+			tally.healthy++
+		}
+	}
+	for _, name := range ecosystems {
+		if !served[name] {
+			tally.unserved = append(tally.unserved, name)
+		}
+	}
+	return tally
+}
+
+// checkUpstreams fails only an ecosystem without a healthy member, and only
+// the members in use count as slow: an unreachable standby, such as an
+// official source a mainland instance does not use, is information.
+// failureCodes sends an authenticated request, so it is called only to
+// explain an unserved ecosystem.
+func checkUpstreams(upstreams []statsUpstream, failureCodes func() (map[string]int, bool)) []doctorCheck {
+	const name = "Upstream health"
+	total := len(upstreams)
+	if total == 0 {
+		return []doctorCheck{{
+			Name:    name,
 			Level:   levelWarn,
 			Message: "no upstreams configured",
 			Hint:    "add upstreams in config.toml or via /admin/upstreams",
-		})
-	default:
-		// Only an ecosystem without a healthy member fails, and only the
-		// members in use count as slow: an unreachable standby, such as an
-		// official source a mainland instance does not use, is information.
-		healthy := 0
-		degraded := 0
-		unchecked := 0
-		failed := []string{}
-		highLatency := []string{}
-		ecosystems := []string{}
-		ecosystemHealthy := map[string]bool{}
-		for _, u := range stats.Upstreams {
-			if _, seen := ecosystemHealthy[u.Adapter]; !seen {
-				ecosystems = append(ecosystems, u.Adapter)
-				ecosystemHealthy[u.Adapter] = false
-			}
-			if u.Healthy {
-				ecosystemHealthy[u.Adapter] = true
-			}
-			switch {
-			case !u.Healthy:
-				failed = append(failed, u.Adapter+"/"+u.Name)
-			case !u.checked(false):
-				unchecked++
-			case u.InUse && u.AvgLatencyMs >= slowUpstreamLatencyMs:
-				degraded++
-				highLatency = append(highLatency, fmt.Sprintf("%s/%s (%dms)", u.Adapter, u.Name, u.AvgLatencyMs))
-			default:
-				healthy++
-			}
+		}}
+	}
+	tally := tallyUpstreams(upstreams)
+	if len(tally.unserved) > 0 {
+		message := fmt.Sprintf("no healthy upstream for %s; %d/%d failed: %s",
+			strings.Join(tally.unserved, ", "), len(tally.failed), total, strings.Join(tally.failed, ", "))
+		codes, asked := failureCodes()
+		if len(codes) > 0 {
+			message += "; failure codes: " + formatFailureCodes(codes)
 		}
-		unserved := []string{}
-		for _, name := range ecosystems {
-			if !ecosystemHealthy[name] {
-				unserved = append(unserved, name)
-			}
-		}
-		total := len(stats.Upstreams)
-		notChecked := ""
-		if unchecked > 0 {
-			notChecked = fmt.Sprintf(", %d not checked yet", unchecked)
-		}
-		if len(failed) > 0 && len(unserved) == 0 {
-			checks = append(checks, doctorCheck{
-				Name:    "Standby upstreams",
-				Level:   levelInfo,
-				Message: fmt.Sprintf("%d unreachable, every ecosystem still has a healthy upstream: %s", len(failed), strings.Join(failed, ", ")),
-			})
-			failed = nil
-		}
-		switch {
-		case len(unserved) > 0:
-			message := fmt.Sprintf("no healthy upstream for %s; %d/%d failed: %s", strings.Join(unserved, ", "), len(failed), total, strings.Join(failed, ", "))
-			codes, asked := upstreamFailureCodes(baseURL)
-			if len(codes) > 0 {
-				message += "; failure codes: " + formatFailureCodes(codes)
-			}
-			checks = append(checks, doctorCheck{
-				Name:    "Upstream health",
-				Level:   levelFail,
-				Message: message,
-				Hint:    upstreamFailureHint(codes, asked),
-			})
-			hasFail = true
-		case degraded > 0:
-			checks = append(checks, doctorCheck{
-				Name:    "Upstream health",
-				Level:   levelWarn,
-				Message: fmt.Sprintf("%d healthy, %d slow%s: %s", healthy, degraded, notChecked, strings.Join(highLatency, ", ")),
-			})
-		case unchecked == total:
-			checks = append(checks, doctorCheck{
-				Name:    "Upstream health",
-				Level:   levelInfo,
-				Message: fmt.Sprintf("none of the %d upstreams checked yet", total),
-				Hint:    "active upstreams are probed when Depsilo starts, passive ones by the first requests; run doctor again shortly",
-			})
-		case unchecked > 0:
-			checks = append(checks, doctorCheck{
-				Name:    "Upstream health",
-				Level:   levelOK,
-				Message: fmt.Sprintf("%d healthy%s", healthy, notChecked),
-			})
-		default:
-			checks = append(checks, doctorCheck{
-				Name:    "Upstream health",
-				Level:   levelOK,
-				Message: fmt.Sprintf("all %d upstreams healthy", total),
-			})
-		}
+		return []doctorCheck{{
+			Name:    name,
+			Level:   levelFail,
+			Message: message,
+			Hint:    upstreamFailureHint(codes, asked),
+		}}
 	}
 
-	// Cache hit rate (only meaningful after >= 1h uptime)
-	uptimeHours := stats.Service.UptimeSeconds / 3600
-	switch {
-	case uptimeHours < 1:
+	checks := []doctorCheck{}
+	if len(tally.failed) > 0 {
 		checks = append(checks, doctorCheck{
-			Name:    "Cache hit rate",
+			Name:    "Standby upstreams",
+			Level:   levelInfo,
+			Message: fmt.Sprintf("%d unreachable, every ecosystem still has a healthy upstream: %s", len(tally.failed), strings.Join(tally.failed, ", ")),
+		})
+	}
+	notChecked := ""
+	if tally.unchecked > 0 {
+		notChecked = fmt.Sprintf(", %d not checked yet", tally.unchecked)
+	}
+	switch {
+	case len(tally.slow) > 0:
+		return append(checks, doctorCheck{
+			Name:    name,
+			Level:   levelWarn,
+			Message: fmt.Sprintf("%d healthy, %d slow%s: %s", tally.healthy, len(tally.slow), notChecked, strings.Join(tally.slow, ", ")),
+		})
+	case tally.unchecked == total:
+		return append(checks, doctorCheck{
+			Name:    name,
+			Level:   levelInfo,
+			Message: fmt.Sprintf("none of the %d upstreams checked yet", total),
+			Hint:    "active upstreams are probed when Depsilo starts, passive ones by the first requests; run doctor again shortly",
+		})
+	case tally.unchecked > 0:
+		return append(checks, doctorCheck{
+			Name:    name,
+			Level:   levelOK,
+			Message: fmt.Sprintf("%d healthy%s", tally.healthy, notChecked),
+		})
+	default:
+		return append(checks, doctorCheck{
+			Name:    name,
+			Level:   levelOK,
+			Message: fmt.Sprintf("all %d upstreams healthy", total),
+		})
+	}
+}
+
+// checkHitRate judges the rate only after an hour of uptime.
+func checkHitRate(stats statsResponse) doctorCheck {
+	const name = "Cache hit rate"
+	if stats.Service.UptimeSeconds/3600 < 1 {
+		return doctorCheck{
+			Name:    name,
 			Level:   levelInfo,
 			Message: "service uptime < 1h, not enough data yet",
-		})
-	case stats.Today.TotalRequests == 0:
-		checks = append(checks, doctorCheck{
-			Name:    "Cache hit rate",
+		}
+	}
+	if stats.Today.TotalRequests == 0 {
+		return doctorCheck{
+			Name:    name,
 			Level:   levelInfo,
 			Message: "no traffic today",
 			Hint:    "configure a client: depsilo activate",
-		})
-	default:
-		hr := stats.Today.HitRate * 100
-		switch {
-		case hr < 30:
-			checks = append(checks, doctorCheck{
-				Name:    "Cache hit rate",
-				Level:   levelWarn,
-				Message: fmt.Sprintf("%.1f%% (below 30%%)", hr),
-				Hint:    "pre-fetch popular packages: depsilo warmup <eco> <pkg>...",
-			})
-		case hr < 50:
-			checks = append(checks, doctorCheck{
-				Name:    "Cache hit rate",
-				Level:   levelInfo,
-				Message: fmt.Sprintf("%.1f%% (modest)", hr),
-			})
-		default:
-			checks = append(checks, doctorCheck{
-				Name:    "Cache hit rate",
-				Level:   levelOK,
-				Message: fmt.Sprintf("%.1f%% today", hr),
-			})
 		}
 	}
-
-	return finalizeDoctor(checks, jsonMode, baseURL, hasFail, setupRequired)
+	rate := stats.Today.HitRate * 100
+	switch {
+	case rate < 30:
+		return doctorCheck{
+			Name:    name,
+			Level:   levelWarn,
+			Message: fmt.Sprintf("%.1f%% (below 30%%)", rate),
+			Hint:    "pre-fetch popular packages: depsilo warmup <eco> <pkg>...",
+		}
+	case rate < 50:
+		return doctorCheck{
+			Name:    name,
+			Level:   levelInfo,
+			Message: fmt.Sprintf("%.1f%% (modest)", rate),
+		}
+	default:
+		return doctorCheck{
+			Name:    name,
+			Level:   levelOK,
+			Message: fmt.Sprintf("%.1f%% today", rate),
+		}
+	}
 }
 
 // setupPending reports whether the instance still waits for first-run setup.
@@ -401,12 +424,6 @@ func setupPending(baseURL string) bool {
 const (
 	upstreamGenericHint = "open /admin/upstreams or verify network reachability"
 	egressGuideAnchor   = "docs/deployment.md#upstream-network-egress"
-	// failureFakeIP mirrors upstream.FailureFakeIP, the stable Admin API
-	// value for a DNS answer from a local proxy in fake-IP mode that Depsilo
-	// could not use: nothing carried the connection, [egress] allow_fake_ip
-	// is off, or the outbound guard always refuses the answer, such as one
-	// that mixes fake-IP and other addresses.
-	failureFakeIP = "egress_fake_ip"
 )
 
 // upstreamFailureCodes counts why unhealthy upstreams failed their last
@@ -490,10 +507,10 @@ func upstreamFailureHint(codes map[string]int, asked bool) string {
 	if len(codes) == 0 {
 		return upstreamGenericHint + " (the server has no failure reason on record for these upstreams yet)"
 	}
-	if codes[failureFakeIP] == 0 {
+	if codes[upstream.FailureFakeIP] == 0 {
 		return upstreamGenericHint
 	}
-	hint := failureFakeIP + " means DNS answered with fake-IP addresses, as proxy software in fake-IP mode does, " +
+	hint := upstream.FailureFakeIP + " means DNS answered with fake-IP addresses, as proxy software in fake-IP mode does, " +
 		"and Depsilo could not connect to them: nothing carried its connections, [egress] allow_fake_ip is off, " +
 		"or the answer mixed fake-IP and other addresses or held a unique-local IPv6 fake-IP address, which Depsilo always refuses. " +
 		"Turn on the proxy software's TUN mode, or set upstream_proxy under [egress] in config.toml, " +
@@ -520,16 +537,18 @@ func formatReadiness(readiness readinessResponse) string {
 	return readiness.Status + " (" + strings.Join(parts, ", ") + ")"
 }
 
-func finalizeDoctor(checks []doctorCheck, jsonMode bool, baseURL string, hasFail bool, setupRequired bool) int {
+func finalizeDoctor(checks []doctorCheck, jsonMode bool, baseURL string, setupRequired bool) int {
+	sum := summarize(checks)
+	failed := sum["fail"] > 0
 	if jsonMode {
 		printJSON(map[string]any{
-			"ok":             !hasFail,
+			"ok":             !failed,
 			"url":            baseURL,
 			"setup_required": setupRequired,
 			"checks":         checks,
-			"summary":        summarize(checks),
+			"summary":        sum,
 		})
-		if hasFail {
+		if failed {
 			return 1
 		}
 		return 0
@@ -555,7 +574,6 @@ func finalizeDoctor(checks []doctorCheck, jsonMode bool, baseURL string, hasFail
 	}
 
 	fmt.Println()
-	sum := summarize(checks)
 	fmt.Printf("Summary: %d ok · %d warning · %d failed · %d info\n",
 		sum["ok"], sum["warn"], sum["fail"], sum["info"])
 
@@ -573,7 +591,7 @@ func finalizeDoctor(checks []doctorCheck, jsonMode bool, baseURL string, hasFail
 		}
 	}
 
-	if hasFail {
+	if failed {
 		return 1
 	}
 	return 0
