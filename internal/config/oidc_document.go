@@ -1,66 +1,78 @@
 package config
 
 import (
-	"bytes"
 	"errors"
-	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2/unstable"
 )
 
-// Only explicit [auth.sources.<id>] tables are patched. Alternative TOML
-// shapes remain readable but require operator normalization: guessing at
-// inline/dotted ownership could overwrite unrelated secrets.
-func patchAuthenticationDocument(document []byte, id string, entries []oidcEntry, remove bool) ([]byte, error) {
+// authenticationSourceIndex records the byte ranges one source owns in the
+// document: its [auth.sources.<id>] table and, for LDAP, the nested
+// [auth.sources.<id>.ldap] table.
+type authenticationSourceIndex struct {
+	// values holds the value range of each field; a field of the nested table
+	// is named "ldap.<field>".
+	values map[string]documentRange
+	// removals holds the lines to delete with the source.
+	removals []documentEdit
+	// sectionEnd and ldapSectionEnd are where a missing field is inserted, -1
+	// without that table.
+	sectionEnd     int
+	ldapSectionEnd int
+	newline        string
+}
+
+// indexAuthenticationSource accepts only explicit [auth.sources.<id>] tables.
+// Alternative TOML shapes remain readable but require operator normalization:
+// guessing at inline/dotted ownership could overwrite unrelated secrets.
+func indexAuthenticationSource(document []byte, id string) (authenticationSourceIndex, error) {
 	target := "auth.sources." + id
-	var removals []documentEdit
+	index := authenticationSourceIndex{
+		values:         make(map[string]documentRange),
+		sectionEnd:     -1,
+		ldapSectionEnd: -1,
+		newline:        documentNewline(document),
+	}
 	var parser unstable.Parser
 	parser.KeepComments = true
 	parser.Reset(document)
 	var table []string
-	ranges := make(map[string]documentRange)
-	sectionEnd := -1
-	ldapSectionEnd := -1
-	newline := "\n"
-	if bytes.Contains(document, []byte("\r\n")) {
-		newline = "\r\n"
-	}
 	for parser.NextExpression() {
 		node := parser.Expression()
 		switch node.Kind {
 		case unstable.Table, unstable.ArrayTable:
 			table = nodeKey(node)
 			if strings.HasPrefix(strings.Join(table, "."), target+".") && strings.Join(table, ".") != target+".ldap" {
-				return nil, errors.New("nested authentication source tables cannot be edited here")
+				return authenticationSourceIndex{}, errors.New("nested authentication source tables cannot be edited here")
 			}
 			if strings.Join(table, ".") == target+".ldap" {
 				if node.Kind != unstable.Table {
-					return nil, errors.New("LDAP settings must be an explicit table")
+					return authenticationSourceIndex{}, errors.New("LDAP settings must be an explicit table")
 				}
-				ldapSectionEnd = lineEndAt(document, lastNodeEnd(node))
-				removals = append(removals, documentEdit{start: lineStartAt(document, firstKeyOffset(node)), end: ldapSectionEnd})
+				index.ldapSectionEnd = lineEndAt(document, lastNodeEnd(node))
+				index.removals = append(index.removals, documentEdit{start: lineStartAt(document, firstKeyOffset(node)), end: index.ldapSectionEnd})
 			}
 			if strings.Join(table, ".") == target {
 				if node.Kind != unstable.Table {
-					return nil, errors.New("authentication source must be an explicit table")
+					return authenticationSourceIndex{}, errors.New("authentication source must be an explicit table")
 				}
-				sectionEnd = lineEndAt(document, lastNodeEnd(node))
-				removals = append(removals, documentEdit{start: lineStartAt(document, firstKeyOffset(node)), end: sectionEnd})
+				index.sectionEnd = lineEndAt(document, lastNodeEnd(node))
+				index.removals = append(index.removals, documentEdit{start: lineStartAt(document, firstKeyOffset(node)), end: index.sectionEnd})
 			}
 		case unstable.KeyValue:
 			key := nodeKey(node)
 			path := strings.Join(append(append([]string{}, table...), key...), ".")
 			owner := strings.Join(table, ".")
 			if path == "auth" || path == target || strings.HasPrefix(target, path+".") || strings.HasPrefix(path, target+".") && owner != target && owner != target+".ldap" {
-				return nil, errors.New("convert authentication configuration to explicit source tables before editing it here")
+				return authenticationSourceIndex{}, errors.New("convert authentication configuration to explicit source tables before editing it here")
 			}
 			if owner != target && owner != target+".ldap" {
 				continue
 			}
 			if len(key) != 1 {
-				return nil, errors.New("dotted authentication source fields cannot be edited here")
+				return authenticationSourceIndex{}, errors.New("dotted authentication source fields cannot be edited here")
 			}
 			value := node.Value()
 			start, end := int(value.Raw.Offset), int(value.Raw.Offset+value.Raw.Length)
@@ -81,7 +93,7 @@ func patchAuthenticationDocument(document []byte, id string, entries []oidcEntry
 						end++
 					}
 					if end >= len(document) || document[end] != closing {
-						return nil, errors.New("cannot locate authentication setting container")
+						return authenticationSourceIndex{}, errors.New("cannot locate authentication setting container")
 					}
 					end++
 				}
@@ -90,23 +102,33 @@ func patchAuthenticationDocument(document []byte, id string, entries []oidcEntry
 			fieldEnd := lineEndAt(document, end)
 			if owner == target+".ldap" {
 				field = "ldap." + field
-				ldapSectionEnd = fieldEnd
+				index.ldapSectionEnd = fieldEnd
 			} else {
-				sectionEnd = fieldEnd
+				index.sectionEnd = fieldEnd
 			}
-			ranges[field] = documentRange{start, end}
-			removals = append(removals, documentEdit{start: lineStartAt(document, firstKeyOffset(node)), end: fieldEnd})
+			index.values[field] = documentRange{start, end}
+			index.removals = append(index.removals, documentEdit{start: lineStartAt(document, firstKeyOffset(node)), end: fieldEnd})
 		}
 	}
 	if parser.Error() != nil {
-		return nil, errors.New("cannot parse authentication configuration")
+		return authenticationSourceIndex{}, errors.New("cannot parse authentication configuration")
+	}
+	return index, nil
+}
+
+// patchAuthenticationDocument sets the entries of one source, creating its
+// table when the document has none, or removes the source.
+func patchAuthenticationDocument(document []byte, id string, entries []oidcEntry, remove bool) ([]byte, error) {
+	index, err := indexAuthenticationSource(document, id)
+	if err != nil {
+		return nil, err
 	}
 	edits := make([]documentEdit, 0, len(entries)+1)
 	if remove {
-		edits = removals
+		edits = index.removals
 		entries = nil
 	}
-	if ldapSectionEnd >= 0 {
+	if index.ldapSectionEnd >= 0 {
 		var flattened []oidcEntry
 		for _, entry := range entries {
 			if entry.field != "ldap" {
@@ -126,42 +148,34 @@ func patchAuthenticationDocument(document []byte, id string, entries []oidcEntry
 	var missingLDAP strings.Builder
 	for _, entry := range entries {
 		value := renderOIDCValue(entry.value)
-		if r, ok := ranges[entry.field]; ok {
+		if r, ok := index.values[entry.field]; ok {
 			edits = append(edits, documentEdit{start: r.start, end: r.end, replacement: value})
-		} else if strings.HasPrefix(entry.field, "ldap.") && ldapSectionEnd >= 0 {
-			missingLDAP.WriteString(strings.TrimPrefix(entry.field, "ldap.") + " = " + string(value) + newline)
+		} else if strings.HasPrefix(entry.field, "ldap.") && index.ldapSectionEnd >= 0 {
+			missingLDAP.WriteString(strings.TrimPrefix(entry.field, "ldap.") + " = " + string(value) + index.newline)
 		} else {
-			missing.WriteString(entry.field + " = " + string(value) + newline)
+			missing.WriteString(entry.field + " = " + string(value) + index.newline)
 		}
 	}
 	if missingLDAP.Len() > 0 {
 		insertion := missingLDAP.String()
-		if ldapSectionEnd > 0 && document[ldapSectionEnd-1] != '\n' {
-			insertion = newline + insertion
+		if index.ldapSectionEnd > 0 && document[index.ldapSectionEnd-1] != '\n' {
+			insertion = index.newline + insertion
 		}
-		edits = append(edits, documentEdit{start: ldapSectionEnd, end: ldapSectionEnd, replacement: []byte(insertion)})
+		edits = append(edits, documentEdit{start: index.ldapSectionEnd, end: index.ldapSectionEnd, replacement: []byte(insertion)})
 	}
 	if missing.Len() > 0 {
 		insertion := missing.String()
-		if sectionEnd < 0 {
-			sectionEnd = len(document)
-			insertion = "[" + target + "]" + newline + insertion
+		at := index.sectionEnd
+		if at < 0 {
+			at = len(document)
+			insertion = "[auth.sources." + id + "]" + index.newline + insertion
 		}
-		if sectionEnd > 0 && document[sectionEnd-1] != '\n' {
-			insertion = newline + insertion
+		if at > 0 && document[at-1] != '\n' {
+			insertion = index.newline + insertion
 		}
-		edits = append(edits, documentEdit{start: sectionEnd, end: sectionEnd, replacement: []byte(insertion)})
+		edits = append(edits, documentEdit{start: at, end: at, replacement: []byte(insertion)})
 	}
-	sort.SliceStable(edits, func(i, j int) bool { return edits[i].start > edits[j].start })
-	out := append([]byte{}, document...)
-	for _, edit := range edits {
-		next := make([]byte, 0, len(out)+len(edit.replacement)-(edit.end-edit.start))
-		next = append(next, out[:edit.start]...)
-		next = append(next, edit.replacement...)
-		next = append(next, out[edit.end:]...)
-		out = next
-	}
-	return out, nil
+	return applyDocumentEdits(document, edits), nil
 }
 
 func renderOIDCValue(value any) []byte {
@@ -181,7 +195,7 @@ func renderOIDCValue(value any) []byte {
 // Preserve which fields actually came from TOML during pending-removal restore.
 // A field absent from the original file must not be filled from its environment.
 func authenticationSourceExplicitFields(document []byte, id string) (map[string]bool, error) {
-	if _, err := patchAuthenticationDocument(document, id, nil, false); err != nil {
+	if _, err := indexAuthenticationSource(document, id); err != nil {
 		return nil, err
 	}
 	target := "auth.sources." + id

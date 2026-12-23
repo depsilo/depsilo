@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"reflect"
 	"strings"
@@ -378,29 +377,4 @@ func (f cascadeFingerprint) equal(other cascadeFingerprint) bool {
 		f.DirectFallback == other.DirectFallback &&
 		f.TokenHash == other.TokenHash &&
 		reflect.DeepEqual(f.Peers, other.Peers)
-}
-
-// readConfigDocument reads and decodes config.toml without touching the
-// settings index. A missing file is treated as an empty document so first-run
-// state can still create the cascade section.
-func (s *Store) readConfigDocument() (*Config, []byte, fs.FileMode, error) {
-	document, err := os.ReadFile(s.path)
-	mode := fs.FileMode(0o644)
-	if err != nil {
-		if !os.IsNotExist(err) {
-			return nil, nil, 0, err
-		}
-		document = []byte{}
-	} else {
-		info, statErr := os.Stat(s.path)
-		if statErr != nil {
-			return nil, nil, 0, statErr
-		}
-		mode = info.Mode().Perm()
-	}
-	cfg, err := decodeConfigDocumentAt(document, s.path)
-	if err != nil {
-		return nil, nil, 0, err
-	}
-	return cfg, document, mode, nil
 }

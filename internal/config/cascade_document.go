@@ -3,7 +3,6 @@ package config
 import (
 	"bytes"
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -143,26 +142,14 @@ func patchCascadeDocument(
 	for at, text := range inserts {
 		edits = append(edits, documentEdit{start: at, end: at, replacement: []byte(text)})
 	}
-	sort.SliceStable(edits, func(i, j int) bool { return edits[i].start > edits[j].start })
-	out := append([]byte(nil), document...)
-	for _, edit := range edits {
-		updated := make([]byte, 0, len(out)-(edit.end-edit.start)+len(edit.replacement))
-		updated = append(updated, out[:edit.start]...)
-		updated = append(updated, edit.replacement...)
-		updated = append(updated, out[edit.end:]...)
-		out = updated
-	}
-	return out, nil
+	return applyDocumentEdits(document, edits), nil
 }
 
 func indexCascadeDocument(document []byte) (cascadeDocumentIndex, error) {
 	index := cascadeDocumentIndex{
 		values:  make(map[string]cascadeKeyRange),
 		rootEnd: len(document),
-		newline: "\n",
-	}
-	if bytes.Contains(document, []byte("\r\n")) {
-		index.newline = "\r\n"
+		newline: documentNewline(document),
 	}
 
 	var parser unstable.Parser

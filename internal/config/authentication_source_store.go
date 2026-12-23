@@ -58,11 +58,11 @@ func (s *Store) sourcesAfterRestart(configured map[string]AuthenticationSourceCo
 func authenticationDocumentWritable(document []byte, sources map[string]AuthenticationSourceConfig) bool {
 	// A probe also detects inline [auth] / [auth.sources] parents when no actual
 	// sources exist. Every source must use an explicit table for this editor.
-	if _, err := patchAuthenticationDocument(document, "new-source", nil, false); err != nil {
+	if _, err := indexAuthenticationSource(document, "new-source"); err != nil {
 		return false
 	}
 	for id := range sources {
-		if _, err := patchAuthenticationDocument(document, id, nil, false); err != nil {
+		if _, err := indexAuthenticationSource(document, id); err != nil {
 			return false
 		}
 	}

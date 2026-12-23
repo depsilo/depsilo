@@ -208,22 +208,32 @@ func (s *Store) Update(ctx context.Context, patch SettingsPatch) (SettingsUpdate
 	return result, nil
 }
 
-func (s *Store) readCurrent() (SettingsSnapshot, map[SettingPath]bool, []byte, fs.FileMode, error) {
+// readConfigDocument reads and decodes config.toml. A missing file is treated
+// as an empty document, so the first save can create it.
+func (s *Store) readConfigDocument() (*Config, []byte, fs.FileMode, error) {
 	document, err := os.ReadFile(s.path)
 	mode := fs.FileMode(0o644)
 	if err != nil {
 		if !os.IsNotExist(err) {
-			return SettingsSnapshot{}, nil, nil, 0, err
+			return nil, nil, 0, err
 		}
 		document = []byte{}
 	} else {
 		info, statErr := os.Stat(s.path)
 		if statErr != nil {
-			return SettingsSnapshot{}, nil, nil, 0, statErr
+			return nil, nil, 0, statErr
 		}
 		mode = info.Mode().Perm()
 	}
 	cfg, err := decodeConfigDocumentAt(document, s.path)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	return cfg, document, mode, nil
+}
+
+func (s *Store) readCurrent() (SettingsSnapshot, map[SettingPath]bool, []byte, fs.FileMode, error) {
+	cfg, document, mode, err := s.readConfigDocument()
 	if err != nil {
 		return SettingsSnapshot{}, nil, nil, 0, err
 	}

@@ -129,10 +129,7 @@ func patchConfigString(document []byte, section, field, target string) ([]byte, 
 		return nil, fmt.Errorf("cannot add %s.%s while %s is an inline table", section, field, section)
 	}
 
-	newline := "\n"
-	if strings.Contains(string(document), "\r\n") {
-		newline = "\r\n"
-	}
+	newline := documentNewline(document)
 	at := rootEnd
 	key := section + "." + field
 	if sectionEnd >= 0 {

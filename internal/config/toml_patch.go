@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"fmt"
 	"sort"
 	"strconv"
@@ -13,6 +14,33 @@ type documentEdit struct {
 	start       int
 	end         int
 	replacement []byte
+}
+
+// applyDocumentEdits returns document with the byte ranges replaced and every
+// other byte unchanged. It sorts edits in place by descending offset, so an
+// earlier range keeps its position while a later one changes length. Of
+// several insertions at one offset, the last in edits comes first in the
+// result.
+func applyDocumentEdits(document []byte, edits []documentEdit) []byte {
+	sort.SliceStable(edits, func(i, j int) bool { return edits[i].start > edits[j].start })
+	out := append([]byte{}, document...)
+	for _, edit := range edits {
+		updated := make([]byte, 0, len(out)-(edit.end-edit.start)+len(edit.replacement))
+		updated = append(updated, out[:edit.start]...)
+		updated = append(updated, edit.replacement...)
+		updated = append(updated, out[edit.end:]...)
+		out = updated
+	}
+	return out
+}
+
+// documentNewline returns the line ending that added lines use: CRLF as soon
+// as the document has one.
+func documentNewline(document []byte) string {
+	if bytes.Contains(document, []byte("\r\n")) {
+		return "\r\n"
+	}
+	return "\n"
 }
 
 type settingsDocumentIndex struct {
@@ -69,15 +97,7 @@ func patchSettingsDocument(document []byte, configPath string, patch SettingsPat
 		edits = append(edits, documentEdit{start: at, end: at, replacement: []byte(b.String())})
 	}
 
-	sort.SliceStable(edits, func(i, j int) bool { return edits[i].start > edits[j].start })
-	out := append([]byte(nil), document...)
-	for _, edit := range edits {
-		updated := make([]byte, 0, len(out)-(edit.end-edit.start)+len(edit.replacement))
-		updated = append(updated, out[:edit.start]...)
-		updated = append(updated, edit.replacement...)
-		updated = append(updated, out[edit.end:]...)
-		out = updated
-	}
+	out := applyDocumentEdits(document, edits)
 	if _, err := decodeConfigDocumentAt(out, configPath); err != nil {
 		return nil, nil, fmt.Errorf("validate patched config: %w", err)
 	}
@@ -95,10 +115,7 @@ func indexSettingsDocument(document []byte) (settingsDocumentIndex, error) {
 		sectionEnds:  make(map[string]int),
 		sealedInline: make(map[string]bool),
 		rootEnd:      len(document),
-		newline:      "\n",
-	}
-	if strings.Contains(string(document), "\r\n") {
-		index.newline = "\r\n"
+		newline:      documentNewline(document),
 	}
 
 	var parser unstable.Parser

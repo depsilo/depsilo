@@ -1,7 +1,6 @@
 package config
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -146,10 +145,7 @@ func appendDockerHub(document []byte) ([]byte, error) {
 	if err := parser.Error(); err != nil {
 		return nil, fmt.Errorf("parse Docker configuration: %w", err)
 	}
-	newline := "\n"
-	if bytes.Contains(document, []byte("\r\n")) {
-		newline = "\r\n"
-	}
+	newline := documentNewline(document)
 	block := ""
 	if sectionStart < 0 {
 		block = "[docker]" + newline + "default_registry = \"docker.io\"" + newline + newline
