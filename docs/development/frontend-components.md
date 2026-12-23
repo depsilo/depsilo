@@ -177,9 +177,6 @@ header.
 ## Updating components
 
 Review upstream source against the current `base-nova` style; never overwrite
-all local files blindly. No runtime package versions changed in this migration.
-Preserve the documented adaptations above, inspect the diff, then run focused
-browser tests and the shared-primitive gate in [testing.md](testing.md).
-That gate includes keyboard/focus, forms, mutation failures, contrast, mobile
-scroll containment, and public-page, Setup and workspace flows. Also run the production UI
-smoke when the embedded frontend is delivered.
+all local files blindly. Preserve the documented adaptations above, inspect the
+diff, then run focused browser tests and `make verify`, the gate for shared
+primitives in [testing.md](testing.md#change-to-check-matrix).

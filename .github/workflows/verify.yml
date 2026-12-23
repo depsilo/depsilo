@@ -118,6 +118,10 @@ jobs:
         working-directory: .
         run: python3 scripts/i18n-audit.py
 
+      - name: Documentation references
+        working-directory: .
+        run: python3 scripts/check-docs.py
+
       # Runs after the tests so that a newly published advisory cannot hide
       # their results. Moderate or higher advisories fail the job unless
       # web/npm-audit-allowlist.json lists them with a reason and an expiry.

@@ -9,6 +9,7 @@ the changed interface.
 | Layer | Command | Network | Purpose |
 | --- | --- | --- | --- |
 | Focused Go | `go test ./internal/<module> -run TestName -count=1` | No | One backend module interface |
+| Static checks | `make lint` | No | Formatting, vet, staticcheck, ESLint, unused code, stale generated types, translations, and the references in these guides; seconds when warm |
 | Fast Go | `make test` | No | Short-mode production and cross-module Go packages, with cache |
 | Full Go | `make test-full` | No | Every production and cross-module Go package, uncached and without race instrumentation |
 | Race-sensitive Go | `make test-race` | No | Concurrency, streaming, scheduler, and lifecycle owners under the race detector |
@@ -112,6 +113,7 @@ release; the workflow covers only the first.
 | Storage backend or schema compatibility | focused storage/migration test | `make test-s3`; `make verify` for a schema change |
 | Dependency sets, transfer bundles or isolated mode | focused `internal/distribution` or `internal/cli` test | `make verify`; `make test-offline-acceptance` when Docker and the network are available |
 | i18n or UI copy | `make lint-i18n`; the spec that asserts the old text | `make check` |
+| Documentation, or a rename of something a guide names | `make lint-docs` | `make lint` |
 | Makefile, installer, dev or release scripts | relevant `scripts/test-*.sh` | `make verify-scripts` or `make verify` |
 | Dependency versions or release inputs | focused build | `make security` plus release checks |
 
@@ -158,10 +160,11 @@ the committed allowlist.
 - Put Go behavior tests next to the owning module. Keep `tests/unit/` only for
   cross-module behavior that cannot be expressed through one package's public
   interface.
-- `make test-full` is the all-package correctness gate. Add a package to
-  `GO_RACE_PKGS` when it begins owning goroutines, shared mutable state,
-  streaming lifecycles, or a background scheduler; do not expand race coverage
-  merely because a package calls into one of those owners.
+- `make test-full` is the all-package correctness gate. `GO_RACE_PKGS` in the
+  `Makefile` lists the packages that own goroutines, shared mutable state,
+  streaming lifecycles, or a background scheduler; `scripts/test-makefile.sh`
+  names a package that starts goroutines or holds a mutex and is missing. Do
+  not add one merely because it calls into such an owner.
 - Use `tests/integration/` for observable HTTP behavior requiring a running
   local server and mock Upstream. Do not repeat internal state assertions there.
 - Put pure TypeScript state, catalogs, and route-manifest tests in `web/unit/`.
@@ -218,9 +221,10 @@ make verify-scripts
 `.github/workflows/ci.yml` runs `verify.yml` on every push and pull request to
 `master`, and on dispatch. Its jobs run in parallel: the backend job calls the
 Go targets of `make verify` except the race run, which has its own job; the
-frontend job runs `make verify-scripts` and the npm scripts for lint, type
-check, unit tests, and bundle budget, `make test-ui-production`, and
-`python3 scripts/i18n-audit.py`; the full Playwright suite runs in three
+frontend job runs `make verify-scripts` and the npm scripts for lint, unused
+code, type check, unit tests, and bundle budget, `make test-ui-production`,
+and the scripts behind `make lint-i18n` and `make lint-docs`; the full
+Playwright suite runs in three
 `--shard` jobs; and a Windows CLI lifecycle job. CI also runs the scans of
 `make security`. `make verify` is the local command for the same offline
 checks.

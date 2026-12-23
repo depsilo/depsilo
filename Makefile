@@ -25,8 +25,7 @@ GO_TEST_PKGS := $(GO_PROD_PKGS) ./tests/unit/... ./tests/mock/...
 # non-race suite still covers every production and cross-module package.
 GO_RACE_PKGS := \
 	./internal/accesslog/... \
-	./internal/adapter \
-	./internal/adapter/huggingface/... \
+	./internal/adapter/... \
 	./internal/api/... \
 	./internal/asyncruntime/... \
 	./internal/audit/... \
@@ -44,6 +43,10 @@ GO_RACE_PKGS := \
 	./internal/rules/... \
 	./internal/security/... \
 	./internal/server/... \
+	./internal/servetls/... \
+	./internal/snapshot/... \
+	./internal/sysmetrics/... \
+	./internal/tamper/... \
 	./internal/traffic/... \
 	./internal/upstream/... \
 	./internal/upstreamupdates/...
@@ -321,13 +324,6 @@ docker-run: docker-stop         ## Run the local container
 docker-stop:                    ## Stop and remove the local container
 	@docker rm -f $(DOCKER_NAME) 2>/dev/null || true
 
-	@echo -n "  go:       " && curl -sf -o /dev/null -w "%{http_code}" http://localhost:$(PORT)/go/github.com/gin-gonic/gin/@v/list 2>/dev/null && echo "" || echo "FAIL (may need upstream)"
-	@echo -n "  maven:    " && curl -sf -o /dev/null -w "%{http_code}" http://localhost:$(PORT)/maven/ 2>/dev/null && echo "" || echo "FAIL (may need upstream)"
-	@echo -n "  frontend: " && curl -sf -o /dev/null -w "%{http_code}" http://localhost:$(PORT)/ && echo "" || echo "FAIL"
-	@echo ""
-	@echo ">>> Done. Container still running. Use 'make docker-stop' to stop."
-
-
 # ─── Release ──────────────────────────────────
 .PHONY: release-dry-run release-check
 
@@ -338,7 +334,7 @@ release-check:                   ## Check the goreleaser configuration
 	goreleaser check
 
 # ─── Clean, lint and verify ───────────────────
-.PHONY: clean clean-all generate lint lint-go lint-web lint-i18n check verify verify-modules verify-build verify-web verify-ui security verify-scripts help
+.PHONY: clean clean-all generate lint lint-go lint-web lint-i18n lint-docs check verify verify-modules verify-build verify-web verify-ui security verify-scripts help
 
 clean: stop docker-stop         ## Remove build output (keeps runtime data and the dev JWT)
 	rm -rf $(BIN_DIR) $(DIST_DIR) $(WEB_DIST) $(DEV_LOG) $(PID_FILE)
@@ -348,7 +344,7 @@ clean-all: clean                ## Also delete local runtime data and the dev JW
 	rm -rf data $(DEV_JWT_SECRET) $(DEV_JWT_SECRET).tmp.*
 	@echo ">>> local runtime data removed"
 
-lint: lint-go lint-web lint-i18n  ## Go, frontend and i18n static checks
+lint: lint-go lint-web lint-i18n lint-docs  ## Go, frontend, i18n and documentation static checks
 
 generate:                       ## Regenerate the frontend API types and setup wizard upstreams
 	$(GO_DEV_TOOL) tygo generate
@@ -373,6 +369,9 @@ lint-web:                       # internal: frontend ESLint and unused files, ex
 
 lint-i18n:                      ## Check that zh.ts, en.ts and the t() calls agree
 	@python3 scripts/i18n-audit.py
+
+lint-docs:                      ## Check the paths, links, commands and tests that the guides name
+	@python3 scripts/check-docs.py
 
 verify-web:                     # internal: frontend types, browser contracts and production build
 	$(NPM_RUN) type-check:e2e
@@ -412,6 +411,7 @@ verify-scripts:                 # internal: installer, development and release s
 	bash scripts/test-benchmark-install.sh
 	python3 scripts/test-benchmark-cascade.py
 	python3 scripts/test-npm-audit-gate.py
+	python3 scripts/test-check-docs.py
 	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s testground/offline-pypi -p 'test_*.py'
 
 check: lint test verify-web verify-build test-ui  ## Normal local check before committing

@@ -321,6 +321,36 @@ if [[ "$docker_run" == *"cp config.example.toml"* ]]; then
     fail "docker-run must not create a production-like config as a side effect"
 fi
 
+docker_stop_dry_run=$(make -n -C "$ROOT" docker-stop)
+if [[ "$docker_stop_dry_run" == *curl* ]]; then
+    fail "make docker-stop must not send requests to the service on PORT"
+fi
+
+# The race detector covers every package that starts goroutines or guards
+# state with a mutex. Two are exceptions: internal/cli and internal/tray are
+# process and desktop glue whose concurrency is one signal or menu loop.
+race_packages=$(make -pn -C "$ROOT" help | sed -n 's/^GO_RACE_PKGS := //p')
+[[ -n "$race_packages" ]] || fail "GO_RACE_PKGS is not readable from the Makefile"
+concurrent_directories=$(cd "$ROOT" && git ls-files -co --exclude-standard -- 'internal/*.go' \
+    | grep -v '_test\.go$' \
+    | while IFS= read -r file; do [[ ! -f "$file" ]] || printf '%s\0' "$file"; done \
+    | xargs -0 grep -lE '^[[:space:]]*go (func|[[:alnum:]_.]+)\(|sync\.(RW)?Mutex' \
+    | xargs -n 1 dirname | sort -u)
+grep -qx internal/cache <<<"$concurrent_directories" \
+    || fail "the search for packages that own goroutines or a mutex finds nothing"
+while IFS= read -r directory; do
+    case "$directory" in internal/cli|internal/tray) continue ;; esac
+    covered=
+    for package in $race_packages; do
+        package=${package#./}
+        if [[ "$directory" == "$package" || ( "$package" == */... && "$directory/" == "${package%...}"* ) ]]; then
+            covered=1
+            break
+        fi
+    done
+    [[ -n "$covered" ]] || fail "$directory owns goroutines or a mutex: add it to GO_RACE_PKGS in the Makefile"
+done <<<"$concurrent_directories"
+
 clean_dry_run=$(make -n -C "$ROOT" clean)
 if grep -Eq '^rm -rf ([^[:space:]]+[[:space:]]+)*data([[:space:]]|$)' <<<"$clean_dry_run"; then
     fail "make clean still removes local runtime data"

@@ -5,7 +5,6 @@ go 1.27.5
 tool (
 	github.com/gzuidhof/tygo
 	golang.org/x/tools/cmd/deadcode
-	golang.org/x/tools/cmd/goimports
 	honnef.co/go/tools/cmd/staticcheck
 )
 

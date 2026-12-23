@@ -87,7 +87,9 @@ make setup       # locked Go and frontend dependencies
 make dev         # build and start the background development service
 make logs        # follow .dev.log
 make stop        # stop the background service
-make test        # fast cached Go tests
+make lint        # static checks and stale guides, in seconds
+make generate    # frontend types from the Go contracts and catalog
+make test        # fast cached Go tests; with lint, the gate while iterating
 make test-ui     # mocked Chromium smoke suite
 make check       # normal local change gate
 make verify      # complete offline gate used before push
