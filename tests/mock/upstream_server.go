@@ -447,9 +447,9 @@ func (m *MockUpstream) RegisterNuGet() {
 func (m *MockUpstream) RegisterConda() {
 	m.mux.HandleFunc("/pkgs/main/linux-64/repodata.json", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"info":{"subdir":"linux-64"},"packages":{"testpkg-1.0.0.tar.bz2":{"name":"testpkg","version":"1.0.0"}}}`)
+		fmt.Fprint(w, `{"info":{"subdir":"linux-64"},"packages":{"testpkg-1.0.0-0.tar.bz2":{"name":"testpkg","version":"1.0.0"}}}`)
 	})
-	m.mux.HandleFunc("/pkgs/main/linux-64/testpkg-1.0.0.tar.bz2", func(w http.ResponseWriter, r *http.Request) {
+	m.mux.HandleFunc("/pkgs/main/linux-64/testpkg-1.0.0-0.tar.bz2", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("FAKE_CONDA_PKG"))
 	})
 }

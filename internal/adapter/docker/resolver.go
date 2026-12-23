@@ -5,11 +5,13 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
 	"depsilo/internal/config"
 	"depsilo/internal/egress"
+	"depsilo/internal/packagepolicy"
 	"go.uber.org/zap"
 )
 
@@ -125,21 +127,54 @@ func newResolver(
 	return r
 }
 
-// Resolve parses a request path and returns the target registry, image name, and endpoint.
+// tagReference and digestReference are the two forms of a manifest reference in
+// the OCI distribution specification.
+var (
+	tagReference    = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`)
+	digestReference = regexp.MustCompile(`^(sha256:[0-9a-f]{64}|sha512:[0-9a-f]{128})$`)
+)
+
+func isDigest(reference string) bool { return digestReference.MatchString(reference) }
+
+// validImageName reports whether name is a repository name. A name with a dot
+// segment or an escape would be another repository to the registry than to
+// policy.
+func validImageName(name string) bool {
+	dialect, err := packagepolicy.DialectFor("docker")
+	if err != nil {
+		return false
+	}
+	_, err = dialect.NormalizePackageName(name)
+	return err == nil
+}
+
+// Resolve parses a request path and returns the target registry, image name,
+// and endpoint: manifests/<tag or digest>, blobs/<digest> or tags/list. The
+// endpoint is the end of the path, because a component of the image name may
+// itself be called "manifests" or "blobs". A path of another form, or with a
+// malformed name or reference, resolves to nothing.
 func (r *Resolver) Resolve(path string) (reg *Registry, imageName string, endpoint string) {
 	parts := strings.SplitN(path, "/", -1)
 	if len(parts) < 3 {
 		return nil, "", ""
 	}
 
-	endpointIdx := -1
-	for i, p := range parts {
-		if p == "manifests" || p == "blobs" || p == "tags" {
-			endpointIdx = i
-			break
+	endpointIdx := len(parts) - 2
+	reference := parts[len(parts)-1]
+	switch parts[endpointIdx] {
+	case "manifests":
+		if !tagReference.MatchString(reference) && !isDigest(reference) {
+			return nil, "", ""
 		}
-	}
-	if endpointIdx < 1 {
+	case "blobs":
+		if !isDigest(reference) {
+			return nil, "", ""
+		}
+	case "tags":
+		if reference != "list" {
+			return nil, "", ""
+		}
+	default:
 		return nil, "", ""
 	}
 
@@ -151,6 +186,9 @@ func (r *Resolver) Resolve(path string) (reg *Registry, imageName string, endpoi
 		if ok {
 			reg = r.registries[regName]
 			imageName = strings.Join(parts[1:endpointIdx], "/")
+			if !validImageName(imageName) {
+				return nil, "", ""
+			}
 			return reg, imageName, endpoint
 		}
 		zap.L().Info("docker: unregistered domain in path, using default registry",
@@ -163,6 +201,9 @@ func (r *Resolver) Resolve(path string) (reg *Registry, imageName string, endpoi
 		reg = r.registries[r.defaultReg]
 	}
 	imageName = strings.Join(parts[0:endpointIdx], "/")
+	if !validImageName(imageName) {
+		return nil, "", ""
+	}
 	return reg, imageName, endpoint
 }
 

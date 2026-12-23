@@ -157,6 +157,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   nuget.org's own `/packages/<id>.<version>.nupkg` were served unchecked. A
   package requested from an address that does not name it as the NuGet protocol
   does is now refused with `403 PACKAGE_UNIDENTIFIED`.
+- Docker requests are read from the end of the path, so an image whose name
+  contains `blobs` or `manifests` works, and a tag can no longer be fetched as
+  if it were a digest.
 - Package Rules can no longer be avoided with an empty project name: a request
   under `/p//` was served without them, in every ecosystem but npm, and is now
   answered with 404.

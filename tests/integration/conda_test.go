@@ -17,5 +17,5 @@ func TestConda_RepoData(t *testing.T) {
 }
 
 func TestConda_PackageMissThenHit(t *testing.T) {
-	assertMissThenHit(t, depsiloURL+"/conda/pkgs/main/linux-64/testpkg-1.0.0.tar.bz2", "FAKE_CONDA_PKG", false)
+	assertMissThenHit(t, depsiloURL+"/conda/pkgs/main/linux-64/testpkg-1.0.0-0.tar.bz2", "FAKE_CONDA_PKG", false)
 }

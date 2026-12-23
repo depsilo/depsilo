@@ -49,15 +49,15 @@ func TestResolver_DomainRouting(t *testing.T) {
 
 func TestResolver_BlobEndpoint(t *testing.T) {
 	r := newTestResolver()
-	reg, imageName, endpoint := r.Resolve("myimage/blobs/sha256:abc")
+	reg, imageName, endpoint := r.Resolve("myimage/blobs/sha256:abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca")
 	if reg == nil || reg.Name != "dockerhub" {
 		t.Fatalf("expected dockerhub default, got %v", reg)
 	}
 	if imageName != "myimage" {
 		t.Errorf("imageName = %q, want myimage", imageName)
 	}
-	if endpoint != "blobs/sha256:abc" {
-		t.Errorf("endpoint = %q, want blobs/sha256:abc", endpoint)
+	if endpoint != "blobs/sha256:abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca" {
+		t.Errorf("endpoint = %q, want blobs/sha256:abcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabcabca", endpoint)
 	}
 }
 

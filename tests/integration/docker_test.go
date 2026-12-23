@@ -37,7 +37,7 @@ func TestDocker_ManifestMissThenHit(t *testing.T) {
 }
 
 func TestDocker_DigestManifest(t *testing.T) {
-	resp := httpGet(t, depsiloURL+"/v2/library/testimg/manifests/sha256:fakedigest")
+	resp := httpGet(t, depsiloURL+"/v2/library/testimg/manifests/sha256:fafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafafa")
 	assertStatus(t, resp, 200)
 	body := readBody(t, resp)
 	if !strings.Contains(body, "schemaVersion") {
@@ -46,7 +46,7 @@ func TestDocker_DigestManifest(t *testing.T) {
 }
 
 func TestDocker_BlobMissThenHit(t *testing.T) {
-	assertMissThenHit(t, depsiloURL+"/v2/library/testimg/blobs/sha256:fakelayer", "FAKE_DOCKER_BLOB_DATA", true)
+	assertMissThenHit(t, depsiloURL+"/v2/library/testimg/blobs/sha256:035448e89a3e7980b2edae5cb08adf9b81c0e6523cea54178df709ccb4ec2101", "FAKE_DOCKER_BLOB_DATA", true)
 }
 
 func TestDocker_TagList(t *testing.T) {

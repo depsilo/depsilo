@@ -211,7 +211,7 @@ func (h *Handler) handleManifest(c *gin.Context, reg *Registry, imageName, endpo
 		// Pin the fetch to the digest that was just gated: a tag move between
 		// the decision and the fetch must not serve unchecked bytes.
 		resolved = digest
-	} else if !strings.HasPrefix(reference, "sha256:") {
+	} else if !isDigest(reference) {
 		// Without an armed observation gate, digest pulls are content
 		// addressed and cannot be freshly repointed, so only tags need the
 		// blocklist gate.
@@ -285,7 +285,7 @@ func (h *Handler) handleTagList(c *gin.Context, reg *Registry, imageName, rawQue
 // HEAD against the same registry (and the same token scope) that will serve
 // the manifest.
 func (h *Handler) resolveManifestDigest(ctx context.Context, reg *Registry, imageName, reference string) (string, int, error) {
-	if strings.HasPrefix(reference, "sha256:") {
+	if isDigest(reference) {
 		return reference, 0, nil
 	}
 	scope := fmt.Sprintf("repository:%s:pull", imageName)
@@ -318,7 +318,7 @@ func (h *Handler) resolveManifestDigest(ctx context.Context, reg *Registry, imag
 	}
 	_, _ = io.Copy(io.Discard, response.Body)
 	digest := strings.TrimSpace(response.Header.Get("Docker-Content-Digest"))
-	if digest == "" {
+	if !isDigest(digest) {
 		return "", 0, errMissingManifestDigest
 	}
 	return digest, 0, nil

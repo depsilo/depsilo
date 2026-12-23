@@ -126,7 +126,7 @@ func TestRegistryClientWithProxyRejectsUnsafeRedirectResolution(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			response, err := client.Get("http://registry.example/v2/acme/widget/blobs/sha256:fixture")
+			response, err := client.Get("http://registry.example/v2/acme/widget/blobs/sha256:f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1")
 			if response != nil {
 				_ = response.Body.Close()
 			}

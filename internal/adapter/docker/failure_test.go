@@ -241,7 +241,7 @@ func TestRedactLogURLKeepsQueryKeysAndDropsCredentials(t *testing.T) {
 		"//user:secret@169.254.169.254/latest?token=abc":                                              "//169.254.169.254/latest?token=REDACTED",
 		"http://auth.example/token?account=&scope=repository%3Aa%3Apull&&bare":                        "http://auth.example/token?account=REDACTED&scope=REDACTED&&REDACTED",
 		"tags/list?n=10&last=cursor":                                                                  "tags/list?n=REDACTED&last=REDACTED",
-		"manifests/sha256:4f1e":                                                                       "manifests/sha256:4f1e",
+		"manifests/sha256:4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e":           "manifests/sha256:4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e",
 		"http://registry.example/v2/":                                                                 "http://registry.example/v2/",
 	} {
 		if got := redactLogURL(raw); got != want {

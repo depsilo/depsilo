@@ -32,8 +32,8 @@ type registryFixture struct {
 func newRegistryFixture(t *testing.T) (*httptest.Server, *registryFixture) {
 	t.Helper()
 	fixture := &registryFixture{manifest: map[string]string{
-		"latest":      "sha256:aaaa",
-		"sha256:aaaa": "sha256:aaaa",
+		"latest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 	}}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fixture.mu.Lock()
@@ -64,7 +64,7 @@ func newRegistryFixture(t *testing.T) (*httptest.Server, *registryFixture) {
 		if r.Method == http.MethodHead {
 			return
 		}
-		_, _ = io.WriteString(w, `{"schemaVersion":2,"config":{"digest":"sha256:cccc"}}`)
+		_, _ = io.WriteString(w, `{"schemaVersion":2,"config":{"digest":"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}}`)
 	}))
 	t.Cleanup(server.Close)
 	return server, fixture
@@ -149,7 +149,7 @@ func TestDockerTagResolvesPinsAndGatesOnFirstObservation(t *testing.T) {
 		t.Fatalf("fresh tag status=%d body=%s", fresh.Code, fresh.Body.String())
 	}
 	var observation db.DockerImageObservation
-	if err := database.First(&observation, "registry = ? AND digest = ?", "mock", "sha256:aaaa").Error; err != nil {
+	if err := database.First(&observation, "registry = ? AND digest = ?", "mock", "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").Error; err != nil {
 		t.Fatalf("observation row missing: %v", err)
 	}
 
@@ -168,7 +168,7 @@ func TestDockerTagResolvesPinsAndGatesOnFirstObservation(t *testing.T) {
 	fixture.mu.Unlock()
 	pinned := false
 	for _, request := range requests {
-		if request == "GET /v2/acme/demo/manifests/sha256:aaaa" {
+		if request == "GET /v2/acme/demo/manifests/sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
 			pinned = true
 		}
 	}
@@ -181,10 +181,10 @@ func TestDockerDigestAndMissingDigestBehaviour(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	upstreamServer, fixture := newRegistryFixture(t)
 	scoped, database := newDockerTestHandler(t, upstreamServer.URL, "168h")
-	seedDockerObservation(t, database, "mock", "sha256:aaaa", time.Now().UTC().Add(-30*24*time.Hour))
+	seedDockerObservation(t, database, "mock", "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", time.Now().UTC().Add(-30*24*time.Hour))
 
 	// Digest pulls are gated on the same observation and served when aged.
-	digest := requestDockerManifest(t, scoped, "sha256:aaaa")
+	digest := requestDockerManifest(t, scoped, "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
 	if digest.Code != http.StatusOK {
 		t.Fatalf("aged digest status=%d body=%s", digest.Code, digest.Body.String())
 	}

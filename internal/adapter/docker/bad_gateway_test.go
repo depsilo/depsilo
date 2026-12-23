@@ -130,7 +130,7 @@ const fakeIPNotCarriedReason = ", a fake-IP address from proxy software, but not
 // registry error messages stay out of it; the server log keeps them, with the
 // URL query values redacted.
 func TestBadGatewayMessageNamesOnlyTheStageOriginAndReason(t *testing.T) {
-	const blob = "/v2/library/widget/blobs/sha256:4f1e"
+	const blob = "/v2/library/widget/blobs/sha256:4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e"
 	const manifest = "/v2/library/widget/manifests/latest"
 	for _, tt := range []struct {
 		name     string
@@ -367,7 +367,7 @@ func TestMissingContentAnswersNotFound(t *testing.T) {
 		},
 		{
 			name:        "blob, answered without a specification code",
-			path:        "/v2/library/widget/blobs/sha256:4f1e",
+			path:        "/v2/library/widget/blobs/sha256:4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e",
 			registry:    answerWith(http.StatusNotFound, "<html>INJECTED</html>"),
 			wantCode:    "BLOB_UNKNOWN",
 			wantMessage: "blob failed at http://registry.example: returned 404",
@@ -485,7 +485,7 @@ func TestBadGatewayExplainsUniqueLocalFakeIPWithoutItsAddresses(t *testing.T) {
 				router, _ := newRoutedDockerRouter(t, config.RegistryConfig{Name: "hub", URL: "http://registry.example"},
 					policy, tt.answers, dialContext, false)
 
-				response := serveWithRequestID(router, http.MethodGet, "/v2/library/widget/blobs/sha256:4f1e", testRequestID)
+				response := serveWithRequestID(router, http.MethodGet, "/v2/library/widget/blobs/sha256:4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e", testRequestID)
 				code, message := badGatewayBody(t, response)
 				if want := tt.want + testRequestSuffix; code != "UPSTREAM_UNAVAILABLE" || message != want {
 					t.Fatalf("answer = %s %q, want UPSTREAM_UNAVAILABLE %q", code, message, want)
@@ -549,8 +549,8 @@ func TestBadGatewayNamesEachRequestThatSharesAFailure(t *testing.T) {
 		{
 			name:   "blob GETs that share one cache fill",
 			method: http.MethodGet,
-			path:   "/v2/library/widget/blobs/sha256:4f1e",
-			held:   "/v2/library/widget/blobs/sha256:4f1e",
+			path:   "/v2/library/widget/blobs/sha256:4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e",
+			held:   "/v2/library/widget/blobs/sha256:4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e",
 			answer: func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusTooManyRequests)
 				_, _ = io.WriteString(w, `{"errors":[{"code":"TOOMANYREQUESTS","message":"slow down"}]}`)
@@ -561,7 +561,7 @@ func TestBadGatewayNamesEachRequestThatSharesAFailure(t *testing.T) {
 		{
 			name:     "manifest HEADs that share one token discovery",
 			method:   http.MethodHead,
-			path:     "/v2/library/widget/manifests/sha256:4f1e",
+			path:     "/v2/library/widget/manifests/sha256:4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e",
 			held:     "/v2/",
 			answer:   func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) },
 			wantCode: "AUTH_FAILED",
@@ -761,7 +761,7 @@ func TestBadGatewayNamesTheTargetThatTheProxyRefusedToConnect(t *testing.T) {
 		}{
 			{
 				name: "blob redirect",
-				path: "/v2/library/widget/blobs/sha256:4f1e",
+				path: "/v2/library/widget/blobs/sha256:4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e",
 				want: "blob failed at https://cdn.example: egress proxy refused CONNECT (403)",
 			},
 			{
@@ -900,7 +900,7 @@ func tunnelTo(t *testing.T, address string) http.HandlerFunc {
 // 502 names the proxy, the proxy's text or an address of the answer.
 func TestBadGatewayHintsWhyTheDefaultProxyFailed(t *testing.T) {
 	const manifest = "/v2/library/widget/manifests/latest"
-	const blob = "/v2/library/widget/blobs/sha256:4f1e"
+	const blob = "/v2/library/widget/blobs/sha256:4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e"
 	fakeIPAnswers := staticIPResolver{"registry.home.lan": dnsAnswer("198.18.0.10", "2001:2::a")}
 	publicAnswers := staticIPResolver{"registry.example": dnsAnswer("93.184.216.34")}
 	// untrusted is an https server whose certificate registry clients do not
@@ -1201,7 +1201,7 @@ func TestBadGatewayOfTheDirectLegNamesNoAddress(t *testing.T) {
 		},
 		{
 			name:   "storage redirect to a loopback answer",
-			path:   "/v2/library/widget/blobs/sha256:4f1e",
+			path:   "/v2/library/widget/blobs/sha256:4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e",
 			want:   "blob failed at http://loopback.lan: Docker proxy target crossed network scope",
 			logged: "Docker proxy target crossed network scope",
 		},

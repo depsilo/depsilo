@@ -238,7 +238,7 @@ func TestRegistryBehindFakeIPDNSUsesTheDefaultProxyForEveryHost(t *testing.T) {
 				case "auth.example/token":
 					response.Header().Set("Content-Type", "application/json")
 					_, _ = io.WriteString(response, `{"token":"fake-ip-token","expires_in":300}`)
-				case "registry.example/v2/acme/widget/blobs/sha256:fixture":
+				case "registry.example/v2/acme/widget/blobs/sha256:f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1":
 					if got := request.Header.Get("Authorization"); got != "Bearer fake-ip-token" {
 						t.Errorf("blob Authorization = %q, want the realm's token", got)
 					}
@@ -267,7 +267,7 @@ func TestRegistryBehindFakeIPDNSUsesTheDefaultProxyForEveryHost(t *testing.T) {
 			if err != nil {
 				t.Fatalf("GetToken: %v", err)
 			}
-			request, err := http.NewRequest(http.MethodGet, registry.URL+"/v2/acme/widget/blobs/sha256:fixture", nil)
+			request, err := http.NewRequest(http.MethodGet, registry.URL+"/v2/acme/widget/blobs/sha256:f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -373,7 +373,7 @@ func TestFakeIPMixedAndLiteralTargetsAreRefusedWithAndWithoutProxy(t *testing.T)
 					t.Fatal(err)
 				}
 
-				response, err := client.Get("http://registry.example/v2/acme/widget/blobs/sha256:fixture")
+				response, err := client.Get("http://registry.example/v2/acme/widget/blobs/sha256:f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1")
 				if response != nil {
 					_ = response.Body.Close()
 				}
@@ -898,7 +898,7 @@ func TestDefaultProxyDialsPrivateAnswersDirectlyAndProxiesTheRest(t *testing.T) 
 		case "auth.lan/token":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"token":"harbor-token","expires_in":300}`)
-		case "harbor.lan/v2/acme/widget/blobs/sha256:fixture":
+		case "harbor.lan/v2/acme/widget/blobs/sha256:f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1":
 			if got := request.Header.Get("Authorization"); got != "Bearer harbor-token" {
 				t.Errorf("blob Authorization = %q, want the realm's token", got)
 			}
@@ -935,7 +935,7 @@ func TestDefaultProxyDialsPrivateAnswersDirectlyAndProxiesTheRest(t *testing.T) 
 		t.Fatalf("GetToken = %q, %v; want the private realm's token", token, err)
 	}
 	for range 2 {
-		request, err := http.NewRequest(http.MethodGet, registry.URL+"/v2/acme/widget/blobs/sha256:fixture", nil)
+		request, err := http.NewRequest(http.MethodGet, registry.URL+"/v2/acme/widget/blobs/sha256:f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1087,7 +1087,7 @@ func TestDirectLegChecksTheAnswerAgainWhenItDials(t *testing.T) {
 		},
 		{
 			name:      "redirect target turned public",
-			path:      "/v2/acme/widget/blobs/sha256:fixture",
+			path:      "/v2/acme/widget/blobs/sha256:f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
 			host:      "minio.lan",
 			changed:   "93.184.216.34",
 			want:      directTargetLeftPrivateNetwork,
@@ -1103,7 +1103,7 @@ func TestDirectLegChecksTheAnswerAgainWhenItDials(t *testing.T) {
 		},
 		{
 			name:      "redirect target turned loopback",
-			path:      "/v2/acme/widget/blobs/sha256:fixture",
+			path:      "/v2/acme/widget/blobs/sha256:f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
 			host:      "minio.lan",
 			changed:   "127.0.0.1",
 			want:      "Docker dial target crossed network scope",
@@ -1232,7 +1232,7 @@ func TestOwnProxyStillCarriesEveryRequestOfAPrivateRegistry(t *testing.T) {
 		case "auth.lan/token":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"token":"harbor-token","expires_in":300}`)
-		case "harbor.lan/v2/acme/widget/blobs/sha256:fixture":
+		case "harbor.lan/v2/acme/widget/blobs/sha256:f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1":
 			w.Header().Set("Location", "http://minio.lan/bucket/blob")
 			w.WriteHeader(http.StatusTemporaryRedirect)
 		case "minio.lan/bucket/blob":
@@ -1261,7 +1261,7 @@ func TestOwnProxyStillCarriesEveryRequestOfAPrivateRegistry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetToken: %v", err)
 	}
-	request, err := http.NewRequest(http.MethodGet, registry.URL+"/v2/acme/widget/blobs/sha256:fixture", nil)
+	request, err := http.NewRequest(http.MethodGet, registry.URL+"/v2/acme/widget/blobs/sha256:f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1300,7 +1300,7 @@ func TestDefaultProxyRefusesMixedFakeIPAndPrivateAnswers(t *testing.T) {
 		},
 		{
 			name: "redirect target with an IPv4 placeholder",
-			path: "/v2/acme/widget/blobs/sha256:fixture",
+			path: "/v2/acme/widget/blobs/sha256:f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
 			answers: staticIPResolver{
 				"harbor.lan":  dnsAnswer("192.168.1.20"),
 				"cdn.example": dnsAnswer("198.18.0.12", "10.0.0.5"),
@@ -1309,7 +1309,7 @@ func TestDefaultProxyRefusesMixedFakeIPAndPrivateAnswers(t *testing.T) {
 		},
 		{
 			name: "redirect target with an IPv6 placeholder",
-			path: "/v2/acme/widget/blobs/sha256:fixture",
+			path: "/v2/acme/widget/blobs/sha256:f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
 			answers: staticIPResolver{
 				"harbor.lan":  dnsAnswer("192.168.1.20"),
 				"cdn.example": dnsAnswer("192.168.1.21", "2001:2::c"),
@@ -1431,7 +1431,7 @@ func TestNameRegistryFollowsAPrivateLiteralRedirectOnlyWhenPinnedPrivate(t *test
 					"10.0.0.30":    dnsAnswer("10.0.0.30"),
 				}, dialer.DialContext)
 
-				response, err := registry.Client.Get(registry.URL + "/v2/acme/widget/blobs/sha256:fixture")
+				response, err := registry.Client.Get(registry.URL + "/v2/acme/widget/blobs/sha256:f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1")
 				var body []byte
 				if response != nil {
 					body, _ = io.ReadAll(response.Body)
@@ -1500,7 +1500,7 @@ func TestNameRegistryRefusesLocalhostNamesAndDottedAddressesByTheirForm(t *testi
 				if want := "token fetch failed at http://" + tt.target + ": unsafe bearer realm: " + tt.reason; err == nil || clientReasonOf(err) != want {
 					t.Fatalf("GetToken error = %v, want the 502 reason %q", err, want)
 				}
-				response, err := registry.Client.Get(registry.URL + "/v2/acme/widget/blobs/sha256:fixture")
+				response, err := registry.Client.Get(registry.URL + "/v2/acme/widget/blobs/sha256:f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1")
 				if response != nil {
 					_ = response.Body.Close()
 				}

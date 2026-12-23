@@ -63,7 +63,7 @@ func fakeIPRegistry(t *testing.T) http.HandlerFunc {
 		case "auth.example/token":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"token":"fake-ip-token","expires_in":300}`)
-		case "registry.example/v2/acme/widget/blobs/sha256:fixture":
+		case "registry.example/v2/acme/widget/blobs/sha256:f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1":
 			if got := request.Header.Get("Authorization"); got != "Bearer fake-ip-token" {
 				t.Errorf("blob Authorization = %q, want the realm's token", got)
 			}
@@ -78,7 +78,7 @@ func fakeIPRegistry(t *testing.T) http.HandlerFunc {
 }
 
 // pullBlob fetches a token for acme/widget from registry and then the blob
-// sha256:fixture through registry's client, and returns the blob.
+// sha256:f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1 through registry's client, and returns the blob.
 func pullBlob(t *testing.T, registry *Registry) (string, error) {
 	t.Helper()
 	token, err := NewAuthManager().GetToken(
@@ -87,7 +87,7 @@ func pullBlob(t *testing.T, registry *Registry) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	request, err := http.NewRequest(http.MethodGet, registry.URL+"/v2/acme/widget/blobs/sha256:fixture", nil)
+	request, err := http.NewRequest(http.MethodGet, registry.URL+"/v2/acme/widget/blobs/sha256:f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

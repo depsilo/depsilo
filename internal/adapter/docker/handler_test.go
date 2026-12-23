@@ -371,7 +371,7 @@ func TestManifestRequestsAskForEveryManifestMediaType(t *testing.T) {
 		accepts[request.Method+" "+request.URL.Path] = request.Header.Get("Accept")
 		mu.Unlock()
 		if request.URL.Path != "/v2/" {
-			w.Header().Set("Docker-Content-Digest", "sha256:4f1e")
+			w.Header().Set("Docker-Content-Digest", "sha256:4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e")
 			_, _ = io.WriteString(w, `{}`)
 		}
 	}))
@@ -383,7 +383,7 @@ func TestManifestRequestsAskForEveryManifestMediaType(t *testing.T) {
 	for _, request := range []struct{ method, path, want string }{
 		{http.MethodGet, "/v2/library/widget/manifests/latest", manifestAccept},
 		{http.MethodHead, "/v2/library/widget/manifests/latest", manifestAccept},
-		{http.MethodGet, "/v2/library/widget/blobs/sha256:4f1e", ""},
+		{http.MethodGet, "/v2/library/widget/blobs/sha256:4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e4f1e", ""},
 		{http.MethodGet, "/v2/library/widget/tags/list", ""},
 	} {
 		if response := serveWithRequestID(router, request.method, request.path, testRequestID); response.Code != http.StatusOK {
@@ -444,40 +444,50 @@ func TestManifestHeadPassesOnTheRegistryStatusAndLogsIt(t *testing.T) {
 	}
 }
 
-// A client path that cannot form the registry URL answers 500. Go's parse
-// error quotes that URL, userinfo included, so only the log carries it.
-func TestManifestHeadWithAnInvalidPathKeepsTheRegistryURLOutOfTheAnswer(t *testing.T) {
-	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
-		if strings.HasSuffix(request.URL.Path, "/v2/") {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		http.NotFound(w, request)
+// The endpoint is the end of the path, and a name or reference of another form
+// reaches no registry: the registry would read it as something else than policy
+// did. Such a path once delivered a tag as if it were a blob or a digest.
+func TestPathsThatNameNoManifestOrBlobAreNotFetched(t *testing.T) {
+	var asked atomic.Int64
+	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		_, _ = io.WriteString(w, `{"schemaVersion":2}`)
 	}))
 	t.Cleanup(registry.Close)
-	core, logs := observer.New(zap.ErrorLevel)
-	t.Cleanup(zap.ReplaceGlobals(zap.New(core)))
-	router, database := newRoutedDockerRouter(t,
-		config.RegistryConfig{Name: "hub", URL: "http://operator:registry-secret@registry.example/mirror"},
+	router, _ := newRoutedDockerRouter(t, config.RegistryConfig{Name: "hub", URL: "http://registry.example"},
 		egress.Policy{}, staticIPResolver{"registry.example": {{IP: net.ParseIP("93.184.216.34")}}},
 		mappedDialer{"93.184.216.34:80": registry.Listener.Addr().String()}.DialContext, false)
+	for _, path := range []string{
+		"library/evil/blobs/../manifests/latest",
+		"library/evil/blobs/%2E%2E/manifests/latest",
+		"library/evil/blobs/latest",
+		"library/evil/blobs/sha256:4f1e",
+		"library/evil/manifests/sha256:latest",
+		"library/evil/manifests/latest%3Fx",
+		"library/evil/manifests/%25zz",
+		"library/evil%3Fx/manifests/latest",
+		"library/Evil/manifests/latest",
+		"library/evil/tags/latest",
+		"library/evil/manifests/latest/",
+	} {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			response := serveWithRequestID(router, method, "/v2/"+path, testRequestID)
+			if response.Code != http.StatusNotFound {
+				t.Errorf("%s %s = %d %s, want 404", method, path, response.Code, response.Body)
+			}
+		}
+	}
+	if asked.Load() != 0 {
+		t.Errorf("the registry was asked %d times", asked.Load())
+	}
+}
 
-	response := serveWithRequestID(router, http.MethodHead, "/v2/library/widget/manifests/%25zz", testRequestID)
-	const want = `{"code":"REQUEST_ERROR","message":"invalid Docker request path"}`
-	if response.Code != http.StatusInternalServerError || response.Body.String() != want {
-		t.Fatalf("answer = %d %s, want 500 %s", response.Code, response.Body.String(), want)
-	}
-	logged := loggedErrorsOf(logs, testRequestID)
-	if len(logged) != 1 || !strings.Contains(logged[0], `parse "http://registry.example/mirror/v2/library/widget/manifests/%zz"`) ||
-		strings.Contains(logged[0], "registry-secret") || strings.Contains(logged[0], "operator") {
-		t.Fatalf("errors logged under request %s = %q, want the parse error without userinfo", testRequestID, logged)
-	}
-	var entries []db.AccessLog
-	if err := database.Where("request_id = ?", testRequestID).Find(&entries).Error; err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 1 || entries[0].Method != http.MethodHead || entries[0].StatusCode != http.StatusInternalServerError {
-		t.Fatalf("access log entries of request %s = %+v, want one HEAD answered 500", testRequestID, entries)
+// A component of an image name may itself be called "blobs" or "manifests".
+func TestImageNameMayHoldAnEndpointName(t *testing.T) {
+	resolver := NewResolver(config.DockerConfig{Registries: []config.RegistryConfig{{Name: "hub", URL: "http://registry.example"}}}, egress.Policy{})
+	registry, name, endpoint := resolver.Resolve("team/blobs/app/manifests/v1.0")
+	if registry == nil || name != "team/blobs/app" || endpoint != "manifests/v1.0" {
+		t.Fatalf("Resolve = %v, %q, %q", registry, name, endpoint)
 	}
 }
 
