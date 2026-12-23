@@ -62,18 +62,26 @@ func TestInvalidatePackageCoversEstablishedIdentities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The purge revokes the stream first, then waits for the client's
-	// download to finish.
-	downloaded := make(chan struct{})
+	// The purge revokes the stream, then waits for the download to finish if
+	// the fill already holds the file. Let the download go on after either.
+	var purged PackageInvalidationResult
+	done := make(chan struct{})
 	go func() {
-		defer close(downloaded)
-		waitFor(t, func() bool { return !m.invalidations.readable(streaming) })
-		close(release)
-		_, _ = io.Copy(io.Discard, inflight.Reader)
-		_ = inflight.Reader.Close()
+		defer close(done)
+		purged, err = m.InvalidatePackage(context.Background(), "extra:Mock", "Typing_Extensions")
 	}()
-	purged, err := m.InvalidatePackage(context.Background(), "extra:Mock", "Typing_Extensions")
-	<-downloaded
+	waitFor(t, func() bool {
+		select {
+		case <-done:
+			return true
+		default:
+			return !m.invalidations.readable(streaming)
+		}
+	})
+	close(release)
+	_, _ = io.Copy(io.Discard, inflight.Reader)
+	_ = inflight.Reader.Close()
+	<-done
 	waitForNoInflight(t, m)
 	if err != nil || purged.Entries != 2 {
 		t.Fatalf("purge = %+v, %v; want both files (%s)", purged, err, strings.Join(purged.Keys, ", "))
