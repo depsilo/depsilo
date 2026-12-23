@@ -1,3 +1,7 @@
+// Package public serves service discovery, statistics and the agent prompts
+// without sign-in, and MCP, live events and the package list to a signed-in
+// principal. Answers without a principal must not contain Admin records,
+// credentials or operational history.
 package public
 
 import (

@@ -1,3 +1,7 @@
+// Package notify delivers events to the operator's webhooks, with a cooldown
+// for each webhook. Delivery runs in the background and never delays the
+// request that caused the event. Packages that raise events do not import
+// it: internal/server connects them.
 package notify
 
 import (

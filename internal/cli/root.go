@@ -1,3 +1,7 @@
+// Package cli owns the depsilo command: the table of commands, their flags,
+// output and exit codes, and the life of the server process. Commands talk
+// to a running instance through its HTTP API; backup, restore, audit and
+// reset-password open the state directory instead.
 package cli
 
 import (

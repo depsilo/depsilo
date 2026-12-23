@@ -1,3 +1,6 @@
+// Package helm serves Helm chart repositories. It rewrites the chart
+// addresses in index.yaml to Depsilo and takes a chart's identity from that
+// index.
 package helm
 
 import (

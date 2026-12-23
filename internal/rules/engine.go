@@ -1,3 +1,7 @@
+// Package rules owns the operator's package rules: Store keeps them, Engine
+// evaluates them from memory with a defined behavior when they cannot be
+// loaded, and Middleware reads the package from a request path before an
+// adapter sees it. How a version is compared is internal/packagepolicy's.
 package rules
 
 import (

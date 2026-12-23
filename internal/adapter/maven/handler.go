@@ -1,3 +1,5 @@
+// Package maven serves Maven repositories. Files pass through unchanged; the
+// release age of an artifact is approximated by its Last-Modified time.
 package maven
 
 import (

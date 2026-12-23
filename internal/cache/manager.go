@@ -1,3 +1,8 @@
+// Package cache owns the shared package cache: Manager answers a request
+// from storage or from one streamed fetch that concurrent requests share,
+// and verifies declared digests before it commits; Retention owns every
+// deletion; Storage hides the local directory or S3 bucket behind them. It
+// knows cache keys, not package protocols.
 package cache
 
 import (

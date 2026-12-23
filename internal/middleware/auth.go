@@ -1,3 +1,7 @@
+// Package middleware owns what surrounds every request: request IDs, the
+// request log, panic recovery, the project a request belongs to, and
+// authentication. Authenticate resolves the Principal; the *Required
+// handlers enforce its permission.
 package middleware
 
 import (

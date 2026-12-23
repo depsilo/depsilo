@@ -1,3 +1,6 @@
+// Package cargo serves the sparse Cargo registry protocol. It points
+// config.json's download address at Depsilo and passes index lines and
+// crates through; the index declares each crate's checksum and publish time.
 package cargo
 
 import (

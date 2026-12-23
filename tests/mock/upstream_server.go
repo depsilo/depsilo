@@ -1,3 +1,5 @@
+// Package mock holds the local stand-ins for package Upstreams and the OSV
+// export that the integration tests start.
 package mock
 
 import (

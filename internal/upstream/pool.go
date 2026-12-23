@@ -1,3 +1,8 @@
+// Package upstream owns the live Upstreams: Registry publishes changes from
+// the database, Pool ranks and selects a member for a request, the probes
+// measure health, and the request code fetches through the egress checks and
+// reports a typed Failure. Adapters ask for a member and must not keep their
+// own selection.
 package upstream
 
 import (

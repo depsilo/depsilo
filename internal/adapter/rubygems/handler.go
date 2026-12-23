@@ -1,3 +1,6 @@
+// Package rubygems serves the RubyGems protocol. Files pass through
+// unchanged; the compact index proves the name, version and publish time
+// behind a .gem file name, which is ambiguous on its own.
 package rubygems
 
 import (

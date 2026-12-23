@@ -1,3 +1,8 @@
+// Package audit owns the audit log: Logger appends hash-chained rows,
+// Forwarder delivers them to external collectors, Anchor checkpoints the
+// chain head outside the database, and Retention deletes only a verified,
+// delivered prefix. The chain functions prove that no row was changed or
+// removed.
 package audit
 
 import (

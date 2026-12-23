@@ -1,3 +1,7 @@
+// Package huggingface serves the Hugging Face Hub: its API, repository
+// files, and the storage hosts that downloads redirect to. Handler
+// classifies requests and decides what is cached; resolver follows the
+// redirect protocol and declares the digest of each file.
 package huggingface
 
 import (

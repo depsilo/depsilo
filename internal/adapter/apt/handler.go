@@ -1,3 +1,5 @@
+// Package apt serves APT repositories. Files pass through unchanged, because
+// InRelease and Release.gpg sign the exact bytes.
 package apt
 
 import (

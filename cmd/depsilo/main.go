@@ -1,3 +1,5 @@
+// Command depsilo is the service and its command line; internal/cli
+// implements it.
 package main
 
 import (

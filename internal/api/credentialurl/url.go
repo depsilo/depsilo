@@ -1,3 +1,6 @@
+// Package credentialurl keeps credentials inside addresses from leaking: it
+// masks an address for readers who may not see its credentials, and tells
+// whether a request arrived over a transport that may carry one.
 package credentialurl
 
 import "net/url"

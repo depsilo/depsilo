@@ -1,3 +1,9 @@
+// Package api owns every HTTP route that serves no packages: /api/v1, MCP,
+// health, metrics and the compiler cache. RegisterRoutes mounts every
+// handler with its permission level, and this package itself holds first-run
+// setup, sign-in, the compiler-cache protocols, metrics and readiness. The
+// management handlers are in api/admin, the anonymous ones and MCP in
+// api/public, and the response bodies in api/contract.
 package api
 
 import (

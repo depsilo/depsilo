@@ -1,3 +1,5 @@
+// Package requestid creates the ID that links a client's error message to
+// the logs, and carries it in the context.
 package requestid
 
 import (

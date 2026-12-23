@@ -1,3 +1,6 @@
+// Package nuget serves the NuGet V3 protocol. It points the service index's
+// resources at Depsilo and passes the rest through; registrations give a
+// package's publish time.
 package nuget
 
 import (

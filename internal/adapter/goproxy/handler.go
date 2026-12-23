@@ -1,3 +1,5 @@
+// Package goproxy serves the Go module proxy protocol and relays the
+// checksum database under it.
 package goproxy
 
 import (

@@ -1,3 +1,4 @@
+// Package web embeds the built web app, so one binary serves it.
 package web
 
 import "embed"

@@ -1,3 +1,6 @@
+// Package docker serves the OCI distribution protocol under /v2/ for the
+// registries that config.toml names. It owns their clients, tokens and
+// egress checks: registries are not Upstreams and have no pool.
 package docker
 
 import (

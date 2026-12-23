@@ -1,3 +1,6 @@
+// Package pypi serves the Python simple repository API, in HTML and JSON,
+// for PyPI and for the PyPI-compatible extra indexes. It rewrites file links
+// to Depsilo and answers from activated dependency sets before any Upstream.
 package pypi
 
 import (

@@ -4,6 +4,15 @@ These instructions apply under `internal/`. Read the root `AGENTS.md` first.
 
 ## Find the owner
 
+List every package with its one-line purpose:
+
+```bash
+go list -f '{{.ImportPath}}: {{.Doc}}' ./internal/...
+```
+
+`make lint` fails when a package has no package comment. These boundaries need
+more than one line:
+
 - `server`: constructs and closes the runtime; keep lifecycle ordering here.
 - `config`: config schema, precedence, validation, and durable file updates.
 - `db`: SQLite schema, migrations, and repositories.

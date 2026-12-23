@@ -1,3 +1,6 @@
+// Package sbom writes a project's packages as software bills of materials
+// and as a signed technical file. It reports what the project's records
+// contain; it does not resolve dependencies.
 package sbom
 
 import (

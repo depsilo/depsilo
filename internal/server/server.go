@@ -1,3 +1,6 @@
+// Package server is the composition root: StartServer builds every component
+// in order, connects them and starts their background work, and Shutdown
+// releases them in reverse. Behavior belongs in the packages it connects.
 package server
 
 import (

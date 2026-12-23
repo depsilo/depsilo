@@ -1,3 +1,4 @@
+// Package credential owns the password rules for operator accounts.
 package credential
 
 import (

@@ -1,3 +1,5 @@
+// Package logging builds the process logger, whose level can change while
+// the service runs.
 package logging
 
 import "go.uber.org/zap"

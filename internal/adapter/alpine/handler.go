@@ -1,3 +1,5 @@
+// Package alpine serves Alpine apk repositories. Files pass through
+// unchanged, because the index carries the repository's signature.
 package alpine
 
 import (

@@ -1,3 +1,6 @@
+// Package db owns the SQLite schema: the models, the migrations, and how the
+// database is opened. A write transaction begins IMMEDIATE, so keep each to
+// database work; a transaction that only reads begins with ReadOnlyTx.
 package db
 
 import (

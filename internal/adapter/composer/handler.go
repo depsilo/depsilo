@@ -1,3 +1,6 @@
+// Package composer serves Composer repositories. It rewrites packages.json
+// so that metadata and dist archives come through Depsilo, and finds an
+// archive's real address in the package's p2 metadata.
 package composer
 
 import (

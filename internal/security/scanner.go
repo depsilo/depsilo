@@ -1,3 +1,7 @@
+// Package security keeps known vulnerabilities of cached packages: Fetcher
+// asks OSV, Scanner decides what to check, and AdvisoryCatalog is the only
+// writer of the results. It informs and never blocks a request: that is the
+// work of internal/quarantine, internal/blocklist and internal/rules.
 package security
 
 import (

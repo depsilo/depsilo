@@ -1,3 +1,5 @@
+// Package conda serves conda channels. Files pass through unchanged; the
+// release age of a package is approximated by its Last-Modified time.
 package conda
 
 import (

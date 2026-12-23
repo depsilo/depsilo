@@ -1,3 +1,7 @@
+// Package config owns config.toml: the schema, the precedence of defaults,
+// file and environment, validation, and durable edits that keep an
+// operator's comments. Store reads and writes the settings that Admin can
+// edit.
 package config
 
 import (

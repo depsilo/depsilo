@@ -1,3 +1,7 @@
+// Package npm serves the npm registry protocol. It rewrites the tarball
+// addresses of a packument into signed ones, which bind a tarball to the
+// Upstream, publish time and digest that the packument gave, and refuses
+// tarball addresses it did not issue.
 package npm
 
 import (

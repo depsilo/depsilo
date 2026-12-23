@@ -1,3 +1,6 @@
+// Package cran serves CRAN mirrors. Files pass through unchanged; the
+// release age of a package comes from its DESCRIPTION or is approximated by
+// its Last-Modified time.
 package cran
 
 import (
