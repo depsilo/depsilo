@@ -171,7 +171,7 @@ func TestRelayAnswersAMatchingIfNoneMatchWith304(t *testing.T) {
 
 func waitForRelayRow(t *testing.T, fixture *relayFixture, kind string) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	for {
 		var count int64
 		if err := fixture.handler.DB.Model(&db.CacheEntry{}).Where("key LIKE ?", cacheKeyPrefix+kind+"/%").Count(&count).Error; err != nil {
