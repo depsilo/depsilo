@@ -40,8 +40,7 @@ func TestTransparentProxyRevalidatesMetadataConditionally(t *testing.T) {
 	}))
 	t.Cleanup(second.Close)
 
-	const ttl = 20 * time.Millisecond
-	manager, database, _ := adaptertest.NewManager(t, cache.Options{MetadataTTL: ttl})
+	manager, database, _ := adaptertest.NewManager(t, cache.Options{MetadataTTL: time.Hour})
 	pool, err := upstream.NewPool([]config.UpstreamConfig{
 		{Name: "first", URL: first.URL, Priority: 1, ProbeMode: "passive"},
 		{Name: "second", URL: second.URL, Priority: 2, ProbeMode: "passive"},
@@ -67,9 +66,27 @@ func TestTransparentProxyRevalidatesMetadataConditionally(t *testing.T) {
 	if body := get(); body != "index v1" {
 		t.Fatalf("first fill = %q", body)
 	}
-	time.Sleep(2 * ttl)
-	if body := get(); body != "index v1" {
-		t.Fatalf("revalidated copy = %q", body)
+	// Expire the copy in its row rather than wait out a short TTL, which a busy
+	// machine can outlast between any two steps. The row is written after the
+	// response.
+	expire := func() int64 {
+		result := database.Model(&db.CacheEntry{}).Where("key = ?", key).Update("expires_at", time.Now().UTC().Add(-time.Minute))
+		if result.Error != nil {
+			t.Fatal(result.Error)
+		}
+		return result.RowsAffected
+	}
+	for deadline := time.Now().Add(10 * time.Second); expire() == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the first fill was not recorded")
+		}
+	}
+	// A request that still joins the first fill is answered by it; the next one
+	// revalidates.
+	for deadline := time.Now().Add(10 * time.Second); conditional.Load() == 0 && time.Now().Before(deadline); {
+		if body := get(); body != "index v1" {
+			t.Fatalf("revalidated copy = %q", body)
+		}
 	}
 	if conditional.Load() != 1 || secondCalls.Load() != 0 {
 		t.Fatalf("conditional requests = %d, second member calls = %d; want 1 and 0", conditional.Load(), secondCalls.Load())
