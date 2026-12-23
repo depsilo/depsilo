@@ -36,6 +36,7 @@ type CacheHandler struct {
 	// lruThresholdPercent is the usage at which LRU cleanup runs.
 	lruThresholdPercent int
 	indexRefresher      upstreamupdates.Refresher
+	indexRoutes         cacheindex.Routes
 	purger              packagePurger
 	purgeable           map[string]bool
 	plansMu             sync.Mutex
@@ -134,7 +135,7 @@ func (h *CacheHandler) ListIndexes(c *gin.Context) {
 	}
 	items := make([]contract.CacheIndexEntry, len(rows))
 	for i, row := range rows {
-		_, refreshErr := cacheindex.StandardPath(row)
+		_, refreshErr := h.indexRoutes.Path(row)
 		rowStatus := contract.CacheIndexStatusStale
 		if row.ExpiresAt != nil && row.ExpiresAt.After(now) {
 			rowStatus = contract.CacheIndexStatusFresh
@@ -207,10 +208,12 @@ func NewCacheHandler(database *gorm.DB, retention *cache.Retention, maxBytes int
 	return &CacheHandler{db: database, retention: retention, maxBytes: maxBytes, lruThresholdPercent: lruThresholdPercent, plans: make(map[string]cleanupPlan)}
 }
 
-// SetIndexRefresher configures the callback used by RefreshIndex. It is
-// expected to be called once while routes are being assembled.
-func (h *CacheHandler) SetIndexRefresher(refresher upstreamupdates.Refresher) {
+// SetIndexRefresher configures the callback used by RefreshIndex and the
+// routes it can replay, by which ListIndexes tells the refreshable indexes. It
+// is expected to be called once while routes are being assembled.
+func (h *CacheHandler) SetIndexRefresher(refresher upstreamupdates.Refresher, routes cacheindex.Routes) {
 	h.indexRefresher = refresher
+	h.indexRoutes = routes
 }
 
 // RefreshIndex refreshes a single mutable package index immediately.

@@ -14,6 +14,8 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"depsilo/internal/api/contract"
+	"depsilo/internal/cacheindex"
+	"depsilo/internal/config"
 	"depsilo/internal/db"
 	"depsilo/internal/upstreamupdates"
 )
@@ -244,7 +246,7 @@ func TestRefreshIndexValidationAndResult(t *testing.T) {
 	refreshErr := errors.New("https://alice:secret@example.test/private?token=hidden")
 	h.SetIndexRefresher(func(context.Context, db.CacheEntry) (upstreamupdates.RefreshOutcome, error) {
 		return upstreamupdates.RefreshOutcome{}, refreshErr
-	})
+	}, cacheindex.Routes{})
 	recorder := request(strconv.FormatUint(uint64(entries[0].ID), 10))
 	if recorder.Code != http.StatusBadGateway {
 		t.Fatalf("failed refresh status = %d, body = %s", recorder.Code, recorder.Body.String())
@@ -272,7 +274,7 @@ func TestRefreshIndexValidationAndResult(t *testing.T) {
 		}
 		refreshed = entry
 		return upstreamupdates.RefreshOutcome{}, nil
-	})
+	}, cacheindex.Routes{})
 	recorder = request(strconv.FormatUint(uint64(entries[0].ID), 10))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("successful refresh status = %d, body = %s", recorder.Code, recorder.Body.String())
@@ -300,5 +302,61 @@ func TestRefreshIndexValidationAndResult(t *testing.T) {
 	}
 	if refreshed.ID != 0 {
 		t.Fatalf("checksum database entry %q reached the refresher", refreshed.Key)
+	}
+}
+
+// An index whose route depends on the configuration is refreshable like any
+// other; one that names no route is not.
+func TestCacheIndexesReportWhichCanBeRefreshed(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	database, err := db.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(database); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{
+		"pypi/simple/av/index.html":                             true,
+		"extra:internal/simple/av/index.html":                   true,
+		"extra:removed/simple/av/index.html":                    false,
+		"docker/dockerhub/tags/library/alpine/list":             true,
+		"docker/dockerhub/manifests/library/alpine/3.20":        true,
+		"docker/dockerhub/manifests/library/alpine/sha256__abc": false,
+		"docker/removed/tags/library/alpine/list":               false,
+	}
+	for key := range want {
+		adapterType, _, _ := strings.Cut(key, "/")
+		if err := database.Create(&db.CacheEntry{
+			Key: key, AdapterType: adapterType, CacheKind: db.CacheKindMetadata, ExpiresAt: new(time.Now().Add(time.Hour)),
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := NewCacheHandler(database, nil, 1<<30, 90)
+	h.SetIndexRefresher(func(context.Context, db.CacheEntry) (upstreamupdates.RefreshOutcome, error) {
+		return upstreamupdates.RefreshOutcome{}, nil
+	}, cacheindex.Routes{
+		ExtraIndexes: []config.ExtraIndexConfig{{Name: "internal", Path: "/internal"}},
+		Docker: config.DockerConfig{
+			DefaultRegistry: "dockerhub",
+			Registries:      []config.RegistryConfig{{Name: "dockerhub", URL: "https://registry-1.docker.io"}},
+		},
+	})
+	router := gin.New()
+	router.GET("/cache/indexes", h.ListIndexes)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/cache/indexes?page_size=50", nil))
+	var response contract.CacheIndexListResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if len(response.Items) != len(want) {
+		t.Fatalf("listed %d indexes, want %d: %s", len(response.Items), len(want), rec.Body.String())
+	}
+	for _, item := range response.Items {
+		if item.RefreshSupported != want[item.Key] {
+			t.Errorf("%s refresh_supported = %t, want %t", item.Key, item.RefreshSupported, want[item.Key])
+		}
 	}
 }

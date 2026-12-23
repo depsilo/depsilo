@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"depsilo/internal/api/contract"
+	"depsilo/internal/cacheindex"
 	"depsilo/internal/db"
 	"depsilo/internal/upstreamupdates"
 	"github.com/gin-gonic/gin"
@@ -92,7 +93,7 @@ func TestCacheIndexesDescribeRefreshCapability(t *testing.T) {
 		if configured {
 			h.SetIndexRefresher(func(context.Context, db.CacheEntry) (upstreamupdates.RefreshOutcome, error) {
 				return upstreamupdates.RefreshOutcome{}, nil
-			})
+			}, cacheindex.Routes{})
 		}
 		recorder := httptest.NewRecorder()
 		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/indexes", nil))

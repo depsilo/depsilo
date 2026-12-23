@@ -22,6 +22,7 @@ import (
 	"depsilo/internal/audit"
 	"depsilo/internal/blocklist"
 	"depsilo/internal/cache"
+	"depsilo/internal/cacheindex"
 	"depsilo/internal/compilecache"
 	"depsilo/internal/config"
 	"depsilo/internal/distribution"
@@ -339,7 +340,9 @@ func RegisterRoutes(r *gin.Engine, deps Deps) {
 
 	// Cache management
 	cacheHandler := admin.NewCacheHandler(deps.DB, deps.CacheRetention, deps.cacheMaxBytes(), deps.Config.Cache.LRUThreshold)
-	cacheHandler.SetIndexRefresher(deps.IndexRefresher)
+	cacheHandler.SetIndexRefresher(deps.IndexRefresher, cacheindex.Routes{
+		ExtraIndexes: deps.Config.ExtraIndexes, Docker: deps.Config.Docker,
+	})
 	if deps.CacheMgr != nil {
 		cacheHandler.SetTransferReader(deps.CacheMgr.TransferSnapshots)
 		cacheHandler.SetPackagePurger(deps.CacheMgr, purgeableEcosystems(deps.Ecosystems, deps.Config.ExtraIndexes))
