@@ -540,9 +540,11 @@ func explainCandidate(specificity RuleSpecificity, action string) string {
 // be proven from the request path. Unconditional ecosystem/global wildcards
 // still have a deterministic result. More specific rules are safe only when
 // their action cannot change that fallback; otherwise evaluation fails closed.
+// partialName is the known end of the package name, or "": a rule for one
+// package with another end does not count.
 func (e *Engine) CheckIncompleteArtifact(
 	ctx context.Context,
-	ecosystem string,
+	ecosystem, partialName string,
 ) (bool, *db.PackageRule, error) {
 	if ctx != nil {
 		if err := ctx.Err(); err != nil {
@@ -590,6 +592,10 @@ func (e *Engine) CheckIncompleteArtifact(
 			continue
 		}
 		if rule.packageKind == selectorWildcard && rule.versionKind == selectorWildcard {
+			continue
+		}
+		if partialName != "" && rule.packageKind == selectorExact &&
+			!strings.HasSuffix(strings.ToLower("/"+rule.packageValue), strings.ToLower("/"+partialName)) {
 			continue
 		}
 		if rule.model.Action != fallbackAction {

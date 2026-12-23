@@ -274,12 +274,28 @@ func TestIncompleteArtifactFallbackUsesDenyTieBreak(t *testing.T) {
 	if err := store.Create(&allow); err != nil {
 		t.Fatal(err)
 	}
-	allowed, matched, err := NewEngine(store).CheckIncompleteArtifact(context.Background(), "pypi")
+	allowed, matched, err := NewEngine(store).CheckIncompleteArtifact(context.Background(), "pypi", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if allowed || matched == nil || matched.ID != deny.ID {
 		t.Fatalf("incomplete fallback = allowed %v matched %+v, want deny rule %d", allowed, matched, deny.ID)
+	}
+}
+
+func TestIncompleteArtifactIgnoresRulesForOtherPackages(t *testing.T) {
+	store := NewStore(newRulesTestDB(t))
+	if err := store.Create(&db.PackageRule{Ecosystem: "conda", PackageName: "conda-forge/evil", Version: "*", Action: "deny"}); err != nil {
+		t.Fatal(err)
+	}
+	engine := NewEngine(store)
+	if allowed, _, err := engine.CheckIncompleteArtifact(context.Background(), "conda", "numpy"); err != nil || !allowed {
+		t.Fatalf("numpy without its channel = %v, %v, want served", allowed, err)
+	}
+	for _, name := range []string{"evil", "Evil", ""} {
+		if allowed, _, err := engine.CheckIncompleteArtifact(context.Background(), "conda", name); err == nil || allowed {
+			t.Fatalf("%q without its channel = %v, %v, want no decision", name, allowed, err)
+		}
 	}
 }
 

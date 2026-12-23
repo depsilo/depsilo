@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	pathpkg "path"
 	"strings"
 	"sync"
@@ -150,12 +149,8 @@ func carriesPackage(path, contentType string, head []byte) bool {
 // nuget.org's /packages/<id>.<version>.nupkg or the V2 api/v2/package/ route.
 // A client that follows the service index never asks for one.
 func refuseUnidentifiedPackage(c *gin.Context) {
-	adapter.LogPolicyBlock(c.Request.Context(), "nuget", "", "", http.StatusForbidden, c.ClientIP())
-	c.JSON(http.StatusForbidden, gin.H{
-		"code": "PACKAGE_UNIDENTIFIED",
-		"message": "this address does not name the package it delivers, so package policy cannot be applied; " +
-			"download it from <package base address>/<id>/<version>/<id>.<version>.nupkg, as the service index announces",
-	})
+	adapter.RefuseUnidentified(c, "nuget",
+		"<package base address>/<id>/<version>/<id>.<version>.nupkg, as the service index announces")
 }
 
 // handleServiceIndex fetches the NuGet V3 service index and rewrites @id fields.
@@ -239,7 +234,10 @@ func (h *Handler) handlePassthrough(c *gin.Context, path string, identified bool
 	rawQuery := c.Request.URL.RawQuery
 	cacheKey := queryCacheKey(path, rawQuery)
 	// Escape the path again, so that the Upstream reads the one the gate read.
-	target := (&url.URL{Path: "/" + path, RawQuery: rawQuery}).RequestURI()
+	target := adapter.UpstreamPath(path)
+	if rawQuery != "" {
+		target += "?" + rawQuery
+	}
 
 	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "nuget", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		ups, err := h.selector.Select(ctx)

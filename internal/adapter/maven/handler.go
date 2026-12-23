@@ -4,7 +4,6 @@ package maven
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -51,15 +50,23 @@ func (h *Handler) Register(rg *gin.RouterGroup) {
 }
 
 func (h *Handler) handleRequest(c *gin.Context) {
-	path := strings.TrimPrefix(c.Param("path"), "/")
+	path := adapter.RequestPath(c)
 	if path == "" {
 		c.Status(http.StatusNotFound)
 		return
 	}
 
+	cacheKey := CacheKey(path)
+	adapter.BindCacheKey(c, cacheKey)
+
 	// Quarantine gate. Maven packaging extensions are open-ended, so the
 	// repository layout identifies artifacts; metadata paths pass through.
-	if coord, version := packagekey.ParseMavenPath(path); coord != "" && version != "" {
+	coord, version, unidentified := packagekey.MavenCoordinate(path)
+	if unidentified {
+		adapter.RefuseUnidentified(c, "maven", "<group>/<artifact>/<version>/<file>")
+		return
+	}
+	if coord != "" {
 		if h.provenanceRequired {
 			provenance, _ := h.approximate.Resolve(c.Request.Context(), h.selector, "maven", path)
 			if blocked := adapter.QuarantineGateWithProvenance(c, "maven", coord, version, provenance); blocked {
@@ -69,8 +76,6 @@ func (h *Handler) handleRequest(c *gin.Context) {
 			return
 		}
 	}
-
-	cacheKey := CacheKey(path)
 
 	h.proxy.Serve(c, adapter.TransparentPlan{
 		Path:     path,

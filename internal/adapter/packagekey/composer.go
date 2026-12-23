@@ -28,7 +28,8 @@ func ParseComposerPath(path string) (string, bool) {
 // `dist/<vendor>/<package>/<version_normalized>/<reference>.<type>`. The
 // normalized version is returned for callers that need an audit target, but
 // it is not treated as an operator-visible pretty version by Composer's
-// Package Rule capability.
+// Package Rule capability. It is empty when the route names the package but no
+// ordinary version or reference: the reference alone selects the archive.
 func ParseComposerRequestPath(path string) (name, version string, ok bool) {
 	path = strings.TrimPrefix(path, "/")
 	if strings.HasPrefix(path, "p2/") {
@@ -47,15 +48,12 @@ func ParseComposerRequestPath(path string) (name, version string, ok bool) {
 		return "", "", false
 	}
 	version = strings.Join(parts[2:len(parts)-1], "/")
-	if !validComposerRouteValue(version, true) {
-		return "", "", false
-	}
 	last := parts[len(parts)-1]
 	dot := strings.IndexByte(last, '.')
-	if dot <= 0 || dot == len(last)-1 ||
+	if !validComposerRouteValue(version, true) || dot <= 0 || dot == len(last)-1 ||
 		!validComposerArtifactToken(last[:dot]) ||
 		!validComposerRouteValue(last[dot+1:], false) {
-		return "", "", false
+		return name, "", true
 	}
 	return name, version, true
 }

@@ -5,7 +5,6 @@ package cran
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -57,14 +56,17 @@ func (h *Handler) Register(rg *gin.RouterGroup) {
 }
 
 func (h *Handler) handleRequest(c *gin.Context) {
-	path := strings.TrimPrefix(c.Param("path"), "/")
+	path := adapter.RequestPath(c)
 	if path == "" {
 		c.Status(http.StatusNotFound)
 		return
 	}
 
-	// Quarantine gate. Only strict source/archive/binary artifact routes carry
-	// an authoritative package identity; indexes and installers pass through.
+	cacheKey := CacheKey(path)
+	adapter.BindCacheKey(c, cacheKey)
+
+	// Quarantine gate. Package files name themselves; indexes and installers
+	// pass through.
 	if pkg, version := packagekey.ParseCranPath(path); pkg != "" && version != "" {
 		if h.provenanceRequired {
 			provenance := adapter.QuarantineProvenance{}
@@ -80,9 +82,10 @@ func (h *Handler) handleRequest(c *gin.Context) {
 		} else if blocked := adapter.QuarantineGate(c, "cran", pkg, version); blocked {
 			return
 		}
+	} else if packagekey.IsUnidentifiedCranPackage(path) {
+		adapter.RefuseUnidentified(c, "cran", "a contrib directory, as <package>_<version> with the extension of a package")
+		return
 	}
-
-	cacheKey := CacheKey(path)
 
 	h.proxy.Serve(c, adapter.TransparentPlan{Path: path, CacheKey: cacheKey})
 }

@@ -72,6 +72,21 @@ func cargoIndexPath(crateName string) (prefix, name string, ok bool) {
 	}
 }
 
+// isIndexPath reports whether path is where the sparse index keeps the file of
+// one crate. Registries may keep the letter case of the name.
+func isIndexPath(path string) bool {
+	crate := path[strings.LastIndexByte(path, '/')+1:]
+	dialect, err := packagepolicy.DialectFor("cargo")
+	if err != nil {
+		return false
+	}
+	if _, err := dialect.NormalizePackageName(crate); err != nil {
+		return false
+	}
+	prefix, name, ok := cargoIndexPath(crate)
+	return ok && strings.EqualFold(path, prefix+"/"+name)
+}
+
 // publishedProvenance memoizes the crate index lookup for repeated downloads
 // of the same immutable version.
 func (h *Handler) publishedProvenance(ctx context.Context, crate, version string) (time.Time, string, bool) {
@@ -128,7 +143,7 @@ func (h *Handler) resolvePublished(ctx context.Context, crate, version string) (
 			return nil, "", 0, "", err
 		}
 		fetchResult, ups, err := adapter.FetchFromPool(ctx, h.selector, ups, false, func(member *upstream.Upstream) (*upstream.FetchResult, error) {
-			return member.FetchWithHeaders(ctx, "/"+indexPath, adapter.RevalidationHeaders(ctx, nil))
+			return member.FetchWithHeaders(ctx, adapter.UpstreamPath(indexPath), adapter.RevalidationHeaders(ctx, nil))
 		})
 		if err != nil {
 			return nil, "", 0, "", err

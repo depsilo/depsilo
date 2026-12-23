@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"depsilo/internal/adapter/packagekey"
 	"depsilo/internal/db"
 )
 
@@ -125,6 +126,47 @@ func TestSnapshotOnlyModeGatesMembership(t *testing.T) {
 	}
 	if _, err := store.Get(ctx, snapshot.ID); !errors.Is(err, ErrSnapshotNotFound) {
 		t.Fatalf("get deleted snapshot error = %v", err)
+	}
+}
+
+func TestSnapshotMembershipKeepsRepositoriesApart(t *testing.T) {
+	store := newSnapshotTestStore(t)
+	hash := strings.Repeat("d", 64)
+	for _, record := range []db.TamperRecord{
+		{Key: "conda/conda-forge/noarch/numpy-2.0-0.conda", Ecosystem: "conda", Package: "numpy", Version: "2.0", SHA256: hash},
+		{Key: "apt/debian/debian/pool/t/tool_1.0_amd64.deb", Ecosystem: "apt", Package: "tool", Version: "1.0", SHA256: hash},
+		{Key: "helm/app-latest.tgz", Ecosystem: "helm", Version: "app-latest.tgz", SHA256: hash},
+	} {
+		if err := store.db.Create(&record).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	snapshot, err := store.CreateFromCache(context.Background(), "golden", "", "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Activate(context.Background(), snapshot.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		ecosystem, pkg, version, key string
+		want                         bool
+	}{
+		{"conda", "conda-forge/numpy", "2.0", "conda/conda-forge/label/main/noarch/numpy-2.0-0.conda", true},
+		{"conda", "Conda-Forge/numpy", "2.0", "conda/Conda-Forge/noarch/numpy-2.0-0.conda", true},
+		{"conda", "other/numpy", "2.0", "conda/other/noarch/numpy-2.0-0.conda", false},
+		{"apt", "tool", "1.0", "apt/debian/debian/pool/t/tool_1.0_arm64.deb", true},
+		{"apt", "tool", "1.0", "apt/ubuntu/ubuntu/pool/t/tool_1.0_amd64.deb", false},
+		{"helm", "", "", "helm/app-latest.tgz", true},
+		{"helm", "app-latest", "2.0", "helm/app-latest.tgz", true},
+		{"helm", "", "", "helm/other-latest.tgz", false},
+		{"helm", "", "app-latest.tgz", "", false},
+		{"apt", "", "", "helm/app-latest.tgz", false},
+	} {
+		decision, err := store.Check(packagekey.WithCacheKey(context.Background(), tc.key), tc.ecosystem, tc.pkg, tc.version)
+		if err != nil || decision.Allowed != tc.want {
+			t.Errorf("Check(%s %s@%s, %s) = %+v, %v", tc.ecosystem, tc.pkg, tc.version, tc.key, decision, err)
+		}
 	}
 }
 

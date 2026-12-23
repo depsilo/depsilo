@@ -45,10 +45,13 @@ const (
 	artifactIndexBodyLimit = 16 << 20
 )
 
-// legacyArtifactSuffixes are the archive shapes whose filenames do not have to
-// follow PEP 625, so the package/version boundary needs index verification.
-var legacyArtifactSuffixes = []string{
-	".tar.gz", ".tar.bz2", ".tar.xz", ".tar.Z", ".tgz", ".zip", ".egg", ".exe", ".msi",
+// archiveSuffixes are the files that Python packages are delivered in, in lower
+// case: what pip installs, and the installers and system packages that older
+// versions of PyPI took. Only wheels and strict PEP 625 .tar.gz names prove a
+// package and version; the others need index verification.
+var archiveSuffixes = []string{
+	".whl", ".egg", ".zip", ".tar.gz", ".tgz", ".tar.bz2", ".tbz", ".tbz2", ".tar.xz", ".txz",
+	".tar.lzma", ".tar.lz", ".tlz", ".tar.zst", ".tar.z", ".tar", ".exe", ".msi", ".rpm", ".deb", ".dmg",
 }
 
 var (
@@ -143,7 +146,7 @@ func (h *Handler) resolveArtifactIdentity(ctx context.Context, filename string) 
 }
 
 func (h *Handler) lookupArtifactIdentity(ctx context.Context, filename string) (artifactIdentity, error) {
-	base, ok := stripLegacyArtifactSuffix(filename)
+	base, ok := stripArchiveSuffix(filename)
 	if !ok {
 		return artifactIdentity{}, fmt.Errorf("%w: %s is not a recognizable Python artifact", errArtifactIdentityUnavailable, filename)
 	}
@@ -263,10 +266,10 @@ func coreMetadataArtifact(filename string) string {
 	return filename
 }
 
-func stripLegacyArtifactSuffix(filename string) (string, bool) {
+func stripArchiveSuffix(filename string) (string, bool) {
 	lower := strings.ToLower(filename)
-	for _, suffix := range legacyArtifactSuffixes {
-		if !strings.HasSuffix(lower, strings.ToLower(suffix)) {
+	for _, suffix := range archiveSuffixes {
+		if !strings.HasSuffix(lower, suffix) {
 			continue
 		}
 		base := filename[:len(filename)-len(suffix)]
@@ -283,14 +286,15 @@ type legacyCandidate struct {
 	version string
 }
 
-// legacyIdentityCandidates reads a legacy archive filename at every hyphen,
+// filenameIdentityCandidates reads an archive filename at every hyphen,
 // for an artifact whose package index could not prove its identity: the name
 // in the PyPI dialect's normal form, and as the version both the rest of the
 // filename and its first hyphen-free segment (an egg's or a platform
-// archive's release), each kept only when it is a PEP 440 version. A
-// filename that is no legacy archive has no reading.
-func legacyIdentityCandidates(filename string) []adapter.PackageIdentity {
-	base, ok := stripLegacyArtifactSuffix(filename)
+// archive's release), each kept only when it is a PEP 440 version. A wheel
+// needs it when its name breaks PEP 427, as evil-v1.0-py3-none-any.whl does: pip
+// installs that as 1.0. A filename that is no archive has no reading.
+func filenameIdentityCandidates(filename string) []adapter.PackageIdentity {
+	base, ok := stripArchiveSuffix(filename)
 	if !ok {
 		return nil
 	}
@@ -306,7 +310,7 @@ func legacyIdentityCandidates(filename string) []adapter.PackageIdentity {
 			continue
 		}
 		release, _, _ := strings.Cut(split.version, "-")
-		for _, raw := range []string{split.version, release} {
+		for _, raw := range []string{split.version, releaseVersion(release)} {
 			version, err := packagepolicy.NormalizeVersion(identityEcosystem, raw)
 			if err != nil {
 				continue
@@ -319,6 +323,17 @@ func legacyIdentityCandidates(filename string) []adapter.PackageIdentity {
 		}
 	}
 	return candidates
+}
+
+// releaseVersion cuts the platform that old distutils archives add to a version
+// (1.0.win32, 1.0.linux). A value without a PEP 440 version stays as it is.
+func releaseVersion(value string) string {
+	for version := value; version != ""; version = version[:max(strings.LastIndexByte(version, '.'), 0)] {
+		if _, err := packagepolicy.NormalizeVersion(identityEcosystem, version); err == nil {
+			return version
+		}
+	}
+	return value
 }
 
 // legacyCandidateSplits tries every hyphen boundary. Verification against the

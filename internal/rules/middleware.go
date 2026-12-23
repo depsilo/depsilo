@@ -28,7 +28,7 @@ func Middleware(engine *Engine, extraPyPIRoutes ...PyPIRouteDescriptor) gin.Hand
 		var err error
 		if target.AmbiguousArtifact {
 			allowed, rule, err = engine.CheckIncompleteArtifact(
-				c.Request.Context(), target.Ecosystem,
+				c.Request.Context(), target.Ecosystem, target.PartialName,
 			)
 		} else {
 			allowed, rule, err = engine.Check(

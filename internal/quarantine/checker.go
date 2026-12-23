@@ -503,9 +503,9 @@ type Identity struct {
 //     the same events and webhooks. An override records its bypass, and the
 //     next reading is looked up.
 //  2. With snapshot-only mode on, that is with a snapshot active, the
-//     artifact is served when a reading is in the active snapshot.
-//     Otherwise, including when no reading exists or no lookup succeeded, it
-//     is refused as step 0.5 refuses.
+//     artifact is served when a reading is in the active snapshot, or the
+//     file itself, by the cache key that ctx carries. Otherwise, including
+//     when no lookup succeeded, it is refused as step 0.5 refuses.
 //  3. Otherwise it is served, with or without a reading: an installed gate
 //     without an active snapshot is no reason to refuse.
 //
@@ -549,7 +549,11 @@ func (c *Checker) CheckUnprovable(ctx context.Context, ecosystem string, candida
 		return Decision{Allowed: true}
 	}
 	var lookupErr error
-	for _, reading := range readings {
+	lookups := readings
+	if len(lookups) == 0 {
+		lookups = []Identity{{}}
+	}
+	for _, reading := range lookups {
 		match, err := c.snapshot.Check(ctx, ecosystem, reading.Package, reading.Version)
 		if err != nil {
 			lookupErr = err
@@ -568,7 +572,7 @@ func (c *Checker) CheckUnprovable(ctx context.Context, ecosystem string, candida
 		reason = "the artifact's identity could not be proven and its snapshot membership could not be verified; snapshot-only mode is enabled"
 	case len(readings) == 0:
 		reason = fmt.Sprintf(
-			"the artifact's identity could not be proven and its filename names no package version to find in the active snapshot %q; snapshot-only mode is enabled",
+			"the artifact's filename names no package version and the file itself is not in the active snapshot %q; snapshot-only mode is enabled — update the snapshot or disable snapshot-only mode",
 			snapshotName,
 		)
 	default:

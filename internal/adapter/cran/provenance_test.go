@@ -24,10 +24,10 @@ func TestIsCurrentSourcePath(t *testing.T) {
 		pkg, version string
 		want         bool
 	}{
-		{path: "src/contrib/acme-demo_1.0.0.tar.gz", pkg: "acme-demo", version: "1.0.0", want: true},
-		{path: "src/contrib/Archive/acme-demo/acme-demo_1.0.0.tar.gz", pkg: "acme-demo", version: "1.0.0"},
-		{path: "bin/windows/contrib/4.5/acme-demo_1.0.0.zip", pkg: "acme-demo", version: "1.0.0"},
-		{path: "src/contrib/acme-demo_2.0.0.tar.gz", pkg: "acme-demo", version: "1.0.0"},
+		{path: "src/contrib/acme.demo_1.0.0.tar.gz", pkg: "acme.demo", version: "1.0.0", want: true},
+		{path: "src/contrib/Archive/acme.demo/acme.demo_1.0.0.tar.gz", pkg: "acme.demo", version: "1.0.0"},
+		{path: "bin/windows/contrib/4.5/acme.demo_1.0.0.zip", pkg: "acme.demo", version: "1.0.0"},
+		{path: "src/contrib/acme.demo_2.0.0.tar.gz", pkg: "acme.demo", version: "1.0.0"},
 	}
 	for _, testCase := range cases {
 		if got := isCurrentSourcePath(testCase.path, testCase.pkg, testCase.version); got != testCase.want {
@@ -55,20 +55,20 @@ func cranTestFixture(t *testing.T, now time.Time) (*httptest.Server, *atomic.Int
 	old := now.Add(-30 * 24 * time.Hour).UTC().Format(http.TimeFormat)
 	upstreamServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/web/packages/acme-demo/DESCRIPTION":
+		case "/web/packages/acme.demo/DESCRIPTION":
 			w.Header().Set("Content-Type", "text/plain")
-			_, _ = io.WriteString(w, "Type: Package\nPackage: acme-demo\nVersion: 1.0.0\nDate/Publication: "+
+			_, _ = io.WriteString(w, "Type: Package\nPackage: acme.demo\nVersion: 1.0.0\nDate/Publication: "+
 				now.Add(-time.Hour).UTC().Format("2006-01-02 15:04:05")+" UTC\n")
 			return
-		case "/src/contrib/acme-demo_1.0.0.tar.gz":
+		case "/src/contrib/acme.demo_1.0.0.tar.gz":
 			w.Header().Set("Last-Modified", old)
-		case "/src/contrib/acme-demo_2.0.0.tar.gz":
+		case "/src/contrib/acme.demo_2.0.0.tar.gz":
 			w.Header().Set("Last-Modified", old)
-		case "/src/contrib/acme-demo_3.0.0.tar.gz":
+		case "/src/contrib/acme.demo_3.0.0.tar.gz":
 			// No Last-Modified: the resolver must fail closed.
-		case "/src/contrib/Archive/acme-demo/acme-demo_0.9.0.tar.gz":
+		case "/src/contrib/Archive/acme.demo/acme.demo_0.9.0.tar.gz":
 			w.Header().Set("Last-Modified", old)
-		case "/bin/windows/contrib/4.5/acme-demo_1.0.0.zip":
+		case "/bin/windows/contrib/4.5/acme.demo_1.0.0.zip":
 			w.Header().Set("Last-Modified", young)
 		default:
 			http.NotFound(w, r)
@@ -109,7 +109,7 @@ func TestCranArtifactUsesDescriptionAndLastModified(t *testing.T) {
 	// Current source version: DESCRIPTION says it is 1 hour old, while the
 	// tarball's Last-Modified is 30 days old. The exact DESCRIPTION timestamp
 	// must win and block.
-	current := requestCranArtifact(t, scoped, "src/contrib/acme-demo_1.0.0.tar.gz")
+	current := requestCranArtifact(t, scoped, "src/contrib/acme.demo_1.0.0.tar.gz")
 	if current.Code != http.StatusUnavailableForLegalReasons ||
 		!strings.Contains(current.Body.String(), `"code":"QUARANTINED"`) {
 		t.Fatalf("current source status=%d body=%s", current.Code, current.Body.String())
@@ -117,27 +117,27 @@ func TestCranArtifactUsesDescriptionAndLastModified(t *testing.T) {
 
 	// Archive version: no matching DESCRIPTION version, so the 30-day-old
 	// Last-Modified is used and the artifact is served.
-	archive := requestCranArtifact(t, scoped, "src/contrib/Archive/acme-demo/acme-demo_0.9.0.tar.gz")
+	archive := requestCranArtifact(t, scoped, "src/contrib/Archive/acme.demo/acme.demo_0.9.0.tar.gz")
 	if archive.Code != http.StatusOK || archive.Body.String() != "cran-bytes" {
 		t.Fatalf("archive status=%d body=%q", archive.Code, archive.Body.String())
 	}
 
 	// Binary artifact of the current version must not reuse the source
 	// DESCRIPTION date; its own young Last-Modified blocks.
-	binary := requestCranArtifact(t, scoped, "bin/windows/contrib/4.5/acme-demo_1.0.0.zip")
+	binary := requestCranArtifact(t, scoped, "bin/windows/contrib/4.5/acme.demo_1.0.0.zip")
 	if binary.Code != http.StatusUnavailableForLegalReasons {
 		t.Fatalf("binary status=%d body=%s", binary.Code, binary.Body.String())
 	}
 
 	// A newer source version that the DESCRIPTION does not describe falls back
 	// to the artifact's old Last-Modified.
-	fallback := requestCranArtifact(t, scoped, "src/contrib/acme-demo_2.0.0.tar.gz")
+	fallback := requestCranArtifact(t, scoped, "src/contrib/acme.demo_2.0.0.tar.gz")
 	if fallback.Code != http.StatusOK {
 		t.Fatalf("fallback status=%d body=%s", fallback.Code, fallback.Body.String())
 	}
 
 	// No usable timestamp anywhere: fail closed.
-	missing := requestCranArtifact(t, scoped, "src/contrib/acme-demo_3.0.0.tar.gz")
+	missing := requestCranArtifact(t, scoped, "src/contrib/acme.demo_3.0.0.tar.gz")
 	if missing.Code != http.StatusUnavailableForLegalReasons ||
 		!strings.Contains(missing.Body.String(), "source-bound publish time") {
 		t.Fatalf("missing provenance status=%d body=%s", missing.Code, missing.Body.String())
@@ -150,7 +150,7 @@ func TestCranProvenanceMemoizesHeadLookups(t *testing.T) {
 	scoped := newCranTestHandler(t, upstreamServer.URL)
 
 	for attempt := 0; attempt < 2; attempt++ {
-		response := requestCranArtifact(t, scoped, "src/contrib/Archive/acme-demo/acme-demo_0.9.0.tar.gz")
+		response := requestCranArtifact(t, scoped, "src/contrib/Archive/acme.demo/acme.demo_0.9.0.tar.gz")
 		if response.Code != http.StatusOK {
 			t.Fatalf("attempt %d status=%d body=%s", attempt, response.Code, response.Body.String())
 		}

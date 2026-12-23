@@ -157,9 +157,34 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   nuget.org's own `/packages/<id>.<version>.nupkg` were served unchecked. A
   package requested from an address that does not name it as the NuGet protocol
   does is now refused with `403 PACKAGE_UNIDENTIFIED`.
+- The same holds for the other ecosystems: a package can no longer be fetched
+  past Package Rules, the known-malicious blocklist or snapshot-only mode
+  through an unusual spelling of its address, such as a doubly escaped letter,
+  a second slash, an escaped `?`, a `;` or a trailing slash. A gem source that
+  ended in `//` was enough, and so was an unusual version in a Composer
+  archive's address.
+- Conda rules ignore the letter case of the channel, as anaconda.org does:
+  `Conda-Forge/evil` was a way past a rule for `conda-forge/evil`. Create a
+  Conda rule whose channel has capital letters again; until it is deleted,
+  Depsilo refuses requests that Package Rules cover.
+- Package files at addresses that Depsilo did not recognise were served
+  without any check. They are now recognised, or refused with
+  `403 PACKAGE_UNIDENTIFIED`: Maven files with a classifier such as `8u202` or
+  `release`, Ivy-layout files, CRAN's `Recommended/` directories, Posit Package
+  Manager and Bioconductor layouts, Conda labels, Alpine repositories in a
+  subdirectory, Go archives with a malformed version, gems outside `gems/`,
+  archives next to Composer metadata and crates next to the Cargo index. The
+  blocklist also reads old PyPI installer names such as
+  `evil-1.0.win32-py2.7.exe`.
 - Docker requests are read from the end of the path, so an image whose name
   contains `blobs` or `manifests` works, and a tag can no longer be fetched as
   if it were a digest.
+- Snapshot-only mode covers Helm charts and APT packages, and it serves the
+  Conda and Alpine packages and platform-only gems that the snapshot pins; it
+  refused all of them. A pinned file is found by its address when its name shows
+  no version.
+- Debian packages with an escaped epoch in their file name (`1%3a2.0`) are
+  fetched under that name instead of answering 404.
 - Package Rules can no longer be avoided with an empty project name: a request
   under `/p//` was served without them, in every ecosystem but npm, and is now
   answered with 404.

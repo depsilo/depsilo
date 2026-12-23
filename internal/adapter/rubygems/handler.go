@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"depsilo/internal/adapter"
+	"depsilo/internal/adapter/packagekey"
 	"depsilo/internal/cache"
 	"depsilo/internal/config"
 	"depsilo/internal/digest"
@@ -72,7 +73,7 @@ func (h *Handler) Register(rg *gin.RouterGroup) {
 }
 
 func (h *Handler) handleRequest(c *gin.Context) {
-	path := strings.TrimPrefix(c.Param("path"), "/")
+	path := adapter.RequestPath(c)
 	if path == "" {
 		c.Status(http.StatusNotFound)
 		return
@@ -87,9 +88,20 @@ func (h *Handler) handleRequest(c *gin.Context) {
 	// created_at/checksum). When it cannot, the release-age gate refuses the
 	// gem; otherwise it is served unless a reading of its filename is
 	// known-malicious or snapshot-only mode excludes every reading.
-	if (h.provenanceRequired || h.blocklistCovered) && strings.HasPrefix(path, "gems/") && strings.HasSuffix(path, ".gem") {
-		fullName := strings.TrimSuffix(strings.TrimPrefix(path, "gems/"), ".gem")
-		resolution, _ := h.publishedProvenance(c.Request.Context(), fullName)
+	if packagekey.HasFileType(path, ".gem") {
+		repository, file, inGems := packagekey.CutGemPath(path)
+		fullName, isGem := strings.CutSuffix(file, ".gem")
+		if !inGems || !isGem {
+			adapter.RefuseUnidentified(c, "rubygems", "gems/<name>-<version>[-<platform>].gem")
+			return
+		}
+		adapter.BindCacheKey(c, cacheKey)
+		var resolution rubygemsResolution
+		// The index at the top of the Upstream describes its own gems only, not
+		// those of a repository below it.
+		if repository == "" && (h.provenanceRequired || h.blocklistCovered) {
+			resolution, _ = h.publishedProvenance(c.Request.Context(), fullName)
+		}
 		if resolution.gem == "" || resolution.version == "" {
 			if h.provenanceRequired {
 				c.JSON(http.StatusUnavailableForLegalReasons, gin.H{
@@ -115,7 +127,7 @@ func (h *Handler) handleRequest(c *gin.Context) {
 			if declared, ok := digest.ParseHex(digest.SHA256, resolution.cksum); ok {
 				expect = append(expect, declared)
 			}
-			if blocked := adapter.QuarantineGateWithProvenance(c, "rubygems", resolution.gem, resolution.version, provenance); blocked {
+			if blocked := adapter.QuarantineGateWithProvenance(c, "rubygems", resolution.gem, releaseVersion(resolution, file), provenance); blocked {
 				return
 			}
 		}

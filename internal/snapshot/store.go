@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"depsilo/internal/adapter/packagekey"
 	"depsilo/internal/db"
 )
 
@@ -112,21 +114,58 @@ type Decision struct {
 	SnapshotName string
 }
 
-// Check reports whether the exact artifact identity is pinned by the active
-// snapshot. Snapshot-only mode disabled always allows.
+// Check reports whether the active snapshot pins an artifact: the file itself,
+// by the cache key that the request's context carries, or its package and
+// version, which cover the other files of the release. Snapshot-only mode
+// disabled always allows.
 func (s *Store) Check(ctx context.Context, ecosystem, pkg, version string) (Decision, error) {
 	id, name := s.Active()
 	if id == 0 {
 		return Decision{Allowed: true}, nil
 	}
-	var count int64
-	err := s.db.WithContext(ctx).Model(&db.SnapshotItem{}).
-		Where("snapshot_id = ? AND ecosystem = ? AND package = ? AND version = ?", id, ecosystem, pkg, version).
-		Count(&count).Error
+	key := packagekey.CacheKeyFrom(ctx)
+	allowed, err := s.pinsRelease(ctx, id, ecosystem, pkg, version, key)
+	if err == nil && !allowed && key != "" {
+		var count int64
+		err = s.db.WithContext(ctx).Model(&db.SnapshotItem{}).
+			Where("snapshot_id = ? AND ecosystem = ? AND cache_key = ?", id, ecosystem, key).
+			Limit(1).Count(&count).Error
+		allowed = count > 0
+	}
 	if err != nil {
 		return Decision{}, fmt.Errorf("snapshot membership lookup: %w", err)
 	}
-	return Decision{Allowed: count > 0, SnapshotID: id, SnapshotName: name}, nil
+	return Decision{Allowed: allowed, SnapshotID: id, SnapshotName: name}, nil
+}
+
+// pinsRelease reports whether a snapshot holds a file of the release in the
+// same repository, which the cache keys show. The records name a Conda or Alpine
+// package without its repository.
+func (s *Store) pinsRelease(ctx context.Context, id uint, ecosystem, pkg, version, key string) (bool, error) {
+	if pkg == "" || version == "" {
+		return false, nil
+	}
+	recorded := pkg
+	sameRepository := func(pinned string) bool {
+		return key == "" || packagekey.Repository(ecosystem, pinned) == packagekey.Repository(ecosystem, key)
+	}
+	if ecosystem == "conda" || ecosystem == "alpine" {
+		// Policy names the package with its repository, "conda-forge/numpy".
+		recorded = pkg[strings.LastIndexByte(pkg, '/')+1:]
+		parse := packagekey.ParseCondaPath
+		if ecosystem == "alpine" {
+			parse = packagekey.ParseAlpinePath
+		}
+		sameRepository = func(pinned string) bool {
+			name, _ := parse(strings.TrimPrefix(pinned, ecosystem+"/"))
+			return name == pkg || ecosystem == "conda" && strings.EqualFold(name, pkg)
+		}
+	}
+	var keys []string
+	err := s.db.WithContext(ctx).Model(&db.SnapshotItem{}).
+		Where("snapshot_id = ? AND ecosystem = ? AND package = ? AND version = ?", id, ecosystem, recorded, version).
+		Pluck("cache_key", &keys).Error
+	return slices.ContainsFunc(keys, sameRepository), err
 }
 
 // CreateFromCache promotes every tamper-detection record into a new snapshot.

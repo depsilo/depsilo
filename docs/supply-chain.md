@@ -268,6 +268,15 @@ activated in Admin. Activation enforces membership before release-age checks;
 it does not bypass malware decisions. Missing membership or a failed
 membership lookup is refused. Metadata remains discoverable.
 
+A snapshot admits the files it pins and the other files of the same release in
+the same repository, such as another architecture. A file whose name shows no
+package and version, such as an APT source package or a Helm chart named
+`app-latest.tgz`, is admitted only if the snapshot pins that very file.
+
+A Docker tag moves, so a snapshot pins digests only. When a minimum release age
+covers Docker, every pull is checked by its digest. Otherwise a pull by tag is
+refused while a snapshot is active, and a pull by digest is served unchecked.
+
 Snapshot manifests contain metadata and hashes, not artifact bytes. Importing
 one does not populate the cache or make every download available offline.
 Imported hashes seed tamper baselines; membership enforcement is not a

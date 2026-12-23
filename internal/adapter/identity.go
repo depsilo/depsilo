@@ -15,3 +15,9 @@ func BindIdentity(c *gin.Context, ecosystem, packageName, version string) {
 		Ecosystem: ecosystem, Package: packageName, Version: version,
 	}))
 }
+
+// BindCacheKey attaches the key under which the requested artifact is cached,
+// for the quarantine gates: they are called after it.
+func BindCacheKey(c *gin.Context, key string) {
+	c.Request = c.Request.WithContext(packagekey.WithCacheKey(c.Request.Context(), key))
+}

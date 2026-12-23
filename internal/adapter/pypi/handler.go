@@ -218,6 +218,13 @@ func (h *Handler) handlePackageIndex(c *gin.Context) {
 		h.offlineNotFound(c)
 		return
 	}
+	if len(filenameIdentityCandidates(strings.TrimRight(pkg, ". "))) > 0 {
+		// An index without project pages would deliver a file here. A project
+		// may have a name like zc.recipe.egg, but not one that also holds a
+		// version.
+		c.JSON(http.StatusNotFound, gin.H{"code": "NOT_FOUND", "message": "the address names a file, not a project"})
+		return
+	}
 	start := time.Now()
 
 	baseURL := adapter.BaseURL(c)
@@ -407,46 +414,55 @@ func (h *Handler) handleFileDownload(c *gin.Context) {
 	// file shares the identity, and so the decision, of the artifact it
 	// describes.
 	filename := lastPathSegment(artifactPath)
-	if base := coreMetadataArtifact(filename); base != "" {
-		identity, strict := strictArtifactIdentity(base)
-		if !strict && h.identityRequired() {
+	if filename == "" || strings.TrimRight(filename, ". ") != filename {
+		// A server may ignore dots and spaces at the end.
+		c.JSON(http.StatusNotFound, gin.H{"code": "NOT_FOUND", "message": "the address names no file"})
+		return
+	}
+	cacheKey := FileCacheKey(h.cacheIdentity(), filepath)
+	if external {
+		cacheKey = ExternalFileCacheKey(h.cacheIdentity(), externalTarget.url, externalTarget.sha256)
+	}
+	adapter.BindCacheKey(c, cacheKey)
+	base := coreMetadataArtifact(filename)
+	identity, strict := strictArtifactIdentity(base)
+	if !strict {
+		if h.identityRequired() {
 			identity, _ = h.resolveArtifactIdentity(c.Request.Context(), base)
-			if !identity.ok() {
-				if h.provenanceRequired {
-					c.JSON(http.StatusUnavailableForLegalReasons, gin.H{
-						"code":    "QUARANTINED",
-						"message": "pypi artifact identity is unavailable; refusing to serve while the minimum-release-age gate covers PyPI",
-					})
-					return
-				}
-				if adapter.UnprovableIdentityGate(c, h.adapterID, legacyIdentityCandidates(base)) {
-					return
-				}
-			}
 		}
-		if identity.ok() {
-			if base == filename {
-				adapter.BindIdentity(c, h.adapterID, identity.pkg, identity.version)
+		if !identity.ok() {
+			if h.provenanceRequired {
+				c.JSON(http.StatusUnavailableForLegalReasons, gin.H{
+					"code":    "QUARANTINED",
+					"message": "pypi artifact identity is unavailable; refusing to serve while the minimum-release-age gate covers PyPI",
+				})
+				return
 			}
-			provenance := adapter.QuarantineProvenance{}
-			if external {
-				provenance = adapter.QuarantineProvenance{
-					SourceID:  externalTarget.source,
-					PublishAt: externalTarget.uploadTime,
-				}
-			}
-			if blocked := adapter.QuarantineGateWithProvenance(c, h.adapterID, identity.pkg, identity.version, provenance); blocked {
+			if adapter.UnprovableIdentityGate(c, h.adapterID, filenameIdentityCandidates(base)) {
 				return
 			}
 		}
 	}
-	cacheKey := FileCacheKey(h.cacheIdentity(), filepath)
+	if identity.ok() {
+		if base == filename {
+			adapter.BindIdentity(c, h.adapterID, identity.pkg, identity.version)
+		}
+		provenance := adapter.QuarantineProvenance{}
+		if external {
+			provenance = adapter.QuarantineProvenance{
+				SourceID:  externalTarget.source,
+				PublishAt: externalTarget.uploadTime,
+			}
+		}
+		if blocked := adapter.QuarantineGateWithProvenance(c, h.adapterID, identity.pkg, identity.version, provenance); blocked {
+			return
+		}
+	}
 	requestCtx := c.Request.Context()
 	if external {
 		// The key carries the SHA-256 the index declared for the file, so the
 		// cache verifies the download against it; a request whose claim
 		// differs from the stored copy refills instead of serving it.
-		cacheKey = ExternalFileCacheKey(h.cacheIdentity(), externalTarget.url, externalTarget.sha256)
 		if declared, ok := digest.ParseHex(digest.SHA256, externalTarget.sha256); ok {
 			requestCtx = cache.WithExpectedDigests(requestCtx, declared)
 		}
@@ -632,10 +648,7 @@ func (h *Handler) upstreamProjectPath(packageName string) string {
 		}
 		return h.upstreamSimplePath + "/"
 	}
-	if h.upstreamSimplePath == "/" {
-		return "/" + packageName + "/"
-	}
-	return h.upstreamSimplePath + "/" + packageName + "/"
+	return strings.TrimSuffix(h.upstreamSimplePath, "/") + adapter.UpstreamPath(packageName) + "/"
 }
 
 func (h *Handler) cacheIdentity() string {
@@ -660,6 +673,6 @@ func (h *Handler) tokenAudience() string {
 // like an unavailable member, moves on to the next member.
 func (h *Handler) fetchPoolArtifact(ctx context.Context, first *upstream.Upstream, artifactPath string) (*upstream.FetchResult, *upstream.Upstream, error) {
 	return adapter.FetchFromPool(ctx, h.selector, first, true, func(member *upstream.Upstream) (*upstream.FetchResult, error) {
-		return member.FetchArtifact(ctx, artifactPath)
+		return member.FetchArtifact(ctx, adapter.UpstreamPath(artifactPath))
 	})
 }

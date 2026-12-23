@@ -120,9 +120,11 @@ func TestParseComposerRequestPathUsesOnlyStrictRouteShapes(t *testing.T) {
 		{path: "p2/not-a-package.json"},
 		{path: "p2/monolog/monolog.json/extra"},
 		{path: "dist/not-a-package//3.8.1.0/0123456789abcdef.zip"},
-		{path: "dist/monolog/monolog/3.8.1.0/0123456789abcdef"},
-		{path: "dist/monolog/monolog/3.8.1.0//0123456789abcdef.zip"},
-		{path: "dist/monolog/monolog/../0123456789abcdef.zip"},
+		// The package is known although the version or reference is unusual.
+		{path: "dist/monolog/monolog/3.8.1.0/0123456789abcdef", wantName: "monolog/monolog", wantOK: true},
+		{path: "dist/monolog/monolog/3.8.1.0//0123456789abcdef.zip", wantName: "monolog/monolog", wantOK: true},
+		{path: "dist/monolog/monolog/../0123456789abcdef.zip", wantName: "monolog/monolog", wantOK: true},
+		{path: "dist/monolog/monolog/3.8.1.0+x/0123456789abcdef.zip", wantName: "monolog/monolog", wantOK: true},
 	} {
 		test := test
 		t.Run(test.path, func(t *testing.T) {

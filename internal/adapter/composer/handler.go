@@ -17,6 +17,7 @@ import (
 	"gorm.io/gorm"
 
 	"depsilo/internal/adapter"
+	"depsilo/internal/adapter/packagekey"
 	"depsilo/internal/cache"
 	"depsilo/internal/config"
 	"depsilo/internal/upstream"
@@ -42,17 +43,21 @@ func (h *Handler) Register(rg *gin.RouterGroup) {
 }
 
 func (h *Handler) handleRequest(c *gin.Context) {
-	path := strings.TrimPrefix(c.Param("path"), "/")
+	path := adapter.RequestPath(c)
 
 	switch {
 	case path == "packages.json":
 		h.handlePackagesJSON(c)
-	case strings.HasPrefix(path, "p2/"):
-		h.proxyPassthrough(c, path)
 	case strings.HasPrefix(path, "dist/"):
 		h.handleDist(c, path) // dist archives via the injected mirror template
-	default:
+	case strings.HasSuffix(path, ".json"):
+		// Every other document of the repository protocol: p2/ metadata,
+		// provider and include files, the package list, search.
 		h.proxyPassthrough(c, path)
+	case packagekey.HasFileType(path, ".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".rar", ".7z", ".phar"):
+		adapter.RefuseUnidentified(c, "composer", "dist/<vendor>/<package>/<version>/<reference>.<type>, as packages.json announces")
+	default:
+		c.JSON(http.StatusNotFound, gin.H{"code": "NOT_FOUND", "message": "not a Composer repository document"})
 	}
 }
 
@@ -127,7 +132,8 @@ func (h *Handler) handlePackagesJSON(c *gin.Context) {
 // quarantine gate needs.
 func (h *Handler) handleDist(c *gin.Context, path string) {
 	vendor, pkg, versionNorm, reference, ext, ok := ParseDistPath(path)
-	if !ok {
+	// Package Rules judged the request by this reading of the address.
+	if name, _, named := packagekey.ParseComposerRequestPath(path); !ok || !named || name != vendor+"/"+pkg {
 		c.JSON(http.StatusNotFound, gin.H{"code": "NOT_FOUND", "message": "malformed composer dist path"})
 		return
 	}
@@ -278,7 +284,7 @@ func (h *Handler) fetchMetadataDoc(ctx context.Context, vendor, pkg string, dev 
 			return nil, "", 0, "", err
 		}
 		fetchResult, ups, err := adapter.FetchFromPool(ctx, h.selector, ups, false, func(member *upstream.Upstream) (*upstream.FetchResult, error) {
-			return member.FetchWithHeaders(ctx, "/"+metaPath, adapter.RevalidationHeaders(ctx, nil))
+			return member.FetchWithHeaders(ctx, adapter.UpstreamPath(metaPath), adapter.RevalidationHeaders(ctx, nil))
 		})
 		if err != nil {
 			return nil, "", 0, "", err
@@ -313,7 +319,7 @@ func (h *Handler) proxyPassthrough(c *gin.Context, path string) {
 				zap.String("path", path),
 				zap.String("upstream", member.Name),
 			)
-			return member.FetchWithHeaders(ctx, "/"+path, adapter.RevalidationHeaders(ctx, nil))
+			return member.FetchWithHeaders(ctx, adapter.UpstreamPath(path), adapter.RevalidationHeaders(ctx, nil))
 		})
 		if err != nil {
 			return nil, "", 0, "", err

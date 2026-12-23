@@ -104,17 +104,16 @@ var adapterWiringFixtures = map[string]adapterWiringFixture{
 // The returned function lists the paths an ecosystem's Upstream was asked for.
 func startAdapterWiringServer(t *testing.T, policy string, ecosystems ...string) (http.Handler, func(ecosystem string) []string) {
 	t.Helper()
-	gin.SetMode(gin.TestMode)
 	published := time.Now().UTC().Add(-time.Hour)
 	var mu sync.Mutex
 	asked := make(map[string][]string)
-	var upstreams strings.Builder
+	origins := make(map[string]http.Handler, len(ecosystems))
 	for _, name := range ecosystems {
 		fixture, ok := adapterWiringFixtures[name]
 		if !ok {
 			t.Fatalf("%s has no adapter wiring fixture", name)
 		}
-		origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origins[name] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			mu.Lock()
 			asked[name] = append(asked[name], r.URL.Path)
 			mu.Unlock()
@@ -131,12 +130,31 @@ func startAdapterWiringServer(t *testing.T, policy string, ecosystems ...string)
 				"{origin}", "http://"+r.Host,
 				"{published}", published.Format(time.RFC3339),
 			).Replace(body))
-		}))
+		})
+	}
+	handler, _ := startPackageServer(t, policy, origins)
+	return handler, func(name string) []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), asked[name]...)
+	}
+}
+
+// startPackageServer starts a server with one Upstream for each ecosystem in
+// origins and with policy appended to the configuration. It also returns the
+// path of the server's database.
+func startPackageServer(t *testing.T, policy string, origins map[string]http.Handler) (http.Handler, string) {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	var upstreams strings.Builder
+	for name, handler := range origins {
+		origin := httptest.NewServer(handler)
 		t.Cleanup(origin.Close)
 		fmt.Fprintf(&upstreams, "\n[[%s.upstreams]]\nname = \"fixture\"\nurl = %q\npriority = 1\nprobe_mode = \"passive\"\nprobe_interval = \"30m\"\n", name, origin.URL)
 	}
 
 	directory := t.TempDir()
+	databasePath := filepath.Join(directory, "server.db")
 	configPath := filepath.Join(directory, "config.toml")
 	document := fmt.Sprintf(`
 [server]
@@ -170,7 +188,7 @@ token_ttl = "1h"
 
 [extra_index_presets]
 enabled = false
-%s%s`, filepath.Join(directory, "server.db"), filepath.Join(directory, "cache"), upstreams.String(), policy)
+%s%s`, databasePath, filepath.Join(directory, "cache"), upstreams.String(), policy)
 	if err := os.WriteFile(configPath, []byte(document), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -191,11 +209,7 @@ enabled = false
 			t.Errorf("shutdown server: %v", err)
 		}
 	})
-	return server.Handler, func(name string) []string {
-		mu.Lock()
-		defer mu.Unlock()
-		return append([]string(nil), asked[name]...)
-	}
+	return server.Handler, databasePath
 }
 
 func getAdapterWiringPath(handler http.Handler, path string) *httptest.ResponseRecorder {

@@ -29,12 +29,10 @@ func IsPackageFile(adapterType, key string) bool {
 		return ok
 	case "maven":
 		lower := strings.ToLower(key)
-		for _, sidecar := range []string{".asc", ".md5", ".sha1", ".sha256", ".sha512"} {
-			if strings.HasSuffix(lower, sidecar) {
-				return false
-			}
+		if _, sidecar := cutMavenSidecar(lower); sidecar {
+			return false
 		}
-		coordinate, version := ParseMavenPath(strings.TrimPrefix(key, "maven/"))
+		coordinate, version, _ := MavenCoordinate(strings.TrimPrefix(key, "maven/"))
 		return coordinate != "" && version != ""
 	case "rubygems":
 		return strings.HasSuffix(key, ".gem")
@@ -45,11 +43,12 @@ func IsPackageFile(adapterType, key string) bool {
 	case "conda":
 		return strings.HasSuffix(key, ".tar.bz2") || strings.HasSuffix(key, ".conda")
 	case "cran":
-		return strings.HasSuffix(key, ".tar.gz") || strings.HasSuffix(key, ".zip") || strings.HasSuffix(key, ".tgz")
+		name, _ := ParseCranPath(strings.TrimPrefix(key, "cran/"))
+		return name != ""
 	case "alpine":
 		return strings.HasSuffix(key, ".apk")
 	case "helm":
-		return strings.HasSuffix(key, ".tgz")
+		return HasFileType(key, helmArchives...)
 	case "docker":
 		return strings.Contains(key, "/blobs/") || strings.Contains(key, "/manifests/")
 	case "huggingface":

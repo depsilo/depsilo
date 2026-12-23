@@ -38,7 +38,7 @@ func (h *Handler) Register(rg *gin.RouterGroup) {
 }
 
 func (h *Handler) handleRequest(c *gin.Context) {
-	path := strings.TrimPrefix(c.Param("path"), "/")
+	path := adapter.RequestPath(c)
 
 	// "sumdb" is the checksum database namespace of the GOPROXY protocol,
 	// never the first element of a module path.
@@ -70,10 +70,14 @@ func (h *Handler) handleRequest(c *gin.Context) {
 		// before the threshold short-circuit, so the gate call still
 		// belongs here (v0.8.0 review finding: Go data was synced but
 		// never enforced).
-		if module, version := packagekey.ParseGoZipPath(path); module != "" {
-			if blocked := adapter.QuarantineGate(c, "go", module, version); blocked {
-				return
-			}
+		module, version := packagekey.ParseGoZipPath(path)
+		if module == "" {
+			adapter.RefuseUnidentified(c, "go", "<escaped module path>/@v/<version>.zip")
+			return
+		}
+		adapter.BindCacheKey(c, "go/"+path)
+		if blocked := adapter.QuarantineGate(c, "go", module, version); blocked {
+			return
 		}
 		h.proxyVersionFile(c, path, "zip")
 

@@ -3,10 +3,13 @@
 package apt
 
 import (
+	"strings"
+
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
 	"depsilo/internal/adapter"
+	"depsilo/internal/adapter/packagekey"
 	"depsilo/internal/cache"
 	"depsilo/internal/config"
 	"depsilo/internal/upstream"
@@ -56,6 +59,11 @@ func (h *Handler) handleRequest(c *gin.Context) {
 
 	cacheKey := CacheKey(repo, upstreamPath)
 
+	adapter.BindCacheKey(c, cacheKey)
+	if h.refuse(c, upstreamPath, cacheKey) {
+		return
+	}
+
 	plan := adapter.TransparentPlan{
 		Path:               upstreamPath,
 		CacheKey:           cacheKey,
@@ -69,6 +77,24 @@ func (h *Handler) handleRequest(c *gin.Context) {
 		plan.Selector = h.views.View(func(member *upstream.Upstream) bool { return member.ServesRepo(repo) }, nil)
 	}
 	h.proxy.Serve(c, plan)
+}
+
+// refuse applies the quarantine gate to the files of packages: every file
+// below pool/, and the installer packages below dists/. APT has no release age
+// and no known-malicious dataset, so only snapshot-only mode decides here. It
+// knows binary packages under the name and version of their file name, and
+// source packages not at all.
+func (h *Handler) refuse(c *gin.Context, path, cacheKey string) bool {
+	isBinary := packagekey.HasFileType(path, ".deb", ".udeb", ".ddeb")
+	if !isBinary && !strings.HasPrefix(c.FullPath(), "/apt/:repo/pool/") {
+		return false
+	}
+	name, version := packagekey.ExtractName("apt", cacheKey), packagekey.ExtractVersion("apt", cacheKey)
+	if isBinary && name == "" {
+		adapter.RefuseUnidentified(c, "apt", "pool/, as <package>_<version>_<architecture>.deb")
+		return true
+	}
+	return adapter.UnprovableIdentityGate(c, "apt", []adapter.PackageIdentity{{Package: name, Version: version}})
 }
 
 func detectContentType(path string) string {

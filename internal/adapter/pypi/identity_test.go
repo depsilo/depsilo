@@ -375,7 +375,7 @@ func TestPypiUnreadableFilenameIsRefusedOnlyInSnapshotOnlyMode(t *testing.T) {
 	}
 }
 
-func TestLegacyIdentityCandidates(t *testing.T) {
+func TestFilenameIdentityCandidates(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		filename string
@@ -387,10 +387,23 @@ func TestLegacyIdentityCandidates(t *testing.T) {
 		{"foo-1.0-py2.7.egg", []adapter.PackageIdentity{{Package: "foo", Version: "1.0"}}},
 		{"foo-1.0rc1.tar.bz2", []adapter.PackageIdentity{{Package: "foo", Version: "1.0rc1"}}},
 		{"foo.tar.gz", nil},
-		{"foo-1.0-py3-none-any.whl", nil},
+		// A wheel comes here only when its name breaks PEP 427. pip installs
+		// this one as 1.0.
+		{"foo-v1.0-py3-none-any.whl", []adapter.PackageIdentity{{Package: "foo", Version: "1.0"}}},
+		{"foo-1.0.whl.txt", nil},
+		// Projects, whose pages must not be taken for files.
+		{"zc.recipe.egg", nil},
+		{"swh.loader.tar", nil},
+		// The platform archives of distutils, and every type that pip installs.
+		{"foo-1.0.win32-py2.7.exe", []adapter.PackageIdentity{{Package: "foo", Version: "1.0"}}},
+		{"foo-1.0.win-amd64-py3.7.msi", []adapter.PackageIdentity{{Package: "foo", Version: "1.0"}}},
+		{"foo-1.0.linux-x86_64.tar.gz", []adapter.PackageIdentity{{Package: "foo", Version: "1.0"}}},
+		{"foo-1.0.tar.lzma", []adapter.PackageIdentity{{Package: "foo", Version: "1.0"}}},
+		{"foo-1.0.tar", []adapter.PackageIdentity{{Package: "foo", Version: "1.0"}}},
+		{"foo-1.0.TBZ", []adapter.PackageIdentity{{Package: "foo", Version: "1.0"}}},
 	} {
-		if got := legacyIdentityCandidates(tc.filename); !slices.Equal(got, tc.want) {
-			t.Errorf("legacyIdentityCandidates(%q) = %+v, want %+v", tc.filename, got, tc.want)
+		if got := filenameIdentityCandidates(tc.filename); !slices.Equal(got, tc.want) {
+			t.Errorf("filenameIdentityCandidates(%q) = %+v, want %+v", tc.filename, got, tc.want)
 		}
 	}
 }

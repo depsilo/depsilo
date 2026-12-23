@@ -40,3 +40,18 @@ func IdentityOf(ctx context.Context, adapterType, key string) Identity {
 	}
 	return Identity{Ecosystem: adapterType, Package: ExtractName(adapterType, key), Version: ExtractVersion(adapterType, key)}
 }
+
+type cacheKeyContextKey struct{}
+
+// WithCacheKey returns a context carrying the key under which the requested
+// artifact is cached. An active snapshot finds a pinned file by it when the
+// file's name does not establish the package and version.
+func WithCacheKey(ctx context.Context, key string) context.Context {
+	return context.WithValue(ctx, cacheKeyContextKey{}, key)
+}
+
+// CacheKeyFrom returns the cache key of the requested artifact, or "".
+func CacheKeyFrom(ctx context.Context) string {
+	key, _ := ctx.Value(cacheKeyContextKey{}).(string)
+	return key
+}

@@ -13,6 +13,7 @@ import (
 
 	"go.uber.org/zap"
 
+	"depsilo/internal/adapter"
 	"depsilo/internal/packagepolicy"
 	"depsilo/internal/upstream"
 )
@@ -176,7 +177,7 @@ func memberIndexChecksum(ctx context.Context, member *upstream.Upstream, crate, 
 	if !ok {
 		return "", errors.New("invalid crate name")
 	}
-	result, err := member.Fetch(ctx, "/"+prefix+"/"+name)
+	result, err := member.Fetch(ctx, adapter.UpstreamPath(prefix+"/"+name))
 	if err != nil {
 		return "", fmt.Errorf("read the index of %s for its checksum: %w", crate, err)
 	}

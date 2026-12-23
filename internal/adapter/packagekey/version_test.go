@@ -182,6 +182,17 @@ func TestParseCondaPath(t *testing.T) {
 		{"conda-forge/linux-64/pandas-2.2.0-py312h0_0.conda", "conda-forge/pandas", "2.2.0"},
 		{"/pkgs/main/linux-64/numpy-2.0.0-py312_0.conda", "pkgs/main/numpy", "2.0.0"},
 		{"/pkgs/r/linux-64/r-base-4.5.1-h123_0.tar.bz2", "pkgs/r/r-base", "4.5.1"},
+		// Other addresses of the same channel.
+		{"conda-forge/label/broken/noarch/numpy-2.0.0-py312_0.conda", "conda-forge/numpy", "2.0.0"},
+		{"t/tk-123/conda-forge/noarch/numpy-2.0.0-py312_0.conda", "conda-forge/numpy", "2.0.0"},
+		{"t/tk-123/acme/label/dev/noarch/tool-1.0-0.conda", "acme/tool", "1.0"},
+		{"conda-forge/channel/main/noarch/numpy-2.0.0-py312_0.conda", "conda-forge/numpy", "2.0.0"},
+		{"label/main/noarch/numpy-2.0.0-py312_0.conda", "numpy", "2.0.0"},
+		{"label/noarch/numpy-2.0.0-py312_0.conda", "label/numpy", "2.0.0"},
+		// The Upstream's own URL holds the channel.
+		{"noarch/numpy-2.0.0-py312_0.conda", "numpy", "2.0.0"},
+		{"numpy-2.0.0-py312_0.conda", "numpy", "2.0.0"},
+		{"conda-forge//numpy-2.0.0-py312_0.conda", "", ""},
 		// Wrong extension.
 		{"/conda-forge/noarch/numpy-2.0.0-py312_0.json", "", ""},
 		// Missing pieces.
@@ -205,11 +216,17 @@ func TestParseCranPath(t *testing.T) {
 		{"src/contrib/Archive/dplyr/dplyr_1.0.10.tar.gz", "dplyr", "1.0.10"},
 		{"/bin/windows/contrib/4.5/dplyr_1.1.4.zip", "dplyr", "1.1.4"},
 		{"/bin/macosx/big-sur-arm64/contrib/4.5/dplyr_1.1.4.tgz", "dplyr", "1.1.4"},
-		// A package-like filename outside a public CRAN artifact route is not
-		// authoritative.
-		{"/anything/dplyr_1.1.4.zip", "", ""},
-		// Archive directories bind the same package name as the artifact.
-		{"/src/contrib/Archive/dplyr/other_1.0.10.tar.gz", "", ""},
+		// The file name decides in every directory.
+		{"/src/contrib/4.4.0/Recommended/MASS_7.3-60.tar.gz", "MASS", "7.3-60"},
+		{"/src/contrib/Archive/dplyr/other_1.0.10.tar.gz", "other", "1.0.10"},
+		{"/__linux__/jammy/latest/src/contrib/dplyr_1.1.4.tar.gz", "dplyr", "1.1.4"},
+		{"/anything/dplyr_1.1.4.zip", "dplyr", "1.1.4"},
+		{"/anything/dplyr_1.1.4.zip/", "dplyr", "1.1.4"},
+		{"/src/contrib/dplyr_1.1.4.tar.xz", "dplyr", "1.1.4"},
+		{"/src/contrib/dplyr_1.1.4_R_x86_64-pc-linux-gnu.tar.gz", "dplyr", "1.1.4"},
+		// Not packages: the name or version is none of R's.
+		{"/bin/linux/ubuntu/jammy-cran40/r-base_4.3.1.orig.tar.gz", "", ""},
+		{"/doc/some_file.zip", "", ""},
 		// Multiple separators do not establish one unambiguous name/version pair.
 		{"/src/contrib/not_a_package_1.0.tar.gz", "", ""},
 		// Wrong extension.
@@ -235,6 +252,8 @@ func TestParseHelmPath(t *testing.T) {
 		{"my-app-2.0.0.tgz", "my-app", "2.0.0"},
 		{"index.yaml", "", ""},
 		{"weird.tgz", "", ""},
+		{"nginx-15.2.1.tar.gz", "nginx", "15.2.1"},
+		{"nginx-15.2.1.TGZ", "nginx", "15.2.1"},
 	}
 	for _, c := range cases {
 		gotC, gotV := ParseHelmPath(c.path)
@@ -257,8 +276,11 @@ func TestParseAlpinePath(t *testing.T) {
 		// The revision is optional outside Alpine's own repositories.
 		{"/v3.19/main/x86_64/curl-8.5.0.apk", "v3.19/main/x86_64/curl", "8.5.0"},
 		{"/v3.19/main/x86_64/curl.apk", "", ""},
-		// Too few segments.
-		{"/v3.19/curl-8.5.0-r0.apk", "", ""},
+		// The coordinate is the end of the path. The Upstream's own URL may
+		// hold a part of it.
+		{"/mirror/alpine/v3.19/main/x86_64/curl-8.5.0-r0.apk", "v3.19/main/x86_64/curl", "8.5.0-r0"},
+		{"/a/b/c/good-1.0-r0.apk/evil-1.0-r0.apk", "b/c/good-1.0-r0.apk/evil", "1.0-r0"},
+		{"/x86_64/curl-8.5.0-r0.apk", "x86_64/curl", "8.5.0-r0"},
 	}
 	for _, c := range cases {
 		gotP, gotV := ParseAlpinePath(c.path)
@@ -374,6 +396,62 @@ func TestExtractNPMTarballVersion(t *testing.T) {
 	for _, c := range cases {
 		if got := ExtractVersion("npm", c.key); got != c.want {
 			t.Errorf("ExtractVersion(npm, %q) = %q, want %q", c.key, got, c.want)
+		}
+	}
+}
+
+func TestMavenCoordinate(t *testing.T) {
+	for _, tc := range []struct {
+		path, coord, version string
+		unidentified         bool
+	}{
+		{"org/acme/app/1.0/app-1.0.jar", "org.acme:app", "1.0", false},
+		// Classifiers that read like versions, and other file names.
+		{"org/acme/app/1.0/app-1.0-8u202.jar", "org.acme:app", "1.0", false},
+		{"org/acme/app/1.0/app-1.0-release.jar", "org.acme:app", "1.0", false},
+		{"org/acme/app/1.0/renamed.jar", "org.acme:app", "1.0", false},
+		{"org/acme/app/1.0/app-1.0.jar;a=b", "org.acme:app", "1.0", false},
+		{"org/acme/app/1.0/app-1.0.pom.sha1", "org.acme:app", "1.0", false},
+		{"org/acme/app/1.0/app-1.0-8u202.tar.gz", "org.acme:app", "1.0", false},
+		{"org/acme/maven-metadata-tool/1.0/maven-metadata-tool-1.0.pom", "org.acme:maven-metadata-tool", "1.0", false},
+		{"org/acme/maven-metadata-tool/1.0/maven-metadata-tool-1.0.exe", "org.acme:maven-metadata-tool", "1.0", false},
+		// As a lenient server reads the address.
+		{"org/acme/app/1.0/app-1.0.jar/", "org.acme:app", "1.0", false},
+		{"org/acme/app/1.0/app-1.0.pom/", "org.acme:app", "1.0", false},
+		{"org/acme/app/1.0/app-1.0.txt. ", "org.acme:app", "1.0", false},
+		// The Ivy layout of sbt, also below a repository.
+		{"org.acme/lib/1.0/jars/lib.jar", "org.acme:lib", "1.0", false},
+		{"team/org.acme/sbt-x/scala_2.12/sbt_1.0/1.1/jars/sbt-x.jar", "org.acme:sbt-x", "1.1", false},
+		{"org.acme/lib/1.0/ivys/ivy.xml", "", "", false},
+		{"lib/1.0/jars/lib.jar", "", "", true},
+		{"org/acme/lib/scala_2.12/sbt_1.0/1.0/jars/lib.jar", "org.acme:lib", "1.0", false},
+		{"org.acme/lib/1.0/tgzs/lib.tgz", "org.acme:lib", "1.0", false},
+		{"org.acme/lib/1.0/test-jars/lib-tests.jar", "org.acme:lib", "1.0", false},
+		{"org.acme/lib/jars/lib-1.0.jar", "", "", true},
+		{"org/acme/app/Final/other.jar", "org.acme:app", "Final", false},
+		{"org/acme/app/1.0/app-1.0-1.rpm", "org.acme:app", "1.0", false},
+		{"org/acme/app/1.0/maven-metadata.jar", "org.acme:app", "1.0", false},
+		// Metadata and directories.
+		{"org/acme/app/maven-metadata.xml", "", "", false},
+		{"org/acme/app/1.0-SNAPSHOT/maven-metadata.xml.sha1", "", "", false},
+		{"archetype-catalog.xml", "", "", false},
+		{"org/acme/app/1.0/", "", "", false},
+		{"org/acme/my.war/maven-metadata.xml", "", "", false},
+		{"org/acme/my.war/1.0/", "", "", false},
+		{"org/acme/my.module/", "", "", false},
+		{".index/nexus-maven-repository-index.zip", "", "", false},
+		{"org/acme/a@b/1.0/x.txt", "", "", false},
+		// Archives outside the layout.
+		{"app-1.0.jar", "", "", true},
+		{"org//app/1.0/app-1.0.jar", "", "", true},
+		{"evil.tar.gz", "", "", true},
+		{"evil.exe/", "", "", true},
+		{"org/acme/a@b/1.0/x.jar", "", "", true},
+		{"org/acme/app/1.0/app-1.0.jar/x", "", "", true},
+	} {
+		coord, version, unidentified := MavenCoordinate(tc.path)
+		if coord != tc.coord || version != tc.version || unidentified != tc.unidentified {
+			t.Errorf("MavenCoordinate(%q) = %q, %q, %v", tc.path, coord, version, unidentified)
 		}
 	}
 }

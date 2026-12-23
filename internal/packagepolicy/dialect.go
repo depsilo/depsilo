@@ -595,9 +595,21 @@ func normalizeComposerPackageGlob(pattern string) (string, error) {
 	return strings.ToLower(pattern), nil
 }
 
+// normalizeCondaPackageName ignores the letter case of the channel too, as
+// anaconda.org does: Conda-Forge/numpy is another address of conda-forge/numpy.
 func normalizeCondaPackageName(name string) string {
-	slash := strings.LastIndexByte(name, '/')
-	return name[:slash+1] + strings.ToLower(name[slash+1:])
+	return strings.ToLower(name)
+}
+
+// validateCondaChannel rejects a channel that no request is read as. The label
+// of a file is not part of its package's name.
+func validateCondaChannel(channel []string) error {
+	for index, part := range channel {
+		if index < len(channel)-1 && (strings.EqualFold(part, "label") || strings.EqualFold(part, "channel")) {
+			return fmt.Errorf("a Conda package name leaves out %q and the label after it", part)
+		}
+	}
+	return nil
 }
 
 func validateCondaPackageName(name string) error {
@@ -613,7 +625,7 @@ func validateCondaPackageName(name string) error {
 	if err := validateCondaNamePart(parts[len(parts)-1]); err != nil {
 		return fmt.Errorf("invalid Conda package: %w", err)
 	}
-	return nil
+	return validateCondaChannel(parts[:len(parts)-1])
 }
 
 func validateCondaNamePart(value string) error {
@@ -648,7 +660,10 @@ func normalizeCondaPackagePrefix(prefix string) (string, error) {
 		if err := validateSimpleASCIIName(prefix+"x", "._-", false, true); err != nil {
 			return "", fmt.Errorf("invalid Conda channel prefix: %w", err)
 		}
-		return prefix, nil
+		return strings.ToLower(prefix), nil
+	}
+	if err := validateCondaChannel(strings.Split(prefix[:slash], "/")); err != nil {
+		return "", err
 	}
 	for _, channelPart := range strings.Split(prefix[:slash], "/") {
 		if err := validateSimpleASCIIName(channelPart, "._-", false, true); err != nil {
@@ -657,15 +672,12 @@ func normalizeCondaPackagePrefix(prefix string) (string, error) {
 	}
 	packagePrefix := prefix[slash+1:]
 	if packagePrefix == "" {
-		return prefix, nil
+		return strings.ToLower(prefix), nil
 	}
 	if err := validateCondaNamePart(packagePrefix + "x"); err != nil {
 		return "", fmt.Errorf("invalid Conda package prefix: %w", err)
 	}
-	if slash >= 0 {
-		return prefix[:slash+1] + strings.ToLower(prefix[slash+1:]), nil
-	}
-	return prefix, nil
+	return strings.ToLower(prefix), nil
 }
 
 func normalizeCondaPackageGlob(pattern string) (string, error) {
@@ -695,8 +707,10 @@ func normalizeCondaPackageGlob(pattern string) (string, error) {
 			return "", fmt.Errorf("invalid Conda package glob: %w", err)
 		}
 	}
-	parts[len(parts)-1] = strings.ToLower(packagePattern)
-	return strings.Join(parts, "/"), nil
+	if err := validateCondaChannel(parts[:len(parts)-1]); err != nil {
+		return "", err
+	}
+	return strings.ToLower(pattern), nil
 }
 
 func validateAlpinePackageName(name string) error {

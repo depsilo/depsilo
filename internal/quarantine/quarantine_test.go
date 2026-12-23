@@ -212,7 +212,7 @@ func TestAllowList_Glob(t *testing.T) {
 		{"go", "github.com/!azure/sdk", "v1.0.0", false}, // Policy receives the unescaped module identity
 		{"composer", "acme/http_client", "1.0.0", true},
 		{"conda", "Conda-Forge/NuMPy", "1.0.0", true},
-		{"conda", "conda-forge/numpy", "1.0.0", false}, // Conda channel preserves case
+		{"conda", "conda-forge/numpy", "1.0.0", true}, // anaconda.org ignores the case of a channel
 		{"alpine", "v3.21/main/x86_64/py3-Requests", "1.0-r0", true},
 		{"alpine", "v3.21/main/x86_64/Py3-Requests", "1.0-r0", false},
 		{"huggingface", "datasets/acme/My_Data", "main", true},

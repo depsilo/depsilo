@@ -77,7 +77,14 @@ func TestClassifyAssignsEveryKeyShapeItsFreshnessClass(t *testing.T) {
 		{adapter: "maven", key: "maven/com/acme/app/1.0-SNAPSHOT/app-1.0-20260901.010203-7.jar", want: I, baseline: BaselineAlert},
 		{adapter: "maven", key: "maven/com/acme/app/1.0/app-1.0.jar", want: I, baseline: BaselineAlert},
 		{adapter: "maven", key: "maven/com/acme/app/1.0/app-1.0.jar.sha1", want: I, baseline: BaselineTrack},
-		{adapter: "maven", key: "maven/com/acme/app/1.0/other-1.0.jar", want: R, metadata: true},
+		// The directories name the release of an archive, whatever its name.
+		{adapter: "maven", key: "maven/com/acme/app/1.0/app-1.0-8u202.jar", want: I, baseline: BaselineAlert},
+		{adapter: "maven", key: "maven/com/acme/app/1.0/other-1.0.jar", want: I, baseline: BaselineAlert},
+		{adapter: "maven", key: "maven/com/acme/app/1.0-SNAPSHOT/other.jar", want: R, metadata: true},
+		{adapter: "maven", key: "maven/com/acme/app/1.0/other.jar", want: R, baseline: BaselineTrack},
+		{adapter: "maven", key: "maven/com.acme/lib/scala_2.12/1.0-SNAPSHOT/jars/lib.jar", want: R, metadata: true},
+		{adapter: "maven", key: "maven/com.acme/lib/scala_2.12/1.0/jars/lib.jar", want: R, baseline: BaselineTrack},
+		{adapter: "maven", key: "maven/com/acme/app/1.0/listing.html", want: R, metadata: true},
 
 		// RubyGems.
 		{adapter: "rubygems", key: "rubygems/gems/rake-13.0.0.gem", want: I, baseline: BaselineAlert},

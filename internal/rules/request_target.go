@@ -16,12 +16,14 @@ import (
 // request before the adapter runs. Version is intentionally empty for package
 // metadata whose path does not identify a particular release. An
 // AmbiguousArtifact target identifies only an ecosystem artifact route; its
-// package and version are deliberately empty.
+// package and version are deliberately empty, and PartialName is the end of
+// the package name when the path holds no more.
 type requestTarget struct {
 	Ecosystem         string
 	PackageName       string
 	Version           string
 	AmbiguousArtifact bool
+	PartialName       string
 }
 
 // PyPIRouteDescriptor is one validated, configuration-owned PyPI-compatible
@@ -133,7 +135,8 @@ func trimRoute(requestPath, route string) (string, bool) {
 }
 
 func extractEcosystemTarget(ecosystem, relative string) (requestTarget, bool) {
-	relative = strings.TrimPrefix(relative, "/")
+	// As adapter.RequestPath reads it.
+	relative = strings.TrimLeft(relative, "/")
 
 	switch ecosystem {
 	case "pypi":
@@ -158,12 +161,12 @@ func extractEcosystemTarget(ecosystem, relative string) (requestTarget, bool) {
 		return extractNuGetTarget(relative)
 	case "conda":
 		name, version := packagekey.ParseCondaPath(relative)
-		return artifactTarget(ecosystem, name, version)
+		return coordinateTarget(ecosystem, name, version, 2)
 	case "cran":
 		return extractCRANTarget(relative)
 	case "alpine":
 		name, version := packagekey.ParseAlpinePath(relative)
-		return artifactTarget(ecosystem, name, version)
+		return coordinateTarget(ecosystem, name, version, 4)
 	default:
 		// Ecosystems without RuleEnforcement are never passed here. In
 		// particular, Docker and Hugging Face use configuration-dependent
@@ -221,7 +224,7 @@ func isPyPISidecar(filename string) bool {
 }
 
 func extractAPTTarget(relative string) (requestTarget, bool) {
-	if !hasAnySuffix(relative, ".deb", ".udeb") {
+	if !hasAnySuffix(relative, ".deb", ".udeb", ".ddeb") {
 		// APT indices contain many packages, so no single package identity can
 		// be inferred safely from their URL.
 		return requestTarget{}, false
@@ -242,7 +245,7 @@ func extractGoTarget(relative string) (requestTarget, bool) {
 
 	for _, suffix := range []string{"/@v/list", "/@latest"} {
 		if strings.HasSuffix(relative, suffix) {
-			name, err := gomoduleidentity.DecodeProxyPath(strings.TrimSuffix(relative, suffix))
+			name, err := packagekey.DecodeGoModulePath(strings.TrimSuffix(relative, suffix))
 			if err != nil {
 				return requestTarget{}, false
 			}
@@ -257,7 +260,7 @@ func extractGoTarget(relative string) (requestTarget, bool) {
 	versionFile := relative[idx+len("/@v/"):]
 	for _, suffix := range []string{".info", ".mod"} {
 		if strings.HasSuffix(versionFile, suffix) {
-			name, err := gomoduleidentity.DecodeProxyPath(relative[:idx])
+			name, err := packagekey.DecodeGoModulePath(relative[:idx])
 			if err != nil {
 				return requestTarget{}, false
 			}
@@ -288,7 +291,7 @@ func extractCargoTarget(relative string) (requestTarget, bool) {
 }
 
 func extractMavenTarget(relative string) (requestTarget, bool) {
-	coordinate, version := packagekey.ParseMavenPath(relative)
+	coordinate, version, _ := packagekey.MavenCoordinate(relative)
 	return artifactTarget("maven", coordinate, version)
 }
 
@@ -348,6 +351,17 @@ func artifactTarget(ecosystem, name, version string) (requestTarget, bool) {
 	// package-wide rule still applies; an empty version never enters a dialect
 	// comparator and therefore cannot match an exact/range rule.
 	return newTarget(ecosystem, name, version, false)
+}
+
+// coordinateTarget is artifactTarget for an ecosystem whose package names
+// begin with the directories of the repository. A shorter path leaves some of
+// them out, because the Upstream's own URL holds them, so that a rule for a
+// package with the same end cannot be matched with certainty.
+func coordinateTarget(ecosystem, name, version string, parts int) (requestTarget, bool) {
+	if name != "" && strings.Count(name, "/")+1 < parts {
+		return requestTarget{Ecosystem: ecosystem, AmbiguousArtifact: true, PartialName: name}, true
+	}
+	return artifactTarget(ecosystem, name, version)
 }
 
 func newTarget(ecosystem, name, version string, requireVersion bool) (requestTarget, bool) {

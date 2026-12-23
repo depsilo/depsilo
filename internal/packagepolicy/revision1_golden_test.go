@@ -19,7 +19,7 @@ func TestPrepareRuleRevision1GoldenContract(t *testing.T) {
 		{RawRule{"go", "example.com/Module", "v1.2.3"}, "go", "example.com/Module", "v1.2.3", "example.com/Module", "v1.2.3"},
 		{RawRule{"composer", "Vendor/Package", "*"}, "composer", "Vendor/Package", "*", "vendor/package", "*"},
 		{RawRule{"nuget", "Newtonsoft.Json", "1.0.0.0+build"}, "nuget", "Newtonsoft.Json", "1.0.0.0+build", "newtonsoft.json", "1.0.0"},
-		{RawRule{"conda", "Conda-Forge/NumPy", "1.0"}, "conda", "Conda-Forge/NumPy", "1.0", "Conda-Forge/numpy", "1.0"},
+		{RawRule{"conda", "Conda-Forge/NumPy", "1.0"}, "conda", "Conda-Forge/NumPy", "1.0", "conda-forge/numpy", "1.0"},
 		{RawRule{"cran", "Data.Table", "0.01.0"}, "cran", "Data.Table", "0.01.0", "Data.Table", "0.1"},
 		{RawRule{"alpine", "v3.21/main/x86_64/py3-Requests", "1.0-r0"}, "alpine", "v3.21/main/x86_64/py3-Requests", "1.0-r0", "v3.21/main/x86_64/py3-Requests", "1.0-r0"},
 	}

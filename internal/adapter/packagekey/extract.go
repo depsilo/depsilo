@@ -58,9 +58,7 @@ func artifactIdentity(adapterType, key string) (name, version string) {
 		// Repository metadata and source-package files do not identify one
 		// installable binary package.
 		if base, ok := trimDebianPackageExtension(filename); ok {
-			name, rest, _ := strings.Cut(base, "_")
-			version, _, _ := strings.Cut(rest, "_")
-			return name, version
+			return parseDebianFilename(base)
 		}
 	case "npm":
 		return npmTarballIdentity(key)
@@ -78,9 +76,10 @@ func artifactIdentity(adapterType, key string) (name, version string) {
 			}
 		}
 	case "maven":
-		return ParseMavenPath(path)
+		name, version, _ := MavenCoordinate(path)
+		return name, version
 	case "rubygems":
-		if gem, ok := strings.CutPrefix(path, "gems/"); ok {
+		if _, gem, ok := CutGemPath(path); ok {
 			return ParseRubygemsFilename(gem)
 		}
 		if spec, ok := strings.CutSuffix(filename, ".gemspec.rz"); ok {
@@ -134,7 +133,7 @@ func metadataName(adapterType, key string) string {
 		if !found {
 			escaped, _, found = strings.Cut(path, "/@latest")
 		}
-		if modulePath, err := gomoduleidentity.DecodeProxyPath(escaped); found && err == nil {
+		if modulePath, err := DecodeGoModulePath(escaped); found && err == nil {
 			return modulePath
 		}
 	case "rubygems":
@@ -209,7 +208,7 @@ func goModuleFileIdentity(path string) (module, version string) {
 		if !ok {
 			continue
 		}
-		module, moduleErr := gomoduleidentity.DecodeProxyPath(escaped)
+		module, moduleErr := DecodeGoModulePath(escaped)
 		version, versionErr := gomoduleidentity.DecodeProxyVersion(escapedVersion)
 		if moduleErr != nil || versionErr != nil {
 			return "", ""
@@ -245,7 +244,7 @@ func decodeDigestReference(reference string) string {
 }
 
 func trimDebianPackageExtension(value string) (string, bool) {
-	for _, extension := range []string{".udeb", ".deb"} {
+	for _, extension := range []string{".udeb", ".ddeb", ".deb"} {
 		if strings.HasSuffix(value, extension) {
 			return strings.TrimSuffix(value, extension), true
 		}

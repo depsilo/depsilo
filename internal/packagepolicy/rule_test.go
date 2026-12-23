@@ -124,7 +124,7 @@ func TestPrepareRuleUsesDialectSpecificTrailingPrefixSeam(t *testing.T) {
 		{ecosystem: "apt", selector: "l*", want: "l*"},
 		{ecosystem: "composer", selector: "Vendor/*", want: "vendor/*"},
 		{ecosystem: "composer", selector: "Vendor/Pack*", want: "vendor/pack*"},
-		{ecosystem: "conda", selector: "Conda-Forge/Num*", want: "Conda-Forge/num*"},
+		{ecosystem: "conda", selector: "Conda-Forge/Num*", want: "conda-forge/num*"},
 		{ecosystem: "alpine", selector: "v3.21/main/x86_64/py3-*", want: "v3.21/main/x86_64/py3-*"},
 	} {
 		prepared, err := packagepolicy.PrepareRule(packagepolicy.RawRule{
@@ -144,6 +144,8 @@ func TestPrepareRuleRejectsMalformedStructuredPackageNames(t *testing.T) {
 	for _, test := range []packagepolicy.RawRule{
 		{Ecosystem: "composer", PackageName: "vendor", Version: "*"},
 		{Ecosystem: "conda", PackageName: "channel//name", Version: "*"},
+		{Ecosystem: "conda", PackageName: "conda-forge/label/main/numpy", Version: "*"},
+		{Ecosystem: "conda", PackageName: "conda-forge/channel/main/num*", Version: "*"},
 		{Ecosystem: "alpine", PackageName: "v3.21/main/pkg", Version: "*"},
 	} {
 		if _, err := packagepolicy.PrepareRule(test); !errors.Is(err, packagepolicy.ErrInvalidRule) {

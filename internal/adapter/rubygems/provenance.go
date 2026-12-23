@@ -15,6 +15,7 @@ import (
 	"go.uber.org/zap"
 
 	"depsilo/internal/adapter"
+	"depsilo/internal/adapter/packagekey"
 	"depsilo/internal/packagepolicy"
 	"depsilo/internal/upstream"
 )
@@ -174,6 +175,18 @@ func gemIdentityCandidates(fullName string) []adapter.PackageIdentity {
 	return candidates
 }
 
+// releaseVersion is the version that policy decides on for a gem the compact
+// index lists. A release may exist only as platform builds, such as
+// 1.17.2-java without 1.17.2: advisories and the records of served gems name
+// it without the platform all the same.
+func releaseVersion(resolution rubygemsResolution, file string) string {
+	gem, version := packagekey.ParseRubygemsFilename(file)
+	if gem == resolution.gem && strings.HasPrefix(resolution.version, version+"-") {
+		return version
+	}
+	return resolution.version
+}
+
 // baseVersionToken returns the platform-less version for a compact-index
 // version token. The prefix must itself be a listed version of the same gem,
 // so a hyphen inside the version is never stripped by guesswork.
@@ -212,7 +225,7 @@ func (h *Handler) fetchInfo(ctx context.Context, gem string) ([]byte, error) {
 			return nil, "", 0, "", err
 		}
 		fetchResult, ups, err := adapter.FetchFromPool(ctx, h.selector, ups, false, func(member *upstream.Upstream) (*upstream.FetchResult, error) {
-			return member.Fetch(ctx, "/"+path)
+			return member.Fetch(ctx, adapter.UpstreamPath(path))
 		})
 		if err != nil {
 			return nil, "", 0, "", err

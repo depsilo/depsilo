@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm"
 
 	"depsilo/internal/adapter"
+	"depsilo/internal/adapter/packagekey"
 	"depsilo/internal/cache"
 	"depsilo/internal/config"
 	"depsilo/internal/upstream"
@@ -64,7 +65,7 @@ func (h *Handler) Register(rg *gin.RouterGroup) {
 }
 
 func (h *Handler) handleRequest(c *gin.Context) {
-	path := strings.TrimPrefix(c.Param("path"), "/")
+	path := adapter.RequestPath(c)
 	if path == "" {
 		c.Status(http.StatusNotFound)
 		return
@@ -74,7 +75,20 @@ func (h *Handler) handleRequest(c *gin.Context) {
 	// component contains hyphens, so the gate resolves the identity from the
 	// repository index and HEADs the exact artifact for the approximate
 	// publish time. An artifact the index does not declare is refused.
-	if h.provenanceRequired && strings.HasSuffix(path, ".tgz") {
+	//
+	// Without an age threshold only an active snapshot decides, which finds the
+	// chart by its cache key or by the same reading of its file name. An index
+	// may name a chart without an extension, so every file is a chart that is
+	// not a document of the repository.
+	isChart := !isDocument(path)
+	adapter.BindCacheKey(c, CacheKey(path))
+	if isChart && !h.provenanceRequired {
+		chart, version := packagekey.ParseHelmPath(path)
+		if adapter.UnprovableIdentityGate(c, "helm", []adapter.PackageIdentity{{Package: chart, Version: version}}) {
+			return
+		}
+	}
+	if isChart && h.provenanceRequired {
 		identity, err := h.resolveChartIdentity(c.Request.Context(), path)
 		if err != nil {
 			zap.L().Warn("helm chart provenance unavailable; refusing to serve",
@@ -96,6 +110,17 @@ func (h *Handler) handleRequest(c *gin.Context) {
 	}
 
 	h.proxy.Serve(c, h.plan(path))
+}
+
+// isDocument reports whether a file describes a chart repository or its charts:
+// an index, a signature or key, an icon or a text.
+func isDocument(path string) bool {
+	switch strings.ToUpper(pathpkg.Base(path)) {
+	case "README", "LICENSE", "NOTICE", "KEYS":
+		return true
+	}
+	return packagekey.HasFileType(path, ".yaml", ".yml", ".json", ".prov", ".asc", ".gpg", ".pub", ".sha256",
+		".html", ".css", ".js", ".md", ".txt", ".png", ".svg", ".ico", ".jpg", ".jpeg", ".gif", ".webp")
 }
 
 // plan is the single description of how a repository path is fetched and

@@ -23,6 +23,7 @@ import (
 // protocol Adapter; the cache key's freshness class comes from
 // packagekey.Classify.
 type TransparentPlan struct {
+	// Path is the decoded path below the Upstream; the fetch escapes it.
 	Path               string
 	CacheKey           string
 	DefaultContentType string
@@ -146,7 +147,7 @@ func (proxy *TransparentProxy) Open(ctx context.Context, plan TransparentPlan) (
 				zap.String("path", plan.Path),
 				zap.String("upstream", member.Name),
 			)
-			path := "/" + strings.TrimPrefix(plan.Path, "/")
+			path := UpstreamPath(plan.Path)
 			var result *upstream.FetchResult
 			var err error
 			if conditional != nil {

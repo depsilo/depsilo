@@ -20,7 +20,7 @@ compound ranges such as `^1.2.3`, `~1.2`, `1.x`, or `>=1 <2` are rejected.
 | Go | Case-sensitive module path using the Go proxy's official escaping rules | Package-wide and exact-version rules only |
 | Maven | Case-sensitive `groupId:artifactId` | Exact versions only; `ComparableVersion` equivalence is used, but ordered ranges are rejected |
 | NuGet | Lowercase name | Package-wide and exact-version rules only |
-| Conda | `channel/path/name`; every channel-path segment is case-sensitive and only the final package name normalizes to lowercase | Package-wide and exact-version rules only |
+| Conda | `channel/path/name`; the whole name normalizes to lowercase, because anaconda.org ignores the letter case of a channel | Package-wide and exact-version rules only |
 | CRAN | Case-sensitive package name | Package-wide and exact-version rules only |
 | Alpine | Case-sensitive `branch/repository/architecture/name` coordinate | Package-wide and exact-version rules only |
 | APT | Lowercase-only Debian package name | Package-wide rules only until complete versions can be derived from repository indexes |
@@ -30,14 +30,39 @@ compound ranges such as `^1.2.3`, `~1.2`, `1.x`, or `>=1 <2` are rejected.
 | Docker | OCI registry/image/tag-or-digest identity | No Package Rule support; policy remains owned by the separate OCI control plane |
 | Hugging Face | Hub repository identity | No Package Rule support; repository policy remains on the quarantine surface |
 
+## Addresses that name a package
+
+Package Rules, the known-malicious blocklist, snapshot-only mode and the
+minimum release age all decide on the package that a download address names. A
+package file at an address that does not name it as the protocol does is refused
+with `403 PACKAGE_UNIDENTIFIED`; ordinary clients do not ask for one. A Helm
+chart whose file name shows no version is the exception: it is served unless a
+minimum release age or an active snapshot says otherwise.
+
+| Ecosystem | Where a package is served from |
+| --- | --- |
+| Go | `<module>/@v/<version>.zip`, both in the proxy's escaped spelling. Directories without a dot before the module, such as `cached-only/`, are not part of its name |
+| RubyGems | `gems/<name>-<version>[-<platform>].gem`, also below another directory |
+| Maven | `<group>/<artifact>/<version>/<file>`, or the Ivy layout `<group>/<artifact>/<version>/<type>/<file>`; the directories name the package, whatever the file is called |
+| Conda | `<channel>/<platform>/<name>-<version>-<build>.conda` or `.tar.bz2` |
+| Alpine | `<branch>/<repository>/<architecture>/<name>-<version>.apk`, also below another directory |
+| CRAN | `<package>_<version>` with the extension of an R package, in any directory |
+| APT | `<package>_<version>_<architecture>.deb`, `.udeb` or `.ddeb`, and `<package>-<version>-<architecture>.deb` of vendors such as Elastic |
+| NuGet | `<package base address>/<id>/<version>/<id>.<version>.nupkg` |
+| Composer | `dist/<vendor>/<package>/<version>/<reference>.<type>`; the other documents it serves end in `.json` |
+| Cargo | `api/v1/crates/<crate>/<version>/download`; the other documents it serves are `config.json` and the sparse index |
+
+Composer and Cargo answer `404` for an address that is neither a package nor
+such a document. A PyPI file whose name shows no version follows the rules
+[below](#pypi). The path that Depsilo judges is the path it asks the Upstream
+for: a doubly escaped character, a query mark or a `;` in it stays part of the
+file name.
+
 A NuGet feed announces the base address of its packages in its service index:
 nuget.org uses `v3-flatcontainer/`, a private feed such as BaGet `v3/package/`.
-Package Rules, the known-malicious blocklist, snapshot-only mode and the
-minimum release age apply below any of them, because the protocol fixes the rest
-of the path, `<id>/<version>/<id>.<version>.nupkg`. A request that would deliver
-a package from an address of another form, such as
-`/nuget/packages/<id>.<version>.nupkg` or the V2 `api/v2/package/` route, is
-refused with `403 PACKAGE_UNIDENTIFIED`. NuGet V3 clients do not use one.
+A package is served below any of them, because the protocol fixes the rest of
+the path. `/nuget/packages/<id>.<version>.nupkg` and the V2 `api/v2/package/`
+route are refused; NuGet V3 clients do not use them.
 
 ## Automatic OSV scan identities
 
@@ -53,7 +78,7 @@ query the intended package.
 | npm, Go, Maven | Enabled | Cache identity is accepted only from each adapter's authoritative route or key shape and then ecosystem-normalized |
 | Composer | Enabled for trusted identities | Only exact `p2/<vendor>/<package>[~dev].json` metadata and reversible `dist/<vendor>/<package>/<reference>.<type>` cache keys establish `vendor/package`; `packages.json`, malformed `p2` paths, indexes, and arbitrary passthrough paths stay unidentified and are skipped |
 | Cargo | Enabled for trusted artifact identities | Only exact `cargo/crates/<name>/<version>.crate` keys are scanned; sparse-index and other metadata keys stay unidentified and are skipped |
-| CRAN | Enabled for trusted artifact identities | Only strict source, archive, Windows-binary, and macOS-binary artifact paths are scanned; `PACKAGES` indexes, installers, and ambiguous paths stay unidentified and are skipped |
+| CRAN | Enabled for trusted artifact identities | Only files named `<package>_<version>` with the extension of an R package are scanned; `PACKAGES` indexes, installers, and ambiguous names stay unidentified and are skipped |
 | NuGet | Disabled | Package download paths lowercase the registry's canonical package ID |
 | RubyGems | Disabled | Platform artifact filenames do not expose a reversible name/version/platform boundary |
 | Conda, Alpine, Helm, Docker, Hugging Face | Disabled | No configured OSV ecosystem mapping |
@@ -86,18 +111,34 @@ ASCII publication policy on packages served by a configured private registry.
 For Conda artifacts, every path segment before the architecture and filename is
 part of the channel identity. For example, `pkgs/main/numpy` and
 `pkgs/r/r-base` retain distinct `pkgs/main` and `pkgs/r` channel paths; they are
-not collapsed to a shared `pkgs` channel.
+not collapsed to a shared `pkgs` channel. Two parts of an anaconda.org address
+are not: an access token (`t/<token>/<channel>`) and a label
+(`<channel>/label/<label>` or `<channel>/channel/<label>`), so a rule for
+`conda-forge/numpy` also covers `conda-forge/label/broken`. A rule that names a
+label is rejected. A path on a private server that begins with a directory named
+`label` or `channel` has no readable channel, so put that directory in the
+Upstream URL.
 
-CRAN source and binary artifacts carry an unambiguous `name_version` filename
-only on the public `src/contrib`, `src/contrib/Archive/<package>`,
-`bin/windows/contrib/<r>`, and `bin/macosx/.../contrib/<r>` route shapes. The
-archive directory must name the same package as the artifact. Those strict
-paths support exact-version rules and automatic scans; `PACKAGES`, compressed
-indexes, R installers, and package-like filenames on any other path are skipped.
+Conda and Alpine names begin with the directories of the repository. When the
+Upstream's own URL already holds them, such as
+`https://conda.anaconda.org/conda-forge`, a download address lacks them and a
+rule for a package of that name cannot be matched with certainty. Such a
+request is treated as an [incomplete identity](#pypi): it is served unless a
+rule could decide otherwise. A rule for one package affects only packages with
+the same last name part; a rule with a pattern affects all of them. Configure
+the Upstream without the channel or branch to use rules.
+An Alpine rule names the branch as clients ask for it, so a rule for `v3.21`
+does not cover the same packages under `latest-stable`.
+
+CRAN source and binary artifacts carry an unambiguous `name_version` filename,
+which counts in every directory: `src/contrib`, its `Archive` and `Recommended`
+directories, `bin/`, and the layouts of Bioconductor and Posit Package Manager.
+`PACKAGES`, compressed indexes and R installers are skipped.
 Maven artifact paths likewise carry an enforceable coordinate and directory
-version regardless of packaging extension. Depsilo skips metadata and local
-repository marker files such as `maven-metadata.xml`, `.lastUpdated`, and
-`_remote.repositories`, whose paths do not establish one safe artifact target.
+version regardless of packaging extension, classifier or file name. Depsilo
+skips `maven-metadata.xml`, `archetype-catalog.xml` and their checksums, whose
+paths do not establish one safe artifact target, and files of other types whose
+name does not repeat the version, such as `ivy.xml`.
 
 npm package identity is also case-sensitive. Historical registry entries such
 as `Express` and `express` can denote different packages, so Depsilo validates
@@ -182,9 +223,13 @@ cannot contain `--` or `..`, and its repository name cannot end in `.git`. A
 single-segment identity named `datasets` remains a model repository, not the
 dataset namespace. Docker remote names follow the distribution lowercase path
 grammar; uppercase or malformed names are rejected rather than silently
-lowercased. Alpine glob coordinates retain case, and Conda globs retain every
-channel-path segment's case while normalizing only the final package-name
-segment.
+lowercased. Alpine glob coordinates retain case, and Conda globs normalize to
+lowercase.
+
+Go module paths keep their letter case, as Go defines them. GitHub ignores it,
+so `github.com/gin-gonic/gin` and `github.com/Gin-Gonic/gin` are two names of
+one repository, and a rule covers only the one it names. The Go command
+compares the path with the module's `go.mod`.
 
 An ecosystem wildcard is deliberately narrower than a package wildcard. The
 only accepted cross-ecosystem rule is `* / * / *`, which covers every ecosystem
@@ -210,7 +255,9 @@ a missing epoch is zero.
 Until an index-derived `Filename` to `Version` mapping is available, APT proxy
 downloads reliably enforce package-wide rules only. Creation and update
 therefore reject both exact-version and range selectors for APT.
-Use a package-wide APT deny rule when enforcement is required.
+Use a package-wide APT deny rule when enforcement is required. A rule covers
+binary packages; the files of a source package (`.dsc`, `.orig.tar.*`) carry
+the source name and are not covered.
 
 Automatic APT OSV scanning is also safety-disabled. Debian advisories use the
 source package identity, which is not necessarily the binary name in a `.deb`

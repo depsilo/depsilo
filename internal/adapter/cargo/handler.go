@@ -61,7 +61,7 @@ func (h *Handler) Register(rg *gin.RouterGroup) {
 }
 
 func (h *Handler) handleRequest(c *gin.Context) {
-	path := strings.TrimPrefix(c.Param("path"), "/")
+	path := adapter.RequestPath(c)
 
 	switch {
 	case path == "config.json":
@@ -150,16 +150,12 @@ func (h *Handler) handleConfig(c *gin.Context) {
 
 // handleIndex proxies crate index metadata (NDJSON).
 func (h *Handler) handleIndex(c *gin.Context) {
-	path := strings.TrimPrefix(c.Param("path"), "/")
+	path := adapter.RequestPath(c)
 
-	// Skip paths that look like api routes (handled by handleDownload)
-	if strings.HasPrefix(path, "api/") {
-		c.Status(http.StatusNotFound)
-		return
-	}
-	// Skip config.json (handled by handleConfig)
-	if path == "config.json" {
-		h.handleConfig(c)
+	// Only the index layout is metadata. An address of another form may
+	// deliver a crate, such as a registry's own dl location.
+	if !isIndexPath(path) {
+		c.JSON(http.StatusNotFound, gin.H{"code": "NOT_FOUND", "message": "not a sparse index path"})
 		return
 	}
 
@@ -185,7 +181,7 @@ func (h *Handler) handleIndex(c *gin.Context) {
 				zap.String("crate", crateName),
 				zap.String("upstream", member.Name),
 			)
-			return member.FetchWithHeaders(ctx, "/"+path, adapter.RevalidationHeaders(ctx, nil))
+			return member.FetchWithHeaders(ctx, adapter.UpstreamPath(path), adapter.RevalidationHeaders(ctx, nil))
 		})
 		if err != nil {
 			return nil, "", 0, "", err

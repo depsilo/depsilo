@@ -4,7 +4,6 @@ package alpine
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -53,15 +52,23 @@ func (h *Handler) Register(rg *gin.RouterGroup) {
 }
 
 func (h *Handler) handleRequest(c *gin.Context) {
-	path := strings.TrimPrefix(c.Param("path"), "/")
+	path := adapter.RequestPath(c)
 	if path == "" {
 		c.Status(http.StatusNotFound)
 		return
 	}
 
+	cacheKey := CacheKey(path)
+	adapter.BindCacheKey(c, cacheKey)
+
 	// Quarantine gate. Only fires on .apk artifact paths;
 	// APKINDEX.tar.gz and DESCRIPTION text files pass through.
-	if pkg, version := packagekey.ParseAlpinePath(path); pkg != "" && version != "" {
+	if packagekey.HasFileType(path, ".apk") {
+		pkg, version := packagekey.ParseAlpinePath(path)
+		if pkg == "" {
+			adapter.RefuseUnidentified(c, "alpine", "<branch>/<repository>/<architecture>/<name>-<version>.apk")
+			return
+		}
 		if h.provenanceRequired {
 			provenance, _ := h.approximate.Resolve(c.Request.Context(), h.selector, "alpine", path)
 			if blocked := adapter.QuarantineGateWithProvenance(c, "alpine", pkg, version, provenance); blocked {
@@ -71,8 +78,6 @@ func (h *Handler) handleRequest(c *gin.Context) {
 			return
 		}
 	}
-
-	cacheKey := CacheKey(path)
 
 	h.proxy.Serve(c, adapter.TransparentPlan{Path: path, CacheKey: cacheKey})
 }

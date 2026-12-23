@@ -13,6 +13,7 @@ import (
 
 	"go.uber.org/zap"
 
+	"depsilo/internal/adapter"
 	"depsilo/internal/upstream"
 )
 
@@ -107,7 +108,7 @@ func (h *Handler) resolveProvenance(
 			return published, true, true, nil
 		}
 	}
-	lastModified, err := selected.HeadLastModified(ctx, "/"+strings.TrimPrefix(path, "/"))
+	lastModified, err := selected.HeadLastModified(ctx, adapter.UpstreamPath(path))
 	if err != nil {
 		return time.Time{}, false, false, err
 	}
@@ -130,7 +131,7 @@ func (h *Handler) descriptionPublished(
 ) (time.Time, bool) {
 	descriptionPath := "web/packages/" + pkg + "/DESCRIPTION"
 	result, err := h.cacheMgr.Get(ctx, CacheKey(descriptionPath), "cran", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
-		fetchResult, err := selected.Fetch(ctx, "/"+descriptionPath)
+		fetchResult, err := selected.Fetch(ctx, adapter.UpstreamPath(descriptionPath))
 		if err != nil {
 			return nil, "", 0, "", err
 		}

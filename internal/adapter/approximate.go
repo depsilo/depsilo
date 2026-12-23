@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
-	"strings"
 	"sync"
 	"time"
 
@@ -68,7 +67,7 @@ func (p *ApproximateProvenance) Resolve(
 	}
 	p.mu.Unlock()
 
-	lastModified, err := selected.HeadLastModified(ctx, "/"+strings.TrimPrefix(path, "/"))
+	lastModified, err := selected.HeadLastModified(ctx, UpstreamPath(path))
 	ok := err == nil
 	if err != nil {
 		zap.L().Warn("approximate provenance Last-Modified unavailable; the age gate will fail closed",

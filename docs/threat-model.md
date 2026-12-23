@@ -105,9 +105,12 @@ feed, a `404` for the record and stays within a per-run cap. PyPI legacy
 archive formats and RubyGems gems resolve identity from registry metadata;
 when it cannot be proven, the artifact is refused if a reading of its
 filename is known-malicious, if snapshot-only mode excludes every reading, or
-if a minimum release age covers the ecosystem. A NuGet package is served only
-from an address that names its ID and version as the protocol does; any other
-response that contains one is refused with `403 PACKAGE_UNIDENTIFIED`.
+if a minimum release age covers the ecosystem. In the other ecosystems a file of
+a package type is served only from an address that
+[names the package as the protocol does](package-rules.md#addresses-that-name-a-package),
+and the Upstream is asked for exactly the path that was judged. Without a
+minimum release age and an active snapshot, two kinds are served although their
+address says less: Helm charts named without a version and APT source packages.
 
 **Residual:** the dataset is third-party; with the default `1h` interval and
 edge caching, data lags OSV by up to about two hours. A mirror without the
@@ -164,9 +167,9 @@ new decision. Identity is path-derived where the layout is authoritative and
 metadata-derived otherwise; every refusal is audited with its identity.
 
 **Residual, documented:** metadata/index requests are not gated (clients see
-which versions exist); artifacts whose identity cannot be established skip
-identity-based gates; Docker tags are mutable, which is why the observation
-gate resolves and pins the digest before deciding.
+which versions exist); an artifact whose identity cannot be established is
+refused, or decided as section 5.1 says; Docker tags are mutable, which is why
+the observation gate resolves and pins the digest before deciding.
 
 ### 5.5 Cache poisoning via a compromised mirror
 

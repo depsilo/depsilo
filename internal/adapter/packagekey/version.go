@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"depsilo/internal/gomoduleidentity"
+	"depsilo/internal/packagepolicy"
 )
 
 // ParsePypiFilename extracts (package, version) only from PyPI artifact
@@ -111,10 +112,57 @@ var (
 		`java|jruby|dalvik|dotnet|mswin|mingw|cygwin|windows|darwin|linux|freebsd|netbsd\w*|openbsd|solaris|aix|hpux|wasi|android)[0-9]*([-.].*)?$|^[0-9a-f]{8}$`)
 )
 
+// lenientFilePath is path as a lenient server reads it, which ignores a
+// trailing slash, a ";" parameter, and trailing dots and spaces.
+func lenientFilePath(path string) string {
+	path = strings.TrimRight(path, "/")
+	directory, file := path[:strings.LastIndexByte(path, '/')+1], path[strings.LastIndexByte(path, '/')+1:]
+	file, _, _ = strings.Cut(file, ";")
+	return directory + strings.TrimRight(file, ". ")
+}
+
+// HasFileType reports whether path names a file with one of the extensions, also
+// as a lenient server reads it and in any letter case.
+func HasFileType(path string, extensions ...string) bool {
+	file := strings.ToLower(lenientFilePath(path))
+	for _, extension := range extensions {
+		if strings.HasSuffix(file, extension) {
+			return true
+		}
+	}
+	return false
+}
+
+// debianHyphenName matches <name>-<version>-<architecture>, which some vendors
+// name their packages, such as Elastic: elasticsearch-8.0.0-amd64.
+var debianHyphenName = regexp.MustCompile(`^(.+?)-([0-9].*?)(-(amd64|arm64|armhf|armel|i386|all|ppc64el|riscv64|s390x|x86_64|aarch64))?$`)
+
+// parseDebianFilename splits the file name of a binary package without its
+// extension: <name>_<version>_<architecture>. The epoch is not part of it.
+func parseDebianFilename(base string) (name, version string) {
+	if strings.Contains(strings.TrimSuffix(base, "-x86_64"), "_") {
+		name, rest, _ := strings.Cut(base, "_")
+		version, _, _ := strings.Cut(rest, "_")
+		return name, version
+	}
+	if match := debianHyphenName.FindStringSubmatch(base); match != nil && len(base) <= maxFilenameLength {
+		return match[1], match[2]
+	}
+	return base, ""
+}
+
 // maxFilenameLength is the longest file name that is searched for a version.
 // File systems allow no longer one, and the search gets expensive with the
 // length, which a client chooses.
 const maxFilenameLength = 255
+
+// CutGemPath splits the download path of a gem, gems/<file>, which may lie
+// below the repository of a server that holds several.
+func CutGemPath(path string) (repository, file string, ok bool) {
+	slash := strings.LastIndexByte(path, '/')
+	repository, ok = strings.CutSuffix("/"+path[:slash+1], "/gems/")
+	return strings.TrimPrefix(repository, "/"), path[slash+1:], ok
+}
 
 // ParseRubygemsFilename extracts (gem, version) from the file name of a gem.
 // The version leaves out the platform: nokogiri-1.16.5-x86_64-linux.gem is
@@ -174,6 +222,120 @@ func ParseMavenPath(path string) (coord, version string) {
 		return "", ""
 	}
 	return group + ":" + artifact, version
+}
+
+// mavenPackageTypes are the files a Maven repository delivers a package in.
+var mavenPackageTypes = []string{
+	".jar", ".war", ".ear", ".rar", ".aar", ".zip", ".7z", ".pack.gz",
+	".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz", ".tar.zst",
+	".hpi", ".jpi", ".nbm", ".nar", ".kar", ".sar", ".par", ".swc", ".klib", ".apk", ".aab", ".wasm",
+	".rpm", ".deb", ".msi", ".dmg", ".pkg", ".exe", ".bin", ".sh", ".dll", ".so", ".dylib", ".jnilib",
+}
+
+// MavenCoordinate returns the coordinate and version whose policy decides on a
+// download from a Maven repository. For a file of a package type, the
+// directories <group>/<artifact>/<version>/ name them, whatever the file is
+// called: a classifier may look like part of a version (netty-1.0-8u202.jar),
+// and a file need not repeat the version at all. Other files belong to a
+// package when their name repeats it, as ParseMavenPath requires; repository
+// metadata and directories do not.
+//
+// unidentified is set for a file of a package that the layout does not name.
+func MavenCoordinate(path string) (coord, version string, unidentified bool) {
+	path = lenientFilePath(path)
+	directory, file := path[:strings.LastIndexByte(path, '/')+1], path[strings.LastIndexByte(path, '/')+1:]
+	if isMavenMetadata(file) || strings.HasSuffix("/"+directory, "/.index/") && strings.HasPrefix(file, "nexus-maven-repository-index") {
+		return "", "", false
+	}
+	if parent, _ := ParseMavenPath(strings.TrimSuffix(directory, "/")); parent != "" {
+		// A server may ignore what follows the name of a file.
+		return "", "", true
+	}
+	coord, version = ParseMavenPath(path)
+	if coord == "" {
+		if !HasFileType(path, mavenPackageTypes...) {
+			return "", "", false
+		}
+		coord, version = mavenDirectories(path)
+	}
+	if !validPackageName("maven", coord) {
+		return "", "", true
+	}
+	return coord, version, false
+}
+
+// isMavenMetadata reports whether a file describes a repository rather than one
+// release, or is the checksum or signature of such a file.
+func isMavenMetadata(file string) bool {
+	file, _ = cutMavenSidecar(file)
+	return file == "maven-metadata.xml" || file == "archetype-catalog.xml"
+}
+
+// cutMavenSidecar returns the file that a checksum or signature file is for.
+func cutMavenSidecar(file string) (base string, sidecar bool) {
+	for _, suffix := range mavenSidecars {
+		if base, found := strings.CutSuffix(file, suffix); found {
+			return base, true
+		}
+	}
+	return file, false
+}
+
+// ivyTypes are common directories of file types in the Ivy layout, which sbt
+// publishes in.
+var ivyTypes = map[string]bool{
+	"jars": true, "srcs": true, "docs": true, "poms": true, "ivys": true, "bundles": true, "zips": true, "wars": true, "ears": true,
+}
+
+var (
+	startsWithDigit = regexp.MustCompile(`^v?[0-9]`)
+	containsDigit   = regexp.MustCompile(`[0-9]`)
+)
+
+// mavenDirectories reads a coordinate and version from the directories of a
+// file: <group>/<artifact>/<version>/<file>, or in the Ivy layout
+// <group>/<artifact>[/scala_<version>][/sbt_<version>]/<version>/<type>/<file>.
+// A type holds no digit and follows a version, which begins with one. The Ivy
+// group is one directory with dots, or several.
+func mavenDirectories(path string) (coord, version string) {
+	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." {
+			return "", ""
+		}
+	}
+	n := len(parts)
+	if n < 4 {
+		return "", ""
+	}
+	if afterVersion := startsWithDigit.MatchString(parts[n-3]); ivyTypes[parts[n-2]] || afterVersion && !containsDigit.MatchString(parts[n-2]) {
+		if !afterVersion {
+			return "", ""
+		}
+		artifact := n - 4
+		for artifact > 0 && (strings.HasPrefix(parts[artifact], "scala_") || strings.HasPrefix(parts[artifact], "sbt_")) {
+			artifact--
+		}
+		if artifact < 1 {
+			return "", ""
+		}
+		group := parts[artifact-1]
+		if !strings.Contains(group, ".") {
+			group = strings.Join(parts[:artifact], ".")
+		}
+		return group + ":" + parts[artifact], parts[n-3]
+	}
+	return strings.Join(parts[:n-3], ".") + ":" + parts[n-3], parts[n-2]
+}
+
+// validPackageName reports whether an ecosystem allows the name for a package.
+func validPackageName(ecosystem, name string) bool {
+	dialect, err := packagepolicy.DialectFor(ecosystem)
+	if err != nil {
+		return false
+	}
+	_, err = dialect.NormalizePackageName(name)
+	return err == nil
 }
 
 func mavenArtifactSuffixMatchesVersion(suffix, baseVersion string) bool {
@@ -366,28 +528,35 @@ func nugetPackageFile(path string) (id, version, filename string) {
 // /<channel>/<arch>/<name>-<version>-<build>.conda or .tar.bz2.
 // Policy rules, approvals and quarantine events name a conda package
 // "<channel>/<name>", so "numpy" in the conda-forge channel is
-// "conda-forge/numpy".
+// "conda-forge/numpy". The name stands alone when the Upstream's own URL
+// holds the channel.
+//
+// anaconda.org serves a channel under further addresses, which are not part of
+// its name: /t/<token>/<channel> with an access token, and
+// <channel>/label/<label> or <channel>/channel/<label> for the files with one
+// label. It also ignores the letter case of a channel, as Package Rules do.
 func ParseCondaPath(path string) (pkg, version string) {
-	p := strings.TrimPrefix(path, "/")
-	parts := strings.Split(p, "/")
-	if len(parts) < 3 {
-		return "", ""
-	}
-	channelParts := parts[:len(parts)-2]
-	for _, part := range channelParts {
+	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	for _, part := range parts {
 		if part == "" {
 			return "", ""
 		}
-	}
-	channel := strings.Join(channelParts, "/")
-	if channel == "" || parts[len(parts)-2] == "" {
-		return "", ""
 	}
 	name, version := parseCondaFilename(parts[len(parts)-1])
 	if name == "" {
 		return "", ""
 	}
-	return channel + "/" + name, version
+	channel := parts[:max(len(parts)-2, 0)]
+	if len(channel) > 2 && channel[0] == "t" {
+		channel = channel[2:]
+	}
+	for i := range max(len(channel)-1, 0) {
+		if strings.EqualFold(channel[i], "label") || strings.EqualFold(channel[i], "channel") {
+			channel = channel[:i]
+			break
+		}
+	}
+	return strings.Join(append(channel[:len(channel):len(channel)], name), "/"), version
 }
 
 // parseCondaFilename splits <name>-<version>-<build>. Only the name may
@@ -408,58 +577,62 @@ func parseCondaFilename(filename string) (name, version string) {
 	return base[:mid], base[mid+1 : last]
 }
 
-// ParseCranPath extracts (pkg, version) from a CRAN download path.
-// Recognized shapes:
-//
-//	/src/contrib/<pkg>_<ver>.tar.gz                   — source
-//	/src/contrib/Archive/<pkg>/<pkg>_<ver>.tar.gz     — archived source
-//	/bin/windows/contrib/<r>/<pkg>_<ver>.zip          — Windows binary
-//	/bin/macosx/.../contrib/<r>/<pkg>_<ver>.tgz       — macOS binary
+// cranArchives are the file types of R packages: sources, Windows binaries and
+// macOS binaries.
+var cranArchives = []string{".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar", ".zip", ".tgz"}
+
+// ParseCranPath extracts (pkg, version) from the download path of an R
+// package, <pkg>_<version> with the extension of a package. The file name is
+// enough: a repository keeps packages in many directories, such as
+// src/contrib/, src/contrib/Archive/<pkg>/, src/contrib/4.4.0/Recommended/,
+// bin/windows/contrib/<r>/ or, on Posit Package Manager,
+// __linux__/<distribution>/latest/src/contrib/. R itself adds the platform to
+// the name of a binary built on Linux, <pkg>_<version>_R_<platform>.tar.gz.
 //
 // Underscore is the CRAN convention separating package and version,
-// distinct from PyPI's hyphen.
+// distinct from PyPI's hyphen. Outside a directory of packages (contrib/),
+// only a valid name and version make a file a package.
 func ParseCranPath(path string) (pkg, version string) {
-	p := strings.TrimPrefix(path, "/")
-	parts := strings.Split(p, "/")
+	path = lenientFilePath(path)
+	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
 	for _, part := range parts {
 		if part == "" || part == "." || part == ".." {
 			return "", ""
 		}
 	}
+	for _, extension := range cranArchives {
+		base, ok := strings.CutSuffix(parts[len(parts)-1], extension)
+		if !ok {
+			continue
+		}
+		pkg, version, _ = strings.Cut(base, "_")
+		version, _, _ = strings.Cut(version, "_R_")
+		if version == "" || strings.Contains(version, "_") || !validPackageName("cran", pkg) {
+			return "", ""
+		}
+		if !inCranContrib(path) {
+			if _, err := packagepolicy.NormalizeVersion("cran", version); err != nil {
+				return "", ""
+			}
+		}
+		return pkg, version
+	}
+	return "", ""
+}
 
-	extension := ""
-	archivePackage := ""
-	switch {
-	case len(parts) == 3 && parts[0] == "src" && parts[1] == "contrib":
-		extension = ".tar.gz"
-	case len(parts) == 5 && parts[0] == "src" && parts[1] == "contrib" && parts[2] == "Archive":
-		extension = ".tar.gz"
-		archivePackage = parts[3]
-	case len(parts) == 5 && parts[0] == "bin" && parts[1] == "windows" && parts[2] == "contrib":
-		extension = ".zip"
-	case len(parts) >= 5 && parts[0] == "bin" && parts[1] == "macosx" && parts[len(parts)-3] == "contrib":
-		extension = ".tgz"
-	default:
-		return "", ""
-	}
+func inCranContrib(path string) bool {
+	return strings.Contains("/"+path, "/contrib/")
+}
 
-	filename := parts[len(parts)-1]
-	if !strings.HasSuffix(filename, extension) {
-		return "", ""
+// IsUnidentifiedCranPackage reports whether path names a file of a package
+// type in a directory of packages that ParseCranPath cannot read. Such files
+// elsewhere are not packages, such as the sources of R itself.
+func IsUnidentifiedCranPackage(path string) bool {
+	if !HasFileType(path, cranArchives...) || !inCranContrib(path) {
+		return false
 	}
-	base := strings.TrimSuffix(filename, extension)
-	if strings.Count(base, "_") != 1 {
-		return "", ""
-	}
-	u := strings.Index(base, "_")
-	if u <= 0 || u == len(base)-1 {
-		return "", ""
-	}
-	pkg, version = base[:u], base[u+1:]
-	if archivePackage != "" && pkg != archivePackage {
-		return "", ""
-	}
-	return pkg, version
+	pkg, _ := ParseCranPath(path)
+	return pkg == ""
 }
 
 // versionForms are the versions of charts and npm archives, strictest first:
@@ -492,28 +665,36 @@ func splitSemVerFilename(base string) (name, version string) {
 // path like /<chart>-<version>.tgz. Helm packages everything in a
 // flat namespace per repo, so we just need the chart name + version.
 func ParseHelmPath(path string) (chart, version string) {
-	base, ok := strings.CutSuffix(path[strings.LastIndex(path, "/")+1:], ".tgz")
-	if !ok {
-		return "", ""
+	file := path[strings.LastIndex(path, "/")+1:]
+	for _, extension := range helmArchives {
+		if strings.HasSuffix(strings.ToLower(file), extension) {
+			return splitSemVerFilename(file[:len(file)-len(extension)])
+		}
 	}
-	return splitSemVerFilename(base)
+	return "", ""
 }
 
+var helmArchives = []string{".tgz", ".tar.gz"}
+
 // ParseAlpinePath extracts ("<branch>/<repo>/<arch>/<name>", version)
-// from /<branch>/<repo>/<arch>/<name>-<version>.apk. The combined key is
-// the package name in policy rules, approvals and quarantine events.
+// from /<branch>/<repo>/<arch>/<name>-<version>.apk, also below another
+// directory. The combined key is the package name in policy rules, approvals
+// and quarantine events. It has fewer parts when the path does, because the
+// Upstream's own URL holds the branch, for example.
 func ParseAlpinePath(path string) (pkg, version string) {
-	p := strings.TrimPrefix(path, "/")
-	parts := strings.Split(p, "/")
-	if len(parts) < 4 {
-		return "", ""
+	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	for _, part := range parts {
+		if part == "" {
+			return "", ""
+		}
 	}
-	branch, repo, arch := parts[0], parts[1], parts[2]
-	name, version := parseAlpineFilename(parts[3])
+	name, version := parseAlpineFilename(parts[len(parts)-1])
 	if name == "" {
 		return "", ""
 	}
-	return branch + "/" + repo + "/" + arch + "/" + name, version
+	directories := parts[:len(parts)-1]
+	directories = directories[max(len(directories)-3, 0):]
+	return strings.Join(append(directories[:len(directories):len(directories)], name), "/"), version
 }
 
 var alpineVersion = regexp.MustCompile(`^(.+)-([0-9][^-]*(?:-r[0-9]+)?)\.apk$`)
@@ -554,6 +735,28 @@ func ParseDockerPath(path string) (image, tag string) {
 	return image, tag
 }
 
+// DecodeGoModulePath decodes the escaped module path of a module proxy
+// request. The first element of a module path contains a dot; elements
+// without one before it belong to the address, such as cached-only/ of
+// proxy.golang.org or the repository of a server that holds several.
+func DecodeGoModulePath(escaped string) (string, error) {
+	if module, ok := goModule(escaped); ok {
+		escaped = module
+	}
+	return gomoduleidentity.DecodeProxyPath(escaped)
+}
+
+func goModule(escaped string) (module string, ok bool) {
+	for module = escaped; module != ""; {
+		first, rest, _ := strings.Cut(module, "/")
+		if strings.Contains(first, ".") {
+			return module, true
+		}
+		module = rest
+	}
+	return "", false
+}
+
 // ParseGoZipPath extracts (module, version) from a GOPROXY zip
 // download path like "github.com/user/repo/@v/v1.2.3.zip". The module
 // portion is decoded from the proxy's escaped form ("!a" → 'A', per
@@ -565,7 +768,7 @@ func ParseGoZipPath(path string) (module, version string) {
 		return "", ""
 	}
 	escapedVersion := strings.TrimSuffix(path[i+len("/@v/"):], ".zip")
-	module, err := gomoduleidentity.DecodeProxyPath(path[:i])
+	module, err := DecodeGoModulePath(path[:i])
 	if err != nil {
 		return "", ""
 	}
