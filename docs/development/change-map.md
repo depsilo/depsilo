@@ -44,7 +44,7 @@ The lists below are kept by hand, so account for every affected interface:
    `internal/server/ecosystem_adapters.go`. Cache kinds (metadata or artifact)
    and freshness classes (immutable or revalidated) are both classified by
    `packagekey.Classify` in `internal/adapter/packagekey/freshness.go`, package
-   names and package files are read from cache keys in
+   names, versions and package files are read from cache keys in
    `internal/adapter/packagekey/extract.go` and `classify.go`, an index key is
    mapped back to its public route for a refresh in
    `internal/cacheindex/standard.go`, and the catalog entry's `ReleaseAge`
