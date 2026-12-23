@@ -786,7 +786,7 @@ These are deliberate, documented, and not vulnerabilities:
 | Snapshot-only mode | `internal/snapshot`, `internal/quarantine/snapshot_gate_test.go`, `docs/specs/2026-10-06-freeze-snapshot.md` |
 | SSRF and redirect guards | `internal/upstream/request_test.go`, `internal/upstream/egress_failure_test.go`, `internal/upstream/fake_ip_dial_test.go` (fake-IP answers dialed, not carried, or refused), `internal/egress/egress_test.go` (fake-IP and proxy-software ranges, local interface addresses), `internal/api/mcp_ssrf_test.go`, Docker resolver and egress tests (`internal/adapter/docker/egress_test.go`, `internal/adapter/docker/fake_ip_test.go`) |
 | Docker `502` text and its log redaction | `internal/adapter/docker/bad_gateway_test.go`, `internal/adapter/docker/failure_test.go` |
-| Capability groups | `internal/api/router_permissions_test.go`, `web/e2e` permission cases |
+| Capability groups | `internal/api/route_access_test.go` with `internal/api/testdata/routes.golden`, `internal/middleware/auth_test.go`, `web/e2e` permission cases |
 | Preset bootstrap token rule | `internal/config/loader_test.go` |
 | Bootstrap token waiver conditions and retrieval | `internal/api/setup_test.go` (`TestSetupWaivesAGeneratedTokenForARequestFromTheServerItself`, `TestSetupRequiresTheTokenFromAnyOtherRequest`), `internal/cli/setup_test.go`, release container smoke (`docker exec <container> depsilo setup token`) |
 | Local password reset (`depsilo reset-password`) | `internal/cli/resetpassword_test.go` |

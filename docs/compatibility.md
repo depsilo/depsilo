@@ -564,7 +564,7 @@ deprecation is added here with its announcement release and `Sunset` date.
 
 The mechanically checkable parts of this policy are covered by tests:
 
-- `internal/api/api_version_contract_test.go` keeps `/api/` JSON routes under
+- `internal/api/route_access_test.go` keeps `/api/` JSON routes under
   the versioned `/api/v1` group; separate HTTP surfaces retain their own paths.
 - `internal/config/loader_test.go` covers unknown-key rejection,
   newer-`config_version` rejection, and that `config.example.toml` loads at
