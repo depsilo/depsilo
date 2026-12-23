@@ -74,11 +74,7 @@ func logAccess(ctx context.Context, database *gorm.DB, adapterType, method, cach
 			return
 		}
 	}
-	pkgName := packagekey.ExtractName(adapterType, cacheKey)
-	if authenticated, ok := AuthenticatedArtifactCoordinateFromContext(ctx); ok &&
-		authenticated.Ecosystem == adapterType {
-		pkgName = authenticated.PackageName
-	}
+	pkgName := packagekey.IdentityOf(ctx, adapterType, cacheKey).Package
 	now := time.Now().UTC()
 	requestID := requestid.FromContext(ctx)
 	cacheResult, cacheReason := accessCacheOutcome(hit, statusCode)

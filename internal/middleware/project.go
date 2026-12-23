@@ -13,7 +13,6 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"depsilo/internal/adapter"
 	"depsilo/internal/adapter/packagekey"
 	"depsilo/internal/db"
 	ecosystemcatalog "depsilo/internal/ecosystem"
@@ -119,30 +118,16 @@ func recordProjectDownload(database *gorm.DB, projectID uint, c *gin.Context) {
 		return
 	}
 
-	// Determine ecosystem and cache key from the request path
-	path := c.Request.URL.EscapedPath()
-	ecosystem, cacheKey := inferEcosystemAndKey(path)
-	if ecosystem == "" || cacheKey == "" {
-		return
+	identity, established := packagekey.IdentityFrom(c.Request.Context())
+	if !established {
+		identity = identityFromPath(c.Request.URL)
 	}
-
-	if !packagekey.IsPackageFile(ecosystem, cacheKey) {
-		return
-	}
-
-	name := packagekey.ExtractName(ecosystem, cacheKey)
-	version := packagekey.ExtractVersion(ecosystem, cacheKey)
-	if authenticated, ok := adapter.GetAuthenticatedArtifactCoordinate(c); ok &&
-		authenticated.Ecosystem == ecosystem {
-		name = authenticated.PackageName
-		version = authenticated.Version
-	}
-	if ecosystem == "huggingface" {
+	if identity.Ecosystem == "huggingface" {
 		if commit := c.Writer.Header().Get("X-Repo-Commit"); isCanonicalCommit(commit) {
-			version = commit
+			identity.Version = commit
 		}
 	}
-	if name == "" {
+	if identity.Package == "" {
 		return
 	}
 
@@ -169,9 +154,9 @@ func recordProjectDownload(database *gorm.DB, projectID uint, c *gin.Context) {
 		DoUpdates: clause.Assignments(updates),
 	}).Create(&db.ProjectPackage{
 		ProjectID:     projectID,
-		Ecosystem:     ecosystem,
-		PackageName:   name,
-		Version:       version,
+		Ecosystem:     identity.Ecosystem,
+		PackageName:   identity.Package,
+		Version:       identity.Version,
 		FirstSeenAt:   now,
 		LastSeenAt:    now,
 		DownloadCount: 1,
@@ -191,6 +176,25 @@ func isCanonicalCommit(value string) bool {
 		}
 	}
 	return true
+}
+
+// identityFromPath reads the package file a request path names, for adapters
+// whose paths have the shape of their cache keys. It is empty for metadata.
+func identityFromPath(target *url.URL) packagekey.Identity {
+	ecosystem, key := inferEcosystemAndKey(target.Path)
+	if ecosystem == "huggingface" {
+		// A revision may hold escaped slashes (refs%2Fpr%2F1), and only this
+		// parser decodes them itself.
+		_, key = inferEcosystemAndKey(target.EscapedPath())
+	}
+	if !packagekey.IsPackageFile(ecosystem, key) {
+		return packagekey.Identity{}
+	}
+	return packagekey.Identity{
+		Ecosystem: ecosystem,
+		Package:   packagekey.ExtractName(ecosystem, key),
+		Version:   packagekey.ExtractVersion(ecosystem, key),
+	}
 }
 
 // inferEcosystemAndKey derives the ecosystem type and a pseudo cache key from a request path.

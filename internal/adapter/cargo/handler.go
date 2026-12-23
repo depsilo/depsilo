@@ -20,7 +20,6 @@ import (
 	"depsilo/internal/cache"
 	"depsilo/internal/config"
 	"depsilo/internal/digest"
-	"depsilo/internal/requestorigin"
 	"depsilo/internal/upstream"
 )
 
@@ -85,7 +84,7 @@ func (h *Handler) handleRequest(c *gin.Context) {
 // handleConfig proxies and rewrites config.json to point dl at our proxy.
 func (h *Handler) handleConfig(c *gin.Context) {
 	start := time.Now()
-	baseURL := getBaseURL(c)
+	baseURL := adapter.BaseURL(c)
 
 	result, err := h.cacheMgr.Get(c.Request.Context(), ConfigCacheKey(), "cargo", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
 		ups, err := h.selector.Select(ctx)
@@ -228,6 +227,7 @@ func (h *Handler) handleIndex(c *gin.Context) {
 func (h *Handler) handleDownload(c *gin.Context) {
 	crateName := c.Param("crate")
 	version := c.Param("version")
+	adapter.BindIdentity(c, "cargo", crateName, version)
 	// Quarantine gate. (crate, version) come pre-parsed from the
 	// /api/v1/crates/<crate>/<version>/download path by
 	// handleRequest above — no extra parsing needed here.
@@ -303,8 +303,4 @@ func (h *Handler) handleDownload(c *gin.Context) {
 	}
 
 	adapter.LogAccessDelivery(c.Request.Context(), h.db, "cargo", c.Request.Method, cacheKey, result.Hit, result.Upstream, time.Since(start), http.StatusOK, c.ClientIP(), written, copyErr)
-}
-
-func getBaseURL(c *gin.Context) string {
-	return requestorigin.Scheme(c.Request) + "://" + c.Request.Host
 }

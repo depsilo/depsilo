@@ -150,6 +150,30 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   and order, as the Overview's open-problems panel.
 
 ### Fixed
+- Packages are recorded under the right name and version. Names with hyphens
+  and versions with a suffix were split in the wrong place, for four in ten
+  Conda files (`scikit-learn` read as `scikit`), one in twenty gems
+  (platform builds such as `nokogiri-1.16.5-x86_64-linux`) and some Helm
+  charts and Alpine packages, so vulnerability scans, purge by package, the
+  access log, tamper alerts and project SBOMs could name another package. An
+  index file such as Conda's `repodata.json` is no longer listed as a
+  package, and a PyPI project has one name however its files spell it
+  (`typing-extensions`). Files that are already cached keep their old name
+  until they are fetched again.
+- Installing through a project's address records PyPI, Cargo, Composer and
+  NuGet packages for that project. Depsilo's own index pages linked their
+  downloads to the plain address, so they were served but not recorded.
+- `[[compliance.components]]` entries match a package whose name has capital
+  letters, and a PyPI package in any spelling.
+- A project's packages and SBOM include Cargo crates, Composer packages,
+  Docker images by their name, older PyPI source archives such as
+  `scikit-learn-1.3.0.tar.gz`, and packages from extra indexes; they were
+  missing, or listed under the image tag. APT and Alpine names with a plus
+  sign read `libstdc++6` instead of `libstdc%2B%2B6`, and the CRA export finds
+  the SHA-256 of these files. SPDX package IDs hold only the characters the
+  format allows.
+- Purging a package from an extra index removes its cached files and pages;
+  it used to find nothing.
 - Saving the cascade peers from Admin or `depsilo cascade` no longer deletes
   other tables of `config.toml` that stand between two `[[cascade.peers]]`
   blocks, or the comments above the table that follows them. Peers written

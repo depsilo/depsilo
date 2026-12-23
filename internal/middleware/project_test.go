@@ -68,7 +68,7 @@ func TestRecordProjectDownloadCompletesBeforeReturn(t *testing.T) {
 	}
 }
 
-func TestRecordProjectDownloadPrefersAuthenticatedAdapterCoordinate(t *testing.T) {
+func TestRecordProjectDownloadPrefersEstablishedIdentity(t *testing.T) {
 	database, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "project-authenticated.db")), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
@@ -86,7 +86,7 @@ func TestRecordProjectDownloadPrefersAuthenticatedAdapterCoordinate(t *testing.T
 		"/npm/fixture/-/__depsilo_tarball_v1/opaque/pkg-custom.tgz",
 		nil,
 	)
-	adapter.BindAuthenticatedArtifactCoordinate(context, "npm", "fixture", "1.0.0")
+	adapter.BindIdentity(context, "npm", "fixture", "1.0.0")
 	context.Status(http.StatusOK)
 	recordProjectDownload(database, 43, context)
 

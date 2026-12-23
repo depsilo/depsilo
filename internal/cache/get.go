@@ -286,7 +286,7 @@ func (m *Manager) readSnapshot(ctx context.Context, key, adapterType string) (ou
 
 	zap.L().Debug("cache hit", zap.String("key", key))
 
-	m.publishEvent(key, adapterType, true, 0)
+	m.publishEvent(key, adapterType, entry.PackageName, true, 0)
 
 	return snapshotOutcome{hit: &GetResult{
 		Reader:      m.verifiedHitReader(entry, reader),

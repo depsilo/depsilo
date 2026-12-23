@@ -345,14 +345,14 @@ var errCacheEntryRemovedDuringRefresh = errors.New("cache entry removed during r
 var errCacheWriteSuperseded = errors.New("cache write superseded by authoritative invalidation")
 
 // publishEvent sends a cache event to the SSE bus.
-func (m *Manager) publishEvent(key, adapterType string, hit bool, size int64) {
+func (m *Manager) publishEvent(key, adapterType, packageName string, hit bool, size int64) {
 	if m.eventBus == nil {
 		return
 	}
 	parts := strings.Split(key, "/")
 	m.eventBus.Publish(CacheEvent{
 		Time:        time.Now(),
-		PackageName: packagekey.ExtractName(adapterType, key),
+		PackageName: packageName,
 		FileName:    parts[len(parts)-1],
 		AdapterType: adapterType,
 		Hit:         hit,
@@ -360,15 +360,12 @@ func (m *Manager) publishEvent(key, adapterType string, hit bool, size int64) {
 	})
 }
 
-// versionFromKey is a best-effort version string for tamper event
-// readability. The cache key already encodes the artifact; we only need
-// something human-facing, so an empty result is acceptable.
-func versionFromKey(adapterType, key string) string {
-	if version := packagekey.ExtractVersion(adapterType, key); version != "" {
-		return version
+// ledgerVersion is the version a tamper event names. An artifact whose
+// version is unknown is named by its file, so the event still points at it.
+func ledgerVersion(identity packagekey.Identity, key string) string {
+	if identity.Version != "" {
+		return identity.Version
 	}
-	// Not every ecosystem parser can recover a version. Keep the historical
-	// filename fallback for those adapters; the cache key remains authoritative.
 	if i := strings.LastIndex(key, "/"); i >= 0 {
 		return key[i+1:]
 	}

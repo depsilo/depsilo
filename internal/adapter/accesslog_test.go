@@ -153,12 +153,12 @@ func TestLogAccessRecordsCorrelatedDiagnosticFacts(t *testing.T) {
 	}
 }
 
-func TestLogAccessPrefersAuthenticatedArtifactCoordinate(t *testing.T) {
+func TestLogAccessPrefersEstablishedIdentity(t *testing.T) {
 	recorder := &timestampAccessRecorder{}
 	ginContext, _ := gin.CreateTestContext(httptest.NewRecorder())
 	request := httptest.NewRequest(http.MethodGet, "/npm/fixture/-/opaque/pkg-custom.tgz", nil)
 	ginContext.Request = request.WithContext(scopedContext(request.Context(), NewRequestScope(recorder, nil, nil, nil)))
-	BindAuthenticatedArtifactCoordinate(ginContext, "npm", "fixture", "1.0.0")
+	BindIdentity(ginContext, "npm", "fixture", "1.0.0")
 	LogAccess(
 		ginContext.Request.Context(), nil, "npm", http.MethodGet,
 		"npm-exact-v1/fixture/-/__depsilo_tarball_v1/objects/digest/pkg-custom.tgz",
@@ -166,7 +166,7 @@ func TestLogAccessPrefersAuthenticatedArtifactCoordinate(t *testing.T) {
 	)
 
 	if recorder.event.PackageName != "fixture" {
-		t.Fatalf("recorded package = %q, want authenticated fixture", recorder.event.PackageName)
+		t.Fatalf("recorded package = %q, want the established fixture", recorder.event.PackageName)
 	}
 }
 

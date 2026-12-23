@@ -21,11 +21,9 @@ import (
 	"gorm.io/gorm"
 
 	"depsilo/internal/adapter"
-	"depsilo/internal/adapter/packagekey"
 	"depsilo/internal/cache"
 	"depsilo/internal/config"
 	"depsilo/internal/digest"
-	"depsilo/internal/requestorigin"
 	"depsilo/internal/traffic"
 	"depsilo/internal/upstream"
 )
@@ -204,10 +202,10 @@ func (h *Handler) handleSimpleIndex(c *gin.Context) {
 	}
 }
 
-// handlePackageRedirect redirects /simple/:package to /simple/:package/
+// handlePackageRedirect redirects /simple/:package to /simple/:package/,
+// under the project address if the request used one.
 func (h *Handler) handlePackageRedirect(c *gin.Context) {
-	pkg := c.Param("package")
-	c.Redirect(http.StatusMovedPermanently, h.pathPrefix+"/simple/"+pkg+"/")
+	c.Redirect(http.StatusMovedPermanently, adapter.ProjectPath(c)+h.pathPrefix+"/simple/"+url.PathEscape(c.Param("package"))+"/")
 }
 
 // handlePackageIndex proxies and caches a package's simple index, rewriting URLs.
@@ -222,7 +220,7 @@ func (h *Handler) handlePackageIndex(c *gin.Context) {
 	}
 	start := time.Now()
 
-	baseURL := getBaseURL(c)
+	baseURL := adapter.BaseURL(c)
 
 	result, cacheKey, err := h.projectIndex(c.Request.Context(), pkg)
 	if err != nil {
@@ -408,11 +406,10 @@ func (h *Handler) handleFileDownload(c *gin.Context) {
 	// remains distinct from the public PyPI registry. A PEP 658 core-metadata
 	// file shares the identity, and so the decision, of the artifact it
 	// describes.
-	if base := coreMetadataArtifact(lastPathSegment(artifactPath)); base != "" {
-		identity := artifactIdentity{}
-		if pkg, version := packagekey.ParsePypiFilename(base); pkg != "" && version != "" {
-			identity = artifactIdentity{pkg: pkg, version: version}
-		} else if h.identityRequired() {
+	filename := lastPathSegment(artifactPath)
+	if base := coreMetadataArtifact(filename); base != "" {
+		identity, strict := strictArtifactIdentity(base)
+		if !strict && h.identityRequired() {
 			identity, _ = h.resolveArtifactIdentity(c.Request.Context(), base)
 			if !identity.ok() {
 				if h.provenanceRequired {
@@ -428,6 +425,9 @@ func (h *Handler) handleFileDownload(c *gin.Context) {
 			}
 		}
 		if identity.ok() {
+			if base == filename {
+				adapter.BindIdentity(c, h.adapterID, identity.pkg, identity.version)
+			}
 			provenance := adapter.QuarantineProvenance{}
 			if external {
 				provenance = adapter.QuarantineProvenance{
@@ -597,11 +597,6 @@ func (h *Handler) resolveExternalArtifact(filepath string) (externalArtifactTarg
 		uploadTime: uploadTime,
 		sha256:     declared,
 	}, true, nil
-}
-
-// getBaseURL extracts the base URL from the request (scheme + host).
-func getBaseURL(c *gin.Context) string {
-	return requestorigin.Scheme(c.Request) + "://" + c.Request.Host
 }
 
 // lastPathSegment returns the substring after the final '/'. Used by

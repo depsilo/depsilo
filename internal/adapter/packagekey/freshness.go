@@ -80,8 +80,7 @@ var (
 // and unrecognised shapes revalidate as metadata, which can cost a
 // conditional request but never serves changed content as fresh.
 func Classify(adapterType, key string) Class {
-	switch {
-	case adapterType == "pypi" || strings.HasPrefix(adapterType, "extra:"):
+	if speaksPyPI(adapterType) {
 		return classifyPyPI(adapterType, key)
 	}
 	switch adapterType {
@@ -131,23 +130,53 @@ func Classify(adapterType, key string) Class {
 	return revalidateMetadata
 }
 
-// classifyPyPI handles the public index and configured extra indexes. The
-// cache namespace is the adapter ID, optionally followed by
-// "/channels/<channel>" for a channel family, so '/simple/' and '/files/' are
-// located after it rather than searched for anywhere in the key.
-func classifyPyPI(adapterType, key string) Class {
+// speaksPyPI reports whether an adapter is the public Python index or a
+// configured extra index ("extra:<name>").
+func speaksPyPI(adapterType string) bool {
+	return adapterType == "pypi" || strings.HasPrefix(adapterType, "extra:")
+}
+
+// DialectEcosystem returns the ecosystem whose package-name rules an adapter
+// follows: an extra index names packages as PyPI does.
+func DialectEcosystem(adapterType string) string {
+	if speaksPyPI(adapterType) {
+		return "pypi"
+	}
+	return adapterType
+}
+
+// RecordedNameEcosystem returns the ecosystem whose name rules the recorded
+// names of an adapter follow, or "" when they follow none: Conda and Alpine
+// records leave out the channel or repository that those rules require.
+func RecordedNameEcosystem(adapterType string) string {
+	if adapterType == "conda" || adapterType == "alpine" {
+		return ""
+	}
+	return DialectEcosystem(adapterType)
+}
+
+// pypiKeyPath returns the part of a PyPI-shaped key after its namespace, for
+// example "/files/..." or "/simple/...". The namespace is the adapter ID,
+// optionally followed by "/channels/<channel>" for a channel family, so the
+// route is located after it rather than searched for anywhere in the key.
+func pypiKeyPath(adapterType, key string) string {
 	rest, ok := strings.CutPrefix(key, adapterType)
 	if !ok {
-		return revalidateMetadata
+		return ""
 	}
 	if channelRest, isChannel := strings.CutPrefix(rest, "/channels/"); isChannel {
 		_, after, found := strings.Cut(channelRest, "/")
 		if !found {
-			return revalidateMetadata
+			return ""
 		}
-		rest = "/" + after
+		return "/" + after
 	}
-	filePath, isFile := strings.CutPrefix(rest, "/files/")
+	return rest
+}
+
+// classifyPyPI handles the public index and configured extra indexes.
+func classifyPyPI(adapterType, key string) Class {
+	filePath, isFile := strings.CutPrefix(pypiKeyPath(adapterType, key), "/files/")
 	if !isFile {
 		return revalidateMetadata
 	}

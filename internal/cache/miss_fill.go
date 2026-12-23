@@ -23,6 +23,7 @@ import (
 // commits, then read from cache. Same semantics as a singleflight that releases
 // when storage is durable — not when the leader's client finishes reading.
 type inflightFetch struct {
+	identity       packagekey.Identity
 	transfer       *traffic.TransferHandle
 	done           chan struct{}
 	err            error
@@ -66,6 +67,9 @@ func (m *Manager) fetchAndStore(ctx context.Context, key string, adapterType str
 	}
 	defer finishOwned()
 
+	// The fill outlives the request, whose context alone carries the identity
+	// the adapter established, so the identity is read here once.
+	identity := packagekey.IdentityOf(ctx, adapterType, key)
 	request := refreshRequestFrom(ctx)
 	tracker := request.tracker
 	m.inflightMu.Lock()
@@ -77,7 +81,7 @@ func (m *Manager) fetchAndStore(ctx context.Context, key string, adapterType str
 		m.inflightMu.Unlock()
 		return m.followInflight(ctx, lifecycleCtx, key, flight)
 	}
-	flight := &inflightFetch{done: make(chan struct{}), transfer: m.transfers.Start(adapterType, traffic.TransferName(ctx))}
+	flight := &inflightFetch{identity: identity, done: make(chan struct{}), transfer: m.transfers.Start(adapterType, traffic.TransferName(ctx))}
 	if tracker != nil {
 		tracker.markUsed()
 		flight.trackers = append(flight.trackers, tracker)
@@ -167,7 +171,7 @@ func (m *Manager) fetchAndStore(ctx context.Context, key string, adapterType str
 	validators := responseValidatorsFromMetadata(headers)
 	sourceID := responseSourceFrom(body)
 	check := &fillCheck{
-		key: key, adapterType: adapterType, upstream: upstreamName,
+		key: key, identity: identity, upstream: upstreamName,
 		expectations: append(expectations, responseExpectationsFrom(body)...),
 	}
 	check.hasher = digest.NewMultiHasher(check.expectations)
@@ -209,7 +213,7 @@ func (m *Manager) fetchAndStore(ctx context.Context, key string, adapterType str
 		func(context.Context) {
 			defer cancelStore(nil)
 			m.storeAndCommit(storeOperationCtx, streamState, fillTarget{
-				key: key, adapterType: adapterType, class: keyClass, ttl: m.revalidationTTL(ctx), sourceID: sourceID,
+				key: key, identity: identity, class: keyClass, ttl: m.revalidationTTL(ctx), sourceID: sourceID,
 			}, contentType, size, validators, headers, storageR, flight, writeGeneration, check)
 		},
 	)
@@ -286,7 +290,7 @@ func (m *Manager) followInflightWithin(ctx, lifecycleCtx context.Context, key st
 		return nil, fmt.Errorf("read from cache after leader commit: %w", gerr)
 	}
 	m.recordHit(entry.ID, time.Now())
-	m.publishEvent(key, entry.AdapterType, true, 0)
+	m.publishEvent(key, entry.AdapterType, entry.PackageName, true, 0)
 	return &GetResult{
 		Reader:      reader,
 		ContentType: entry.ContentType,
@@ -401,9 +405,9 @@ func (m *Manager) pumpUpstream(
 
 // fillTarget names the entry a fill writes and how it is kept.
 type fillTarget struct {
-	key         string
-	adapterType string
-	class       packagekey.Class
+	key      string
+	identity packagekey.Identity
+	class    packagekey.Class
 	// ttl is the validity a revalidating entry receives.
 	ttl time.Duration
 	// sourceID is the source the fetched body was prepared for (WithSource).
@@ -416,7 +420,7 @@ type fillTarget struct {
 // Put, which observes that close, so the two never race.
 type fillCheck struct {
 	key          string
-	adapterType  string
+	identity     packagekey.Identity
 	upstream     string
 	expectations []digest.Expectation
 	hasher       *digest.MultiHasher
@@ -431,8 +435,9 @@ func (c *fillCheck) finish() *IntegrityError {
 		return nil
 	}
 	return &IntegrityError{IntegrityMismatch{
-		Key: c.key, AdapterType: c.adapterType, Upstream: c.upstream,
-		Source: mismatch.Source, Algorithm: mismatch.Algorithm, Want: mismatch.Want, Got: mismatch.Got,
+		Key: c.key, AdapterType: c.identity.Ecosystem, Package: c.identity.Package, Version: c.identity.Version,
+		Upstream: c.upstream,
+		Source:   mismatch.Source, Algorithm: mismatch.Algorithm, Want: mismatch.Want, Got: mismatch.Got,
 	}}
 }
 
@@ -487,9 +492,9 @@ func (m *Manager) storeAndCommit(ctx context.Context, state *missStreamState, ta
 	writeFinished = true
 	m.clearRevalidateParents(key)
 
-	m.publishEvent(key, target.adapterType, false, size)
+	m.publishEvent(key, target.identity.Ecosystem, target.identity.Package, false, size)
 
-	m.enqueueScan(target.adapterType, packagekey.ExtractName(target.adapterType, key))
+	m.enqueueScan(target.identity.Ecosystem, target.identity.Package)
 
 	m.releaseInflight(key, flight, nil, entry)
 }
@@ -599,7 +604,7 @@ func (m *Manager) releaseSupersededFill(ctx context.Context, key string, flight 
 // one expires target.ttl from now. On failure it logs, releases flight with a
 // persistence error, and reports false.
 func (m *Manager) persistMissEntry(ctx context.Context, target fillTarget, contentType string, size int64, contentSHA256 string, validators ResponseValidators, headers http.Header, flight *inflightFetch) (db.CacheEntry, bool) {
-	key, adapterType := target.key, target.adapterType
+	key, adapterType := target.key, target.identity.Ecosystem
 	now := time.Now()
 	var expiresAt *time.Time
 	if !target.class.Immutable() {
@@ -618,7 +623,7 @@ func (m *Manager) persistMissEntry(ctx context.Context, target fillTarget, conte
 		LastModified:    validators.LastModified,
 		SourceID:        target.sourceID,
 		ResponseHeaders: encodeResponseMetadata(headers),
-		PackageName:     packagekey.ExtractName(adapterType, key),
+		PackageName:     target.identity.Package,
 		ExpiresAt:       expiresAt,
 		LastAccessed:    now,
 	}
@@ -636,7 +641,7 @@ func (m *Manager) persistMissEntry(ctx context.Context, target fillTarget, conte
 				"source_id":        target.sourceID,
 				"response_headers": encodeResponseMetadata(headers),
 				"cache_kind":       cacheKindOf(target.class),
-				"package_name":     packagekey.ExtractName(adapterType, key),
+				"package_name":     target.identity.Package,
 				"expires_at":       expiresAt,
 				"last_accessed":    now,
 				"updated_at":       now,
@@ -709,12 +714,11 @@ func (m *Manager) recordBaseline(ctx context.Context, target fillTarget, check *
 	if tamper == nil {
 		return
 	}
-	key, adapterType := target.key, target.adapterType
 	tamper.Observe(ctx, Observation{
-		Key:           key,
-		Ecosystem:     adapterType,
-		Package:       packagekey.ExtractName(adapterType, key),
-		Version:       versionFromKey(adapterType, key),
+		Key:           target.key,
+		Ecosystem:     target.identity.Ecosystem,
+		Package:       target.identity.Package,
+		Version:       ledgerVersion(target.identity, target.key),
 		SHA256:        check.sha256,
 		Size:          size,
 		Mode:          target.class.Baseline,

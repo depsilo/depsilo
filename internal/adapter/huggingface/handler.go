@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -531,11 +530,7 @@ func (h *Handler) servePrivateMutableHEAD(c *gin.Context, parsed Parsed, target 
 }
 
 func writeLocalCanonicalRedirect(c *gin.Context, canonicalTarget string) {
-	localPrefix := "/huggingface"
-	if slug := c.Param("slug"); slug != "" {
-		localPrefix = "/p/" + url.PathEscape(slug) + "/huggingface"
-	}
-	c.Header("Location", localPrefix+canonicalTarget)
+	c.Header("Location", adapter.ProjectPath(c)+"/huggingface"+canonicalTarget)
 	c.Status(http.StatusTemporaryRedirect)
 }
 

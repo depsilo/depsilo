@@ -13,7 +13,7 @@ func TestExtractPackageName_PyPI(t *testing.T) {
 	}{
 		{"pypi/simple/requests/index.html", "requests"},
 		{"pypi/files/packages/ab/cd/requests-2.31.0.tar.gz", "requests"},
-		{"pypi/files/packages/ab/cd/Flask-2.0.0-py3-none-any.whl", "Flask"},
+		{"pypi/files/packages/ab/cd/Flask-2.0.0-py3-none-any.whl", "flask"},
 		{"pypi/files/packages/aa/foo-bar-1.0.zip", ""},
 		{"pypi/files/packages/aa/foo-bar-1.0.tar.gz", ""},
 		{"pypi/files/packages/aa/Flask-2.0.0-py3-none-any.whl.metadata", ""},

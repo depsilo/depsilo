@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"depsilo/internal/adapter/packagekey"
 	"depsilo/internal/db"
 )
 
@@ -60,9 +61,9 @@ func (p ComplianceProfile) Annotate(component Component) Component {
 	if len(p.entries) == 0 {
 		return component
 	}
-	packageKey := strings.ToLower(component.Ecosystem) + ":" + component.Name
-	exact := p.entries[packageKey+"@"+component.Version]
-	base := p.entries[packageKey]
+	packageKey := component.Ecosystem + ":" + component.Name
+	exact := p.entries[normalizeComplianceKey(packageKey+"@"+component.Version)]
+	base := p.entries[normalizeComplianceKey(packageKey)]
 	if component.Supplier == "" {
 		component.Supplier = exact.Supplier
 		if component.Supplier == "" {
@@ -86,6 +87,19 @@ func normalizeComplianceKey(key string) string {
 	ecosystem, rest, found := strings.Cut(key, ":")
 	if !found || ecosystem == "" || rest == "" {
 		return ""
+	}
+	if ecosystem == "extra" {
+		// An extra index is itself named "extra:<index>".
+		index, name, _ := strings.Cut(rest, ":")
+		ecosystem, rest = "extra:"+index, name
+	}
+	if packagekey.DialectEcosystem(ecosystem) == "pypi" {
+		// Any spelling of a PyPI project names the same component.
+		name, version, _ := strings.Cut(rest, "@")
+		key = ecosystem + ":" + packagekey.CanonicalPyPIName(name)
+		if version != "" {
+			key += "@" + version
+		}
 	}
 	return key
 }

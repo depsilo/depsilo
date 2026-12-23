@@ -221,6 +221,16 @@ name = "mock"
 url = "%s"
 priority = 1
 
+[[extra_indexes]]
+name = "mock"
+path = "extra-mock"
+simple_path = "/extra"
+
+[[extra_indexes.upstreams]]
+name = "mock"
+url = "%s"
+priority = 1
+
 [docker]
 default_registry = "mock"
 
@@ -232,7 +242,7 @@ url = "%s"
 		upstreamURL, pypiOfficialURL, upstreamURL, upstreamURL, upstreamURL,
 		upstreamURL, upstreamURL, upstreamURL, upstreamURL,
 		upstreamURL, upstreamURL, upstreamURL, upstreamURL,
-		upstreamURL, upstreamURL, upstreamURL)
+		upstreamURL, upstreamURL, upstreamURL, upstreamURL)
 
 	os.WriteFile(dir+"/config.toml", []byte(cfg), 0644)
 }

@@ -9,6 +9,7 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 
+	"depsilo/internal/adapter/packagekey"
 	"depsilo/internal/db"
 	"depsilo/internal/digest"
 )
@@ -18,11 +19,14 @@ import (
 type IntegrityMismatch struct {
 	Key         string
 	AdapterType string
-	Upstream    string
-	Source      digest.Source
-	Algorithm   digest.Algorithm
-	Want        string
-	Got         string
+	// Package and Version name the artifact; either is empty when unknown.
+	Package   string
+	Version   string
+	Upstream  string
+	Source    digest.Source
+	Algorithm digest.Algorithm
+	Want      string
+	Got       string
 }
 
 // IntegrityRecorder receives integrity mismatches for events, webhooks and
@@ -70,7 +74,9 @@ func (m *Manager) verifiedHitReader(entry db.CacheEntry, reader io.ReadCloser) i
 	}
 	return digest.NewVerifyingReader(reader, entry.ContentSHA256, digest.DefaultHoldback, func() {
 		mismatch := IntegrityMismatch{
-			Key: entry.Key, AdapterType: entry.AdapterType, Source: digest.SourceStored,
+			Key: entry.Key, AdapterType: entry.AdapterType,
+			Package: entry.PackageName, Version: packagekey.ExtractVersion(entry.AdapterType, entry.Key),
+			Source:    digest.SourceStored,
 			Algorithm: digest.SHA256, Want: entry.ContentSHA256, Got: "different content",
 		}
 		m.goOwned(func(ctx context.Context) {

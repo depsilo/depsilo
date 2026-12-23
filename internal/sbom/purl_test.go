@@ -24,6 +24,8 @@ func TestFormatPURLFollowsTheTypeDefinitions(t *testing.T) {
 		{"pypi", "Typing_Extensions", "4.12.2", "pkg:pypi/typing-extensions@4.12.2"},
 		{"pypi", "zope.interface", "6.0", "pkg:pypi/zope-interface@6.0"},
 		{"pypi", "a._-b", "1", "pkg:pypi/a-b@1"},
+		// An extra index holds PyPI packages.
+		{"extra:pytorch", "torch", "2.1.0+cu121", "pkg:pypi/torch@2.1.0%2Bcu121"},
 		{"go", "github.com/gorilla/context", "v1.1.1", "pkg:golang/github.com/gorilla/context@v1.1.1"},
 		{"go", "golang.org/x/net", "v0.0.0-20220225172249-27dd8689420f", "pkg:golang/golang.org/x/net@v0.0.0-20220225172249-27dd8689420f"},
 		{"cargo", "rand", "0.7.2", "pkg:cargo/rand@0.7.2"},

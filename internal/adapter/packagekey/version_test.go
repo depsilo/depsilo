@@ -247,8 +247,9 @@ func TestParseAlpinePath(t *testing.T) {
 		{"v3.19/community/aarch64/htop-3.2.2-r1.apk", "v3.19/community/aarch64/htop", "3.2.2-r1"},
 		// Wrong extension.
 		{"/v3.19/main/x86_64/curl-8.5.0-r0.txt", "", ""},
-		// Missing -rN revision suffix → not a valid apk path.
-		{"/v3.19/main/x86_64/curl-8.5.0.apk", "", ""},
+		// The revision is optional outside Alpine's own repositories.
+		{"/v3.19/main/x86_64/curl-8.5.0.apk", "v3.19/main/x86_64/curl", "8.5.0"},
+		{"/v3.19/main/x86_64/curl.apk", "", ""},
 		// Too few segments.
 		{"/v3.19/curl-8.5.0-r0.apk", "", ""},
 	}

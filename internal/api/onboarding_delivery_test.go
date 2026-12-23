@@ -61,7 +61,7 @@ func TestOnboardingDeliveriesUseCompletedArtifactEvidence(t *testing.T) {
 		}, false, "1"},
 		{"immutable manifest is metadata", func(row *db.AccessLog) {
 			row.AdapterType, row.CacheKey, row.CacheResult = "docker", "docker/hub/manifests/fixture/sha256__abc", "hit"
-		}, false, "sha256__abc"},
+		}, false, "sha256:abc"},
 		{"mutable snapshot is artifact", func(row *db.AccessLog) {
 			row.AdapterType, row.CacheKey = "maven", "maven/org/fixture/1-SNAPSHOT/fixture-1-SNAPSHOT.jar"
 		}, true, "1-SNAPSHOT"},

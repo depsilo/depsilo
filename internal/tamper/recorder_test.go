@@ -168,3 +168,23 @@ func TestRecorderReportsIntegrityMismatchesOncePerWindow(t *testing.T) {
 		}
 	}
 }
+
+// A baseline first recorded under another reading of the file name takes the
+// identity known when the file is fetched again; the SBOM matches packages by it.
+func TestRecorderConfirmationRefreshesTheIdentity(t *testing.T) {
+	r := newTestRecorder(t)
+	ctx := context.Background()
+	const key = "conda/conda-forge/noarch/scikit-learn-1.3.0-py_0.conda"
+	first := observation(key, "hashA", packagekey.BaselineAlert)
+	first.Package, first.Version = "scikit", "learn"
+	r.Observe(ctx, first)
+	again := observation(key, "hashA", packagekey.BaselineAlert)
+	again.Package, again.Version = "scikit-learn", "1.3.0"
+	r.Observe(ctx, again)
+	unknown := observation(key, "hashA", packagekey.BaselineAlert)
+	unknown.Package, unknown.Version = "", "scikit-learn-1.3.0-py_0.conda"
+	r.Observe(ctx, unknown)
+	if rec := record(t, r, key); rec.Package != "scikit-learn" || rec.Version != "1.3.0" || rec.SHA256 != "hashA" {
+		t.Fatalf("record = %+v", rec)
+	}
+}

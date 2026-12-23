@@ -405,7 +405,7 @@ func TestPypiStrictWheelIdentitySkipsTheIndex(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("wheel status=%d body=%s", response.Code, response.Body.String())
 	}
-	if len(checker.calls) != 1 || checker.calls[0] != (artifactIdentity{pkg: "acme_demo", version: "1.0.0"}) {
+	if len(checker.calls) != 1 || checker.calls[0] != (artifactIdentity{pkg: "acme-demo", version: "1.0.0"}) {
 		t.Fatalf("gate identities = %+v", checker.calls)
 	}
 	if got := indexHits.Load(); got != 0 {
@@ -476,7 +476,7 @@ func TestPypiCoreMetadataSharesArtifactIdentity(t *testing.T) {
 		name, path string
 		want       artifactIdentity
 	}{
-		{"wheel", "packages/ab/cd/acme_demo-1.0.0-py3-none-any.whl.metadata", artifactIdentity{pkg: "acme_demo", version: "1.0.0"}},
+		{"wheel", "packages/ab/cd/acme_demo-1.0.0-py3-none-any.whl.metadata", artifactIdentity{pkg: "acme-demo", version: "1.0.0"}},
 		{"legacy archive", "packages/ab/cd/acme-demo-1.0.0.zip.metadata", artifactIdentity{pkg: "acme-demo", version: "1.0.0"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

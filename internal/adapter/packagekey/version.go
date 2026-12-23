@@ -1,6 +1,7 @@
 package packagekey
 
 import (
+	"regexp"
 	"strings"
 
 	"depsilo/internal/gomoduleidentity"
@@ -58,6 +59,31 @@ func ParsePypiFilename(filename string) (pkg, version string) {
 	return "", ""
 }
 
+// CanonicalPyPIName applies the PEP 503 identity rule: ASCII case-folding plus
+// collapse of every run of '.', '_' and '-' to one '-'. File names spell one
+// project in several ways (Flask-2.0.1, flask-3.0.0); its records share this
+// one. Callers validate names; this only makes valid aliases equal.
+func CanonicalPyPIName(packageName string) string {
+	var normalized strings.Builder
+	normalized.Grow(len(packageName))
+	separator := false
+	for _, character := range strings.ToLower(packageName) {
+		if character == '.' || character == '_' || character == '-' {
+			separator = true
+			continue
+		}
+		if separator {
+			normalized.WriteByte('-')
+			separator = false
+		}
+		normalized.WriteRune(character)
+	}
+	if separator {
+		normalized.WriteByte('-')
+	}
+	return normalized.String()
+}
+
 // ParseCargoCratePath extracts (crate, version) from the cargo
 // Sparse-Registry download URL: /api/v1/crates/<crate>/<version>/download
 // Returns "", "" when the path doesn't match.
@@ -75,20 +101,36 @@ func ParseCargoCratePath(path string) (crate, version string) {
 	return parts[3], parts[4]
 }
 
-// ParseRubygemsFilename extracts (gem, version) from a RubyGems
-// download path of shape `/gems/<gem>-<version>.gem`.
+// gemVersion and gemPlatform match the two parts of a gem's file name after
+// its name, `<gem>-<version>[-<platform>].gem`. A version holds no hyphen, but
+// a platform (arm64-darwin-23) and a name (rails-3-extras) may contain a
+// segment that looks like one, so the platform is matched by how it begins.
+var (
+	gemVersion  = regexp.MustCompile(`^[0-9]+(\.[0-9A-Za-z]+)*$`)
+	gemPlatform = regexp.MustCompile(`^(x86|x64|x86_64|i[3-6]86|amd64|aarch64|arm|arm64|armv[0-9]\w*|universal|s390x|riscv\w*|loongarch\w*|mips\w*|ppc|ppc64|ppc64le|powerpc|powerpc64|powerpc64le|sparc|hppa\w*|wasm32|` +
+		`java|jruby|dalvik|dotnet|mswin|mingw|cygwin|windows|darwin|linux|freebsd|netbsd\w*|openbsd|solaris|aix|hpux|wasi|android)[0-9]*([-.].*)?$|^[0-9a-f]{8}$`)
+)
+
+// maxFilenameLength is the longest file name that is searched for a version.
+// File systems allow no longer one, and the search gets expensive with the
+// length, which a client chooses.
+const maxFilenameLength = 255
+
+// ParseRubygemsFilename extracts (gem, version) from the file name of a gem.
+// The version leaves out the platform: nokogiri-1.16.5-x86_64-linux.gem is
+// nokogiri 1.16.5, the release that advisories name.
 func ParseRubygemsFilename(filename string) (gem, version string) {
-	if !strings.HasSuffix(filename, ".gem") {
+	base, ok := strings.CutSuffix(filename, ".gem")
+	if !ok || len(filename) > maxFilenameLength {
 		return "", ""
 	}
-	base := strings.TrimSuffix(filename, ".gem")
-	for i := len(base) - 1; i > 0; i-- {
+	for i := 1; i < len(base); i++ {
 		if base[i] != '-' {
 			continue
 		}
-		rest := base[i+1:]
-		if rest != "" && rest[0] >= '0' && rest[0] <= '9' {
-			return base[:i], rest
+		version, platform, hasPlatform := strings.Cut(base[i+1:], "-")
+		if gemVersion.MatchString(version) && (!hasPlatform || gemPlatform.MatchString(platform)) {
+			return base[:i], version
 		}
 	}
 	return "", ""
@@ -339,28 +381,29 @@ func ParseCondaPath(path string) (pkg, version string) {
 	if channel == "" || parts[len(parts)-2] == "" {
 		return "", ""
 	}
-	filename := parts[len(parts)-1]
-	var base string
-	switch {
-	case strings.HasSuffix(filename, ".conda"):
-		base = strings.TrimSuffix(filename, ".conda")
-	case strings.HasSuffix(filename, ".tar.bz2"):
-		base = strings.TrimSuffix(filename, ".tar.bz2")
-	default:
+	name, version := parseCondaFilename(parts[len(parts)-1])
+	if name == "" {
 		return "", ""
 	}
-	// Conda filenames: <name>-<version>-<build>. We split right-to-left
-	// on the last two hyphens; the right one separates the build, the
-	// next separates the version, and the rest is the name.
+	return channel + "/" + name, version
+}
+
+// parseCondaFilename splits <name>-<version>-<build>. Only the name may
+// contain hyphens, so the last two separate the version and the build.
+func parseCondaFilename(filename string) (name, version string) {
+	base, ok := strings.CutSuffix(filename, ".conda")
+	if !ok {
+		base, ok = strings.CutSuffix(filename, ".tar.bz2")
+	}
 	last := strings.LastIndex(base, "-")
-	if last <= 0 {
+	if !ok || last <= 0 {
 		return "", ""
 	}
 	mid := strings.LastIndex(base[:last], "-")
 	if mid <= 0 {
 		return "", ""
 	}
-	return channel + "/" + base[:mid], base[mid+1 : last]
+	return base[:mid], base[mid+1 : last]
 }
 
 // ParseCranPath extracts (pkg, version) from a CRAN download path.
@@ -417,26 +460,41 @@ func ParseCranPath(path string) (pkg, version string) {
 	return pkg, version
 }
 
+// versionForms are the versions of charts and npm archives, strictest first:
+// the semantic version Helm and npm require, then what older charts use, with
+// other than three numbers (v0.15-alpha.3) or only one.
+var versionForms = []*regexp.Regexp{
+	regexp.MustCompile(`^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`),
+	regexp.MustCompile(`^v?[0-9]+(\.[0-9]+)+([-+][0-9A-Za-z.+-]+)?$`),
+	regexp.MustCompile(`^v?[0-9]+([-+][0-9A-Za-z.+-]+)?$`),
+}
+
+// splitSemVerFilename splits <name>-<version> at the first hyphen that a
+// complete version follows. Both parts may contain hyphens, but a version
+// starts with dotted numbers, which a name rarely ends with.
+func splitSemVerFilename(base string) (name, version string) {
+	if len(base) > maxFilenameLength {
+		return "", ""
+	}
+	for _, form := range versionForms {
+		for i := 1; i < len(base); i++ {
+			if base[i] == '-' && form.MatchString(base[i+1:]) {
+				return base[:i], base[i+1:]
+			}
+		}
+	}
+	return "", ""
+}
+
 // ParseHelmPath extracts (chart, version) from a Helm chart download
 // path like /<chart>-<version>.tgz. Helm packages everything in a
 // flat namespace per repo, so we just need the chart name + version.
 func ParseHelmPath(path string) (chart, version string) {
-	p := strings.TrimPrefix(path, "/")
-	filename := p[strings.LastIndex(p, "/")+1:]
-	if !strings.HasSuffix(filename, ".tgz") {
+	base, ok := strings.CutSuffix(path[strings.LastIndex(path, "/")+1:], ".tgz")
+	if !ok {
 		return "", ""
 	}
-	base := strings.TrimSuffix(filename, ".tgz")
-	for i := len(base) - 1; i > 0; i-- {
-		if base[i] != '-' {
-			continue
-		}
-		rest := base[i+1:]
-		if rest != "" && rest[0] >= '0' && rest[0] <= '9' {
-			return base[:i], rest
-		}
-	}
-	return "", ""
+	return splitSemVerFilename(base)
 }
 
 // ParseAlpinePath extracts ("<branch>/<repo>/<arch>/<name>", version)
@@ -449,30 +507,25 @@ func ParseAlpinePath(path string) (pkg, version string) {
 		return "", ""
 	}
 	branch, repo, arch := parts[0], parts[1], parts[2]
-	filename := parts[3]
-	if !strings.HasSuffix(filename, ".apk") {
+	name, version := parseAlpineFilename(parts[3])
+	if name == "" {
 		return "", ""
 	}
-	base := strings.TrimSuffix(filename, ".apk")
-	// APK filenames: <name>-<version>-r<rev>. The version itself can
-	// contain hyphens-with-digits — we anchor on the LAST "-rN"
-	// (revision) and use everything before as version.
-	lastDash := strings.LastIndex(base, "-")
-	if lastDash <= 0 {
+	return branch + "/" + repo + "/" + arch + "/" + name, version
+}
+
+var alpineVersion = regexp.MustCompile(`^(.+)-([0-9][^-]*(?:-r[0-9]+)?)\.apk$`)
+
+// parseAlpineFilename splits <name>-<version>[-r<revision>]. Only the name may
+// contain further hyphens; Alpine's own packages always carry a revision.
+func parseAlpineFilename(filename string) (name, version string) {
+	if len(filename) > maxFilenameLength {
 		return "", ""
 	}
-	rev := base[lastDash+1:]
-	if !strings.HasPrefix(rev, "r") || len(rev) < 2 {
-		return "", ""
+	if match := alpineVersion.FindStringSubmatch(filename); match != nil {
+		return match[1], match[2]
 	}
-	beforeRev := base[:lastDash]
-	verDash := strings.LastIndex(beforeRev, "-")
-	if verDash <= 0 {
-		return "", ""
-	}
-	name := beforeRev[:verDash]
-	ver := beforeRev[verDash+1:] + "-" + rev
-	return branch + "/" + repo + "/" + arch + "/" + name, ver
+	return "", ""
 }
 
 // ParseDockerPath extracts (image, tag) from /v2/<image>/manifests/<tag>.

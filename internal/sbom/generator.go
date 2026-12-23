@@ -121,8 +121,14 @@ func (g *Generator) GenerateSPDX(project *db.Project, components []Component, op
 		})
 	}
 
-	for _, component := range components {
-		spdxID := fmt.Sprintf("SPDXRef-Package-%s-%s-%s", component.Ecosystem, sanitizeSPDXID(component.Name), component.Version)
+	usedIDs := make(map[string]bool, len(components))
+	for index, component := range components {
+		spdxID := "SPDXRef-Package-" + sanitizeSPDXID(component.Ecosystem+"-"+component.Name+"-"+component.Version)
+		if usedIDs[spdxID] {
+			// Two versions may differ only in a character an ID cannot hold.
+			spdxID = fmt.Sprintf("%s-%d", spdxID, index)
+		}
+		usedIDs[spdxID] = true
 		pkg := spdxPackage{
 			SPDXID:      spdxID,
 			Name:        component.Name,

@@ -15,6 +15,7 @@ import (
 	"go.uber.org/zap"
 
 	"depsilo/internal/adapter"
+	"depsilo/internal/adapter/packagekey"
 	"depsilo/internal/distribution"
 )
 
@@ -75,7 +76,7 @@ func (h *Handler) serveLocalProjectList(c *gin.Context) {
 	var page strings.Builder
 	page.WriteString("<!DOCTYPE html>\n<html><head><meta name=\"pypi:repository-version\" content=\"1.1\"><title>Simple index</title></head><body>\n")
 	for _, name := range projects {
-		fmt.Fprintf(&page, "<a href=\"%s%s/simple/%s/\">%s</a><br/>\n", getBaseURL(c), h.pathPrefix, name, name)
+		fmt.Fprintf(&page, "<a href=\"%s%s/simple/%s/\">%s</a><br/>\n", adapter.BaseURL(c), h.pathPrefix, name, name)
 	}
 	page.WriteString("</body></html>\n")
 	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(page.String()))
@@ -90,7 +91,7 @@ func (h *Handler) serveLocalProject(c *gin.Context, pkg string) bool {
 	}
 	start := time.Now()
 	project := files[0].Project
-	base := getBaseURL(c) + h.pathPrefix + "/files" + localFilePrefix
+	base := adapter.BaseURL(c) + h.pathPrefix + "/files" + localFilePrefix
 	fileURL := func(f distribution.ServedFile) string {
 		return base + f.SetID + "/" + f.SHA256 + "/" + f.Filename
 	}
@@ -173,6 +174,7 @@ func (h *Handler) serveLocalFile(c *gin.Context, filepath string) {
 	object := file.ServedObject
 	switch parts[2] {
 	case file.Filename:
+		adapter.BindIdentity(c, h.adapterID, packagekey.CanonicalPyPIName(file.Project), file.Version)
 	case file.Filename + ".metadata":
 		if file.Metadata == nil {
 			c.JSON(http.StatusNotFound, gin.H{"code": "NOT_FOUND", "message": "the dependency set has no core metadata for this wheel"})

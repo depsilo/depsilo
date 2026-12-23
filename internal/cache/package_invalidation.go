@@ -43,7 +43,7 @@ func (m *Manager) InvalidatePackage(
 	if m == nil {
 		return result, ErrManagerClosed
 	}
-	adapterType = strings.ToLower(strings.TrimSpace(adapterType))
+	adapterType = strings.TrimSpace(adapterType)
 	packageName = strings.TrimSpace(packageName)
 	if adapterType == "" {
 		return result, errors.New("cache package invalidation adapter type is empty")
@@ -52,7 +52,7 @@ func (m *Manager) InvalidatePackage(
 		return result, errors.New("cache package invalidation package name is empty")
 	}
 	packageMatches := func(candidate string) bool { return candidate == packageName }
-	if dialect, err := packagepolicy.DialectFor(adapterType); err == nil {
+	if dialect, err := packagepolicy.DialectFor(packagekey.RecordedNameEcosystem(adapterType)); err == nil {
 		normalizedPackageName, normalizeErr := dialect.NormalizePackageName(packageName)
 		if normalizeErr != nil {
 			return result, fmt.Errorf("normalize cache package invalidation identity: %w", normalizeErr)
@@ -82,8 +82,8 @@ func (m *Manager) InvalidatePackage(
 	// could disappear after the SQL snapshot and escape both sets.
 	m.inflightMu.Lock()
 	entriesByKey := make(map[string]packageInvalidationEntry)
-	for key := range m.inflight {
-		if packageMatches(packagekey.ExtractName(adapterType, key)) {
+	for key, flight := range m.inflight {
+		if flight.identity.Ecosystem == adapterType && packageMatches(flight.identity.Package) {
 			entriesByKey[key] = packageInvalidationEntry{
 				Key:         key,
 				StoragePath: key,

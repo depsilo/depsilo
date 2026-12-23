@@ -1,12 +1,13 @@
 package sbom
 
 import (
-	"regexp"
 	"strings"
+
+	"depsilo/internal/adapter/packagekey"
 )
 
 // FormatPURL creates a Package URL for a package recorded under a Depsilo
-// ecosystem name. Each ecosystem maps to its registered purl type
+// ecosystem name; an extra index ("extra:<name>") holds PyPI packages. Each ecosystem maps to its registered purl type
 // (github.com/package-url/purl-spec/types) with that type's namespace split
 // and normalization, and every component is percent-encoded as ECMA-427
 // requires. Depsilo's own package-name conventions (Maven "group:artifact",
@@ -18,9 +19,9 @@ func FormatPURL(ecosystem, packageName, version string) string {
 	}
 
 	purlType, namespace, name := "generic", "", packageName
-	switch ecosystem {
+	switch packagekey.DialectEcosystem(ecosystem) {
 	case "pypi":
-		purlType, name = "pypi", normalizePyPIName(packageName)
+		purlType, name = "pypi", packagekey.CanonicalPyPIName(packageName)
 	case "npm":
 		purlType = "npm"
 		if scope, rest, scoped := strings.Cut(packageName, "/"); scoped && strings.HasPrefix(scope, "@") {
@@ -96,14 +97,6 @@ func splitLast(identity string) (namespace, name string) {
 		return identity[:i], identity[i+1:]
 	}
 	return "", identity
-}
-
-var pypiSeparatorRun = regexp.MustCompile(`[-_.]+`)
-
-// normalizePyPIName applies the PEP 503 normalization the pypi purl type
-// requires.
-func normalizePyPIName(name string) string {
-	return pypiSeparatorRun.ReplaceAllString(strings.ToLower(name), "-")
 }
 
 // purlEscape percent-encodes one purl component. ECMA-427 leaves only the

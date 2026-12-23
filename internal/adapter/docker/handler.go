@@ -167,6 +167,7 @@ func (h *Handler) handleManifest(c *gin.Context, reg *Registry, imageName, endpo
 	reference := strings.TrimPrefix(endpoint, "manifests/")
 	resolved := reference
 	cacheKey := ManifestCacheKey(reg.Name, imageName, reference)
+	adapter.BindIdentity(c, "docker", imageName, reference)
 
 	if h.observationRequired {
 		digest, status, err := h.resolveManifestDigest(c.Request.Context(), reg, imageName, reference)

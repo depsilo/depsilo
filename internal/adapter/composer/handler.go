@@ -19,7 +19,6 @@ import (
 	"depsilo/internal/adapter"
 	"depsilo/internal/cache"
 	"depsilo/internal/config"
-	"depsilo/internal/requestorigin"
 	"depsilo/internal/upstream"
 )
 
@@ -60,7 +59,7 @@ func (h *Handler) handleRequest(c *gin.Context) {
 // handlePackagesJSON fetches packages.json from upstream and rewrites metadata-url.
 func (h *Handler) handlePackagesJSON(c *gin.Context) {
 	start := time.Now()
-	baseURL := getBaseURL(c)
+	baseURL := adapter.BaseURL(c)
 	cacheKey := PackagesCacheKey()
 
 	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "composer", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
@@ -163,6 +162,10 @@ func (h *Handler) handleDist(c *gin.Context, path string) {
 		c.JSON(http.StatusBadGateway, gin.H{"code": "UPSTREAM_ERROR", "message": "unsupported dist url scheme"})
 		return
 	}
+
+	// The key and the path name the archive by its source reference; only the
+	// metadata entry names the release.
+	adapter.BindIdentity(c, "composer", fullName, entry.Version)
 
 	// Quarantine gate with the pretty version and the p2 entry's own
 	// publish time. The timestamp and dist URL come from the same
@@ -352,8 +355,4 @@ func (h *Handler) answerUpstreamFailure(c *gin.Context, cacheKey string, start t
 	status, code := adapter.UpstreamFailureStatus(err)
 	adapter.LogAccess(c.Request.Context(), h.db, "composer", c.Request.Method, cacheKey, false, "", time.Since(start), status, c.ClientIP(), 0)
 	c.JSON(status, gin.H{"code": code, "message": err.Error()})
-}
-
-func getBaseURL(c *gin.Context) string {
-	return requestorigin.Scheme(c.Request) + "://" + c.Request.Host
 }

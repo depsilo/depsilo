@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -311,5 +312,57 @@ func TestSignDocumentRoundTrip(t *testing.T) {
 	}
 	if _, err := LoadSigningKey(filepath.Join(t.TempDir(), "missing.pem")); err == nil {
 		t.Fatal("missing key file was accepted")
+	}
+}
+
+// An SPDX ID holds only letters, digits, '.' and '-', and names one element.
+func TestGenerateSPDXGivesEveryPackageAValidUniqueID(t *testing.T) {
+	raw, err := NewGenerator(nil).GenerateSPDX(sbomTestProject(), []Component{
+		{Ecosystem: "docker", Name: "library/nginx", Version: "sha256:abc"},
+		{Ecosystem: "extra:pytorch", Name: "torch", Version: "2.1.0+cu121"},
+		{Ecosystem: "apt", Name: "attr", Version: "1.2~3"},
+		{Ecosystem: "apt", Name: "attr", Version: "1.2-3"},
+	}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Packages []struct{ SPDXID string }
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	valid := regexp.MustCompile(`^SPDXRef-[A-Za-z0-9.-]+$`)
+	seen := make(map[string]bool)
+	for _, pkg := range doc.Packages {
+		if !valid.MatchString(pkg.SPDXID) || seen[pkg.SPDXID] {
+			t.Errorf("SPDX ID %q is invalid or repeated", pkg.SPDXID)
+		}
+		seen[pkg.SPDXID] = true
+	}
+	if len(doc.Packages) != 4 {
+		t.Fatalf("packages = %d, want 4", len(doc.Packages))
+	}
+}
+
+// An operator may write a package as its files, its page or its author spell it.
+func TestComplianceProfileMatchesAnySpellingOfThePackage(t *testing.T) {
+	profile := NewComplianceProfile("", "", map[string]ComponentFacts{
+		"pypi:Typing_Extensions":        {Supplier: "PSF"},
+		"pypi:zope.interface@6.0":       {License: "ZPL-2.1"},
+		"extra:Corp:My_Pkg":             {Supplier: "Corp"},
+		"cran:rJava":                    {License: "GPL-2"},
+		"maven:org.Example:Core@1.0-RC": {Supplier: "Example"},
+	})
+	for _, component := range []Component{
+		{Ecosystem: "pypi", Name: "typing-extensions", Version: "4.12.2"},
+		{Ecosystem: "pypi", Name: "zope-interface", Version: "6.0"},
+		{Ecosystem: "extra:Corp", Name: "my-pkg", Version: "1.0"},
+		{Ecosystem: "cran", Name: "rJava", Version: "1.0-4"},
+		{Ecosystem: "maven", Name: "org.Example:Core", Version: "1.0-RC"},
+	} {
+		if got := profile.Annotate(component); got.Supplier == "" && got.License == "" {
+			t.Errorf("%s %s has no declared fact", component.Ecosystem, component.Name)
+		}
 	}
 }

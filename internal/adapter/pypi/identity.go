@@ -250,7 +250,7 @@ func strictArtifactIdentity(filename string) (artifactIdentity, bool) {
 	if pkg == "" || version == "" {
 		return artifactIdentity{}, false
 	}
-	return artifactIdentity{pkg: pkg, version: version}, true
+	return artifactIdentity{pkg: packagekey.CanonicalPyPIName(pkg), version: version}, true
 }
 
 // coreMetadataArtifact returns the artifact whose PEP 658 core metadata is

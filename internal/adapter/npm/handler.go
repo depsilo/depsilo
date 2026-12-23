@@ -317,7 +317,7 @@ func (h *Handler) proxyAuthenticatedTarball(c *gin.Context, fullName string) {
 		h.logRejectedSignedTarball(c, fullName, start)
 		return
 	}
-	adapter.BindAuthenticatedArtifactCoordinate(c, "npm", claims.Package, claims.Version)
+	adapter.BindIdentity(c, "npm", claims.Package, claims.Version)
 	if blocked := adapter.PackageRuleGate(c, "npm", claims.Package, claims.Version); blocked {
 		return
 	}

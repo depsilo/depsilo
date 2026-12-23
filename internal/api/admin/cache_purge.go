@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 
+	"depsilo/internal/adapter/packagekey"
 	"depsilo/internal/api/contract"
 	"depsilo/internal/audit"
 	"depsilo/internal/cache"
@@ -100,7 +101,7 @@ func validPurgePackageName(ecosystem, name string) bool {
 			return false
 		}
 	}
-	if dialect, err := packagepolicy.DialectFor(ecosystem); err == nil {
+	if dialect, err := packagepolicy.DialectFor(packagekey.RecordedNameEcosystem(ecosystem)); err == nil {
 		if _, err := dialect.NormalizePackageName(name); err != nil {
 			return false
 		}

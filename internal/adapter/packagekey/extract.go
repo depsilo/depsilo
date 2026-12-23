@@ -6,6 +6,7 @@ package packagekey
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
 
 	"depsilo/internal/gomoduleidentity"
@@ -15,372 +16,239 @@ import (
 // case of the package name: npm package identities are case-sensitive.
 const NPMExactIdentityCachePrefix = "npm-exact-v1/"
 
-// ExtractName returns a human-readable package name from a cache key,
-// or "" when the key does not denote a recognisable package.
+// ExtractName returns the package name that a cache key establishes, or ""
+// when it establishes none. A name is never guessed: a wrong one would put
+// another package into scans, project records and the tamper ledger.
 func ExtractName(adapterType, key string) string {
+	if name, _ := artifactIdentity(adapterType, key); name != "" {
+		return name
+	}
+	return metadataName(adapterType, key)
+}
+
+// ExtractVersion returns the version that a cache key establishes, or "" when
+// it establishes none.
+func ExtractVersion(adapterType, key string) string {
+	_, version := artifactIdentity(adapterType, key)
+	return version
+}
+
+// artifactIdentity reads the package and version of the one artifact a cache
+// key stands for. Both come from the same reading of the file name, so they
+// cannot name different packages. Names are the ones a client asks for: a
+// conda or Alpine name leaves out the channel or repository that Package Rules
+// put before it.
+func artifactIdentity(adapterType, key string) (name, version string) {
+	if speaksPyPI(adapterType) {
+		// Artifact links may use arbitrary filenames. Only the strict PEP
+		// 427/625 parser is authoritative enough for cache identity.
+		if file, ok := strings.CutPrefix(pypiKeyPath(adapterType, key), "/files/"); ok {
+			name, version := ParsePypiFilename(file[strings.LastIndexByte(file, '/')+1:])
+			return CanonicalPyPIName(name), version
+		}
+		return "", ""
+	}
+	path, ok := strings.CutPrefix(key, adapterType+"/")
+	if !ok && adapterType != "npm" {
+		return "", ""
+	}
+	filename := path[strings.LastIndexByte(path, '/')+1:]
 	switch adapterType {
-	case "pypi":
-		if strings.HasPrefix(key, "pypi/simple/") {
-			parts := strings.SplitN(strings.TrimPrefix(key, "pypi/simple/"), "/", 2)
-			if len(parts) > 0 {
-				return parts[0]
-			}
-		}
-		if strings.HasPrefix(key, "pypi/files/") {
-			path := strings.TrimPrefix(key, "pypi/files/")
-			parts := strings.Split(path, "/")
-			fname := parts[len(parts)-1]
-			// Artifact links may use arbitrary filenames. Only the strict
-			// PEP 427/625 parser is authoritative enough for cache identity;
-			// returning empty prevents background scans from recording a
-			// guessed package as clean.
-			packageName, _ := ParsePypiFilename(fname)
-			return packageName
-		}
 	case "apt":
-		if _, ok := trimDebianPackageExtension(key); ok {
-			parts := strings.Split(key, "/")
-			fname := parts[len(parts)-1]
-			if idx := strings.Index(fname, "_"); idx > 0 {
-				return fname[:idx]
-			}
-			return fname
-		}
 		// Repository metadata and source-package files do not identify one
-		// installable binary package. In particular, the repository selector at
-		// the front of the cache key is not a package name.
-		return ""
+		// installable binary package.
+		if base, ok := trimDebianPackageExtension(filename); ok {
+			name, rest, _ := strings.Cut(base, "_")
+			version, _, _ := strings.Cut(rest, "_")
+			return name, version
+		}
 	case "npm":
-		trimmed, ok := strings.CutPrefix(key, NPMExactIdentityCachePrefix)
-		if !ok {
-			return ""
-		}
-		if strings.HasPrefix(trimmed, "@") {
-			parts := strings.SplitN(trimmed, "/", 3)
-			if len(parts) >= 2 {
-				return parts[0] + "/" + parts[1]
-			}
-		} else {
-			parts := strings.SplitN(trimmed, "/", 2)
-			if len(parts) >= 1 {
-				return parts[0]
-			}
-		}
+		return npmTarballIdentity(key)
 	case "go":
-		if !strings.HasPrefix(key, "go/") {
-			return ""
-		}
-		trimmed := strings.TrimPrefix(key, "go/")
-		var escaped string
-		if idx := strings.Index(trimmed, "/@v/"); idx > 0 {
-			escaped = trimmed[:idx]
-		} else if idx := strings.Index(trimmed, "/@latest"); idx > 0 {
-			escaped = trimmed[:idx]
-		}
-		if escaped == "" {
-			return ""
-		}
-		modulePath, err := gomoduleidentity.DecodeProxyPath(escaped)
-		if err != nil {
-			return ""
-		}
-		return modulePath
+		return goModuleFileIdentity(path)
 	case "cargo":
-		const artifactPrefix = "cargo/crates/"
-		if strings.HasPrefix(key, artifactPrefix) {
-			parts := strings.Split(strings.TrimPrefix(key, artifactPrefix), "/")
-			if len(parts) == 2 && parts[0] != "" &&
-				strings.HasSuffix(parts[1], ".crate") &&
-				strings.TrimSuffix(parts[1], ".crate") != "" {
-				return parts[0]
-			}
-		}
 		// Sparse-index filenames are lowercased by the protocol even though the
-		// package identity inside the index record is case-sensitive. The cache
-		// key alone therefore cannot authenticate a crate name for OSV scanning.
-		return ""
-	case "maven":
-		if !strings.HasPrefix(key, "maven/") {
-			return ""
-		}
-		coordinate, _ := ParseMavenPath(strings.TrimPrefix(key, "maven/"))
-		return coordinate
-	case "rubygems":
-		trimmed := strings.TrimPrefix(key, "rubygems/")
-		if strings.HasPrefix(trimmed, "gems/") {
-			fname := strings.TrimPrefix(trimmed, "gems/")
-			if idx := strings.LastIndex(fname, "-"); idx > 0 {
-				return fname[:idx]
+		// package identity inside the index record is case-sensitive, so only
+		// the crate file establishes a name.
+		if crate, ok := strings.CutPrefix(path, "crates/"); ok {
+			name, file, _ := strings.Cut(crate, "/")
+			version, isCrate := strings.CutSuffix(file, ".crate")
+			if isCrate && name != "" && version != "" && !strings.Contains(version, "/") {
+				return name, version
 			}
-			return strings.TrimSuffix(fname, ".gem")
 		}
-		if strings.HasPrefix(trimmed, "info/") {
-			return strings.TrimPrefix(trimmed, "info/")
+	case "maven":
+		return ParseMavenPath(path)
+	case "rubygems":
+		if gem, ok := strings.CutPrefix(path, "gems/"); ok {
+			return ParseRubygemsFilename(gem)
+		}
+		if spec, ok := strings.CutSuffix(filename, ".gemspec.rz"); ok {
+			return ParseRubygemsFilename(spec + ".gem")
 		}
 	case "composer":
-		if !strings.HasPrefix(key, "composer/") {
-			return ""
+		// The key names the archive by its source reference. Only the adapter
+		// knows the version (WithIdentity).
+		if strings.HasPrefix(path, "dist/") {
+			name, _ := ParseComposerPath(path)
+			return name, ""
 		}
+	case "conda":
+		return parseCondaFilename(filename)
+	case "cran":
+		return ParseCranPath(path)
+	case "alpine":
+		return parseAlpineFilename(filename)
+	case "nuget":
+		return parseNugetPackagePath(trimNugetQueryMarker(path))
+	case "helm":
+		return ParseHelmPath(path)
+	case "docker":
+		if _, manifest, ok := strings.Cut(path, "/manifests/"); ok {
+			if slash := strings.LastIndexByte(manifest, '/'); slash > 0 {
+				return manifest[:slash], decodeDigestReference(manifest[slash+1:])
+			}
+		}
+	case "huggingface":
+		repo, ref, _ := parseHuggingFaceFileKey(key)
+		return repo, ref
+	}
+	return "", ""
+}
+
+// metadataName reads the package that a metadata document describes.
+func metadataName(adapterType, key string) string {
+	if speaksPyPI(adapterType) {
+		if rest, ok := strings.CutPrefix(pypiKeyPath(adapterType, key), "/simple/"); ok {
+			name, _, _ := strings.Cut(rest, "/")
+			return name
+		}
+		return ""
+	}
+	switch adapterType {
+	case "npm":
+		return npmPackageName(key)
+	case "go":
+		path := strings.TrimPrefix(key, "go/")
+		escaped, _, found := strings.Cut(path, "/@v/")
+		if !found {
+			escaped, _, found = strings.Cut(path, "/@latest")
+		}
+		if modulePath, err := gomoduleidentity.DecodeProxyPath(escaped); found && err == nil {
+			return modulePath
+		}
+	case "rubygems":
+		if name, ok := strings.CutPrefix(key, "rubygems/info/"); ok {
+			return name
+		}
+	case "composer":
 		if name, ok := ParseComposerPath(strings.TrimPrefix(key, "composer/")); ok {
 			return name
 		}
-	case "conda":
-		trimmed := strings.TrimPrefix(key, "conda/")
-		parts := strings.Split(trimmed, "/")
-		fname := parts[len(parts)-1]
-		if strings.HasSuffix(fname, ".tar.bz2") {
-			fname = strings.TrimSuffix(fname, ".tar.bz2")
-		} else if strings.HasSuffix(fname, ".conda") {
-			fname = strings.TrimSuffix(fname, ".conda")
-		} else {
-			return fname
-		}
-		if idx := strings.Index(fname, "-"); idx > 0 {
-			return fname[:idx]
-		}
-		return fname
-	case "cran":
-		if !strings.HasPrefix(key, "cran/") {
-			return ""
-		}
-		packageName, _ := ParseCranPath(strings.TrimPrefix(key, "cran/"))
-		return packageName
-	case "alpine":
-		// e.g. alpine/v3.19/main/x86_64/py3-foo-1.2.3-r0.apk -> py3-foo
-		if !strings.HasSuffix(key, ".apk") {
-			return ""
-		}
-		parts := strings.Split(key, "/")
-		fname := strings.TrimSuffix(parts[len(parts)-1], ".apk")
-		// name may contain dashes; the version segment starts at the first
-		// '-' that is followed by a digit.
-		for i := 0; i < len(fname)-1; i++ {
-			if fname[i] == '-' && fname[i+1] >= '0' && fname[i+1] <= '9' {
-				return fname[:i]
-			}
-		}
-		return fname
 	case "nuget":
-		trimmed := strings.TrimPrefix(key, "nuget/")
-		if id, _ := ParseNugetPath(trimmed); id != "" {
-			return id
+		// v3/registration<variant>/<id>/...
+		parts := strings.Split(strings.TrimPrefix(key, "nuget/"), "/")
+		if len(parts) >= 4 && parts[0] == "v3" && strings.HasPrefix(parts[1], "registration") {
+			return parts[2]
 		}
-		if strings.HasPrefix(trimmed, "v3/package/") {
-			parts := strings.SplitN(strings.TrimPrefix(trimmed, "v3/package/"), "/", 2)
-			if len(parts) >= 1 {
-				return parts[0]
-			}
-		}
-		if strings.HasPrefix(trimmed, "v3/registration/") {
-			parts := strings.SplitN(strings.TrimPrefix(trimmed, "v3/registration/"), "/", 2)
-			if len(parts) >= 1 {
-				return parts[0]
-			}
-		}
-	case "helm":
-		trimmed := strings.TrimPrefix(key, "helm/")
-		if strings.HasSuffix(trimmed, ".tgz") {
-			fname := trimmed
-			if idx := strings.LastIndex(fname, "/"); idx >= 0 {
-				fname = fname[idx+1:]
-			}
-			fname = strings.TrimSuffix(fname, ".tgz")
-			for i := len(fname) - 1; i >= 0; i-- {
-				if fname[i] == '-' && i+1 < len(fname) && fname[i+1] >= '0' && fname[i+1] <= '9' {
-					return fname[:i]
-				}
-			}
-			return fname
+		// <package base address>/<id>/index.json lists the versions.
+		if n := len(parts); n >= 3 && parts[n-1] == "index.json" &&
+			(parts[n-3] == "v3-flatcontainer" || parts[n-3] == "package") {
+			return parts[n-2]
 		}
 	case "docker":
-		if strings.Contains(key, "/manifests/") {
-			parts := strings.SplitN(key, "/manifests/", 2)
-			if len(parts) == 2 {
-				image := parts[1]
-				if idx := strings.LastIndex(image, "/"); idx > 0 {
-					return image[:idx]
-				}
-				return image
-			}
-		}
-		if strings.Contains(key, "/tags/") {
-			parts := strings.SplitN(key, "/tags/", 2)
-			if len(parts) == 2 {
-				return strings.TrimSuffix(parts[1], "/list")
-			}
-		}
-		if strings.Contains(key, "/blobs/") {
-			return ""
+		if _, image, ok := strings.Cut(key, "/tags/"); ok {
+			return strings.TrimSuffix(image, "/list")
 		}
 	case "huggingface":
-		repo, _, ok := parseHuggingFaceFileKey(key)
-		if ok {
-			return repo
-		}
-		repo, ok = parseHuggingFaceMetadataKey(key)
-		if ok {
-			return repo
-		}
+		repo, _ := parseHuggingFaceMetadataKey(key)
+		return repo
 	}
 	return ""
 }
 
-// ExtractVersion derives a version string from the cache key,
-// or "" when no version is encoded.
-func ExtractVersion(adapterType, key string) string {
-	switch adapterType {
-	case "pypi":
-		if !strings.HasPrefix(key, "pypi/files/") {
-			return ""
-		}
-		parts := strings.Split(key, "/")
-		fname := parts[len(parts)-1]
-		for _, ext := range []string{".whl", ".tar.gz", ".zip", ".egg"} {
-			fname = strings.TrimSuffix(fname, ext)
-		}
-		dashParts := strings.SplitN(fname, "-", 3)
-		if len(dashParts) >= 2 {
-			return dashParts[1]
-		}
-	case "npm":
-		if !strings.HasSuffix(key, ".tgz") {
-			return ""
-		}
-		parts := strings.Split(key, "/")
-		fname := parts[len(parts)-1]
-		fname = strings.TrimSuffix(fname, ".tgz")
-		// A version may contain hyphens (1.0.0-beta.1). The conventional
-		// <unscoped-name>-<version> prefix separates it exactly.
-		name := ExtractName(adapterType, key)
-		if slash := strings.LastIndexByte(name, '/'); slash >= 0 {
-			name = name[slash+1:]
-		}
-		if version, ok := strings.CutPrefix(fname, name+"-"); ok && name != "" && version != "" {
-			return version
-		}
-		if idx := strings.LastIndex(fname, "-"); idx > 0 {
-			return fname[idx+1:]
-		}
-	case "go":
-		if idx := strings.Index(key, "/@v/"); idx > 0 {
-			escapedVersion := key[idx+4:]
-			for _, ext := range []string{".zip", ".mod", ".info"} {
-				escapedVersion = strings.TrimSuffix(escapedVersion, ext)
-			}
-			version, err := gomoduleidentity.DecodeProxyVersion(escapedVersion)
-			if err != nil {
-				return ""
-			}
-			return version
-		}
-	case "cargo":
-		if !strings.HasSuffix(key, ".crate") {
-			return ""
-		}
-		parts := strings.Split(key, "/")
-		fname := parts[len(parts)-1]
-		return strings.TrimSuffix(fname, ".crate")
-	case "apt":
-		trimmed, ok := trimDebianPackageExtension(key)
-		if !ok {
-			return ""
-		}
-		fname := strings.TrimSuffix(trimmed, "/")
-		if slash := strings.LastIndexByte(fname, '/'); slash >= 0 {
-			fname = fname[slash+1:]
-		}
-		underParts := strings.SplitN(fname, "_", 3)
-		if len(underParts) >= 2 {
-			return underParts[1]
-		}
-	case "maven":
-		parts := strings.Split(strings.TrimPrefix(key, "maven/"), "/")
-		if len(parts) >= 3 {
-			return parts[len(parts)-2]
-		}
-	case "rubygems":
-		if !strings.HasSuffix(key, ".gem") {
-			return ""
-		}
-		parts := strings.Split(key, "/")
-		fname := parts[len(parts)-1]
-		fname = strings.TrimSuffix(fname, ".gem")
-		if idx := strings.LastIndex(fname, "-"); idx > 0 {
-			return fname[idx+1:]
-		}
-	case "alpine":
-		// e.g. alpine/v3.19/main/x86_64/bash-5.2.21-r0.apk -> 5.2.21-r0
-		if !strings.HasSuffix(key, ".apk") {
-			return ""
-		}
-		parts := strings.Split(key, "/")
-		fname := strings.TrimSuffix(parts[len(parts)-1], ".apk")
-		for i := 0; i < len(fname)-1; i++ {
-			if fname[i] == '-' && fname[i+1] >= '0' && fname[i+1] <= '9' {
-				return fname[i+1:]
-			}
-		}
-	case "nuget":
-		trimmed := strings.TrimPrefix(key, "nuget/")
-		if _, version := ParseNugetPath(trimmed); version != "" {
-			return version
-		}
-		parts := strings.Split(trimmed, "/")
-		if len(parts) >= 3 && strings.HasPrefix(parts[0], "v3/package") {
-			return parts[2]
-		}
-		for i, p := range parts {
-			if p == "package" && i+2 < len(parts) {
-				return parts[i+2]
-			}
-		}
-	case "conda":
-		parts := strings.Split(key, "/")
-		fname := parts[len(parts)-1]
-		for _, ext := range []string{".tar.bz2", ".conda"} {
-			fname = strings.TrimSuffix(fname, ext)
-		}
-		dashParts := strings.SplitN(fname, "-", 3)
-		if len(dashParts) >= 2 {
-			return dashParts[1]
-		}
-	case "cran":
-		parts := strings.Split(key, "/")
-		fname := parts[len(parts)-1]
-		fname = strings.TrimSuffix(fname, ".tar.gz")
-		fname = strings.TrimSuffix(fname, ".zip")
-		fname = strings.TrimSuffix(fname, ".tgz")
-		if idx := strings.Index(fname, "_"); idx > 0 {
-			return fname[idx+1:]
-		}
-	case "helm":
-		if !strings.HasSuffix(key, ".tgz") {
-			return ""
-		}
-		parts := strings.Split(key, "/")
-		fname := parts[len(parts)-1]
-		fname = strings.TrimSuffix(fname, ".tgz")
-		for i := len(fname) - 1; i >= 0; i-- {
-			if fname[i] == '-' && i+1 < len(fname) && fname[i+1] >= '0' && fname[i+1] <= '9' {
-				return fname[i+1:]
-			}
-		}
-	case "docker":
-		if strings.Contains(key, "/manifests/") {
-			parts := strings.SplitN(key, "/manifests/", 2)
-			if len(parts) == 2 {
-				if idx := strings.LastIndex(parts[1], "/"); idx > 0 {
-					return parts[1][idx+1:]
-				}
-			}
-		}
-	case "huggingface":
-		_, ref, ok := parseHuggingFaceFileKey(key)
-		if ok {
-			return ref
-		}
+func npmPackageName(key string) string {
+	path, ok := strings.CutPrefix(key, NPMExactIdentityCachePrefix)
+	if !ok {
+		return ""
 	}
-	return ""
+	name, rest, _ := strings.Cut(path, "/")
+	if strings.HasPrefix(name, "@") {
+		if rest == "" {
+			return ""
+		}
+		unscoped, _, _ := strings.Cut(rest, "/")
+		return name + "/" + unscoped
+	}
+	return name
+}
+
+func npmTarballIdentity(key string) (name, version string) {
+	name = npmPackageName(key)
+	base, ok := strings.CutSuffix(key[strings.LastIndexByte(key, '/')+1:], ".tgz")
+	if !ok || name == "" {
+		return "", ""
+	}
+	// A version may contain hyphens (1.0.0-beta.1). The conventional
+	// <unscoped-name>-<version> prefix separates it exactly; a registry that
+	// names its files otherwise leaves the version to be found by its form.
+	if version, ok := strings.CutPrefix(base, name[strings.LastIndexByte(name, '/')+1:]+"-"); ok {
+		return name, version
+	}
+	_, version = splitSemVerFilename(base)
+	return name, version
+}
+
+func goModuleFileIdentity(path string) (module, version string) {
+	escaped, file, ok := strings.Cut(path, "/@v/")
+	if !ok {
+		return "", ""
+	}
+	for _, extension := range []string{".zip", ".mod", ".info"} {
+		escapedVersion, ok := strings.CutSuffix(file, extension)
+		if !ok {
+			continue
+		}
+		module, moduleErr := gomoduleidentity.DecodeProxyPath(escaped)
+		version, versionErr := gomoduleidentity.DecodeProxyVersion(escapedVersion)
+		if moduleErr != nil || versionErr != nil {
+			return "", ""
+		}
+		return module, version
+	}
+	return "", ""
+}
+
+// nugetQueryMarker matches what the NuGet adapter puts before the extension of
+// a key whose request carried a query.
+var nugetQueryMarker = regexp.MustCompile(`\.__query__\.[0-9a-f]{64}(\.nupkg)$`)
+
+func trimNugetQueryMarker(path string) string {
+	return nugetQueryMarker.ReplaceAllString(path, "$1")
+}
+
+// parseNugetPackagePath reads <id>/<version>/<id>.<version>.nupkg, or the
+// <id>.nuspec beside it, below any package base address: nuget.org uses v3-flatcontainer/, while a private feed
+// such as BaGet uses v3/package/.
+func parseNugetPackagePath(path string) (id, version string) {
+	segments := strings.Split(path, "/")
+	if len(segments) < 4 {
+		return "", ""
+	}
+	id, version, filename := segments[len(segments)-3], segments[len(segments)-2], segments[len(segments)-1]
+	if strings.EqualFold(filename, id+".nuspec") && version != "" {
+		return id, version
+	}
+	return ParseNugetPath("v3-flatcontainer/" + id + "/" + version + "/" + filename)
+}
+
+// decodeDigestReference restores the colon of a digest, which cache keys
+// write as two underscores. A tag may contain underscores and stays as it is.
+func decodeDigestReference(reference string) string {
+	if algorithm, value, ok := strings.Cut(reference, "__"); ok && (algorithm == "sha256" || algorithm == "sha512") {
+		return algorithm + ":" + value
+	}
+	return reference
 }
 
 func trimDebianPackageExtension(value string) (string, bool) {

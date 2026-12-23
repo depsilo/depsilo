@@ -154,7 +154,7 @@ func (m *Manager) serveStale(ctx context.Context, key string, adapterType string
 
 	m.recordHit(entry.ID, time.Now())
 
-	m.publishEvent(key, adapterType, true, 0)
+	m.publishEvent(key, adapterType, entry.PackageName, true, 0)
 
 	return &GetResult{
 		Reader:      m.verifiedHitReader(entry, reader),

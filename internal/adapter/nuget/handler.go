@@ -20,7 +20,6 @@ import (
 	"depsilo/internal/adapter/packagekey"
 	"depsilo/internal/cache"
 	"depsilo/internal/config"
-	"depsilo/internal/requestorigin"
 	"depsilo/internal/upstream"
 )
 
@@ -90,7 +89,7 @@ func (h *Handler) handleRequest(c *gin.Context) {
 // handleServiceIndex fetches the NuGet V3 service index and rewrites @id fields.
 func (h *Handler) handleServiceIndex(c *gin.Context) {
 	start := time.Now()
-	baseURL := getBaseURL(c)
+	baseURL := adapter.BaseURL(c)
 	cacheKey := CacheKey("v3/index.json")
 
 	result, err := h.cacheMgr.Get(c.Request.Context(), cacheKey, "nuget", func(ctx context.Context) (io.ReadCloser, string, int64, string, error) {
@@ -208,8 +207,4 @@ func (h *Handler) answerUpstreamFailure(c *gin.Context, cacheKey string, start t
 	status, code := adapter.UpstreamFailureStatus(err)
 	adapter.LogAccess(c.Request.Context(), h.db, "nuget", c.Request.Method, cacheKey, false, "", time.Since(start), status, c.ClientIP(), 0)
 	c.JSON(status, gin.H{"code": code, "message": err.Error()})
-}
-
-func getBaseURL(c *gin.Context) string {
-	return requestorigin.Scheme(c.Request) + "://" + c.Request.Host
 }

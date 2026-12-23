@@ -86,6 +86,9 @@ func (r *Recorder) SetOnIntegrity(fn OnIntegrityFn) { r.onIntegrity = fn }
 //   - Different hash, BaselineTrack: the record follows the new bytes.
 //   - Different hash, BaselineAlert: the first-seen hash stays the baseline;
 //     a hash not already reported raises one tamper_detected event.
+//
+// A record takes the package and version known now, which the SBOM matches it
+// by; a fetch that knows neither leaves them as they were.
 func (r *Recorder) Observe(ctx context.Context, observation cache.Observation) {
 	if !r.baselines || observation.Mode == packagekey.BaselineNone || observation.SHA256 == "" {
 		return
@@ -102,6 +105,9 @@ func (r *Recorder) Observe(ctx context.Context, observation cache.Observation) {
 		return
 	}
 	now := r.now()
+	if observation.Package != "" && (observation.Package != rec.Package || observation.Version != rec.Version) {
+		r.update(ctx, rec.Key, map[string]interface{}{"package": observation.Package, "version": observation.Version})
+	}
 	switch {
 	case rec.SHA256 == observation.SHA256:
 		r.update(ctx, rec.Key, map[string]interface{}{
@@ -180,7 +186,6 @@ func (r *Recorder) RecordIntegrityMismatch(ctx context.Context, mismatch cache.I
 	if !r.firstIntegrityReport(mismatch) {
 		return
 	}
-	pkg := packagekey.ExtractName(mismatch.AdapterType, mismatch.Key)
 	upstream := mismatch.Upstream
 	if upstream == "" {
 		upstream = "storage"
@@ -190,7 +195,7 @@ func (r *Recorder) RecordIntegrityMismatch(ctx context.Context, mismatch cache.I
 		mismatch.Key, upstream, mismatch.Source, mismatch.Algorithm, short(mismatch.Want), short(mismatch.Got),
 	)
 	ev := db.QuarantineEvent{
-		Ecosystem: mismatch.AdapterType, Package: pkg, Version: packagekey.ExtractVersion(mismatch.AdapterType, mismatch.Key),
+		Ecosystem: mismatch.AdapterType, Package: mismatch.Package, Version: mismatch.Version,
 		Action: quarantine.ActionIntegrityMismatch, Reason: reason, CreatedAt: r.now(),
 	}
 	if err := r.db.WithContext(ctx).Create(&ev).Error; err != nil {
