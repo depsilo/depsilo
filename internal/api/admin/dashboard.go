@@ -71,128 +71,190 @@ func (h *DashboardHandler) SetIsolated(isolated bool) {
 }
 
 func (h *DashboardHandler) GetDashboard(c *gin.Context) {
-	now := time.Now().UTC()
-	ctx := c.Request.Context()
-	database := h.db.WithContext(ctx)
+	response, err := h.buildDashboard(c.Request.Context(), normalizeWindowRange(c.Query("range")), time.Now().UTC())
+	if err != nil {
+		dashboardDatabaseError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, response)
+}
+
+func (h *DashboardHandler) buildDashboard(ctx context.Context, spec windowRange, now time.Time) (contract.DashboardResponse, error) {
+	var none contract.DashboardResponse
 
 	// Rolling windows replace the calendar-day "today" concept. The headline
 	// cards report the last 24 hours; the change indicators below them
 	// compare against the preceding 24 hours (i.e. now-48h..now-24h).
 	last24h, err := h.aggWindow(ctx, now.Add(-24*time.Hour), now)
 	if err != nil {
-		dashboardDatabaseError(c, err)
-		return
+		return none, err
 	}
 	prev24h, err := h.aggWindow(ctx, now.Add(-48*time.Hour), now.Add(-24*time.Hour))
 	if err != nil {
-		dashboardDatabaseError(c, err)
-		return
+		return none, err
 	}
-
-	// Selected Overview range. 1h/24h read raw rows for exact boundaries;
-	// 7d/30d read the hourly rollup so polling stays bounded. Both cover the
-	// same request set: hit and miss rows.
-	windowSpec := normalizeWindowRange(c.Query("range"))
-	windowFrom := now.Add(-windowSpec.duration)
-	var windowAgg, prevWindowAgg aggSnapshot
-	archived := false
-	if windowSpec.key == allTimeKey {
-		// All time has no previous period; the range start is where coverage
-		// begins, or now when nothing has been recorded.
-		start, ok, startErr := h.allTimeStart(ctx)
-		if startErr != nil {
-			dashboardDatabaseError(c, startErr)
-			return
-		}
-		windowFrom = now
-		if ok && start.Before(now) {
-			windowFrom = start
-		}
-		windowAgg, err = h.aggAllTime(ctx, now)
-		if err != nil {
-			dashboardDatabaseError(c, err)
-			return
-		}
-		archived, err = h.hasArchive(ctx)
-		if err != nil {
-			dashboardDatabaseError(c, err)
-			return
-		}
-	} else {
-		aggregateWindow := h.aggWindow
-		if windowSpec.rollup && h.useRollup {
-			aggregateWindow = h.aggWindowHourly
-		}
-		windowAgg, err = aggregateWindow(ctx, windowFrom, now)
-		if err != nil {
-			dashboardDatabaseError(c, err)
-			return
-		}
-		prevWindowAgg, err = aggregateWindow(ctx, windowFrom.Add(-windowSpec.duration), windowFrom)
-		if err != nil {
-			dashboardDatabaseError(c, err)
-			return
-		}
+	from, err := h.resolvePeriod(ctx, spec, now)
+	if err != nil {
+		return none, err
+	}
+	period, err := h.periodTotals(ctx, spec, from, now)
+	if err != nil {
+		return none, err
 	}
 	coverageStart, coverageMeasured, err := h.originCoverageStart(ctx)
 	if err != nil {
-		dashboardDatabaseError(c, err)
-		return
+		return none, err
 	}
-
-	var usage db.DependencyUsage
-	if h.usage != nil {
-		usage, err = h.usage.DependencyUsage(ctx)
-	} else {
-		usage, err = db.ReadDependencyUsage(ctx, h.db)
-	}
+	usage, err := h.dependencyUsage(ctx)
 	if err != nil {
-		dashboardDatabaseError(c, err)
-		return
+		return none, err
+	}
+	dailyStats, err := h.dailyStats(ctx, now)
+	if err != nil {
+		return none, err
+	}
+	topPackages, err := h.topPackages(ctx)
+	if err != nil {
+		return none, err
+	}
+	cacheUsagePercent, err := h.cacheUsagePercent(ctx)
+	if err != nil {
+		return none, err
+	}
+	publicClients, err := h.publicClients.Report(ctx)
+	if err != nil {
+		return none, err
 	}
 
-	totalRequests := last24h.Total
-	hitCount := last24h.Hits
-	bytesSent := last24h.Bytes
-	var avgLatency float64
-	if last24h.Total > 0 {
-		avgLatency = float64(last24h.SumLatency) / float64(last24h.Total)
+	response := contract.DashboardResponse{
+		CacheUsagePercent:        cacheUsagePercent,
+		CacheLRUThresholdPercent: h.lruThresholdPercent,
+		Offline:                  h.isolated,
+		Usage: contract.DashboardUsage{
+			State:                    contract.DashboardUsageState(usage.State),
+			FirstSuccessfulRequestAt: usage.FirstSuccessfulRequestAt,
+		},
+		Range: contract.DashboardRangeSpan{
+			Key:      contract.DashboardRange(spec.key),
+			Start:    from.UTC().Format(time.RFC3339),
+			End:      now.Format(time.RFC3339),
+			Archived: period.archived,
+		},
+		Window: windowPayload(period.current),
+		// Metering starts when the database is created, so no recorded
+		// request predates it: once that start is recorded, the upstream
+		// totals of any period are complete, one that starts earlier included.
+		OriginCoverage: contract.OriginCoverage{
+			Measured:       coverageMeasured,
+			WindowComplete: coverageMeasured,
+		},
+		Last24h:       rollingDay(last24h),
+		Prev24h:       rollingDay(prev24h),
+		DailyStats:    dailyStats,
+		Upstreams:     h.upstreamCards(now),
+		TopPackages:   topPackages,
+		PublicClients: publicClientsContract(publicClients),
+		HTTPS:         h.httpsContract(),
 	}
-	var hitRate float64
-	if totalRequests > 0 {
-		hitRate = float64(hitCount) / float64(totalRequests)
+	response.Last24h.HitCount = &last24h.Hits
+	if coverageMeasured {
+		since := coverageStart.Format(time.RFC3339)
+		response.OriginCoverage.Since = &since
+	} else {
+		// Without a recorded metering start, the upstream side of a saving is
+		// unknown.
+		response.Window.SavedBytes = nil
 	}
-	var prevAvgLatency, prevHitRate float64
-	if prev24h.Total > 0 {
-		prevAvgLatency = float64(prev24h.SumLatency) / float64(prev24h.Total)
-		prevHitRate = float64(prev24h.Hits) / float64(prev24h.Total)
+	if spec.key != allTimeKey {
+		prev := windowPayload(period.previous)
+		// The instance existed for only part of a previous period that began
+		// before the database did, so that saving is withheld and no change
+		// is computed against it.
+		if !coverageMeasured || from.Add(-spec.duration).Before(coverageStart) {
+			prev.SavedBytes = nil
+		}
+		response.Prev = &prev
 	}
+	return response, nil
+}
 
-	// Daily stats for the last 7 days
-	var dailyStats []contract.DashboardDailyStat
+// resolvePeriod returns the start of the selected Overview period, which ends
+// at now. All time starts where coverage begins, or at now when nothing has
+// been recorded.
+func (h *DashboardHandler) resolvePeriod(ctx context.Context, spec windowRange, now time.Time) (time.Time, error) {
+	if spec.key != allTimeKey {
+		return now.Add(-spec.duration), nil
+	}
+	start, ok, err := h.allTimeStart(ctx)
+	if err != nil || !ok || !start.Before(now) {
+		return now, err
+	}
+	return start, nil
+}
+
+// periodAggregates holds the figures of the selected Overview period. All time has
+// no previous period; only all time reports archived.
+type periodAggregates struct {
+	current, previous aggSnapshot
+	archived          *bool
+}
+
+// periodTotals reads raw rows for exact 1h/24h boundaries; 7d/30d read the
+// hourly rollup so polling stays bounded. Both cover the same request set: hit
+// and miss rows.
+func (h *DashboardHandler) periodTotals(ctx context.Context, spec windowRange, from, now time.Time) (periodAggregates, error) {
+	var totals periodAggregates
+	var err error
+	if spec.key == allTimeKey {
+		if totals.current, err = h.aggAllTime(ctx, now); err != nil {
+			return totals, err
+		}
+		archived, err := h.hasArchive(ctx)
+		totals.archived = &archived
+		return totals, err
+	}
+	aggregateWindow := h.aggWindow
+	if spec.rollup && h.useRollup {
+		aggregateWindow = h.aggWindowHourly
+	}
+	if totals.current, err = aggregateWindow(ctx, from, now); err != nil {
+		return totals, err
+	}
+	totals.previous, err = aggregateWindow(ctx, from.Add(-spec.duration), from)
+	return totals, err
+}
+
+func (h *DashboardHandler) dependencyUsage(ctx context.Context) (db.DependencyUsage, error) {
+	if h.usage != nil {
+		return h.usage.DependencyUsage(ctx)
+	}
+	return db.ReadDependencyUsage(ctx, h.db)
+}
+
+// dailyStats counts requests per day and ecosystem for the last 7 days.
+func (h *DashboardHandler) dailyStats(ctx context.Context, now time.Time) ([]contract.DashboardDailyStat, error) {
+	var stats []contract.DashboardDailyStat
+	sevenDaysAgo := now.AddDate(0, 0, -7)
 	if h.useRollup {
 		// Read from access_log_hourly (not access_log_daily) so today's
 		// partial-hour data is included — daily lags until the nightly
 		// compactor runs and would render today as 0.
-		sevenDaysAgoDate := now.AddDate(0, 0, -7).Format("2006-01-02")
-		err = database.Table("access_log_hourly").
+		err := h.db.WithContext(ctx).Table("access_log_hourly").
 			Select("date, adapter_type, COALESCE(SUM(request_count),0) AS count").
-			Where("date >= ?", sevenDaysAgoDate).
+			Where("date >= ?", sevenDaysAgo.Format("2006-01-02")).
 			Group("date, adapter_type").Order("date").
-			Scan(&dailyStats).Error
-	} else {
-		sevenDaysAgo := now.AddDate(0, 0, -7)
-		err = database.Model(&db.AccessLog{}).
-			Select("DATE(created_at) as date, adapter_type, COUNT(*) as count").
-			Where("datetime(created_at) >= datetime(?)", sevenDaysAgo).
-			Group("date, adapter_type").Order("date").
-			Scan(&dailyStats).Error
+			Scan(&stats).Error
+		return stats, err
 	}
-	if err != nil {
-		dashboardDatabaseError(c, err)
-		return
-	}
+	err := h.db.WithContext(ctx).Model(&db.AccessLog{}).
+		Select("DATE(created_at) as date, adapter_type, COUNT(*) as count").
+		Where("datetime(created_at) >= datetime(?)", sevenDaysAgo).
+		Group("date, adapter_type").Order("date").
+		Scan(&stats).Error
+	return stats, err
+}
 
+func (h *DashboardHandler) upstreamCards(now time.Time) []contract.DashboardUpstream {
 	upstreams := make([]contract.DashboardUpstream, 0)
 	for _, name := range h.ecosystems {
 		pool := h.pools[name]
@@ -213,126 +275,66 @@ func (h *DashboardHandler) GetDashboard(c *gin.Context) {
 			})
 		}
 	}
+	return upstreams
+}
 
-	// Top packages
-	type topPkgRow struct {
+// topPackages ranks the ten most requested packages, grouped by ecosystem.
+func (h *DashboardHandler) topPackages(ctx context.Context) (map[string][]contract.DashboardTopPackage, error) {
+	query := h.db.WithContext(ctx).Model(&db.AccessLog{}).
+		Select("adapter_type, package_name, COUNT(*) AS hit_count")
+	if h.useRollup {
+		query = h.db.WithContext(ctx).Table("access_log_package_daily").
+			Select("adapter_type, package_name, COALESCE(SUM(request_count),0) AS hit_count")
+	}
+	var rows []struct {
 		AdapterType string
 		PackageName string
 		HitCount    int64
 	}
-	var topRows []topPkgRow
-	if h.useRollup {
-		err = database.Table("access_log_package_daily").
-			Select("adapter_type, package_name, COALESCE(SUM(request_count),0) AS hit_count").
-			Where("package_name != ''").
-			Group("adapter_type, package_name").
-			Order("hit_count DESC, adapter_type ASC, package_name ASC").
-			Limit(10).
-			Scan(&topRows).Error
-	} else {
-		err = database.Model(&db.AccessLog{}).
-			Select("adapter_type, package_name, COUNT(*) AS hit_count").
-			Where("package_name != ''").
-			Group("adapter_type, package_name").
-			Order("hit_count DESC, adapter_type ASC, package_name ASC").
-			Limit(10).
-			Scan(&topRows).Error
+	if err := query.
+		Where("package_name != ''").
+		Group("adapter_type, package_name").
+		Order("hit_count DESC, adapter_type ASC, package_name ASC").
+		Limit(10).
+		Scan(&rows).Error; err != nil {
+		return nil, err
 	}
-	if err != nil {
-		dashboardDatabaseError(c, err)
-		return
-	}
-	topPackages := make(map[string][]contract.DashboardTopPackage)
-	for _, row := range topRows {
-		topPackages[row.AdapterType] = append(topPackages[row.AdapterType], contract.DashboardTopPackage{
+	packages := make(map[string][]contract.DashboardTopPackage)
+	for _, row := range rows {
+		packages[row.AdapterType] = append(packages[row.AdapterType], contract.DashboardTopPackage{
 			Name:     row.PackageName,
 			HitCount: row.HitCount,
 		})
 	}
+	return packages, nil
+}
 
-	rangePayload := contract.DashboardRangeSpan{
-		Key:   contract.DashboardRange(windowSpec.key),
-		Start: windowFrom.UTC().Format(time.RFC3339),
-		End:   now.Format(time.RFC3339),
+// cacheUsagePercent is nil when the cache has no size limit.
+func (h *DashboardHandler) cacheUsagePercent(ctx context.Context) (*float64, error) {
+	if h.maxBytes <= 0 {
+		return nil, nil
 	}
-	if windowSpec.key == allTimeKey {
-		rangePayload.Archived = &archived
+	var totalSize int64
+	if err := h.db.WithContext(ctx).Model(&db.CacheEntry{}).
+		Select("COALESCE(SUM(size), 0)").
+		Scan(&totalSize).Error; err != nil {
+		return nil, err
 	}
-	var coverageSince *string
-	if coverageMeasured {
-		since := coverageStart.Format(time.RFC3339)
-		coverageSince = &since
-	}
-	response := contract.DashboardResponse{
-		CacheLRUThresholdPercent: h.lruThresholdPercent,
-		Offline:                  h.isolated,
-		Usage: contract.DashboardUsage{
-			State:                    contract.DashboardUsageState(usage.State),
-			FirstSuccessfulRequestAt: usage.FirstSuccessfulRequestAt,
-		},
-		Range:  rangePayload,
-		Window: windowPayload(windowAgg),
-		// Metering starts when the database is created, so no recorded
-		// request predates it: once that start is recorded, the upstream
-		// totals of any period are complete, one that starts earlier included.
-		OriginCoverage: contract.OriginCoverage{
-			Measured:       coverageMeasured,
-			Since:          coverageSince,
-			WindowComplete: coverageMeasured,
-		},
-		Last24h: contract.DashboardWindow{
-			TotalRequests: totalRequests,
-			HitCount:      &hitCount,
-			HitRate:       hitRate,
-			BytesServed:   bytesSent,
-			AvgLatencyMs:  avgLatency,
-		},
-		Prev24h: contract.DashboardWindow{
-			TotalRequests: prev24h.Total,
-			HitRate:       prevHitRate,
-			BytesServed:   prev24h.Bytes,
-			AvgLatencyMs:  prevAvgLatency,
-		},
-		DailyStats:  dailyStats,
-		Upstreams:   upstreams,
-		TopPackages: topPackages,
-	}
-	// Without a recorded metering start, the upstream side of a saving is
-	// unknown.
-	if !coverageMeasured {
-		response.Window.SavedBytes = nil
-	}
-	if windowSpec.key != allTimeKey {
-		prev := windowPayload(prevWindowAgg)
-		// The instance existed for only part of a previous period that began
-		// before the database did, so that saving is withheld and no change
-		// is computed against it.
-		if !coverageMeasured || windowFrom.Add(-windowSpec.duration).Before(coverageStart) {
-			prev.SavedBytes = nil
-		}
-		response.Prev = &prev
-	}
-	if h.maxBytes > 0 {
-		var totalSize int64
-		result := database.Model(&db.CacheEntry{}).
-			Select("COALESCE(SUM(size), 0)").
-			Scan(&totalSize)
-		if result.Error != nil {
-			dashboardDatabaseError(c, result.Error)
-			return
-		}
-		percent := float64(totalSize) / float64(h.maxBytes) * 100
-		response.CacheUsagePercent = &percent
-	}
-	publicClients, err := h.publicClients.Report(ctx)
-	if err != nil {
-		dashboardDatabaseError(c, err)
-		return
-	}
-	response.PublicClients = publicClientsContract(publicClients)
-	response.HTTPS = h.httpsContract()
+	percent := float64(totalSize) / float64(h.maxBytes) * 100
+	return &percent, nil
+}
 
-	c.JSON(http.StatusOK, response)
+// rollingDay is one of the two headline 24-hour windows.
+func rollingDay(s aggSnapshot) contract.DashboardWindow {
+	window := contract.DashboardWindow{
+		TotalRequests: s.Total,
+		HitRate:       s.hitRate(),
+		BytesServed:   s.Bytes,
+	}
+	if s.Total > 0 {
+		window.AvgLatencyMs = float64(s.SumLatency) / float64(s.Total)
+	}
+	return window
 }
 
 func (h *DashboardHandler) httpsContract() contract.HTTPSStatus {
@@ -360,7 +362,7 @@ func dashboardDatabaseError(c *gin.Context, err error) {
 }
 
 // aggSnapshot is the cross-cutting count/SUM tuple every rolling-window
-// query inside GetDashboard wants. Defined as a struct (not gin.H) so the
+// query of the dashboard wants. Defined as a struct (not gin.H) so the
 // SQL Scan can land in fixed fields without reflection.
 type aggSnapshot struct {
 	Total            int64

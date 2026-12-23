@@ -45,26 +45,18 @@ func (h *DashboardHandler) GetBreakdown(c *gin.Context) {
 	now := time.Now().UTC()
 	ctx := c.Request.Context()
 	spec := normalizeWindowRange(c.Query("range"))
-	from := now.Add(-spec.duration)
 	useRollup := spec.rollup && h.useRollup
 
+	from, err := h.resolvePeriod(ctx, spec, now)
+	if err != nil {
+		dashboardDatabaseError(c, err)
+		return
+	}
 	var (
 		rows     []breakdownRow
 		packages []contract.DashboardBreakdownPackage
-		err      error
 	)
 	allTime := spec.key == allTimeKey
-	if allTime {
-		start, ok, startErr := h.allTimeStart(ctx)
-		if startErr != nil {
-			dashboardDatabaseError(c, startErr)
-			return
-		}
-		from = now
-		if ok && start.Before(now) {
-			from = start
-		}
-	}
 	switch {
 	case allTime && useRollup:
 		rows, err = h.breakdownRowsHourly(ctx, time.Unix(0, 0).UTC(), now)
