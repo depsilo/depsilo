@@ -1,6 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { useBeforeUnload, useBlocker } from 'react-router'
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { authenticationApi } from '@/lib/authenticationApi'
 import { getApiError } from '@/lib/apiError'
@@ -9,13 +7,13 @@ import { ldapDraft, ldapFormSettings, ldapPatch, rebaseLDAPDraft, type LDAPDraft
 import { ldapBrowserCredentialsAllowed } from '@/lib/ldapBrowserOrigin'
 import type { AuthenticationSourceState, LDAPAuthenticationSourceState, LDAPConfigurationCheck, OIDCCompleteResponse } from '@/lib/adminApi.types'
 import { usePrincipal } from '@/hooks/usePrincipal'
-import { endsSession } from '@/lib/session'
-import AuthenticationImpact from './AuthenticationImpact'
 import { AdminGrid } from './AdminGrid'
 import { AdminPanel } from './AdminPanel'
 import { Notice } from './Notice'
 import { EditorNotices, EditorSaveBar, EditorStatusPanel, RemovePanel, ReviewChanges } from '@/admin/authentication/EditorParts'
 import { LeaveDialog } from '@/admin/authentication/SourceDialogs'
+import { useSourceEditorGuard } from '@/admin/authentication/useSourceEditorGuard'
+import { useSourceImpact } from '@/admin/authentication/useSourceImpact'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
@@ -53,7 +51,6 @@ export default function LDAPAuthenticationEditor({ source, creating, configWrita
   const [password, setPassword] = useState('')
   const previous = useRef(source)
   const controller = useRef<AbortController | null>(null)
-  const allowNavigation = useRef(false)
   useEffect(() => () => controller.current?.abort(), [])
   useEffect(() => {
     if (source.configured && previous.current !== source) {
@@ -68,21 +65,17 @@ export default function LDAPAuthenticationEditor({ source, creating, configWrita
   const readOnly = !canManageCredentials || !configWritable || !source.config_writable || stale || fetching || Boolean(busy)
   const canTrial = principal?.auth_method === 'jwt' && principal.login_method === 'password'
   const directoryAllowed = ldapBrowserCredentialsAllowed(window.location.origin)
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => !allowNavigation.current && (dirty || Boolean(busy)) && !endsSession(nextLocation) && (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search))
-  useBeforeUnload(useCallback(event => { if ((dirty || busy) && !allowNavigation.current) { event.preventDefault(); event.returnValue = '' } }, [dirty, busy]))
-  useEffect(() => { if (blocker.state === 'blocked' && !dirty && !busy && !error) blocker.proceed() }, [blocker, dirty, busy, error])
+  const { allowNavigation, leaveDialogProps } = useSourceEditorGuard({ dirty, busy: Boolean(busy), error })
   const mayResetSessions = authenticationMayResetSessions(source, patch)
   const impactNeeded = !creating && (deleting || review && mayResetSessions)
-  const impact = useQuery({ queryKey: ['admin', 'authentication', 'impact', source.id], queryFn: async ({ signal }) => (await authenticationApi.sourceImpact(source.id, { signal })).data, enabled: impactNeeded, retry: false })
-  const impactReady = !impactNeeded || Boolean(impact.data && !impact.isError && !impact.isFetching)
-  const impactPanel = <AuthenticationImpact data={impact.isError ? undefined : impact.data} pending={impact.isFetching} retry={() => { void impact.refetch() }} />
+  const impact = useSourceImpact({ sourceId: source.id, needed: impactNeeded })
   const clearFeedback = (field: string) => { setError(''); setSaved(false); setChecked(null); setTrial(null); setFieldErrors(current => { const next = { ...current }; delete next[field]; return next }) }
   const change = <K extends Exclude<keyof LDAPDraft, 'ldap'>>(field: K, value: LDAPDraft[K]) => { setDraft(current => ({ ...current, [field]: value })); clearFeedback(field) }
   const changeDirectory = (field: Exclude<keyof LDAPDraft['ldap'], 'bind_password_set'>, value: string) => { setDraft(current => ({ ...current, ldap: { ...current.ldap, [field]: value } })); clearFeedback(`ldap.${field}`) }
   const fieldError = (field: string) => fieldErrors[field] && <p id={`ldap-error-${field}`} role="alert" className="text-[12px] leading-[18px] text-danger-text">{t(field === 'ldap.url' && fieldErrors[field] === 'INVALID_URL' ? 'ldap.errors.invalidURL' : authenticationValidationKey(fieldErrors[field]))}</p>
   const envelope = () => ({ id, protocol: 'ldap' as const, create: creating, settings: ldapPatch(draft, source.configured!, creating, source.overrides) })
   async function run(action: 'save' | 'check' | 'trial' | 'delete') {
-    if (readOnly || ((action === 'save' || action === 'delete') && !impactReady)) return
+    if (readOnly || ((action === 'save' || action === 'delete') && !impact.ready)) return
     if (!ldapBrowserCredentialsAllowed(window.location.origin) && (action === 'check' || action === 'trial' || action === 'save' && envelope().settings.ldap?.bind_password !== undefined)) {
       setPassword(''); setDraft(current => ({ ...current, ldap: { ...current.ldap, bind_password: '' } })); setError('ldap.errors.https')
       if (action === 'save') setReview(false)
@@ -229,7 +222,7 @@ export default function LDAPAuthenticationEditor({ source, creating, configWrita
         </AdminPanel>
       </aside>
     </AdminGrid>
-    <LeaveDialog open={blocker.state === 'blocked'} busy={Boolean(busy)} onStay={() => { if (blocker.state === 'blocked') blocker.reset() }} onLeave={() => { if (blocker.state === 'blocked') blocker.proceed() }} />
+    <LeaveDialog {...leaveDialogProps} />
     <Dialog open={review} onOpenChange={open => { if (!busy) setReview(open) }}>
       <DialogContent className="sm:max-w-[600px]" finalFocus closeDisabled={Boolean(busy)}>
         <DialogTitle>{t('authentication.reviewTitle')}</DialogTitle>
@@ -246,10 +239,10 @@ export default function LDAPAuthenticationEditor({ source, creating, configWrita
           after: row.secret ? t('authentication.secretChanged') : displayValue(row.next),
         }))} />
         {source.effective?.enabled && <p className="text-[13px] leading-5">{t(mayResetSessions ? 'authentication.sessionsMayReset' : 'authentication.sessionsPreserved')}</p>}
-        {impactNeeded && impactPanel}
+        {impactNeeded && impact.panel}
         <DialogFooter>
           <Button variant="outline" disabled={Boolean(busy)} onClick={() => setReview(false)}>{t('cancel')}</Button>
-          <Button disabled={readOnly || !impactReady} onClick={() => { void run('save') }}>{t(busy === 'save' ? 'saving' : 'authentication.confirmSave')}</Button>
+          <Button disabled={readOnly || !impact.ready} onClick={() => { void run('save') }}>{t(busy === 'save' ? 'saving' : 'authentication.confirmSave')}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -257,11 +250,11 @@ export default function LDAPAuthenticationEditor({ source, creating, configWrita
       <DialogContent className="sm:max-w-[520px]" finalFocus closeDisabled={Boolean(busy)}>
         <DialogTitle>{t('authentication.removeNamed', { name: source.configured?.display_name || id })}</DialogTitle>
         <DialogDescription>{t('authentication.removeDescription')}</DialogDescription>
-        {impactPanel}
+        {impact.panel}
         {error && <Notice tone="danger">{t(error)}</Notice>}
         <DialogFooter>
           <Button variant="outline" disabled={Boolean(busy)} onClick={() => setDeleting(false)}>{t('cancel')}</Button>
-          <Button variant="destructive" disabled={readOnly || !impactReady} onClick={() => { void run('delete') }}>{t('authentication.confirmRemove')}</Button>
+          <Button variant="destructive" disabled={readOnly || !impact.ready} onClick={() => { void run('delete') }}>{t('authentication.confirmRemove')}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

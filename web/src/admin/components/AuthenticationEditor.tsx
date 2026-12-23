@@ -1,15 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useBeforeUnload, useBlocker } from 'react-router'
 import { getAdminRouteHref } from '@/admin/routes'
-import { endsSession } from '@/lib/session'
-import AuthenticationImpact from './AuthenticationImpact'
 import { AdminGrid } from './AdminGrid'
 import { AdminPanel, PanelLink } from './AdminPanel'
 import { Notice } from './Notice'
 import { EditorNotices, EditorSaveBar, EditorStatusPanel, RemovePanel, ReviewChanges } from '@/admin/authentication/EditorParts'
 import { LeaveDialog } from '@/admin/authentication/SourceDialogs'
+import { useSourceEditorGuard } from '@/admin/authentication/useSourceEditorGuard'
+import { useSourceImpact } from '@/admin/authentication/useSourceImpact'
 import Icon from '@/components/Icon'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog'
@@ -56,7 +54,6 @@ export default function AuthenticationEditor({ source, creating, configWritable,
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const controller = useRef<AbortController | null>(null)
   const previousState = useRef(state)
-  const allowNavigation = useRef(false)
   useEffect(() => () => { controller.current?.abort() }, [])
   useEffect(() => {
     if (previousState.current === state) return
@@ -72,15 +69,10 @@ export default function AuthenticationEditor({ source, creating, configWritable,
   const dirty = changed.length > 0 || id !== source.id
   const readOnly = !canManageCredentials || !configWritable || !state.config_writable || stale || fetching || busy || checking
   const disabled = (field: AuthenticationField) => readOnly || Boolean(state.overrides[field])
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => !allowNavigation.current && (dirty || busy) && !endsSession(nextLocation) && (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search))
-  useBeforeUnload(useCallback(event => { if ((dirty || busy) && !allowNavigation.current) { event.preventDefault(); event.returnValue = '' } }, [dirty, busy]))
-  useEffect(() => {
-    if (blocker.state === 'blocked' && !dirty && !busy && !error) blocker.proceed()
-  }, [blocker, dirty, busy, error])
+  const { allowNavigation, leaveDialogProps } = useSourceEditorGuard({ dirty, busy, error })
   const mayResetSessions = authenticationMayResetSessions(source, patch)
   const impactNeeded = !creating && (deleting || review && mayResetSessions)
-  const impact = useQuery({ queryKey: ['admin', 'authentication', 'impact', source.id], queryFn: async ({ signal }) => (await authenticationApi.sourceImpact(source.id, { signal })).data, enabled: impactNeeded, staleTime: 0, retry: false })
-  const impactReady = !impactNeeded || Boolean(impact.data && !impact.isFetching && !impact.isError)
+  const impact = useSourceImpact({ sourceId: source.id, needed: impactNeeded })
   const change = <K extends keyof AuthenticationDraft>(field: K, value: AuthenticationDraft[K]) => {
     setDraft(current => ({ ...current, [field]: value }))
     setSaved(false); setError(''); setChecked(null)
@@ -104,7 +96,7 @@ export default function AuthenticationEditor({ source, creating, configWritable,
     setCopyStatus(await copyText(draft.redirect_url) ? 'authentication.callbackCopied' : 'authentication.copyFailed')
   }
   async function save() {
-    if ((!dirty && !creating) || readOnly || !impactReady) return
+    if ((!dirty && !creating) || readOnly || !impact.ready) return
     setBusy(true); setError('')
     const abort = new AbortController(); controller.current = abort
     const payload = envelope()
@@ -145,7 +137,7 @@ export default function AuthenticationEditor({ source, creating, configWritable,
     } catch (failure) { if (!abort.signal.aborted) { failureDetails(failure, 'authentication.trialError'); setBusy(false) } }
   }
   async function remove() {
-    if (readOnly || !impactReady || Object.keys(source.overrides).length) return
+    if (readOnly || !impact.ready || Object.keys(source.overrides).length) return
     setBusy(true); setError('')
     const abort = new AbortController(); controller.current = abort
     try { await authenticationApi.deleteSource(source.id, { signal: abort.signal }); if (!abort.signal.aborted) { allowNavigation.current = true; onDeleted() } }
@@ -158,7 +150,6 @@ export default function AuthenticationEditor({ source, creating, configWritable,
     if (Array.isArray(value)) return value.join(', ') || '—'
     return typeof value === 'string' && value ? value : '—'
   }
-  const impactPanel = <AuthenticationImpact data={impact.isError ? undefined : impact.data} pending={impact.isFetching} retry={() => { void impact.refetch() }} />
 
   const name = creating ? t('authentication.addSource') : source.effective?.display_name || source.configured?.display_name || source.id
   const discard = () => { setDraft(authenticationDraft(state)); setID(source.id); setError(''); setFieldErrors({}); setSaved(false); setChecked(null) }
@@ -249,16 +240,16 @@ export default function AuthenticationEditor({ source, creating, configWritable,
         </AdminPanel>
       </aside>
     </AdminGrid>
-    <LeaveDialog open={blocker.state === 'blocked'} busy={busy} onStay={() => { if (blocker.state === 'blocked') blocker.reset() }} onLeave={() => { if (blocker.state === 'blocked') blocker.proceed() }} />
+    <LeaveDialog {...leaveDialogProps} />
     <Dialog open={deleting} onOpenChange={value => { if (!busy) setDeleting(value) }}>
       <DialogContent className="sm:max-w-[520px]" finalFocus closeDisabled={busy}>
         <DialogTitle>{t('authentication.removeNamed', { name: source.configured?.display_name || source.id })}</DialogTitle>
         <DialogDescription>{t('authentication.removeDescription')}</DialogDescription>
-        {impactPanel}
+        {impact.panel}
         {error && <Notice tone="danger">{t(error)}</Notice>}
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={() => setDeleting(false)}>{t('cancel')}</Button>
-          <Button variant="destructive" disabled={readOnly || !impactReady} aria-busy={busy} onClick={() => { void remove() }}>{t(busy ? 'deleting' : 'authentication.confirmRemove')}</Button>
+          <Button variant="destructive" disabled={readOnly || !impact.ready} aria-busy={busy} onClick={() => { void remove() }}>{t(busy ? 'deleting' : 'authentication.confirmRemove')}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -273,10 +264,10 @@ export default function AuthenticationEditor({ source, creating, configWritable,
           before: field === 'client_secret' ? t(state.configured.client_secret_set ? 'authentication.secretPresent' : 'authentication.secretAbsent') : displayValue(field, state.configured[field]),
           after: displayValue(field, patch[field]),
         }))} />
-        {impactNeeded && impactPanel}
+        {impactNeeded && impact.panel}
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={() => setReview(false)}>{t('cancel')}</Button>
-          <Button disabled={readOnly || !impactReady || (!dirty && !creating)} aria-busy={busy} onClick={() => { void save() }}>{t(busy ? 'saving' : 'authentication.confirmSave')}</Button>
+          <Button disabled={readOnly || !impact.ready || (!dirty && !creating)} aria-busy={busy} onClick={() => { void save() }}>{t(busy ? 'saving' : 'authentication.confirmSave')}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
