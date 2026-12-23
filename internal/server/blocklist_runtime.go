@@ -1,19 +1,85 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
 
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 
 	"depsilo/internal/blocklist"
 	"depsilo/internal/config"
 	"depsilo/internal/db"
 	"depsilo/internal/ecosystem"
 	"depsilo/internal/egress"
+	"depsilo/internal/quarantine"
 	"depsilo/internal/upstream"
 )
+
+// blocklistRuntime is the known-malicious dataset of this instance. Without a
+// store the blocklist is turned off; without a syncer nothing is downloaded.
+type blocklistRuntime struct {
+	store  *blocklist.Store
+	syncer *blocklist.Syncer
+	mode   quarantine.Mode
+	// served lists the dataset ecosystems this instance serves, which decides
+	// what it syncs.
+	served []string
+}
+
+func openBlocklist(cfg *config.Config, database *gorm.DB, servedEcosystems []string, policy egress.Policy) (*blocklistRuntime, error) {
+	runtime := &blocklistRuntime{
+		mode: quarantine.ModeBlock,
+		// Extra indexes serve PyPI packages.
+		served: blocklist.ServedEcosystems(servedEcosystems, len(cfg.ExtraIndexes) > 0),
+	}
+	settings := blocklist.Config(cfg.SupplyChain.Blocklist)
+	if !settings.IsEnabled() {
+		zap.L().Info("malicious-package blocklist disabled by config")
+		return runtime, nil
+	}
+	switch settings.Mode {
+	case "", "block":
+	case "warn":
+		runtime.mode = quarantine.ModeWarn
+	default:
+		return nil, fmt.Errorf("blocklist: unsupported mode %q (want block | warn)", settings.Mode)
+	}
+	runtime.store = blocklist.NewStore(database)
+	// An isolated instance keeps checking against its last synced data
+	// but never downloads the dataset: it has no syncer.
+	syncer, err := newBlocklistSyncer(cfg, runtime.store, runtime.served, policy)
+	if err != nil {
+		return nil, err
+	}
+	runtime.syncer = syncer
+	return runtime, nil
+}
+
+func (runtime *blocklistRuntime) enabled() bool { return runtime.store != nil }
+
+// observeUse starts an ecosystem's downloads on its first use; nil without a
+// syncer.
+func (runtime *blocklistRuntime) observeUse() func(ecosystem string) {
+	if runtime.syncer == nil {
+		return nil
+	}
+	return runtime.syncer.NoteUse
+}
+
+// startupLine reads the persisted sync state for the startup summary.
+func (runtime *blocklistRuntime) startupLine(ctx context.Context, offline bool) string {
+	var states map[string]db.BlocklistFeed
+	if runtime.enabled() {
+		var err error
+		if states, err = runtime.store.FeedStates(ctx); err != nil {
+			zap.L().Warn("blocklist: read the sync state for the startup summary", zap.Error(err))
+		}
+	}
+	return blocklistStartupLine(runtime.enabled(), offline, runtime.served, states)
+}
 
 // newBlocklistSyncer builds the known-malicious dataset sync for the served
 // dataset ecosystems, or returns nil in isolated mode and when none is

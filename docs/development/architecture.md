@@ -18,7 +18,10 @@ cmd/depsilo/main.go
   -> background runtimes          health, retention, security, rollups
 ```
 
-`internal/server/server.go` owns construction and shutdown ordering. Avoid
+`StartServer` in `internal/server/server.go` owns construction and shutdown
+ordering. A self-contained subsystem is opened by a function in its own file
+beside it, such as `audit_runtime.go`, `blocklist_runtime.go`, `storage.go`, or
+`extra_indexes.go`, which returns what the rest of startup reads. Avoid
 creating runtime dependencies inside handlers when they belong in this
 composition root.
 

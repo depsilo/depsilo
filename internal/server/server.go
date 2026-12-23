@@ -17,17 +17,13 @@ import (
 	"depsilo/internal/accesslog"
 	"depsilo/internal/adapter"
 	dockeradapter "depsilo/internal/adapter/docker"
-	"depsilo/internal/adapter/pypi"
 	"depsilo/internal/api"
 	"depsilo/internal/asyncruntime"
-	"depsilo/internal/audit"
 	"depsilo/internal/backup"
-	"depsilo/internal/blocklist"
 	"depsilo/internal/cache"
 	"depsilo/internal/cascade"
 	"depsilo/internal/config"
 	"depsilo/internal/db"
-	"depsilo/internal/distribution"
 	"depsilo/internal/ecosystem"
 	"depsilo/internal/exposure"
 	"depsilo/internal/identity"
@@ -43,7 +39,6 @@ import (
 	"depsilo/internal/tamper"
 	"depsilo/internal/traffic"
 	"depsilo/internal/upstream"
-	"depsilo/internal/upstreamupdates"
 	"depsilo/internal/version"
 )
 
@@ -99,11 +94,6 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	shutdownTrigger := ctx
 	serverCtx, cancelServer := newServerRuntimeContext(ctx)
 	started := false
-	var accessRecorder accesslog.Recorder
-	var registry *upstream.Registry
-	var cacheMgr *cache.Manager
-	var securityScanner *security.Scanner
-	var osvFetcher *security.Fetcher
 	background := asyncruntime.New(serverCtx)
 	resources := newServerResources(cancelServer, listener.Close)
 	resources.background = background
@@ -190,7 +180,7 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		}
 		registryOptions.Peers = peers
 	}
-	registry, err = upstream.NewRegistryWithOptions(database, bootstrap.ActiveEcosystems, registryOptions)
+	registry, err := upstream.NewRegistryWithOptions(database, bootstrap.ActiveEcosystems, registryOptions)
 	if err != nil {
 		return nil, fmt.Errorf("build upstream registry: %w", err)
 	}
@@ -245,7 +235,7 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	if err := prepareFiveMinuteHistory(serverCtx, database, cfg.AccessLog); err != nil {
 		return nil, err
 	}
-	accessRecorder = accesslog.NewRecorder(database, accesslog.Config{
+	accessRecorder := accesslog.NewRecorder(database, accesslog.Config{
 		Enabled:       cfg.AccessLog.RollupEnabled,
 		BatchSize:     cfg.AccessLog.BatchSize,
 		BatchInterval: cfg.AccessLog.BatchInterval,
@@ -273,60 +263,18 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		return nil, err
 	}
 
-	// Initialize storage
-	var storage cache.Storage
-	switch cfg.Storage.Type {
-	case "local":
-		storage, err = cache.NewLocalStorage(cfg.Storage.Path)
-		if err != nil {
-			return nil, fmt.Errorf("init local storage: %w", err)
-		}
-	case "s3":
-		storage, err = cache.NewS3Storage(
-			cfg.Storage.Endpoint,
-			cfg.Storage.Bucket,
-			cfg.Storage.Region,
-			cfg.Storage.AccessKey,
-			cfg.Storage.SecretKey,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("init s3 storage: %w", err)
-		}
-	default:
-		return nil, fmt.Errorf("unsupported storage type: %s", cfg.Storage.Type)
+	storage, err := openPackageStorage(cfg.Storage)
+	if err != nil {
+		return nil, err
 	}
-
-	// Retained dependency drafts own independent storage and accounting. They
-	// never enter cache.Manager or ordinary expiry/LRU cleanup.
-	var distributionStore *distribution.Store
-	if cfg.Distribution.Enabled {
-		retainedStorage, err := distribution.NewStorage(cfg.Distribution, cfg.Storage, cfg.CompileCache.Storage)
-		if err != nil {
-			return nil, fmt.Errorf("initialize distribution storage: %w", err)
-		}
-		distributionStore, err = distribution.NewStore(database, retainedStorage, distribution.Limits{
-			MaxObjectBytes: cfg.Distribution.MaxObjectBytes, MaxStorageBytes: cfg.Distribution.MaxSizeBytes,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("initialize distribution catalog: %w", err)
-		}
-		// Transfer trust is explicit configuration. Fail startup on a malformed
-		// key rather than serving with a smaller trusted set than declared.
-		var keys distribution.TransferKeys
-		if keys.Trusted, err = distribution.ParseTrustedKeys(cfg.Distribution.TrustedTransferKeys); err != nil {
-			return nil, err
-		}
-		if cfg.Distribution.TransferSigningKeyFile != "" {
-			if keys.Signer, err = distribution.LoadSigningKey(cfg.Distribution.TransferSigningKeyFile); err != nil {
-				return nil, fmt.Errorf("distribution.transfer_signing_key_file: %w", err)
-			}
-		}
-		distributionStore.ConfigureTransfer(keys)
+	distributionStore, err := openDistributionStore(database, cfg)
+	if err != nil {
+		return nil, err
 	}
 
 	// Initialize event bus and cache manager
 	eventBus := cache.NewEventBus()
-	cacheMgr = cache.NewManager(storage, database, eventBus, cache.Options{MetadataTTL: cfg.Cache.MetadataTTL})
+	cacheMgr := cache.NewManager(storage, database, eventBus, cache.Options{MetadataTTL: cfg.Cache.MetadataTTL})
 	// Upstream traffic no client request carried reaches the rollups as
 	// background traffic.
 	cacheMgr.SetBackgroundTrafficRecorder(func(background cache.BackgroundTraffic) {
@@ -366,52 +314,9 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	}
 	api.M.BindPolicyStatusProvider(rulesEngine)
 
-	auditLogger := audit.NewLogger(database)
-	if err := submitBackground("audit logger", func(ctx context.Context) {
-		auditLogger.Start(ctx)
-	}); err != nil {
-		return nil, err
-	}
-
-	// SIEM audit routing (ADR-0004 T2): stream the durable audit log to
-	// external collectors. The log table is the buffer; delivery never blocks a
-	// request and resumes from each exporter's cursor after a restart.
-	auditForwarder := audit.NewForwarder(database)
-	if err := submitBackground("audit forwarder", func(ctx context.Context) {
-		auditForwarder.Start(ctx)
-	}); err != nil {
-		return nil, err
-	}
-
-	// Audit retention deletes the oldest audit rows past audit.retention_days,
-	// never ahead of an enabled exporter's cursor, and records the chain base
-	// so integrity checks keep verifying the retained chain.
-	auditRetention := audit.NewRetention(database, cfg.Audit.RetentionDays)
-	if auditRetention.Enabled() {
-		if err := submitBackground("audit retention", func(ctx context.Context) {
-			auditRetention.Start(ctx)
-		}); err != nil {
-			return nil, err
-		}
-	}
-
-	// Audit chain anchor (threat model §5.8): checkpoint the chain head into an
-	// operator-chosen file outside the database so a whole-database rewrite
-	// contradicts a copy that already left the box.
-	auditAnchor, err := audit.NewAnchor(database, cfg.Audit.CheckpointFile, cfg.Audit.CheckpointURL, cfg.Audit.CheckpointToken, cfg.Audit.CheckpointInterval)
+	auditing, err := startAudit(database, cfg.Audit, submitBackground)
 	if err != nil {
-		return nil, fmt.Errorf("audit anchor: %w", err)
-	}
-	if auditAnchor.Enabled() {
-		if err := submitBackground("audit anchor", func(ctx context.Context) {
-			auditAnchor.Start(ctx)
-		}); err != nil {
-			return nil, err
-		}
-		zap.L().Info("audit chain anchoring enabled",
-			zap.String("file", cfg.Audit.CheckpointFile),
-			zap.Bool("remote", strings.TrimSpace(cfg.Audit.CheckpointURL) != ""),
-		)
+		return nil, err
 	}
 
 	// Supply-chain quarantine (T1 Task 1 — minimum release age). The age
@@ -460,7 +365,7 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 
 	requestScope := adapter.NewRequestScope(
 		accessRecorder,
-		auditLogger,
+		auditing.logger,
 		quarantine.Wrap(quarantineChecker),
 		rules.Wrap(rulesEngine),
 		api.M,
@@ -471,48 +376,18 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	// downloads on its first use, and the sync degrades on failure (blocking
 	// continues on the last good data; no data at all means no malware
 	// blocking, never a broken proxy).
-	var blocklistStore *blocklist.Store
-	var blocklistSyncer *blocklist.Syncer
-	// The dataset ecosystems among the served ones, plus PyPI for extra
-	// indexes: what this instance serves decides what it syncs.
-	blocklistServed := blocklist.ServedEcosystems(servedEcosystems, len(cfg.ExtraIndexes) > 0)
-	blocklistMode := quarantine.ModeBlock
-	blCfg := blocklist.Config{
-		Enabled:      cfg.SupplyChain.Blocklist.Enabled,
-		SyncInterval: cfg.SupplyChain.Blocklist.SyncInterval,
-		MirrorURL:    cfg.SupplyChain.Blocklist.MirrorURL,
-		Proxy:        cfg.SupplyChain.Blocklist.Proxy,
-		Mode:         cfg.SupplyChain.Blocklist.Mode,
+	malwareBlocklist, err := openBlocklist(cfg, database, servedEcosystems, egressPolicy)
+	if err != nil {
+		return nil, err
 	}
-	if blCfg.IsEnabled() {
-		switch blCfg.Mode {
-		case "", "block":
-			blocklistMode = quarantine.ModeBlock
-		case "warn":
-			blocklistMode = quarantine.ModeWarn
-		default:
-			return nil, fmt.Errorf("blocklist: unsupported mode %q (want block | warn)", blCfg.Mode)
-		}
-		blocklistStore = blocklist.NewStore(database)
-		// An isolated instance keeps checking against its last synced data
-		// but never downloads the dataset: it has no syncer.
-		blocklistSyncer, err = newBlocklistSyncer(cfg, blocklistStore, blocklistServed, egressPolicy)
-		if err != nil {
+	if malwareBlocklist.enabled() {
+		quarantineChecker.SetBlocklist(malwareBlocklist.store.QuarantineBridge(malwareBlocklist.observeUse()))
+		quarantineChecker.SetBlocklistMode(malwareBlocklist.mode)
+	}
+	if malwareBlocklist.syncer != nil {
+		if err := submitBackground("blocklist synchronizer", malwareBlocklist.syncer.Start); err != nil {
 			return nil, err
 		}
-		var observeUse func(string)
-		if blocklistSyncer != nil {
-			observeUse = blocklistSyncer.NoteUse
-		}
-		quarantineChecker.SetBlocklist(blocklistStore.QuarantineBridge(observeUse))
-		quarantineChecker.SetBlocklistMode(blocklistMode)
-		if blocklistSyncer != nil {
-			if err := submitBackground("blocklist synchronizer", blocklistSyncer.Start); err != nil {
-				return nil, err
-			}
-		}
-	} else {
-		zap.L().Info("malicious-package blocklist disabled by config")
 	}
 
 	// Tamper detection (DIRECTION T1): first-seen SHA-256 of immutable
@@ -585,12 +460,12 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	if err != nil {
 		return nil, err
 	}
-	osvFetcher = security.NewFetcher(secCfg.OSVURL, osvClient.client)
+	osvFetcher := security.NewFetcher(secCfg.OSVURL, osvClient.client)
 	securityCatalog, err := security.NewAdvisoryCatalog(database, secCfg.CheckTTL)
 	if err != nil {
 		return nil, fmt.Errorf("configure security intelligence catalog: %w", err)
 	}
-	securityScanner = security.NewScanner(database, osvFetcher, securityCatalog)
+	securityScanner := security.NewScanner(database, osvFetcher, securityCatalog)
 	resources.closeFetcher = osvFetcher.Close
 	resources.securityScanner = securityScanner
 
@@ -734,14 +609,14 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		QuarantineStore:            quarantineStore,
 		QuarantinePolicy:           quarantinePolicy,
 		QuarantineApprovalsEnabled: quarantinePolicy.HasActiveThresholds(),
-		BlocklistStore:             blocklistStore,
-		BlocklistSyncer:            blocklistSyncer,
-		BlocklistMode:              string(blocklistMode),
-		BlocklistServed:            blocklistServed,
+		BlocklistStore:             malwareBlocklist.store,
+		BlocklistSyncer:            malwareBlocklist.syncer,
+		BlocklistMode:              string(malwareBlocklist.mode),
+		BlocklistServed:            malwareBlocklist.served,
 		SnapshotStore:              snapshotStore,
 		DistributionStore:          distributionStore,
-		AuditForwarder:             auditForwarder,
-		AuditAnchor:                auditAnchor,
+		AuditForwarder:             auditing.forwarder,
+		AuditAnchor:                auditing.anchor,
 		Tasks:                      background,
 		TrafficMeter:               trafficMeter,
 		DependencyUsage:            usageReader,
@@ -759,7 +634,7 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		cacheConfig:           cfg.Cache,
 		database:              database,
 		policy:                quarantinePolicy,
-		blocklistEnabled:      blCfg.IsEnabled(),
+		blocklistEnabled:      malwareBlocklist.enabled(),
 		npmTarballKey:         npmTarballKey,
 		huggingFaceCacheGuard: cacheSize.huggingFaceGuard(cfg),
 	}
@@ -802,77 +677,8 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		)
 	}
 
-	// Register extra PyPI-compatible indexes. One domain-separated key signs
-	// only artifact URLs that were declared by a fetched index page; binding the
-	// MAC to each adapter ID prevents references from being replayed across
-	// routes with different cache or egress policy.
-	var extraIndexArtifactKey []byte
-	if len(cfg.ExtraIndexes) > 0 {
-		extraIndexArtifactKey, err = derivePyPIArtifactSigningKey(cfg.Auth.JWTSecret)
-		if err != nil {
-			return nil, err
-		}
-	}
-	for _, idx := range cfg.ExtraIndexes {
-		if cfg.Offline.Enabled {
-			registerOfflineRoutes(r.Group("/" + idx.Path))
-			registerOfflineRoutes(projectGroup.Group("/" + idx.Path))
-			continue
-		}
-		idxPool, err := upstream.NewPoolWithOptions(idx.Upstreams, upstream.PoolOptions{Egress: egressPolicy})
-		if err != nil {
-			return nil, fmt.Errorf("create extra index %s pool: %w", idx.Name, err)
-		}
-		syncConfigOwnedUpstreams(database, "extra:"+idx.Name, idx.Upstreams)
-		upstream.RestoreFromDB(idxPool, database)
-		if err := submitBackground("extra index "+idx.Name+" health check", func(ctx context.Context) {
-			upstream.StartHealthCheck(ctx, idxPool, database, upstream.DefaultProbeInterval)
-		}); err != nil {
-			return nil, err
-		}
-
-		options := pypi.Options{
-			PathPrefix:         "/" + idx.Path,
-			AdapterID:          "extra:" + idx.Name,
-			UpstreamSimplePath: idx.SimplePath,
-			ArtifactSigningKey: extraIndexArtifactKey,
-			ArtifactSelector:   upstream.NewEgressSelector(idxPool),
-			BlocklistCovered:   blCfg.IsEnabled() && blocklist.IsSyncedEcosystem("pypi"),
-		}
-		if idx.Kind == config.ExtraIndexKindPyTorch {
-			idxHandler, err := pypi.NewChannelFamily(
-				cacheMgr,
-				upstream.NewPassiveRecoverySelector(idxPool),
-				cfg.Cache,
-				database,
-				options,
-			)
-			if err != nil {
-				return nil, fmt.Errorf("create extra index %s channel adapter: %w", idx.Name, err)
-			}
-			idxHandler.Register(r.Group("/" + idx.Path))
-			idxHandler.Register(projectGroup.Group("/" + idx.Path))
-		} else {
-			idxHandler, err := pypi.NewWithOptions(
-				cacheMgr,
-				upstream.NewPassiveRecoverySelector(idxPool),
-				cfg.Cache,
-				database,
-				options,
-			)
-			if err != nil {
-				return nil, fmt.Errorf("create extra index %s adapter: %w", idx.Name, err)
-			}
-			idxHandler.Register(r.Group("/" + idx.Path))
-			idxHandler.Register(projectGroup.Group("/" + idx.Path))
-		}
-
-		zap.L().Info("extra index registered",
-			zap.String("name", idx.Name),
-			zap.String("kind", idx.Kind),
-			zap.String("path", "/"+idx.Path),
-			zap.Int("upstreams", len(idx.Upstreams)),
-		)
+	if err := registerExtraIndexes(r, projectGroup, cfg, adapters, egressPolicy, submitBackground); err != nil {
+		return nil, err
 	}
 
 	// Serve embedded frontend (SPA fallback).
@@ -887,25 +693,8 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	// Start router-driven maintenance only after every API, proxy and frontend
 	// route has been registered. Gin's route tree is not safe to mutate while
 	// the producer is already serving internal refresh requests.
-	if cfg.Offline.Enabled {
-		zap.L().Info("proactive upstream metadata updates disabled in isolated mode")
-	} else if cfg.UpstreamUpdates.IsEnabled() {
-		interval, enabled, err := config.ParseUpdateCheckInterval(cfg.UpstreamUpdates.CheckInterval)
-		if err != nil {
-			return nil, fmt.Errorf("configure upstream metadata updates: %w", err)
-		}
-		if enabled {
-			producer, err := upstreamupdates.New(database, interval, indexRefresher)
-			if err != nil {
-				return nil, fmt.Errorf("build upstream metadata producer: %w", err)
-			}
-			if err := submitBackground("upstream metadata producer", producer.Run); err != nil {
-				return nil, err
-			}
-			zap.L().Info("proactive upstream metadata updates enabled", zap.Duration("check_interval", interval))
-		}
-	} else {
-		zap.L().Info("proactive upstream metadata updates disabled by config")
+	if err := startUpstreamUpdates(cfg, database, indexRefresher, submitBackground); err != nil {
+		return nil, err
 	}
 
 	// Create and start HTTP server
@@ -954,13 +743,7 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	summary.SetupReopened = config.SetupReplacesConfig(cfg)
 	summary.reportInitialAdmin(initialAdmin)
 	summary.HTTPS = httpsStartupLine(httpsCertificate.Status())
-	var blocklistStates map[string]db.BlocklistFeed
-	if blocklistStore != nil {
-		if blocklistStates, err = blocklistStore.FeedStates(serverCtx); err != nil {
-			zap.L().Warn("blocklist: read the sync state for the startup summary", zap.Error(err))
-		}
-	}
-	summary.Blocklist = blocklistStartupLine(blCfg.IsEnabled(), cfg.Offline.Enabled, blocklistServed, blocklistStates)
+	summary.Blocklist = malwareBlocklist.startupLine(serverCtx, cfg.Offline.Enabled)
 	zap.L().Info("server ready",
 		zap.String("addr", listener.Addr().String()),
 		zap.String("portal_url", summary.WebURL),
@@ -994,6 +777,3 @@ func shutdownWhenContextEnds(trigger, serverCtx context.Context, srv *http.Serve
 		// An explicit Shutdown already reached the resource owner.
 	}
 }
-
-// syncConfigOwnedUpstreams persists extra-index sources, which remain outside
-// the dynamic standard-ecosystem Registry.

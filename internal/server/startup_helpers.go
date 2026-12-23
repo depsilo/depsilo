@@ -11,10 +11,15 @@ import (
 	"gorm.io/gorm"
 
 	"depsilo/internal/accesslog"
+	"depsilo/internal/asyncruntime"
 	"depsilo/internal/config"
 	"depsilo/internal/db"
 	"depsilo/internal/upstream"
 )
+
+// submitBackgroundFunc starts a task the server runtime owns. name says what
+// could not be started when the server is already closing.
+type submitBackgroundFunc func(name string, task asyncruntime.Task) error
 
 func configureTrustedProxies(engine *gin.Engine, trustedProxies []string) error {
 	if len(trustedProxies) == 0 {
