@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -162,25 +161,21 @@ func prepareDistribution(ctx context.Context, opts prepareOptions) ([]byte, erro
 	if err := checkPrepareRequirements(requirements); err != nil {
 		return nil, err
 	}
-	base, err := distributionServerURL(opts.serverURL)
+	client, err := newDistributionClient(opts.serverURL)
 	if err != nil {
 		return nil, err
 	}
-	server := strings.TrimSuffix(base, "/api/v1/admin/distribution/sets")
 	docker, err := exec.LookPath("docker")
 	if err != nil {
 		return nil, errors.New("prepare runs pip in a Docker container; install Docker or make `docker` available on PATH")
 	}
-	client := &http.Client{Timeout: 30 * time.Minute, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
 	if opts.stage {
-		if err := prepareStagingPreflight(ctx, client, base); err != nil {
+		if err := prepareStagingPreflight(ctx, client); err != nil {
 			return nil, err
 		}
 	}
-	hostNetwork := prepareUsesHostNetwork(ctx, docker, server)
-	indexURL, trustedHost, err := containerIndexURL(server, hostNetwork)
+	hostNetwork := prepareUsesHostNetwork(ctx, docker, client.server)
+	indexURL, trustedHost, err := containerIndexURL(client.server, hostNetwork)
 	if err != nil {
 		return nil, err
 	}
@@ -222,9 +217,7 @@ func prepareDistribution(ctx context.Context, opts prepareOptions) ([]byte, erro
 	if !opts.stage {
 		return json.Marshal(summary)
 	}
-	staged, err := stageDistribution(func(method, path string, body io.Reader) ([]byte, error) {
-		return distributionRequest(ctx, client, method, base+path, body)
-	}, filepath.Join(prepared, "manifest.json"), filepath.Join(prepared, "objects"))
+	staged, err := client.stage(ctx, filepath.Join(prepared, "manifest.json"), filepath.Join(prepared, "objects"))
 	if err != nil {
 		return nil, fmt.Errorf("wheels were prepared but staging failed: %w", err)
 	}
@@ -245,15 +238,14 @@ func prepareDistribution(ctx context.Context, opts prepareOptions) ([]byte, erro
 // run: dependency sets must be enabled, and the token must belong to an
 // account with the admin role and carry write access, as the staging routes
 // require. Both requests only read.
-func prepareStagingPreflight(ctx context.Context, client *http.Client, base string) error {
-	server := strings.TrimSuffix(base, "/api/v1/admin/distribution/sets")
+func prepareStagingPreflight(ctx context.Context, client *distributionClient) error {
 	refused := func(err error) error {
 		return fmt.Errorf("%w; prepare stages the set with an administrator token from DEPSILO_TOKEN or ~/.config/depsilo/token, "+
 			"or keeps the wheels unstaged with --no-stage --out DIR. Docker was not started", err)
 	}
-	resp, err := distributionSend(ctx, client, http.MethodGet, base+"?page=1&per_page=1", "application/json", nil, -1)
+	resp, err := distributionSend(ctx, client.http, http.MethodGet, client.endpoint("/sets?page=1&per_page=1"), "application/json", nil, -1)
 	if err != nil {
-		return fmt.Errorf("cannot reach Depsilo at %s; check --url or DEPSILO_URL. Docker was not started", server)
+		return fmt.Errorf("cannot reach Depsilo at %s; check --url or DEPSILO_URL. Docker was not started", client.server)
 	}
 	_, err = distributionResponse(resp)
 	_ = resp.Body.Close()
@@ -264,7 +256,7 @@ func prepareStagingPreflight(ctx context.Context, client *http.Client, base stri
 		// 503 names the setting that enables dependency sets.
 		return fmt.Errorf("%w. Docker was not started", err)
 	}
-	data, err := distributionRequest(ctx, client, http.MethodGet, server+"/api/v1/auth/me", nil)
+	data, err := distributionRequest(ctx, client.http, http.MethodGet, client.server+"/api/v1/auth/me", nil)
 	if err != nil {
 		return refused(err)
 	}

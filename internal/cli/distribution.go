@@ -47,6 +47,222 @@ func printDistributionHelp() {
 		"configured trusted transfer key and activates it only with --activate.")
 }
 
+// distributionArgs holds the options and the one positional argument of a
+// distribution subcommand. An empty string means the option was not given.
+type distributionArgs struct {
+	serverURL     string
+	manifestPath  string
+	objectsPath   string
+	outPath       string
+	bundlePath    string
+	id            string
+	page, perPage int
+	activate      bool
+}
+
+// parseDistributionArgs reads the options all subcommands share and rejects
+// the ones that belong to another subcommand.
+func parseDistributionArgs(command string, args []string) (distributionArgs, error) {
+	parsed := distributionArgs{serverURL: getServerURL(), page: 1, perPage: 20}
+	paginationSet := false
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--activate":
+			parsed.activate = true
+		case "--url", "--manifest", "--objects", "--page", "--per-page", "--out", "--bundle":
+			option := args[i]
+			i++
+			if i >= len(args) || strings.TrimSpace(args[i]) == "" {
+				return distributionArgs{}, errors.New("option requires a value")
+			}
+			switch option {
+			case "--url":
+				parsed.serverURL = args[i]
+			case "--manifest":
+				parsed.manifestPath = args[i]
+			case "--objects":
+				parsed.objectsPath = args[i]
+			case "--out":
+				parsed.outPath = args[i]
+			case "--bundle":
+				parsed.bundlePath = args[i]
+			case "--page", "--per-page":
+				value, err := strconv.Atoi(args[i])
+				if err != nil || value < 1 || (option == "--page" && value > 1_000_000) || (option == "--per-page" && value > 100) {
+					return distributionArgs{}, errors.New("page must be 1–1000000 and per-page must be 1–100")
+				}
+				paginationSet = true
+				if option == "--page" {
+					parsed.page = value
+				} else {
+					parsed.perPage = value
+				}
+			}
+		default:
+			if strings.HasPrefix(args[i], "-") || parsed.id != "" {
+				return distributionArgs{}, errors.New("unexpected argument; use distribution --help")
+			}
+			parsed.id = args[i]
+		}
+	}
+	if command != "list" && paginationSet {
+		return distributionArgs{}, errors.New("pagination options are only available for list")
+	}
+	if (parsed.outPath != "" && command != "export" && command != "keygen") || ((parsed.bundlePath != "" || parsed.activate) && command != "import") {
+		return distributionArgs{}, errors.New("--out is only for export and keygen; --bundle and --activate are only for import")
+	}
+	return parsed, nil
+}
+
+// distributionCommand is a subcommand that sends a request and prints the
+// JSON it gets back.
+type distributionCommand struct {
+	name     string
+	validate func(distributionArgs) error
+	// run returns the JSON to print; an empty body prints {"deleted":true}.
+	run func(context.Context, *distributionClient, distributionArgs) ([]byte, error)
+	// succeeded judges a printed result for the exit code. Nil accepts any.
+	succeeded func(result []byte, args distributionArgs) bool
+}
+
+// distributionCommands lists every subcommand but keygen, which sends no
+// request, and prepare, which has options of its own. A new entry also
+// belongs in printDistributionHelp, and an option of its own in
+// parseDistributionArgs.
+var distributionCommands = []distributionCommand{
+	{
+		name: "stage",
+		validate: func(args distributionArgs) error {
+			if args.id != "" || args.manifestPath == "" || args.objectsPath == "" {
+				return errors.New("stage requires --manifest and --objects")
+			}
+			return nil
+		},
+		run: func(ctx context.Context, client *distributionClient, args distributionArgs) ([]byte, error) {
+			return client.stage(ctx, args.manifestPath, args.objectsPath)
+		},
+		succeeded: contentVerified,
+	},
+	{
+		name:     "list",
+		validate: requireNoSet,
+		run: func(ctx context.Context, client *distributionClient, args distributionArgs) ([]byte, error) {
+			return client.request(ctx, http.MethodGet, fmt.Sprintf("/sets?page=%d&per_page=%d", args.page, args.perPage), nil)
+		},
+	},
+	{name: "prune", validate: requireNoSet, run: catalogRequest(http.MethodPost, "/prune")},
+	{name: "active", validate: requireNoSet, run: catalogRequest(http.MethodGet, "/active")},
+	{name: "inspect", validate: requireSetID, run: setRequest(http.MethodGet, "")},
+	{name: "verify", validate: requireSetID, run: setRequest(http.MethodPost, "/verify"), succeeded: contentVerified},
+	{name: "delete", validate: requireSetID, run: setRequest(http.MethodDelete, "")},
+	{name: "activate", validate: requireSetID, run: setRequest(http.MethodPost, "/activate")},
+	{
+		name: "deactivate",
+		validate: func(args distributionArgs) error {
+			if !distributionSetName(args.id) || args.hasStageInput() {
+				return errors.New("deactivate requires one set name")
+			}
+			return nil
+		},
+		run: func(ctx context.Context, client *distributionClient, args distributionArgs) ([]byte, error) {
+			if _, err := client.request(ctx, http.MethodDelete, "/active/"+args.id, nil); err != nil {
+				return nil, err
+			}
+			return []byte(`{"deactivated":true}`), nil
+		},
+	},
+	{
+		name: "export",
+		validate: func(args distributionArgs) error {
+			if !distributionSHA256(args.id) || args.hasStageInput() || args.outPath == "" {
+				return errors.New("export requires one lowercase SHA-256 identifier and --out")
+			}
+			return nil
+		},
+		run: func(ctx context.Context, client *distributionClient, args distributionArgs) ([]byte, error) {
+			return exportDistribution(ctx, client.http, client.endpoint("/sets/"+args.id+"/bundle"), args.outPath)
+		},
+	},
+	{
+		name: "import",
+		validate: func(args distributionArgs) error {
+			if args.id != "" || args.hasStageInput() || args.bundlePath == "" {
+				return errors.New("import requires --bundle")
+			}
+			return nil
+		},
+		run: func(ctx context.Context, client *distributionClient, args distributionArgs) ([]byte, error) {
+			endpoint := client.endpoint("/import")
+			if args.activate {
+				endpoint += "?activate=true"
+			}
+			return importDistribution(ctx, client.http, endpoint, args.bundlePath)
+		},
+		succeeded: func(result []byte, args distributionArgs) bool {
+			return contentVerified(result, args) && (!args.activate || setActivated(result))
+		},
+	},
+}
+
+func lookupDistributionCommand(name string) (distributionCommand, bool) {
+	for _, command := range distributionCommands {
+		if command.name == name {
+			return command, true
+		}
+	}
+	return distributionCommand{}, false
+}
+
+// hasStageInput reports whether the options that only stage takes were given.
+func (a distributionArgs) hasStageInput() bool {
+	return a.manifestPath != "" || a.objectsPath != ""
+}
+
+func requireNoSet(args distributionArgs) error {
+	if args.id != "" || args.hasStageInput() {
+		return errors.New("list, prune, and active do not accept a manifest, objects, or identifier")
+	}
+	return nil
+}
+
+func requireSetID(args distributionArgs) error {
+	if !distributionSHA256(args.id) || args.hasStageInput() {
+		return errors.New("expected one lowercase SHA-256 dependency-set identifier")
+	}
+	return nil
+}
+
+func catalogRequest(method, path string) func(context.Context, *distributionClient, distributionArgs) ([]byte, error) {
+	return func(ctx context.Context, client *distributionClient, _ distributionArgs) ([]byte, error) {
+		return client.request(ctx, method, path, nil)
+	}
+}
+
+func setRequest(method, action string) func(context.Context, *distributionClient, distributionArgs) ([]byte, error) {
+	return func(ctx context.Context, client *distributionClient, args distributionArgs) ([]byte, error) {
+		return client.request(ctx, method, "/sets/"+args.id+action, nil)
+	}
+}
+
+// contentVerified reads a verification report, or a result that carries one.
+func contentVerified(result []byte, _ distributionArgs) bool {
+	var report struct {
+		ContentStatus string `json:"content_status"`
+		Verification  struct {
+			ContentStatus string `json:"content_status"`
+		} `json:"verification"`
+	}
+	_ = json.Unmarshal(result, &report)
+	return report.ContentStatus == "content_verified" || report.Verification.ContentStatus == "content_verified"
+}
+
+func setActivated(result []byte) bool {
+	var report struct {
+		Activated bool `json:"activated"`
+	}
+	return json.Unmarshal(result, &report) == nil && report.Activated
+}
+
 func runDistribution(args []string) int {
 	jsonMode, args := stripJSONFlag(args)
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
@@ -56,139 +272,34 @@ func runDistribution(args []string) int {
 		}
 		return 0
 	}
-	command := args[0]
-	if command == "prepare" {
+	name := args[0]
+	if name == "prepare" {
 		return runDistributionPrepare(jsonMode, args[1:])
 	}
-	serverURL, manifestPath, objectsPath, id, outPath, bundlePath := getServerURL(), "", "", "", "", ""
-	page, perPage := 1, 20
-	paginationSet, activateImport := false, false
-	for i := 1; i < len(args); i++ {
-		switch args[i] {
-		case "--activate":
-			activateImport = true
-		case "--url", "--manifest", "--objects", "--page", "--per-page", "--out", "--bundle":
-			option := args[i]
-			i++
-			if i >= len(args) || strings.TrimSpace(args[i]) == "" {
-				return distributionCLIError(jsonMode, errors.New("option requires a value"))
-			}
-			switch option {
-			case "--url":
-				serverURL = args[i]
-			case "--manifest":
-				manifestPath = args[i]
-			case "--objects":
-				objectsPath = args[i]
-			case "--out":
-				outPath = args[i]
-			case "--bundle":
-				bundlePath = args[i]
-			case "--page", "--per-page":
-				value, err := strconv.Atoi(args[i])
-				if err != nil || value < 1 || (option == "--page" && value > 1_000_000) || (option == "--per-page" && value > 100) {
-					return distributionCLIError(jsonMode, errors.New("page must be 1–1000000 and per-page must be 1–100"))
-				}
-				paginationSet = true
-				if option == "--page" {
-					page = value
-				} else {
-					perPage = value
-				}
-			}
-		default:
-			if strings.HasPrefix(args[i], "-") || id != "" {
-				return distributionCLIError(jsonMode, errors.New("unexpected argument; use distribution --help"))
-			}
-			id = args[i]
-		}
+	parsed, err := parseDistributionArgs(name, args[1:])
+	if err != nil {
+		return distributionCLIError(jsonMode, err)
 	}
-	if command != "list" && paginationSet {
-		return distributionCLIError(jsonMode, errors.New("pagination options are only available for list"))
-	}
-	if (outPath != "" && command != "export" && command != "keygen") || ((bundlePath != "" || activateImport) && command != "import") {
-		return distributionCLIError(jsonMode, errors.New("--out is only for export and keygen; --bundle and --activate are only for import"))
-	}
-	if command == "keygen" {
-		if id != "" || manifestPath != "" || objectsPath != "" || outPath == "" {
+	if name == "keygen" {
+		if parsed.id != "" || parsed.hasStageInput() || parsed.outPath == "" {
 			return distributionCLIError(jsonMode, errors.New("keygen requires --out"))
 		}
-		return distributionKeygen(jsonMode, outPath)
+		return distributionKeygen(jsonMode, parsed.outPath)
 	}
-	if command == "stage" {
-		if id != "" || manifestPath == "" || objectsPath == "" {
-			return distributionCLIError(jsonMode, errors.New("stage requires --manifest and --objects"))
-		}
-	} else if command == "list" || command == "prune" || command == "active" {
-		if id != "" || manifestPath != "" || objectsPath != "" {
-			return distributionCLIError(jsonMode, errors.New("list, prune, and active do not accept a manifest, objects, or identifier"))
-		}
-	} else if command == "deactivate" {
-		if !distributionSetName(id) || manifestPath != "" || objectsPath != "" {
-			return distributionCLIError(jsonMode, errors.New("deactivate requires one set name"))
-		}
-	} else if command == "export" {
-		if !distributionSHA256(id) || manifestPath != "" || objectsPath != "" || outPath == "" {
-			return distributionCLIError(jsonMode, errors.New("export requires one lowercase SHA-256 identifier and --out"))
-		}
-	} else if command == "import" {
-		if id != "" || manifestPath != "" || objectsPath != "" || bundlePath == "" {
-			return distributionCLIError(jsonMode, errors.New("import requires --bundle"))
-		}
-	} else if command == "inspect" || command == "verify" || command == "delete" || command == "activate" {
-		if !distributionSHA256(id) || manifestPath != "" || objectsPath != "" {
-			return distributionCLIError(jsonMode, errors.New("expected one lowercase SHA-256 dependency-set identifier"))
-		}
-	} else {
+	command, ok := lookupDistributionCommand(name)
+	if !ok {
 		return distributionCLIError(jsonMode, errors.New("unknown distribution command; use distribution --help"))
 	}
-	base, err := distributionServerURL(serverURL)
+	if err := command.validate(parsed); err != nil {
+		return distributionCLIError(jsonMode, err)
+	}
+	client, err := newDistributionClient(parsed.serverURL)
 	if err != nil {
 		return distributionCLIError(jsonMode, err)
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
-	// Large object uploads need a separate client from the short JSON helpers.
-	// No redirects are followed, so bearer credentials and local file contents
-	// cannot be replayed to another endpoint by a 30x response.
-	client := &http.Client{Timeout: 30 * time.Minute, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
-	request := func(method, path string, body io.Reader) ([]byte, error) {
-		return distributionRequest(ctx, client, method, base+path, body)
-	}
-	var result []byte
-	switch command {
-	case "stage":
-		result, err = stageDistribution(request, manifestPath, objectsPath)
-	case "list":
-		result, err = request(http.MethodGet, fmt.Sprintf("?page=%d&per_page=%d", page, perPage), nil)
-	case "inspect":
-		result, err = request(http.MethodGet, "/"+id, nil)
-	case "verify":
-		result, err = request(http.MethodPost, "/"+id+"/verify", nil)
-	case "delete":
-		result, err = request(http.MethodDelete, "/"+id, nil)
-	case "activate":
-		result, err = request(http.MethodPost, "/"+id+"/activate", nil)
-	case "deactivate":
-		result, err = distributionRequest(ctx, client, http.MethodDelete, strings.TrimSuffix(base, "/sets")+"/active/"+id, nil)
-		if err == nil {
-			result = []byte(`{"deactivated":true}`)
-		}
-	case "active":
-		result, err = distributionRequest(ctx, client, http.MethodGet, strings.TrimSuffix(base, "/sets")+"/active", nil)
-	case "prune":
-		result, err = distributionRequest(ctx, client, http.MethodPost, strings.TrimSuffix(base, "/sets")+"/prune", nil)
-	case "export":
-		result, err = exportDistribution(ctx, client, base+"/"+id+"/bundle", outPath)
-	case "import":
-		endpoint := strings.TrimSuffix(base, "/sets") + "/import"
-		if activateImport {
-			endpoint += "?activate=true"
-		}
-		result, err = importDistribution(ctx, client, endpoint, bundlePath)
-	}
+	result, err := command.run(ctx, client, parsed)
 	if err != nil {
 		return distributionCLIError(jsonMode, err)
 	}
@@ -203,25 +314,8 @@ func runDistribution(args []string) int {
 		return distributionCLIError(jsonMode, errors.New("server returned an invalid JSON response"))
 	}
 	fmt.Println(formatted.String())
-	if command == "stage" || command == "verify" || command == "import" {
-		var report struct {
-			ContentStatus string `json:"content_status"`
-			Verification  struct {
-				ContentStatus string `json:"content_status"`
-			} `json:"verification"`
-		}
-		_ = json.Unmarshal(result, &report)
-		if report.ContentStatus != "content_verified" && report.Verification.ContentStatus != "content_verified" {
-			return 1
-		}
-	}
-	if command == "import" && activateImport {
-		var report struct {
-			Activated bool `json:"activated"`
-		}
-		if json.Unmarshal(result, &report) != nil || !report.Activated {
-			return 1
-		}
+	if command.succeeded != nil && !command.succeeded(result, parsed) {
+		return 1
 	}
 	return 0
 }
@@ -257,6 +351,7 @@ func distributionCLIError(jsonMode bool, err error) int {
 	return 1
 }
 
+// distributionServerURL returns the instance's URL without a trailing slash.
 func distributionServerURL(raw string) (string, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") ||
@@ -264,7 +359,42 @@ func distributionServerURL(raw string) (string, error) {
 		strings.ContainsAny(raw, "\r\n\t ") {
 		return "", errors.New("server URL must be HTTP(S) without credentials, query, fragment, or whitespace")
 	}
-	return strings.TrimRight(u.String(), "/") + "/api/v1/admin/distribution/sets", nil
+	return strings.TrimRight(u.String(), "/"), nil
+}
+
+// distributionClient sends authenticated requests to one Depsilo instance.
+type distributionClient struct {
+	http *http.Client
+	// server is the instance's URL without a trailing slash.
+	server string
+}
+
+func newDistributionClient(rawURL string) (*distributionClient, error) {
+	server, err := distributionServerURL(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	// Large object uploads need a separate client from the short JSON helpers.
+	// No redirects are followed, so bearer credentials and local file contents
+	// cannot be replayed to another endpoint by a 30x response.
+	return &distributionClient{server: server, http: &http.Client{Timeout: 30 * time.Minute, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}}, nil
+}
+
+// endpoint returns the URL of a path under the distribution Admin API.
+func (c *distributionClient) endpoint(path string) string {
+	return c.server + "/api/v1/admin/distribution" + path
+}
+
+func (c *distributionClient) request(ctx context.Context, method, path string, body io.Reader) ([]byte, error) {
+	return distributionRequest(ctx, c.http, method, c.endpoint(path), body)
+}
+
+func (c *distributionClient) stage(ctx context.Context, manifestPath, objectsPath string) ([]byte, error) {
+	return stageDistribution(func(method, path string, body io.Reader) ([]byte, error) {
+		return c.request(ctx, method, "/sets"+path, body)
+	}, manifestPath, objectsPath)
 }
 
 func distributionRequest(ctx context.Context, client *http.Client, method, endpoint string, body io.Reader) ([]byte, error) {

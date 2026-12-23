@@ -228,6 +228,122 @@ func TestDistributionCLIRejectsMisplacedActivationArguments(t *testing.T) {
 	}
 }
 
+// Which mistake is reported first is part of the output: an unknown command
+// is named only after the shared option checks, and the server URL is read
+// only for arguments that are otherwise complete.
+func TestDistributionCLIReportsTheFirstArgumentMistake(t *testing.T) {
+	const (
+		value      = "option requires a value"
+		unexpected = "unexpected argument; use distribution --help"
+		pages      = "page must be 1–1000000 and per-page must be 1–100"
+		pagination = "pagination options are only available for list"
+		misplaced  = "--out is only for export and keygen; --bundle and --activate are only for import"
+		unknown    = "unknown distribution command; use distribution --help"
+		noInput    = "list, prune, and active do not accept a manifest, objects, or identifier"
+		oneSet     = "expected one lowercase SHA-256 dependency-set identifier"
+		stage      = "stage requires --manifest and --objects"
+		keygen     = "keygen requires --out"
+		deactivate = "deactivate requires one set name"
+		export     = "export requires one lowercase SHA-256 identifier and --out"
+		imports    = "import requires --bundle"
+		badURL     = "server URL must be HTTP(S) without credentials, query, fragment, or whitespace"
+	)
+	id := strings.Repeat("a", 64)
+	for _, test := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"nope", "--page"}, value},
+		{[]string{"nope", "--url", " "}, value},
+		{[]string{"nope", "--bogus", "--page", "0"}, unexpected},
+		{[]string{"list", "one", "two"}, unexpected},
+		{[]string{"nope", "--page", "0", "--bogus"}, pages},
+		{[]string{"list", "--page", "1000001"}, pages},
+		{[]string{"list", "--per-page", "101"}, pages},
+		{[]string{"list", "--per-page", "ten"}, pages},
+		{[]string{"nope", "--page", "2", "--out", "file"}, pagination},
+		{[]string{"nope", "--out", "file"}, misplaced},
+		{[]string{"export", "--bundle", "file"}, misplaced},
+		{[]string{"keygen", "--activate"}, misplaced},
+		{[]string{"import", "--out", "file"}, misplaced},
+		{[]string{"nope", "--url", "ftp://example.test"}, unknown},
+		{[]string{"--url", "http://example.test"}, unknown},
+		{[]string{"keygen"}, keygen},
+		{[]string{"keygen", "--out", "file", id}, keygen},
+		{[]string{"keygen", "--out", "file", "--manifest", "file"}, keygen},
+		{[]string{"stage", "--manifest", "file"}, stage},
+		{[]string{"stage", "--objects", "dir"}, stage},
+		{[]string{"stage", "--manifest", "file", "--objects", "dir", id}, stage},
+		{[]string{"list", id}, noInput},
+		{[]string{"prune", "--manifest", "file"}, noInput},
+		{[]string{"active", "--objects", "dir"}, noInput},
+		{[]string{"inspect"}, oneSet},
+		{[]string{"verify", strings.Repeat("A", 64)}, oneSet},
+		{[]string{"delete", id, "--manifest", "file"}, oneSet},
+		{[]string{"activate", id, "--objects", "dir"}, oneSet},
+		{[]string{"deactivate"}, deactivate},
+		{[]string{"deactivate", "python", "--manifest", "file"}, deactivate},
+		{[]string{"export", id}, export},
+		{[]string{"export", "python", "--out", "file"}, export},
+		{[]string{"export", id, "--out", "file", "--objects", "dir"}, export},
+		{[]string{"import"}, imports},
+		{[]string{"import", "--bundle", "file", id}, imports},
+		{[]string{"import", "--activate", "--url", "ftp://example.test"}, imports},
+		{[]string{"list", "--url", "ftp://example.test"}, badURL},
+		{[]string{"stage", "--manifest", "missing", "--objects", "missing", "--url", "ftp://example.test"}, badURL},
+	} {
+		output, code := captureCLIStdout(t, func() int { return Run("distribution", append(test.args, "--json")) })
+		var report struct {
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(output), &report); err != nil || code != 1 || report.Error != test.want {
+			t.Errorf("%q: code=%d output=%s want error %q", test.args, code, output, test.want)
+		}
+	}
+}
+
+func TestDistributionCLIPrintsTheResultUnderAHeading(t *testing.T) {
+	const heading = "Dependency-set catalog (installation validation is not provided):\n"
+	id := strings.Repeat("a", 64)
+	bundle := filepath.Join(t.TempDir(), "set.tar")
+	if err := os.WriteFile(bundle, []byte("bundle"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		args        []string
+		response    string
+		wantRequest string
+		wantOutput  string
+		wantCode    int
+	}{
+		{[]string{"list"}, `[]`, "GET /sets?page=1&per_page=20", "[]\n", 0},
+		{[]string{"list", "--per-page", "5", "--page", "3"}, `[]`, "GET /sets?page=3&per_page=5", "[]\n", 0},
+		{[]string{"inspect", id}, "", "GET /sets/" + id, "{\n  \"deleted\": true\n}\n", 0},
+		{[]string{"deactivate", "python"}, `{"ignored":1}`, "DELETE /active/python", "{\n  \"deactivated\": true\n}\n", 0},
+		{[]string{"verify", id}, `{"content_status":"content_verified"}`, "POST /sets/" + id + "/verify", "{\n  \"content_status\": \"content_verified\"\n}\n", 0},
+		{[]string{"import", "--bundle", bundle}, `{"activated":false}`, "POST /import", "{\n  \"activated\": false\n}\n", 1},
+		{[]string{"import", "--bundle", bundle}, `{"verification":{"content_status":"content_verified"}}`, "POST /import",
+			"{\n  \"verification\": {\n    \"content_status\": \"content_verified\"\n  }\n}\n", 0},
+		{[]string{"import", "--bundle", bundle, "--activate"}, `{"content_status":"content_verified"}`, "POST /import?activate=true",
+			"{\n  \"content_status\": \"content_verified\"\n}\n", 1},
+		{[]string{"import", "--bundle", bundle, "--activate"}, `{"content_status":"content_verified","activated":true}`, "POST /import?activate=true",
+			"{\n  \"content_status\": \"content_verified\",\n  \"activated\": true\n}\n", 0},
+	} {
+		var request string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			request = r.Method + " " + strings.TrimPrefix(r.URL.RequestURI(), "/base/api/v1/admin/distribution")
+			_, _ = io.WriteString(w, test.response)
+		}))
+		output, code := captureCLIStdout(t, func() int {
+			return Run("distribution", append(test.args, "--url", server.URL+"/base/"))
+		})
+		server.Close()
+		if code != test.wantCode || request != test.wantRequest || output != heading+test.wantOutput {
+			t.Errorf("%q: code=%d request=%q output=%s", test.args, code, request, output)
+		}
+	}
+}
+
 func TestDistributionCLIBoundsResponsesAndRejectsCredentialURLs(t *testing.T) {
 	for _, url := range []string{"https://user:secret@example.test", "file:///secret", "https://example.test?token=secret", "https://example.test/#fragment"} {
 		if _, err := distributionServerURL(url); err == nil || strings.Contains(err.Error(), "secret") {
