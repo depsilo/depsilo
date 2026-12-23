@@ -60,6 +60,15 @@ func (h *BandwidthHandler) GetReport(c *gin.Context) {
 	startDateStr := start.Format("2006-01-02")
 	endDateStr := end.Format("2006-01-02")
 
+	// A failed query must not read as a period without traffic: the first error
+	// ends the reading, and the report is not sent.
+	var readErr error
+	read := func(query *gorm.DB, rows any) {
+		if readErr == nil {
+			readErr = query.Scan(rows).Error
+		}
+	}
+
 	// Summary: total/hit/miss bytes and counts
 	type summaryRow struct {
 		Hit        bool
@@ -70,15 +79,15 @@ func (h *BandwidthHandler) GetReport(c *gin.Context) {
 	var summaryRows []summaryRow
 	if h.useRollup {
 		// access_log_daily — avg latency derived from sum/count.
-		h.db.Table("access_log_daily").
+		read(h.db.Table("access_log_daily").
 			Select("hit, COALESCE(SUM(total_bytes), 0) AS total_bytes, COALESCE(SUM(request_count), 0) AS count, COALESCE(SUM(sum_latency_ms) * 1.0 / NULLIF(SUM(request_count), 0), 0) AS avg_latency").
 			Where("date >= ? AND date <= ?", startDateStr, endDateStr).
-			Group("hit").Scan(&summaryRows)
+			Group("hit"), &summaryRows)
 	} else {
-		h.db.Model(&db.AccessLog{}).
+		read(h.db.Model(&db.AccessLog{}).
 			Select("hit, COALESCE(SUM(bytes_sent), 0) as total_bytes, COUNT(*) as count, COALESCE(AVG(latency_ms), 0) as avg_latency").
 			Where("datetime(created_at) >= datetime(?) AND datetime(created_at) <= datetime(?)", start, end).
-			Group("hit").Scan(&summaryRows)
+			Group("hit"), &summaryRows)
 	}
 
 	var totalBytes, hitBytes, missBytes, totalRequests, hitRequests, missRequests int64
@@ -99,7 +108,7 @@ func (h *BandwidthHandler) GetReport(c *gin.Context) {
 
 	// The saving is net: bytes served minus what Depsilo read from upstreams
 	// for them, background traffic included.
-	upstreamBytes, backgroundBytes := h.upstreamBytes(start, end, startDateStr, endDateStr)
+	upstreamBytes, backgroundBytes := h.upstreamBytes(read, start, end, startDateStr, endDateStr)
 	savedBytes := totalBytes - upstreamBytes
 	if savedBytes < 0 {
 		savedBytes = 0
@@ -118,15 +127,15 @@ func (h *BandwidthHandler) GetReport(c *gin.Context) {
 	}
 	var ecoLatencies []ecoLatency
 	if h.useRollup {
-		h.db.Table("access_log_daily").
+		read(h.db.Table("access_log_daily").
 			Select("adapter_type, hit, COALESCE(SUM(sum_latency_ms) * 1.0 / NULLIF(SUM(request_count), 0), 0) AS avg_latency_ms, COALESCE(SUM(request_count), 0) AS count").
 			Where("date >= ? AND date <= ?", startDateStr, endDateStr).
-			Group("adapter_type, hit").Scan(&ecoLatencies)
+			Group("adapter_type, hit"), &ecoLatencies)
 	} else {
-		h.db.Model(&db.AccessLog{}).
+		read(h.db.Model(&db.AccessLog{}).
 			Select("adapter_type, hit, AVG(latency_ms) as avg_latency_ms, COUNT(*) as count").
 			Where("datetime(created_at) >= datetime(?) AND datetime(created_at) <= datetime(?)", start, end).
-			Group("adapter_type, hit").Scan(&ecoLatencies)
+			Group("adapter_type, hit"), &ecoLatencies)
 	}
 
 	// Build per-ecosystem latency maps
@@ -169,15 +178,15 @@ func (h *BandwidthHandler) GetReport(c *gin.Context) {
 	}
 	var dailyRows []dailyRow
 	if h.useRollup {
-		h.db.Table("access_log_daily").
+		read(h.db.Table("access_log_daily").
 			Select("date, hit, COALESCE(SUM(total_bytes), 0) AS bytes, COALESCE(SUM(request_count), 0) AS count").
 			Where("date >= ? AND date <= ?", startDateStr, endDateStr).
-			Group("date, hit").Order("date").Scan(&dailyRows)
+			Group("date, hit").Order("date"), &dailyRows)
 	} else {
-		h.db.Model(&db.AccessLog{}).
+		read(h.db.Model(&db.AccessLog{}).
 			Select("DATE(created_at) as date, hit, COALESCE(SUM(bytes_sent), 0) as bytes, COUNT(*) as count").
 			Where("datetime(created_at) >= datetime(?) AND datetime(created_at) <= datetime(?)", start, end).
-			Group("date, hit").Order("date").Scan(&dailyRows)
+			Group("date, hit").Order("date"), &dailyRows)
 	}
 
 	dailyMap := make(map[string]*contract.BandwidthDaily)
@@ -211,15 +220,15 @@ func (h *BandwidthHandler) GetReport(c *gin.Context) {
 	}
 	var ecoRows []ecoRow
 	if h.useRollup {
-		h.db.Table("access_log_daily").
+		read(h.db.Table("access_log_daily").
 			Select("adapter_type, hit, COALESCE(SUM(total_bytes), 0) AS bytes, COALESCE(SUM(request_count), 0) AS count, COALESCE(SUM(sum_latency_ms) * 1.0 / NULLIF(SUM(request_count), 0), 0) AS avg_latency").
 			Where("date >= ? AND date <= ?", startDateStr, endDateStr).
-			Group("adapter_type, hit").Scan(&ecoRows)
+			Group("adapter_type, hit"), &ecoRows)
 	} else {
-		h.db.Model(&db.AccessLog{}).
+		read(h.db.Model(&db.AccessLog{}).
 			Select("adapter_type, hit, COALESCE(SUM(bytes_sent), 0) as bytes, COUNT(*) as count, COALESCE(AVG(latency_ms), 0) as avg_latency").
 			Where("datetime(created_at) >= datetime(?) AND datetime(created_at) <= datetime(?)", start, end).
-			Group("adapter_type, hit").Scan(&ecoRows)
+			Group("adapter_type, hit"), &ecoRows)
 	}
 
 	ecoPointMap := make(map[string]*contract.BandwidthEcosystem)
@@ -246,33 +255,37 @@ func (h *BandwidthHandler) GetReport(c *gin.Context) {
 	// Top packages by total bytes
 	var topPackages []contract.BandwidthPackage
 	if h.useRollup {
-		h.db.Table("access_log_package_daily").
+		read(h.db.Table("access_log_package_daily").
 			Select("package_name, adapter_type AS ecosystem, COALESCE(SUM(total_bytes), 0) AS total_bytes, COALESCE(SUM(CASE WHEN hit = 1 THEN total_bytes ELSE 0 END), 0) AS hit_bytes, COALESCE(SUM(request_count), 0) AS request_count").
 			Where("date >= ? AND date <= ? AND package_name != ''", startDateStr, endDateStr).
 			Group("package_name, adapter_type").
-			Order("total_bytes DESC").Limit(10).Scan(&topPackages)
+			Order("total_bytes DESC").Limit(10), &topPackages)
 	} else {
-		h.db.Model(&db.AccessLog{}).
+		read(h.db.Model(&db.AccessLog{}).
 			Select("package_name, adapter_type as ecosystem, SUM(bytes_sent) as total_bytes, SUM(CASE WHEN hit = 1 THEN bytes_sent ELSE 0 END) as hit_bytes, COUNT(*) as request_count").
 			Where("datetime(created_at) >= datetime(?) AND datetime(created_at) <= datetime(?) AND package_name != ''", start, end).
 			Group("package_name, adapter_type").
-			Order("total_bytes DESC").Limit(10).Scan(&topPackages)
+			Order("total_bytes DESC").Limit(10), &topPackages)
 	}
 
 	// By upstream (miss only)
 	var byUpstream []contract.BandwidthUpstream
 	if h.useRollup {
-		h.db.Table("access_log_daily").
+		read(h.db.Table("access_log_daily").
 			Select("upstream, COALESCE(SUM(total_bytes), 0) AS miss_bytes, COALESCE(SUM(request_count), 0) AS request_count, COALESCE(SUM(sum_latency_ms) * 1.0 / NULLIF(SUM(request_count), 0), 0) AS avg_latency_ms").
 			Where("date >= ? AND date <= ? AND hit = ? AND upstream != ''", startDateStr, endDateStr, false).
-			Group("upstream").Order("miss_bytes DESC").Scan(&byUpstream)
+			Group("upstream").Order("miss_bytes DESC"), &byUpstream)
 	} else {
-		h.db.Model(&db.AccessLog{}).
+		read(h.db.Model(&db.AccessLog{}).
 			Select("upstream, COALESCE(SUM(bytes_sent), 0) as miss_bytes, COUNT(*) as request_count, COALESCE(AVG(latency_ms), 0) as avg_latency_ms").
 			Where("datetime(created_at) >= datetime(?) AND datetime(created_at) <= datetime(?) AND hit = ? AND upstream != ''", start, end, false).
-			Group("upstream").Order("miss_bytes DESC").Scan(&byUpstream)
+			Group("upstream").Order("miss_bytes DESC"), &byUpstream)
 	}
 
+	if readErr != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"code": "INTERNAL", "message": readErr.Error()})
+		return
+	}
 	c.JSON(http.StatusOK, contract.BandwidthReportResponse{
 		Range: contract.BandwidthRange{Start: start.Format("2006-01-02"), End: end.Format("2006-01-02")},
 		Summary: contract.BandwidthSummary{
@@ -300,27 +313,25 @@ func (h *BandwidthHandler) GetReport(c *gin.Context) {
 // upstreamBytes returns what Depsilo read from upstreams in the report range
 // and the background part of it. The daily rollup holds both; without
 // rollups, raw rows give the client-attributed part and the five-minute
-// grain whatever background traffic it holds.
-func (h *BandwidthHandler) upstreamBytes(start, end time.Time, startDate, endDate string) (int64, int64) {
+// grain whatever background traffic it holds. read runs each query and keeps
+// its error.
+func (h *BandwidthHandler) upstreamBytes(read func(query *gorm.DB, rows any), start, end time.Time, startDate, endDate string) (int64, int64) {
 	var sums struct {
 		Upstream   int64
 		Background int64
 	}
 	if h.useRollup {
-		h.db.Table("access_log_daily").
+		read(h.db.Table("access_log_daily").
 			Select("COALESCE(SUM(upstream_bytes), 0) AS upstream, COALESCE(SUM(background_upstream_bytes), 0) AS background").
-			Where("date >= ? AND date <= ?", startDate, endDate).
-			Scan(&sums)
+			Where("date >= ? AND date <= ?", startDate, endDate), &sums)
 		return sums.Upstream, sums.Background
 	}
-	h.db.Model(&db.AccessLog{}).
+	read(h.db.Model(&db.AccessLog{}).
 		Select("COALESCE(SUM(upstream_bytes), 0) AS upstream").
-		Where("datetime(created_at) >= datetime(?) AND datetime(created_at) <= datetime(?)", start, end).
-		Scan(&sums)
+		Where("datetime(created_at) >= datetime(?) AND datetime(created_at) <= datetime(?)", start, end), &sums)
 	var background int64
-	h.db.Table("access_log_five_minutely").
+	read(h.db.Table("access_log_five_minutely").
 		Select("COALESCE(SUM(background_upstream_bytes), 0)").
-		Where("bucket_start >= ? AND bucket_start <= ?", start.Unix(), end.Unix()).
-		Scan(&background)
+		Where("bucket_start >= ? AND bucket_start <= ?", start.Unix(), end.Unix()), &background)
 	return sums.Upstream + background, background
 }

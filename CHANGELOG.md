@@ -206,6 +206,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   package, and a PyPI project has one name however its files spell it
   (`typing-extensions`). Files that are already cached keep their old name
   until they are fetched again.
+- The bandwidth report answers `500` when the database cannot be read; it
+  showed zeros, as if there had been no traffic.
 - Installing through a project's address records PyPI, Cargo, Composer and
   NuGet packages for that project. Depsilo's own index pages linked their
   downloads to the plain address, so they were served but not recorded.

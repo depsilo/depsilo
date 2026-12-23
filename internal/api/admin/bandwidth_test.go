@@ -71,3 +71,35 @@ func TestBandwidthReportCountsPackageAndUpstreamRequests(t *testing.T) {
 		}
 	}
 }
+
+// A report that could not be read is an error, not a period without traffic,
+// whichever of its tables failed.
+func TestBandwidthReportFailsWhenATableCannotBeRead(t *testing.T) {
+	for _, test := range []struct {
+		table     string
+		useRollup bool
+	}{
+		{"access_log_daily", true},
+		{"access_log_package_daily", true},
+		{"access_logs", false},
+		{"access_log_five_minutely", false},
+	} {
+		_, database := newOverviewTestHandler(t, test.useRollup)
+		if err := database.Migrator().DropTable(test.table); err != nil {
+			t.Fatal(err)
+		}
+		router := gin.New()
+		router.GET("/bandwidth", NewBandwidthHandler(database, test.useRollup).GetReport)
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/bandwidth", nil))
+		var failure struct {
+			Code string `json:"code"`
+		}
+		if err := json.Unmarshal(recorder.Body.Bytes(), &failure); err != nil {
+			t.Fatal(err)
+		}
+		if recorder.Code != http.StatusInternalServerError || failure.Code != "INTERNAL" {
+			t.Errorf("without %s: status=%d body=%s", test.table, recorder.Code, recorder.Body.String())
+		}
+	}
+}
