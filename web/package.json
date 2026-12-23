@@ -21,7 +21,7 @@
     "type-check:e2e": "tsc -p tsconfig.e2e.json --noEmit",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
     "lint": "eslint .",
-    "lint:dead": "knip --no-progress",
+    "lint:dead": "knip --no-progress && knip --no-progress --production",
     "preview": "vite preview",
     "test:unit": "vitest run",
     "test:ui": "playwright test",

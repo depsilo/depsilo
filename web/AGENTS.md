@@ -59,7 +59,7 @@ it shows the public pages; signing in adds the management workspaces.
 
 ```bash
 npm --prefix web run lint
-npm --prefix web run lint:dead   # knip: unused files, exports, dependencies
+npm --prefix web run lint:dead   # knip: unused files, exports, dependencies; exports only tests use
 npm --prefix web run test:unit
 npm --prefix web run test:ui -- <focused-spec>
 make lint-i18n

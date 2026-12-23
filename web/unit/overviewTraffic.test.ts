@@ -2,13 +2,16 @@ import type { TFunction } from 'i18next'
 import { describe, expect, it } from 'vitest'
 
 import {
-  activityLayout, BOX_MIN_HEIGHT, columnAt, columnPath,
+  activityLayout, columnAt, columnPath, LANE_HEIGHT, X_AXIS_HEIGHT,
 } from '@/admin/components/overview/traffic/activityGeometry'
 import { readoutLines } from '@/admin/components/overview/traffic/activityReadout'
 import { spanFormat, spanLabel } from '@/admin/components/overview/traffic/spanFormat'
+import { CHART_GEOMETRY } from '@/lib/overviewChart'
 import type { ActivityBucket } from '@/lib/overviewCockpit'
 
 const HALF_HOUR = 1800
+/** The box height in activity.css. */
+const BOX_MIN_HEIGHT = 178
 const t = ((key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key)) as unknown as TFunction
 
 function bucket(index: number, hits: number, misses: number, errors = 0, origin = Date.UTC(2026, 11, 12, 0) / 1000): ActivityBucket {
@@ -25,7 +28,7 @@ const layout = (buckets: ActivityBucket[], width = 440, extra: Partial<Parameter
 
 describe('activity chart layout', () => {
   it('keeps a 178px box: 148 plot, 12 lane, 18 axis', () => {
-    expect(BOX_MIN_HEIGHT).toBe(178)
+    expect(CHART_GEOMETRY.plotMinHeight + LANE_HEIGHT + X_AXIS_HEIGHT).toBe(BOX_MIN_HEIGHT)
     expect(layout([bucket(0, 1, 0)]).plotHeight).toBe(148)
   })
 

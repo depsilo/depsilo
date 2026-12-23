@@ -4,7 +4,6 @@ import type {
   DashboardUpstream,
   DashboardUsage,
   NowResponse,
-  OriginCoverage,
   ReadinessResponse,
 } from './adminApi.types'
 import type { TFunction } from 'i18next'
@@ -53,15 +52,6 @@ export function readDashboardRange(): DashboardRange {
 
 export function writeDashboardRange(range: DashboardRange): void {
   writeLocalStorage(RANGE_STORAGE_KEY, range)
-}
-
-/**
- * Hit rate for display. Returns null when the period has no hit/miss sample so
- * the UI renders "—" instead of a misleading 0% or 100%.
- */
-export function hitRateValue(period: DashboardPeriod | undefined): number | null {
-  if (!period || period.total_requests <= 0) return null
-  return period.hit_rate
 }
 
 export type DashboardActivityState = 'unknown' | 'active' | 'empty-period' | 'no-recent-evidence' | 'waiting-first-request'
@@ -113,42 +103,6 @@ export function latencyComparison(period: DashboardPeriod | undefined): LatencyC
     ? ((missMs - hitMs) / missMs) * 100
     : null
   return { hitMs, missMs, hitSamples, missSamples, reductionPct, sufficient }
-}
-
-export interface OriginCoverageNote {
-  partial: boolean
-  since: string | null
-  measured: boolean
-}
-
-/**
- * Reports whether the selected range's origin totals cover the whole window.
- * A window that starts before origin metering began must be labelled partial.
- */
-export function originCoverageNote(
-  coverage: OriginCoverage | undefined,
-  rangeStart: string | undefined,
-): OriginCoverageNote {
-  if (!coverage || !coverage.measured) {
-    return { partial: true, since: null, measured: false }
-  }
-  if (!rangeStart) {
-    return { partial: !coverage.window_complete, since: coverage.since, measured: true }
-  }
-  const start = Date.parse(rangeStart)
-  const since = coverage.since ? Date.parse(coverage.since) : NaN
-  const partial = !coverage.window_complete
-    || (Number.isFinite(start) && Number.isFinite(since) && start < since)
-  return { partial, since: coverage.since, measured: true }
-}
-
-/**
- * Relative change between the selected period and the same-length preceding
- * period. Returns null when the comparison is not complete (no baseline).
- */
-export function periodChange(current: number | null, previous: number | null): number | null {
-  if (current === null || previous === null || previous === 0) return null
-  return ((current - previous) / previous) * 100
 }
 
 /**
@@ -211,65 +165,6 @@ export function lruThresholdInForce(reported: number | undefined): number {
  */
 export function cacheAttentionPercent(reportedLRUThreshold: number | undefined): number {
   return lruThresholdInForce(reportedLRUThreshold) + CACHE_ATTENTION_MARGIN
-}
-
-export interface RequestFlowModel {
-  /** Live 60s byte rates; null until the meter has produced a sample. */
-  liveServiceBytesPerSec: number | null
-  liveOriginBytesPerSec: number | null
-  /** Period hit rate; null without a hit/miss sample (renders —, not 0%). */
-  hitRate: number | null
-  hitRequests: number | null
-  missRequests: number | null
-  /** Period totals; 0 stays a measured zero once the payload exists. */
-  servedBytes: number | null
-  servedRequests: number | null
-  /** Upstream period totals; null when origin metering never ran. */
-  originBytes: number | null
-  originRequests: number | null
-  originMeasured: boolean
-}
-
-export function buildRequestFlow(args: {
-  now?: NowResponse
-  period?: DashboardPeriod
-  coverage?: OriginCoverage
-  rangeStart?: string
-}): RequestFlowModel {
-  const { now, period, coverage, rangeStart } = args
-  const measured = now?.rate.measured === true
-  const hitRate = hitRateValue(period)
-  const originMeasured = originCoverageNote(coverage, rangeStart).measured
-  return {
-    liveServiceBytesPerSec: measured ? (now?.rate.service_bytes_per_sec ?? 0) : null,
-    liveOriginBytesPerSec: measured ? (now?.rate.origin_bytes_per_sec ?? 0) : null,
-    hitRate,
-    hitRequests: period?.hit_requests ?? null,
-    missRequests: period?.miss_requests ?? null,
-    servedBytes: period ? period.bytes_served : null,
-    servedRequests: period ? period.total_requests : null,
-    originBytes: period && originMeasured ? period.upstream_bytes : null,
-    originRequests: period && originMeasured ? period.upstream_requests : null,
-    originMeasured,
-  }
-}
-
-/**
- * Coarse duration for the estimated time saved, rounded to one unit so the
- * figure stays readable ("3.4 小时", not "3 小时 24 分 12 秒").
- */
-export function formatEstimatedDuration(ms: number, t: TFunction): string {
-  const seconds = ms / 1000
-  if (seconds < 60) return t('overview.durationSeconds', { value: trimTo(seconds) })
-  const minutes = seconds / 60
-  if (minutes < 60) return t('overview.durationMinutes', { value: trimTo(minutes) })
-  const hours = minutes / 60
-  if (hours < 24) return t('overview.durationHours', { value: trimTo(hours) })
-  return t('overview.durationDays', { value: trimTo(hours / 24) })
-}
-
-function trimTo(value: number): string {
-  return value < 10 ? value.toFixed(1) : value.toFixed(0)
 }
 
 export type ServiceHealth = 'healthy' | 'partial' | 'unavailable' | 'unknown'

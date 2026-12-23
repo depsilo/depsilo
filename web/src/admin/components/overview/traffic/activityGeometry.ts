@@ -16,10 +16,9 @@ import {
 } from '@/lib/overviewChart'
 import { isActivityTick, type ActivityBucket } from '@/lib/overviewCockpit'
 
-/** Box = plot + failure lane (2px clearance + the 10px diamond lane) + x axis: 148 + 12 + 18 = 178. */
+/** Box = plot + failure lane (2px clearance + the 10px diamond lane) + x axis: 148 + 12 + 18 = 178, the box height in activity.css. */
 export const LANE_HEIGHT = CHART_GEOMETRY.failureLane + 2
 export const X_AXIS_HEIGHT = 18
-export const BOX_MIN_HEIGHT = CHART_GEOMETRY.plotMinHeight + LANE_HEIGHT + X_AXIS_HEIGHT
 /** Columns at most 20px wide at 64% of the pitch, at least 2px. */
 const COLUMN_MAX = 20
 const COLUMN_SHARE = 0.64

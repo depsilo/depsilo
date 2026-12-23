@@ -5,6 +5,7 @@
     "playwright.production.config.ts",
     "src/lib/*.type-test.ts"
   ],
+  "project": ["**/*.{js,mjs,ts,tsx}!", "!{e2e,scripts}/**!"],
   "ignore": ["src/components/ui/**"],
   "ignoreDependencies": ["@fontsource-variable/.+"],
   "ignoreExportsUsedInFile": true,

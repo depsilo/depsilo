@@ -19,7 +19,6 @@ import type {
   AdminUpstreamUpdateListResponse,
   AdminUpstreamUpdateQuery,
   AdminUser,
-  AdminUserDeleteResponse,
   APITokenRevokeResponse,
   APITokenSummary,
   ApproveSuggestionRequest,
@@ -32,7 +31,6 @@ import type {
   AuditExporterTestResponse,
   AuditIntegrityResponse,
   AuditLogQuery,
-  BandwidthReportResponse,
   CacheDistributionResponse,
   CacheDeleteResponse,
   CacheCleanupResponse,
@@ -270,7 +268,6 @@ export const adminApi = {
   listUsers: (options: ApiGetOptions = {}) => api.get<AdminUser[]>('/admin/users', options),
   createUser: (data: CreateUserRequest) => api.post<AdminUser>('/admin/users', data),
   updateUser: (id: number, data: UpdateUserRequest) => api.put<AdminUser>(`/admin/users/${id}`, data),
-  deleteUser: (id: number) => api.delete<AdminUserDeleteResponse>(`/admin/users/${id}`),
 
   // Tokens
   listTokens: (options: ApiGetOptions = {}) => api.get<APITokenSummary[]>('/admin/tokens', options),
@@ -297,10 +294,6 @@ export const adminApi = {
   updateRule: (id: number, data: RuleRequest) => api.put<RuleRecord>(`/admin/rules/${id}`, data),
   deleteRule: (id: number) => api.delete(`/admin/rules/${id}`),
   testRule: (data: RuleTestRequest) => api.post<RuleTestResponse>('/admin/rules/test', data),
-
-  // Bandwidth report
-  getBandwidthReport: (params: { range?: string; start?: string; end?: string }, options: ApiGetOptions = {}) =>
-    api.get<BandwidthReportResponse>('/admin/bandwidth', { ...options, params }),
 
   // Package Security
   getSecurityDashboard: (options: ApiGetOptions = {}) => api.get<SecurityDashboard>('/admin/security/dashboard', options),

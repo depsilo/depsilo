@@ -5,9 +5,8 @@
  * (`48,205`); words that need translation (duration units, ages) come back as
  * a TextRef for the caller to translate. No component formats a number inline.
  *
- * `lib/utils.ts` keeps its older `formatBytes` and
- * `formatLatency` until the views switch over (their e2e byte and latency
- * strings change in that step); see the API notes for the mapping.
+ * `lib/utils.ts` keeps an older `formatBytes`, with other rounding, for the
+ * views that have not switched over.
  */
 import type { Text, TextRef } from './textRef'
 

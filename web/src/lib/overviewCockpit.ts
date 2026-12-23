@@ -223,18 +223,6 @@ export function publicClientsNeedAttention(publicClients: PublicClients | undefi
     && (publicClients.networks.length > 0 || publicClients.other))
 }
 
-/**
- * What an operator should look at, most urgent first. Upstream problems are
- * listed one by one, because whether clients are affected depends on what else
- * the same ecosystem can fall back to. Open security suggestions are work to
- * do, not a fault, so they never change the service status; neither do
- * clients from public networks, which an acknowledgement settles.
- */
-export function buildAttentionItems(args: AttentionArgs): AttentionItem[] {
-  const parts = attentionParts(args)
-  return sortByTone([...parts.problems, ...parts.upstreams, ...parts.publicClients, ...parts.security])
-}
-
 interface AttentionArgs {
   status: ServiceStatusModel
   upstreams?: AdminUpstream[]
@@ -299,10 +287,14 @@ export interface ProtectionAttentionItem extends ProtectionIssue {
 export type OverviewAttentionItem = AttentionItem | DiskAttentionItem | HttpsAttentionItem | ProtectionAttentionItem
 
 /**
- * R-STATE-4: the redesigned B2 list. Same items as buildAttentionItems plus
- * the disk, HTTPS and protection items, ordered danger, warning, info and within a
- * tone: service problems (database, storage, signals, package rules, cache,
- * disk, HTTPS), upstreams, public clients, protection, security last. Rendered by
+ * What an operator should look at, most urgent first (R-STATE-4, the B2
+ * list): ordered danger, warning, info and within a tone: service problems
+ * (database, storage, signals, package rules, cache, disk, HTTPS), upstreams,
+ * public clients, protection, security last. Upstream problems are listed one
+ * by one, because whether clients are affected depends on what else the same
+ * ecosystem can fall back to. Open security suggestions are work to do, not a
+ * fault, so they never change the service status; neither do clients from
+ * public networks, which an acknowledgement settles. Rendered by
  * overview/AttentionPanel.tsx (B2).
  */
 export function buildOverviewAttention(args: AttentionArgs & {

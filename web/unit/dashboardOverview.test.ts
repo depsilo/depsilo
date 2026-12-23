@@ -1,17 +1,11 @@
-import type { TFunction } from 'i18next'
 import { describe, expect, it } from 'vitest'
 
-import type { DashboardPeriod, DashboardUpstream, NowResponse, ReadinessResponse } from '../src/lib/adminApi.types'
+import type { DashboardPeriod, DashboardUpstream, ReadinessResponse } from '../src/lib/adminApi.types'
 import {
-  buildRequestFlow,
   buildUpstreamHealth,
   deriveServiceStatus,
   deriveUsageState,
-  formatEstimatedDuration,
-  hitRateValue,
   latencyComparison,
-  originCoverageNote,
-  periodChange,
   requestOutcome,
   timeSavedMs,
 } from '../src/lib/dashboardOverview'
@@ -40,17 +34,6 @@ function period(overrides: Partial<DashboardPeriod> = {}): DashboardPeriod {
     ...overrides,
   }
 }
-
-describe('hitRateValue', () => {
-  it('renders a missing sample as null rather than 0%', () => {
-    expect(hitRateValue(period({ total_requests: 0, hit_rate: 0 }))).toBeNull()
-    expect(hitRateValue(undefined)).toBeNull()
-  })
-
-  it('keeps a genuine zero-percent rate', () => {
-    expect(hitRateValue(period({ total_requests: 10, hit_count: 0, hit_rate: 0 }))).toBe(0)
-  })
-})
 
 describe('deriveUsageState', () => {
   it('never invents a first-use state from an empty request window', () => {
@@ -142,17 +125,6 @@ describe('timeSavedMs', () => {
   })
 })
 
-describe('formatEstimatedDuration', () => {
-  const stubT = ((key: string, opts: { value: string }) => `${key}|${opts.value}`) as unknown as TFunction
-
-  it('rounds to the largest readable unit', () => {
-    expect(formatEstimatedDuration(1_600, stubT)).toBe('overview.durationSeconds|1.6')
-    expect(formatEstimatedDuration(90_000, stubT)).toBe('overview.durationMinutes|1.5')
-    expect(formatEstimatedDuration(3.4 * 3_600_000, stubT)).toBe('overview.durationHours|3.4')
-    expect(formatEstimatedDuration(36 * 3_600_000, stubT)).toBe('overview.durationDays|1.5')
-  })
-})
-
 describe('requestOutcome', () => {
   it('separates policy blocks from ordinary failures', () => {
     expect(requestOutcome({ cache_result: 'unknown', status_code: 403 })).toBe('blocked')
@@ -160,20 +132,6 @@ describe('requestOutcome', () => {
     expect(requestOutcome({ cache_result: 'hit', status_code: 200 })).toBe('hit')
     expect(requestOutcome({ cache_result: 'miss', status_code: 200 })).toBe('miss')
     expect(requestOutcome({ status_code: 200 })).toBe('unknown')
-  })
-})
-
-describe('originCoverageNote', () => {
-  it('marks a window that starts before metering began as partial', () => {
-    const note = originCoverageNote(
-      { measured: true, since: '2026-09-15T00:00:00Z', window_complete: false },
-      '2026-09-03T00:00:00Z',
-    )
-    expect(note.partial).toBe(true)
-  })
-
-  it('reports unmeasured coverage explicitly', () => {
-    expect(originCoverageNote(undefined, undefined)).toEqual({ partial: true, since: null, measured: false })
   })
 })
 
@@ -374,90 +332,5 @@ describe('buildUpstreamHealth', () => {
     ])
     expect(objects.find(item => item.id === 1)?.checks).toEqual([])
     expect(objects.find(item => item.id === 2)?.checks).toEqual(['unavailable', 'slow'])
-  })
-})
-
-describe('periodChange', () => {
-  it('withholds a delta without a comparable baseline', () => {
-    expect(periodChange(2, null)).toBeNull()
-    expect(periodChange(2, 0)).toBeNull()
-    expect(periodChange(2, 1)).toBe(100)
-  })
-})
-
-describe('buildRequestFlow', () => {
-  const measuredNow: NowResponse = {
-    status: 'healthy',
-    uptime_seconds: 600,
-    now_unix: 1786032000,
-    version: 'dev',
-    rate: {
-      requests_per_min: 12,
-      has_data: true,
-      measured: true,
-      window_seconds: 60,
-      service_requests_per_sec: 1,
-      service_bytes_per_sec: 1024,
-      origin_requests_per_sec: 0.1,
-      origin_bytes_per_sec: 2048,
-    },
-    upstreams: { healthy: 1, total: 1 },
-    sparkline: [],
-  }
-  const measuredCoverage = { measured: true, since: null, window_complete: true }
-
-  it('withholds live rates until the 60s meter reports a sample', () => {
-    const model = buildRequestFlow({
-      now: { ...measuredNow, rate: { ...measuredNow.rate, measured: false } },
-      period: period(),
-      coverage: measuredCoverage,
-      rangeStart: undefined,
-    })
-    expect(model.liveServiceBytesPerSec).toBeNull()
-    expect(model.liveOriginBytesPerSec).toBeNull()
-    expect(model.hitRate).toBe(0.8)
-  })
-
-  it('renders a period without a hit/miss sample as unknown, not 0%', () => {
-    const model = buildRequestFlow({
-      now: measuredNow,
-      period: period({ total_requests: 0, hit_requests: 0, miss_requests: 0, hit_rate: 0, bytes_served: 0 }),
-      coverage: measuredCoverage,
-      rangeStart: undefined,
-    })
-    expect(model.hitRate).toBeNull()
-    expect(model.hitRequests).toBe(0)
-    expect(model.missRequests).toBe(0)
-    expect(model.servedBytes).toBe(0)
-    expect(model.servedRequests).toBe(0)
-  })
-
-  it('treats an unmetered origin window as not collected, not zero', () => {
-    const model = buildRequestFlow({
-      now: measuredNow,
-      period: period(),
-      coverage: { measured: false, since: null, window_complete: false },
-      rangeStart: undefined,
-    })
-    expect(model.originMeasured).toBe(false)
-    expect(model.originBytes).toBeNull()
-    expect(model.originRequests).toBeNull()
-    // Client-facing totals stay measurable even when origin metering never ran.
-    expect(model.servedBytes).toBe(1000)
-    expect(model.hitRequests).toBe(80)
-  })
-
-  it('passes measured zeros through with the live rails intact', () => {
-    const model = buildRequestFlow({
-      now: measuredNow,
-      period: period({ bytes_served: 0, upstream_bytes: 0, upstream_requests: 0 }),
-      coverage: measuredCoverage,
-      rangeStart: undefined,
-    })
-    expect(model.servedBytes).toBe(0)
-    expect(model.originBytes).toBe(0)
-    expect(model.originRequests).toBe(0)
-    expect(model.liveServiceBytesPerSec).toBe(1024)
-    expect(model.liveOriginBytesPerSec).toBe(2048)
   })
 })
