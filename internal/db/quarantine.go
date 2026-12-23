@@ -56,7 +56,7 @@ type QuarantineEvent struct {
 	Action    string    `gorm:"size:32;index" json:"action"` // see quarantine.ActionXxx constants
 	Reason    string    `gorm:"size:512" json:"reason"`      // human-readable detail
 	Threshold int64     `json:"threshold_seconds"`           // policy threshold in effect at the time
-	AgeAtCall int64     `json:"age_at_call_seconds"`         // observed age when the call was made
+	AgeAtCall int64     `json:"age_at_call_seconds"`         // observed age when the call was made, at least 1; 0 when unknown
 	ActorID   uint      `gorm:"index" json:"actor_id"`       // 0 for system events, db.User.ID for admin actions
 	ClientIP  string    `gorm:"size:64" json:"client_ip"`    // requesting client's IP (system events only)
 	CreatedAt time.Time `gorm:"index:idx_qevent_eco_created,priority:2" json:"created_at"`

@@ -2580,7 +2580,8 @@ export interface QuarantineEvent {
    */
   threshold_seconds: number /* int64 */;
   /**
-   * AgeAtCallSeconds is the observed release age when the call was made.
+   * AgeAtCallSeconds is the observed release age when the call was made; 0
+   * when it was unknown.
    */
   age_at_call_seconds: number /* int64 */;
   actor_id: number /* uint */;

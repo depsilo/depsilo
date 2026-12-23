@@ -14,7 +14,8 @@ type QuarantineEvent struct {
 	Reason    string `json:"reason"`
 	// ThresholdSeconds is the minimum release age in effect at the time.
 	ThresholdSeconds int64 `json:"threshold_seconds"`
-	// AgeAtCallSeconds is the observed release age when the call was made.
+	// AgeAtCallSeconds is the observed release age when the call was made; 0
+	// when it was unknown.
 	AgeAtCallSeconds int64     `json:"age_at_call_seconds"`
 	ActorID          uint      `json:"actor_id"`
 	ClientIP         string    `json:"client_ip"`

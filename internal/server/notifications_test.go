@@ -39,7 +39,20 @@ func TestSupplyChainNotifications(t *testing.T) {
 			want: notify.Event{
 				Type: notify.EventQuarantineBlocked, Severity: "warning",
 				Title:   "Quarantine: demo 1.0.0 on npm blocked",
-				Message: "Version published 2h ago, below the configured 7d minimum release age.",
+				Message: "Release age 2h is below the configured minimum of 7d.",
+			},
+		},
+		{
+			name: "unknown release age",
+			got: func() notify.Event {
+				ev := event(quarantine.ActionBlocked)
+				ev.AgeAtCall = 0
+				return quarantineNotification(ev)
+			}(),
+			want: notify.Event{
+				Type: notify.EventQuarantineBlocked, Severity: "warning",
+				Title:   "Quarantine: demo 1.0.0 on npm blocked",
+				Message: "Release age is unknown, and a minimum of 7d is configured.",
 			},
 		},
 		{

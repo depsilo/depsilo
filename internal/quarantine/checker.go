@@ -362,6 +362,9 @@ func (c *Checker) check(
 	// Step 5 & 6: threshold check.
 	age := c.now().Sub(provenance.PublishAt)
 	if age < threshold {
+		// An event's zero age means unknown; an image first observed by this
+		// very request is that young, not of unknown age.
+		ageSeconds := max(int64(age.Seconds()), 1)
 		origin := "was published"
 		if provenance.Kind == ProvenanceKindFirstObserved {
 			origin = "was first observed"
@@ -378,7 +381,7 @@ func (c *Checker) check(
 				Action:    ActionWarned,
 				Reason:    reason + " — observe mode, serving anyway",
 				Threshold: int64(threshold.Seconds()),
-				AgeAtCall: int64(age.Seconds()),
+				AgeAtCall: ageSeconds,
 				ClientIP:  clientIP,
 			})
 			return Decision{
@@ -397,7 +400,7 @@ func (c *Checker) check(
 			Action:    ActionBlocked,
 			Reason:    reason,
 			Threshold: int64(threshold.Seconds()),
-			AgeAtCall: int64(age.Seconds()),
+			AgeAtCall: ageSeconds,
 			ClientIP:  clientIP,
 		})
 		return Decision{

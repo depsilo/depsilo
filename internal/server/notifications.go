@@ -25,14 +25,18 @@ func quarantineNotification(ev db.QuarantineEvent) notify.Event {
 			Timestamp: ev.CreatedAt,
 		}
 	}
+	// The age counts from the publish time or, for Docker, from when Depsilo
+	// first saw the image; the reason says which. Zero means unknown.
+	message := fmt.Sprintf("Release age %s is below the configured minimum of %s.",
+		formatSeconds(ev.AgeAtCall), formatSeconds(ev.Threshold))
+	if ev.AgeAtCall == 0 {
+		message = fmt.Sprintf("Release age is unknown, and a minimum of %s is configured.", formatSeconds(ev.Threshold))
+	}
 	return notify.Event{
-		Type:     notify.EventQuarantineBlocked,
-		Severity: "warning",
-		Title:    fmt.Sprintf("Quarantine: %s %s on %s blocked", ev.Package, ev.Version, ev.Ecosystem),
-		Message: fmt.Sprintf(
-			"Version published %s ago, below the configured %s minimum release age.",
-			formatSeconds(ev.AgeAtCall), formatSeconds(ev.Threshold),
-		),
+		Type:      notify.EventQuarantineBlocked,
+		Severity:  "warning",
+		Title:     fmt.Sprintf("Quarantine: %s %s on %s blocked", ev.Package, ev.Version, ev.Ecosystem),
+		Message:   message,
 		Detail:    ev.Reason,
 		Timestamp: ev.CreatedAt,
 	}

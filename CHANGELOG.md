@@ -211,6 +211,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 - Docker tag lists, image tags and the pages of extra indexes can be refreshed
   from the Index cache page. The button was disabled for them, although the
   refresh worked.
+- The webhook of a version that the minimum release age refused says when its
+  release age is unknown; it read "published 0s ago".
 - Installing through a project's address records PyPI, Cargo, Composer and
   NuGet packages for that project. Depsilo's own index pages linked their
   downloads to the plain address, so they were served but not recorded.

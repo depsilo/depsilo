@@ -3,6 +3,7 @@ package quarantine
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -205,6 +206,24 @@ func TestChecker_BlocksUnderThreshold(t *testing.T) {
 	}
 	if !strings.Contains(d.Reason, "lodash") || !strings.Contains(d.Reason, "4.17.21") {
 		t.Errorf("Reason should name package and version; got %q", d.Reason)
+	}
+}
+
+// An event's zero age means unknown, so a version seen this very moment, such
+// as an image's first pull, is recorded as one second old.
+func TestCheckerEventAgeTellsJustReleasedFromUnknown(t *testing.T) {
+	now := time.Date(2026, 6, 29, 12, 0, 0, 0, time.UTC)
+	c := newChecker(t, Config{
+		MinReleaseAgeEnabled: true,
+		MinReleaseAge:        map[string]string{"docker": "7d"},
+		FailClosed:           new(true),
+	}, now)
+	var ages []int64
+	c.SetOnBlock(func(ev db.QuarantineEvent) { ages = append(ages, ev.AgeAtCall) })
+	c.CheckWithProvenance(context.Background(), "docker", "library/alpine", "3.20", "", publishedAt(now))
+	c.CheckWithProvenance(context.Background(), "docker", "library/alpine", "3.20", "", Provenance{})
+	if !slices.Equal(ages, []int64{1, 0}) {
+		t.Fatalf("event ages = %v, want 1 for a version seen now and 0 for an unknown age", ages)
 	}
 }
 
