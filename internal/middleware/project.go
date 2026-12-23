@@ -25,13 +25,8 @@ const ProjectIDKey = "project_id"
 func ProjectSlugMiddleware(database *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		slug := c.Param("slug")
-		if slug == "" {
-			c.Next()
-			return
-		}
-
 		var project db.Project
-		if err := database.Where("slug = ?", slug).First(&project).Error; err != nil {
+		if slug == "" || database.Where("slug = ?", slug).First(&project).Error != nil {
 			c.JSON(404, gin.H{"code": "PROJECT_NOT_FOUND", "message": "project not found"})
 			c.Abort()
 			return

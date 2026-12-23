@@ -113,8 +113,9 @@ func stripProjectPrefix(requestPath string) string {
 	}
 
 	rest := strings.TrimPrefix(requestPath, "/p/")
+	// An empty slug names no project, but the path behind it is still judged.
 	slash := strings.IndexByte(rest, '/')
-	if slash <= 0 {
+	if slash < 0 {
 		return requestPath
 	}
 	return rest[slash:]

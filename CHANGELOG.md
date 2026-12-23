@@ -157,6 +157,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
   nuget.org's own `/packages/<id>.<version>.nupkg` were served unchecked. A
   package requested from an address that does not name it as the NuGet protocol
   does is now refused with `403 PACKAGE_UNIDENTIFIED`.
+- Package Rules can no longer be avoided with an empty project name: a request
+  under `/p//` was served without them, in every ecosystem but npm, and is now
+  answered with 404.
 - NuGet package IDs may hold letters of any script, as NuGet itself allows.
   Such a package was refused with `503 PACKAGE_POLICY_UNEVALUABLE`.
 - A client that disconnected while Depsilo looked up a NuGet package's publish
