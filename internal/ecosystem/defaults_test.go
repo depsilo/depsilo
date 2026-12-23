@@ -1,7 +1,6 @@
 package ecosystem
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,8 +8,7 @@ import (
 	"testing"
 )
 
-// setupDefaultsTS is the wizard's copy of DefaultUpstreams. This test writes
-// it when DEPSILO_UPDATE_GENERATED=1 (make generate) and fails when it is stale.
+// setupDefaultsTS is the wizard's copy of DefaultUpstreams.
 var setupDefaultsTS = filepath.Join("..", "..", "web", "src", "lib", "generated", "setupUpstreamDefaults.ts")
 
 // withoutBuiltins lists the setup ecosystems that ship no built-in Upstream:
@@ -131,19 +129,25 @@ func TestDefaultUpstreamsReturnsACopy(t *testing.T) {
 }
 
 func TestSetupWizardDefaultsAreGeneratedFromTheCatalog(t *testing.T) {
-	want := renderSetupDefaultsTS(t)
+	checkGenerated(t, setupDefaultsTS, renderSetupDefaultsTS(t))
+}
+
+// checkGenerated writes want to path when DEPSILO_UPDATE_GENERATED=1 (make
+// generate) and otherwise fails when the file is stale.
+func checkGenerated(t *testing.T, path, want string) {
+	t.Helper()
 	if os.Getenv("DEPSILO_UPDATE_GENERATED") == "1" {
-		if err := os.WriteFile(setupDefaultsTS, []byte(want), 0o644); err != nil {
+		if err := os.WriteFile(path, []byte(want), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		return
 	}
-	got, err := os.ReadFile(setupDefaultsTS)
+	got, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(got) != want {
-		t.Fatalf("%s is stale; run make generate", setupDefaultsTS)
+		t.Fatalf("%s is stale; run make generate", path)
 	}
 }
 
@@ -161,10 +165,6 @@ func renderSetupDefaultsTS(t *testing.T) string {
 		}
 		entries = append(entries, entry{Key: definition.Name, Upstreams: upstreams})
 	}
-	encoded, err := json.MarshalIndent(entries, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
 	return "// Code generated from internal/ecosystem/defaults.go by make generate. DO NOT EDIT.\n\n" +
-		"export const setupUpstreamDefaults = " + string(encoded) + " as const\n"
+		"export const setupUpstreamDefaults = " + marshalTS(t, entries) + " as const\n"
 }

@@ -1,31 +1,36 @@
+import { ecosystemCatalog, maliciousDatasetIds, type CatalogEcosystemId } from '@/lib/generated/ecosystemCatalog'
+
+export type OperatorEcosystemId = CatalogEcosystemId
+
 /**
- * Canonical Ecosystems shown to Operators in Admin filters and forms.
+ * Canonical Ecosystems shown to Operators in Admin filters and forms, in
+ * display order.
  *
  * These are the 14 standard install surfaces plus Docker's separate OCI
  * surface. Internal adapter aliases such as `pip`, `goproxy`, and `crates`
  * intentionally do not cross this product-language seam.
  */
-const operatorEcosystemDefinitions = [
-  { id: 'pypi', label: 'PyPI' },
-  { id: 'apt', label: 'APT' },
-  { id: 'npm', label: 'npm' },
-  { id: 'go', label: 'Go' },
-  { id: 'cargo', label: 'Cargo' },
-  { id: 'maven', label: 'Maven' },
-  { id: 'rubygems', label: 'RubyGems' },
-  { id: 'composer', label: 'Composer' },
-  { id: 'nuget', label: 'NuGet' },
-  { id: 'conda', label: 'Conda' },
-  { id: 'cran', label: 'CRAN' },
-  { id: 'helm', label: 'Helm' },
-  { id: 'alpine', label: 'Alpine' },
-  { id: 'docker', label: 'Docker' },
-  { id: 'huggingface', label: 'Hugging Face' },
-] as const
+const operatorEcosystemLabels = {
+  pypi: 'PyPI',
+  apt: 'APT',
+  npm: 'npm',
+  go: 'Go',
+  cargo: 'Cargo',
+  maven: 'Maven',
+  rubygems: 'RubyGems',
+  composer: 'Composer',
+  nuget: 'NuGet',
+  conda: 'Conda',
+  cran: 'CRAN',
+  helm: 'Helm',
+  alpine: 'Alpine',
+  docker: 'Docker',
+  huggingface: 'Hugging Face',
+} satisfies Record<OperatorEcosystemId, string>
 
-export type OperatorEcosystemId = (typeof operatorEcosystemDefinitions)[number]['id']
-
-export const operatorEcosystems = Object.freeze(operatorEcosystemDefinitions)
+export const operatorEcosystems = Object.freeze(
+  (Object.keys(operatorEcosystemLabels) as OperatorEcosystemId[]).map(id => ({ id, label: operatorEcosystemLabels[id] })),
+)
 
 // Internal adapter aliases the API can report, mapped to the Ecosystem an
 // Operator knows them by.
@@ -54,56 +59,33 @@ export const standardUpstreamEcosystems = Object.freeze(
   operatorEcosystems.filter(ecosystem => ecosystem.id !== 'docker'),
 )
 
-const securityEcosystemIds: ReadonlySet<OperatorEcosystemId> = new Set([
-  'pypi',
-  'apt',
-  'npm',
-  'go',
-  'cargo',
-  'maven',
-  'rubygems',
-  'composer',
-  'nuget',
-  'cran',
-])
+const advisoryIds: ReadonlySet<string> = new Set(
+  ecosystemCatalog.filter(ecosystem => ecosystem.advisories).map(ecosystem => ecosystem.id),
+)
 
 /** Ecosystems backed by the advisory scanner's OSV capability catalog. */
 export const securityEcosystems = Object.freeze(
-  operatorEcosystems.filter(ecosystem => securityEcosystemIds.has(ecosystem.id)),
+  operatorEcosystems.filter(ecosystem => advisoryIds.has(ecosystem.id)),
 )
-
-const maliciousBlocklistEcosystemIds = [
-  'npm', 'pypi', 'cargo', 'rubygems', 'composer', 'nuget', 'go', 'maven',
-] as const satisfies readonly OperatorEcosystemId[]
 
 /** Ecosystems with end-to-end MAL dataset enforcement on artifact requests. */
 export const maliciousBlocklistEcosystems = Object.freeze(
-  maliciousBlocklistEcosystemIds.map(id => operatorEcosystems.find(ecosystem => ecosystem.id === id)!),
+  maliciousDatasetIds.map(id => operatorEcosystems.find(ecosystem => ecosystem.id === id)!),
 )
 
 export type PackageRuleCapability = 'package-only' | 'exact' | 'range'
 
-const packageRuleCapabilities: Readonly<Partial<Record<OperatorEcosystemId, PackageRuleCapability>>> = Object.freeze({
-  pypi: 'range',
-  apt: 'package-only',
-  npm: 'range',
-  go: 'exact',
-  cargo: 'range',
-  maven: 'exact',
-  composer: 'package-only',
-  nuget: 'exact',
-  conda: 'exact',
-  cran: 'exact',
-  alpine: 'exact',
-})
+const packageRuleCapabilities: ReadonlyMap<string, PackageRuleCapability | null> = new Map(
+  ecosystemCatalog.map(ecosystem => [ecosystem.id, ecosystem.ruleCapability]),
+)
 
 /** Ecosystems whose proxy request identity is safe enough for Package Rules. */
 export const packageRuleEcosystems = Object.freeze(
-  operatorEcosystems.filter(ecosystem => packageRuleCapabilities[ecosystem.id] !== undefined),
+  operatorEcosystems.filter(ecosystem => supportsPackageRules(ecosystem.id)),
 )
 
 export function packageRuleCapabilityFor(ecosystem: string): PackageRuleCapability | null {
-  return packageRuleCapabilities[ecosystem as OperatorEcosystemId] ?? null
+  return packageRuleCapabilities.get(ecosystem) ?? null
 }
 
 export function supportsPackageRules(ecosystem: string): boolean {

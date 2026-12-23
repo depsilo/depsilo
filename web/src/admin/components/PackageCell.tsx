@@ -1,6 +1,6 @@
 import { ecosystemLabel } from '@/admin/operatorEcosystems'
 import EcosystemIcon from '@/components/EcosystemIcon'
-import { isAdminEcosystem } from '@/lib/adminApi.types'
+import { isEcosystemType } from '@/lib/ecosystemTypes'
 import { cn } from '@/lib/utils'
 
 import './admin-parts.css'
@@ -9,7 +9,7 @@ import './admin-parts.css'
 export function EcosystemName({ ecosystem, label, muted }: { ecosystem: string; label?: string; muted?: boolean }) {
   return (
     <span className={cn('admin-eco', muted && 'text-muted-foreground')}>
-      {isAdminEcosystem(ecosystem) && <EcosystemIcon type={ecosystem} size={14} decorative />}
+      {isEcosystemType(ecosystem) && <EcosystemIcon type={ecosystem} size={14} decorative />}
       {label ?? ecosystemLabel(ecosystem)}
     </span>
   )
@@ -24,7 +24,7 @@ export function PackageName({ ecosystem, name, ecosystemText, className }: { eco
   const label = ecosystemText ?? ecosystemLabel(ecosystem)
   return (
     <span className={cn('admin-pkg', className)}>
-      {isAdminEcosystem(ecosystem) ? <EcosystemIcon type={ecosystem} size={14} label={label} /> : <span className="sr-only">{label}</span>}
+      {isEcosystemType(ecosystem) ? <EcosystemIcon type={ecosystem} size={14} label={label} /> : <span className="sr-only">{label}</span>}
       <span className="admin-pkg-name" title={name || undefined}>{name || '—'}</span>
     </span>
   )

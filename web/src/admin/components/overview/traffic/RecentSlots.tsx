@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { ecosystemLabel } from '@/admin/operatorEcosystems'
 import EcosystemIcon from '@/components/EcosystemIcon'
 import StatusMark, { type StatusMarkKind } from '@/components/StatusMark'
-import { isAdminEcosystem } from '@/lib/adminApi.types'
+import { isEcosystemType } from '@/lib/ecosystemTypes'
 import type { RequestOutcome } from '@/lib/dashboardOverview'
 import { recentSlots, type RecentRow } from '@/lib/overviewLive'
 
@@ -30,7 +30,7 @@ function Request({ row, onOpen }: { row: RecentRow; onOpen: (id: number) => void
           {row.statusCode !== null && <span className="live-code">{row.statusCode}</span>}
         </span>
         <span className="live-eco">
-          {isAdminEcosystem(row.ecosystem) && <EcosystemIcon type={row.ecosystem} size={14} decorative />}
+          {isEcosystemType(row.ecosystem) && <EcosystemIcon type={row.ecosystem} size={14} decorative />}
           <span className="sr-only">{eco}</span>
         </span>
         <span className="live-pkg">

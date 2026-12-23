@@ -8,7 +8,8 @@ import EcosystemIcon from '@/components/EcosystemIcon'
 import Icon from '@/components/Icon'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableContainer, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { isAdminEcosystem, type BlocklistEcosystem, type BlocklistSyncRequest } from '@/lib/adminApi.types'
+import type { BlocklistEcosystem, BlocklistSyncRequest } from '@/lib/adminApi.types'
+import { isEcosystemType } from '@/lib/ecosystemTypes'
 import { formatBytes, formatTime } from '@/lib/utils'
 
 import { EcosystemPhoneList, StateWord, TwoLine } from './BlocklistEcosystemParts'
@@ -110,7 +111,7 @@ export default function BlocklistEcosystems(props: BlocklistEcosystemsProps) {
                     <TableRow data-blocklist-ecosystem={ecosystem.ecosystem} className="align-top">
                       <TableCell rowHeader className="py-1.5">
                         <span className="inline-flex items-center gap-1.5 font-medium">
-                          {isAdminEcosystem(ecosystem.ecosystem) && <EcosystemIcon type={ecosystem.ecosystem} size={14} />}
+                          {isEcosystemType(ecosystem.ecosystem) && <EcosystemIcon type={ecosystem.ecosystem} size={14} />}
                           {ecosystemLabel(ecosystem.ecosystem)}
                         </span>
                       </TableCell>

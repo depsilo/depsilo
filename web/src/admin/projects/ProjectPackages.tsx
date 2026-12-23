@@ -9,7 +9,7 @@ import { ecosystemLabel, operatorEcosystems } from '@/admin/operatorEcosystems'
 import DataTable from '@/components/DataTable'
 import EcosystemIcon from '@/components/EcosystemIcon'
 import { NativeSelect } from '@/components/ui/native-select'
-import { isAdminEcosystem } from '@/lib/adminApi.types'
+import { isEcosystemType } from '@/lib/ecosystemTypes'
 import { adminApi } from '@/lib/api'
 import { getApiError } from '@/lib/apiError'
 
@@ -50,7 +50,7 @@ export default function ProjectPackages({ projectId, page, ecosystem, onPageChan
       label: t('name'),
       render: (_v: unknown, row: (typeof packages)[number] & Record<string, unknown>) => (
         <span className="proj-package">
-          {isAdminEcosystem(row.ecosystem) && <EcosystemIcon type={row.ecosystem} size={14} />}
+          {isEcosystemType(row.ecosystem) && <EcosystemIcon type={row.ecosystem} size={14} />}
           <span className="min-w-0">
             <span className="proj-name">{row.package_name}</span>
             <span className="proj-sub">{ecosystemLabel(row.ecosystem)}</span>

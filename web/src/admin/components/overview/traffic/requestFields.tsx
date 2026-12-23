@@ -6,7 +6,7 @@ import EcosystemIcon from '@/components/EcosystemIcon'
 import Icon from '@/components/Icon'
 import { useAppToast } from '@/components/Toast'
 import type { AccessLogDetail } from '@/lib/adminApi.types'
-import { isAdminEcosystem } from '@/lib/adminApi.types'
+import { isEcosystemType } from '@/lib/ecosystemTypes'
 import { copyText } from '@/lib/clipboard'
 import { PLACEHOLDER } from '@/lib/numberFormat'
 import { formatBytes, formatTime } from '@/lib/utils'
@@ -81,7 +81,7 @@ export function BasicTab({ detail, t }: { detail: AccessLogDetail; t: TFunction 
       <Field label={t('overview.fieldEcosystem')}>
         {ecosystem ? (
           <span className="rq-eco">
-            {isAdminEcosystem(ecosystem) && <EcosystemIcon type={ecosystem} size={14} decorative />}
+            {isEcosystemType(ecosystem) && <EcosystemIcon type={ecosystem} size={14} decorative />}
             {ecosystem}
           </span>
         ) : <Missing />}

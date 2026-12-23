@@ -17,7 +17,8 @@ import Icon from '@/components/Icon'
 import { Button } from '@/components/ui/button'
 import { usePrincipal } from '@/hooks/usePrincipal'
 import { adminApi } from '@/lib/api'
-import { isAdminEcosystem, type SecurityVulnerability } from '@/lib/adminApi.types'
+import type { SecurityVulnerability } from '@/lib/adminApi.types'
+import { isEcosystemType } from '@/lib/ecosystemTypes'
 import { getApiError } from '@/lib/apiError'
 
 import { failureMessage } from './queryFailure'
@@ -72,7 +73,7 @@ export default function SuggestionsView() {
           <div className="min-w-0 flex-1 space-y-0.5">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
               <span className="inline-flex min-w-0 items-center gap-1.5 text-[13px] leading-5 font-medium text-foreground">
-                {isAdminEcosystem(item.ecosystem) && <EcosystemIcon type={item.ecosystem} size={14} />}
+                {isEcosystemType(item.ecosystem) && <EcosystemIcon type={item.ecosystem} size={14} />}
                 <span className="min-w-0 [overflow-wrap:anywhere]">{item.package_name}</span>
               </span>
               <SeverityWord severity={item.severity} className="text-[12px] leading-[18px] text-foreground-2" />

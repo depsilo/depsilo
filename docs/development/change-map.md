@@ -64,10 +64,11 @@ The lists below are kept by hand, so account for every affected interface:
    (`internal/upstream/bootstrap.go`).
 4. Quick Start configuration data and both locales:
    `web/src/lib/ecosystemData.ts`, `web/src/i18n/zh.ts`, and
-   `web/src/i18n/en.ts`. The frontend's ecosystem lists are
-   `web/src/lib/ecosystemTypes.ts`, `ADMIN_ECOSYSTEMS` in
-   `web/src/lib/adminApi.types.ts`, and `web/src/admin/operatorEcosystems.ts`;
-   setup defaults are in `web/src/setup/defaults.ts`.
+   `web/src/i18n/en.ts`. `make generate` writes the ecosystem ids and
+   capabilities to `web/src/lib/generated/ecosystemCatalog.ts`; the display
+   labels and order in `web/src/admin/operatorEcosystems.ts` and the ids in
+   `web/src/lib/ecosystemTypes.ts` are written by hand. Setup defaults are in
+   `web/src/setup/defaults.ts`.
 5. Adjacent Go tests, mock-upstream integration, and a real-client fixture:
    `testground/docker-<ecosystem>/Dockerfile`, added to `TEST_DOCKER_ALL_ECOS`
    in the `Makefile` and to the same list in `scripts/test-makefile.sh`.
@@ -78,8 +79,8 @@ It fails and names the list when the cache-kind, package-key, index-refresh,
 discover, or config-section list misses a catalog entry.
 `node scripts/test-vite-proxy-routes.mjs` does the same for the Vite prefix
 list, and `web/unit/catalogTranslations.test.ts` for the Quick Start catalog's
-translation keys. No test compares the frontend lists in item 4 with the Go
-catalog. Other per-ecosystem switches exist (provenance wiring, package rules,
+translation keys. `npm --prefix web run type-check` fails when a hand-written
+list in item 4 misses a catalog id. Other per-ecosystem switches exist (provenance wiring, package rules,
 SBOM, agent prompts): search for the name of an ecosystem with the same
 protocol shape.
 

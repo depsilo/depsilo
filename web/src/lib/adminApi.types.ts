@@ -13,17 +13,6 @@ import type { IdentityChoiceResult, IdentityLinkResult, IdentityLoginResult, Ide
 export type UserRole = 'admin' | 'readonly'
 export type TokenPermissions = 'readonly' | 'readwrite'
 
-const ADMIN_ECOSYSTEMS = [
-  'pip', 'pypi', 'apt', 'npm', 'go', 'goproxy', 'cargo', 'crates',
-  'maven', 'rubygems', 'composer', 'nuget', 'conda', 'cran', 'helm',
-  'docker', 'huggingface', 'alpine',
-] as const
-export type AdminEcosystem = (typeof ADMIN_ECOSYSTEMS)[number]
-const ADMIN_ECOSYSTEM_SET: ReadonlySet<string> = new Set(ADMIN_ECOSYSTEMS)
-export function isAdminEcosystem(value: string): value is AdminEcosystem {
-  return ADMIN_ECOSYSTEM_SET.has(value)
-}
-
 export interface SecurityBaseQuery { page?: number; per_page?: number; ecosystem?: string }
 export interface SecurityQuery extends SecurityBaseQuery { severity?: SecuritySeverity; package?: string }
 export interface ApproveSuggestionRequest { version: string; reason?: string }

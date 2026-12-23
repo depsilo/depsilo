@@ -11,7 +11,8 @@ import { useListLocale } from '@/admin/components/useListLocale'
 import { isSlow, updateOutcome } from '@/admin/pages/logsOutcome'
 import { cn, formatTime as formatClock } from '@/lib/utils'
 import { formatLatency } from '@/lib/numberFormat'
-import { isAdminEcosystem, type AdminUpstreamUpdateEvent, type UpstreamUpdateResult } from '@/lib/adminApi.types'
+import type { AdminUpstreamUpdateEvent, UpstreamUpdateResult } from '@/lib/adminApi.types'
+import { isEcosystemType } from '@/lib/ecosystemTypes'
 
 type Event = AdminUpstreamUpdateEvent
 
@@ -53,7 +54,7 @@ export function useUpstreamUpdateCells() {
 
   const source = (event: Event) => (
     <Link className="lw-pkg underline-offset-4 hover:underline focus-visible:outline-2" to={`${getAdminRouteHref('upstreams')}?${new URLSearchParams({ search: event.ecosystem })}`}>
-      {isAdminEcosystem(event.ecosystem) && <EcosystemIcon type={event.ecosystem} size={14} useColor decorative />}
+      {isEcosystemType(event.ecosystem) && <EcosystemIcon type={event.ecosystem} size={14} useColor decorative />}
       <span className="shrink-0 text-foreground">{ecosystemLabel(event.ecosystem)}</span>
       <span aria-hidden="true" className="lw-ph">·</span>
       <span className="min-w-0 truncate" title={event.upstream || undefined}>

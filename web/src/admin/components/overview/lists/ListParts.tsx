@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { ecosystemLabel } from '@/admin/operatorEcosystems'
 import EcosystemIcon from '@/components/EcosystemIcon'
 import { Skeleton } from '@/components/ui/skeleton'
-import { isAdminEcosystem } from '@/lib/adminApi.types'
+import { isEcosystemType } from '@/lib/ecosystemTypes'
 import { PLACEHOLDER } from '@/lib/numberFormat'
 
 /** The 缓存 / 回源 legend of a split-bar table, shown only while bars draw (R-MOD-32). */
@@ -19,7 +19,7 @@ export function ListLegend() {
 
 /** 14px ecosystem icon (decorative: the label or `title` names it) and the label. */
 export function EcoIcon({ id }: { id: string }) {
-  if (!isAdminEcosystem(id)) return <span className="ls-eco-blank" aria-hidden="true" />
+  if (!isEcosystemType(id)) return <span className="ls-eco-blank" aria-hidden="true" />
   return <EcosystemIcon type={id} size={14} decorative className="ls-eco-icon" />
 }
 

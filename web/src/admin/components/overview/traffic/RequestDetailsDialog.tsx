@@ -10,7 +10,7 @@ import Icon from '@/components/Icon'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PanelError } from '@/admin/components/PanelState'
 import { getAdminRouteHref } from '@/admin/routes'
-import { isAdminEcosystem } from '@/lib/adminApi.types'
+import { isEcosystemType } from '@/lib/ecosystemTypes'
 import { adminApi } from '@/lib/api'
 import { getApiError } from '@/lib/apiError'
 import { REQUEST_OUTCOME_META, requestOutcome } from '@/lib/dashboardOverview'
@@ -72,7 +72,7 @@ export default function RequestDetailsDialog({ logId, onClose }: RequestDetailsD
         <div className="rq-body">
           {detail && (
             <div className="rq-head">
-              {isAdminEcosystem(detail.adapter_type) && <EcosystemIcon type={detail.adapter_type} size={18} decorative />}
+              {isEcosystemType(detail.adapter_type) && <EcosystemIcon type={detail.adapter_type} size={18} decorative />}
               <span className="rq-title">
                 {detail.package_name || t('recentDownloads.unknownPackage')}
                 {detail.version && <span className="rq-version">@{detail.version}</span>}

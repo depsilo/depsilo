@@ -9,7 +9,7 @@ import { VERIFY_CLIENT_HREF } from '@/admin/routes'
 import EcosystemIcon from '@/components/EcosystemIcon'
 import Icon from '@/components/Icon'
 import type { ProjectDetail, ProjectSummary } from '@/lib/adminApi.types'
-import { isAdminEcosystem } from '@/lib/adminApi.types'
+import { isEcosystemType } from '@/lib/ecosystemTypes'
 
 import CopyButton from './CopyButton'
 import { useProjectTime } from './projectTime'
@@ -67,7 +67,7 @@ export default function ProjectInfoPanel({ project, detail, state, actions }: Pr
                   <span className="proj-ecosystems">
                     {ecosystems.map(([ecosystem, count]) => (
                       <span key={ecosystem} className="proj-ecosystem">
-                        {isAdminEcosystem(ecosystem) && <EcosystemIcon type={ecosystem} size={12} />}
+                        {isEcosystemType(ecosystem) && <EcosystemIcon type={ecosystem} size={12} />}
                         {ecosystemLabel(ecosystem)}
                         <span className="proj-ecosystem-count">{count.toLocaleString(locale)}</span>
                       </span>

@@ -5,7 +5,7 @@ import { ecosystemLabel } from '@/admin/operatorEcosystems'
 import { getAdminRouteHref } from '@/admin/routes'
 import EcosystemIcon from '@/components/EcosystemIcon'
 import StatusMark from '@/components/StatusMark'
-import { isAdminEcosystem } from '@/lib/adminApi.types'
+import { isEcosystemType } from '@/lib/ecosystemTypes'
 import { PLACEHOLDER } from '@/lib/numberFormat'
 import type { AlertTone } from '@/lib/overviewThresholds'
 import type { FleetRow as FleetRowModel } from '@/lib/overviewUpstreams'
@@ -49,7 +49,7 @@ export default function FleetRow({ row, tones }: { row: FleetRowModel; tones: Re
   return (
     <li className="ov-frow-li">
       <Link to={href} className="ov-frow" data-tone={tone ?? undefined} data-ecosystem={row.ecosystem} title={title}>
-        {isAdminEcosystem(row.ecosystem) && <EcosystemIcon type={row.ecosystem} size={14} decorative />}
+        {isEcosystemType(row.ecosystem) && <EcosystemIcon type={row.ecosystem} size={14} decorative />}
         <span className="ov-frow-name" aria-hidden="true">{label}</span>
         <span className="ov-frow-up" aria-hidden="true">{row.primaryName && <span>{row.primaryName}</span>}</span>
         <span className="ov-frow-marks" aria-hidden="true">

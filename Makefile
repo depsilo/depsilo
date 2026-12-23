@@ -346,9 +346,9 @@ clean-all: clean                ## Also delete local runtime data and the dev JW
 
 lint: lint-go lint-web lint-i18n lint-docs  ## Go, frontend, i18n and documentation static checks
 
-generate:                       ## Regenerate the frontend API types and setup wizard upstreams
+generate:                       ## Regenerate the frontend API types, ecosystem catalog and setup wizard upstreams
 	$(GO_DEV_TOOL) tygo generate
-	DEPSILO_UPDATE_GENERATED=1 go test ./internal/ecosystem -run TestSetupWizardDefaultsAreGeneratedFromTheCatalog -count=1
+	DEPSILO_UPDATE_GENERATED=1 go test ./internal/ecosystem -run GeneratedFromTheCatalog -count=1
 
 lint-go: prepare-go             # internal: gofmt, go vet, staticcheck, unreachable functions, generated API types
 	@unformatted="$$(git ls-files --cached --others --exclude-standard -z -- '*.go' | \

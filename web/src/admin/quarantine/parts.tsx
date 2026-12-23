@@ -5,7 +5,7 @@ import { ecosystemLabel } from '@/admin/operatorEcosystems'
 import EcosystemIcon from '@/components/EcosystemIcon'
 import { KeyValueList } from '@/admin/components/KeyValueList'
 import { MarkWord } from '@/admin/components/MarkWord'
-import { isAdminEcosystem } from '@/lib/adminApi.types'
+import { isEcosystemType } from '@/lib/ecosystemTypes'
 
 import { actionMark } from './quarantineView'
 import '@/admin/security/security.css'
@@ -24,7 +24,7 @@ export function ActionWord({ action }: { action: string }) {
 export function RowIdentity({ ecosystem, packageName, version }: { ecosystem: string; packageName: ReactNode; version: string }) {
   return (
     <div className="flex min-w-0 items-start gap-2">
-      {isAdminEcosystem(ecosystem) && <span className="mt-0.5 shrink-0"><EcosystemIcon type={ecosystem} size={16} /></span>}
+      {isEcosystemType(ecosystem) && <span className="mt-0.5 shrink-0"><EcosystemIcon type={ecosystem} size={16} /></span>}
       <div className="min-w-0">
         <p className="text-[13px] leading-5 font-medium break-words text-foreground">{packageName}</p>
         <p className="sec-row-meta flex min-w-0 flex-wrap items-center gap-x-2">

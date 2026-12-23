@@ -5,7 +5,8 @@ import { ecosystemStateView } from '@/admin/blocklist/syncStatus'
 import { ecosystemLabel } from '@/admin/operatorEcosystems'
 import EcosystemIcon from '@/components/EcosystemIcon'
 import StatusMark, { type StatusMarkKind } from '@/components/StatusMark'
-import { isAdminEcosystem, type BlocklistEcosystem } from '@/lib/adminApi.types'
+import type { BlocklistEcosystem } from '@/lib/adminApi.types'
+import { isEcosystemType } from '@/lib/ecosystemTypes'
 import { formatBytes } from '@/lib/utils'
 
 import '@/admin/security/security.css'
@@ -63,7 +64,7 @@ export function EcosystemPhoneList({ ecosystems, number, time, held, failure, ac
         <li key={ecosystem.ecosystem} className="space-y-2" data-blocklist-ecosystem={ecosystem.ecosystem}>
           <div className="flex min-w-0 items-start justify-between gap-3">
             <span className="inline-flex shrink-0 items-center gap-1.5 text-[13px] leading-5 font-medium">
-              {isAdminEcosystem(ecosystem.ecosystem) && <EcosystemIcon type={ecosystem.ecosystem} size={16} />}
+              {isEcosystemType(ecosystem.ecosystem) && <EcosystemIcon type={ecosystem.ecosystem} size={16} />}
               <span>{ecosystemLabel(ecosystem.ecosystem)}</span>
             </span>
             <span className="min-w-0 text-right text-[12px] leading-[18px] [&>span]:items-end"><StateWord ecosystem={ecosystem} /></span>
