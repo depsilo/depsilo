@@ -42,74 +42,73 @@ type ecosystemDef struct {
 	factory  adapterFactory
 }
 
-type adapterBinding struct {
-	upstreams func(*config.Config) []config.UpstreamConfig
-	factory   adapterFactory
-}
-
 func standardEcosystemDefinitions(cfg *config.Config, npmTarballSigningKey []byte) []ecosystemDef {
-	bindings := map[string]adapterBinding{
-		"pypi": {func(cfg *config.Config) []config.UpstreamConfig { return cfg.PyPI.Upstreams }, func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
+	factories := map[string]adapterFactory{
+		"pypi": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
 			return pypi.New(cm, s, cc, database)
-		}},
-		"apt": {func(cfg *config.Config) []config.UpstreamConfig { return cfg.APT.Upstreams }, func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
+		},
+		"apt": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
 			return apt.New(cm, s, cc, database)
-		}},
-		"npm": {func(cfg *config.Config) []config.UpstreamConfig { return cfg.NPM.Upstreams }, func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
+		},
+		"npm": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
 			return npm.New(cm, s, cc, database, append([]byte(nil), npmTarballSigningKey...))
-		}},
-		"go": {func(cfg *config.Config) []config.UpstreamConfig { return cfg.Go.Upstreams }, func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
+		},
+		"go": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
 			return goproxy.New(cm, s, cc, database)
-		}},
-		"cargo": {func(cfg *config.Config) []config.UpstreamConfig { return cfg.Cargo.Upstreams }, func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
+		},
+		"cargo": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
 			return cargo.New(cm, s, cc, database)
-		}},
-		"maven": {func(cfg *config.Config) []config.UpstreamConfig { return cfg.Maven.Upstreams }, func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
+		},
+		"maven": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
 			return maven.New(cm, s, cc, database)
-		}},
-		"rubygems": {func(cfg *config.Config) []config.UpstreamConfig { return cfg.RubyGems.Upstreams }, func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
+		},
+		"rubygems": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
 			return rubygems.New(cm, s, cc, database)
-		}},
-		"composer": {func(cfg *config.Config) []config.UpstreamConfig { return cfg.Composer.Upstreams }, func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
+		},
+		"composer": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
 			return composer.New(cm, s, cc, database)
-		}},
-		"nuget": {func(cfg *config.Config) []config.UpstreamConfig { return cfg.NuGet.Upstreams }, func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
+		},
+		"nuget": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
 			return nuget.New(cm, s, cc, database)
-		}},
-		"conda": {func(cfg *config.Config) []config.UpstreamConfig { return cfg.Conda.Upstreams }, func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
+		},
+		"conda": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
 			return conda.New(cm, s, cc, database)
-		}},
-		"cran": {func(cfg *config.Config) []config.UpstreamConfig { return cfg.CRAN.Upstreams }, func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
+		},
+		"cran": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
 			return cran.New(cm, s, cc, database)
-		}},
-		"alpine": {func(cfg *config.Config) []config.UpstreamConfig { return cfg.Alpine.Upstreams }, func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
+		},
+		"alpine": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
 			return alpine.New(cm, s, cc, database)
-		}},
-		"helm": {func(cfg *config.Config) []config.UpstreamConfig { return cfg.Helm.Upstreams }, func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
+		},
+		"helm": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
 			return helm.New(cm, s, cc, database)
-		}},
-		"huggingface": {func(cfg *config.Config) []config.UpstreamConfig { return cfg.HuggingFace.Upstreams }, func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
+		},
+		"huggingface": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
 			return huggingface.New(cm, s, cc, database)
-		}},
+		},
 	}
 
 	metadata := ecosystem.StandardUpstreamDefinitions()
 	definitions := make([]ecosystemDef, 0, len(metadata))
 	for _, definition := range metadata {
-		binding, ok := bindings[definition.Name]
+		factory, ok := factories[definition.Name]
 		if !ok {
 			panic(fmt.Sprintf("ecosystem catalog entry %q has no compiled adapter binding", definition.Name))
+		}
+		section, ok := cfg.StandardAdapter(definition.Name)
+		if !ok {
+			panic(fmt.Sprintf("ecosystem catalog entry %q has no config section", definition.Name))
 		}
 		definitions = append(definitions, ecosystemDef{
 			name:      definition.Name,
 			route:     definition.Route,
-			upstreams: binding.upstreams(cfg),
-			builtin:   cfg.BuiltinUpstreams(definition.Name),
+			upstreams: section.Upstreams,
+			builtin:   section.BuiltinUpstreams,
 			explicit:  cfg.ExplicitUpstreamEcosystems[definition.Name],
-			factory:   binding.factory,
+			factory:   factory,
 		})
 	}
-	if len(definitions) != len(bindings) {
+	if len(definitions) != len(factories) {
 		panic("compiled standard adapter binding is missing from the ecosystem catalog")
 	}
 	return definitions

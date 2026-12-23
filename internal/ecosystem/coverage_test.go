@@ -28,7 +28,7 @@ import (
 // cacheKeySamples holds, for each standard-upstream ecosystem, one metadata
 // and one artifact cache key in the shape its adapter generates, and the
 // package the artifact key names. A new ecosystem needs a row here; the row
-// then requires its cases in db.ClassifyCacheKind, packagekey.ExtractName and
+// then requires its cases in packagekey.Classify, packagekey.ExtractName and
 // packagekey.IsPackageFile.
 var cacheKeySamples = map[string]struct{ metadata, artifact, packageName string }{
 	"pypi":        {"pypi/simple/requests/index.html", "pypi/files/packages/ab/cd/requests-2.31.0-py3-none-any.whl", "requests"},
@@ -51,11 +51,12 @@ func TestEveryStandardEcosystemClassifiesItsCacheKeys(t *testing.T) {
 	for _, definition := range ecosystem.StandardUpstreamDefinitions() {
 		sample, ok := cacheKeySamples[definition.Name]
 		if !ok {
-			t.Errorf("%s: no cache key sample; add one here and its cases to db.ClassifyCacheKind (internal/db/cache_kind.go) and packagekey.ExtractName (internal/adapter/packagekey/extract.go)", definition.Name)
+			t.Errorf("%s: no cache key sample; add one here and its cases to packagekey.Classify (internal/adapter/packagekey/freshness.go) and packagekey.ExtractName (internal/adapter/packagekey/extract.go)", definition.Name)
 			continue
 		}
-		// An ecosystem without a case falls through to "artifact", which would
-		// let its index never revalidate.
+		// db.ClassifyCacheKind reports what packagekey.Classify decides. An
+		// ecosystem without a case there treats its artifacts as metadata,
+		// which revalidate like an index.
 		if got := db.ClassifyCacheKind(definition.Name, sample.metadata); got != db.CacheKindMetadata {
 			t.Errorf("db.ClassifyCacheKind(%q, %q) = %q, want %q", definition.Name, sample.metadata, got, db.CacheKindMetadata)
 		}
@@ -136,8 +137,8 @@ func TestEveryStandardEcosystemValidatesCascadeReferences(t *testing.T) {
 
 	for _, definition := range ecosystem.StandardUpstreamDefinitions() {
 		// An upstream that egresses through a peer nobody configured must be
-		// refused at load. An ecosystem missing from the list of upstream
-		// slices in internal/config/cascade.go would load it silently.
+		// refused at load. An ecosystem missing from standardAdapterConfigs in
+		// internal/config/upstream_declarations.go would load it silently.
 		document := fmt.Sprintf(`config_version = 1
 
 [[%s.upstreams]]
@@ -152,7 +153,7 @@ via = "ghost"
 		_, err := config.Load()
 		want := fmt.Sprintf(`%s upstream "probe" references unknown cascade peer "ghost"`, definition.Name)
 		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%s: config.Load() error = %v, want it to contain %q (add the ecosystem to standardUpstreamConfigSlices in internal/config/cascade.go)", definition.Name, err, want)
+			t.Errorf("%s: config.Load() error = %v, want it to contain %q (add the ecosystem to standardAdapterConfigs in internal/config/upstream_declarations.go)", definition.Name, err, want)
 		}
 	}
 }

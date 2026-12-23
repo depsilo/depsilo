@@ -36,7 +36,7 @@ func New(cacheMgr *cache.Manager, selector upstream.Selector, cfg config.CacheCo
 	proxy := adapter.NewTransparentProxy("rubygems", cacheMgr, selector, database)
 	// Members of one group mirror one repository, and gems and quick
 	// gemspecs are immutable, so one a member lacks may come from another;
-	// the compact index never moves on (db/cache_kind.go).
+	// the compact index never moves on (packagekey.Classify).
 	proxy.RetryMissingArtifacts = true
 	return &Handler{
 		cacheMgr:       cacheMgr,

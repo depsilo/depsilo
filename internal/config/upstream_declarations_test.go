@@ -22,6 +22,20 @@ func TestStandardAdapterConfigsCoverTheCatalogInOrder(t *testing.T) {
 	}
 }
 
+func TestStandardAdapterReturnsTheSectionOfItsEcosystem(t *testing.T) {
+	cfg := &Config{NPM: AdapterConfig{BuiltinUpstreams: true, Upstreams: []UpstreamConfig{{Name: "mirror"}}}}
+	section, ok := cfg.StandardAdapter("npm")
+	if !ok || !section.BuiltinUpstreams || len(section.Upstreams) != 1 || section.Upstreams[0].Name != "mirror" {
+		t.Fatalf("StandardAdapter(npm) = %+v, %t", section, ok)
+	}
+	if section, ok := cfg.StandardAdapter("pypi"); !ok || section.BuiltinUpstreams || len(section.Upstreams) != 0 {
+		t.Fatalf("StandardAdapter(pypi) = %+v, %t, want its own empty section", section, ok)
+	}
+	if _, ok := cfg.StandardAdapter("docker"); ok {
+		t.Fatal("StandardAdapter(docker) = true; Docker has registries, not a standard section")
+	}
+}
+
 func TestLoadRecordsBuiltinUpstreamsOnlyFromTheFile(t *testing.T) {
 	setTestJWTSecret(t)
 	path := filepath.Join(t.TempDir(), "config.toml")

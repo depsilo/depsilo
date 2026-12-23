@@ -623,9 +623,10 @@ func TestConfigExampleLoadsWithCurrentSchema(t *testing.T) {
 	// none, stays off.
 	for _, definition := range ecosystem.StandardUpstreamDefinitions() {
 		hasBuiltins := len(ecosystem.DefaultUpstreams(definition.Name)) > 0
-		builtin, explicit := cfg.BuiltinUpstreams(definition.Name), cfg.ExplicitUpstreamEcosystems[definition.Name]
-		if builtin != hasBuiltins || explicit != hasBuiltins {
-			t.Errorf("config.example.toml %s: builtin_upstreams %t, declared %t; want %t", definition.Name, builtin, explicit, hasBuiltins)
+		section, _ := cfg.StandardAdapter(definition.Name)
+		explicit := cfg.ExplicitUpstreamEcosystems[definition.Name]
+		if section.BuiltinUpstreams != hasBuiltins || explicit != hasBuiltins {
+			t.Errorf("config.example.toml %s: builtin_upstreams %t, declared %t; want %t", definition.Name, section.BuiltinUpstreams, explicit, hasBuiltins)
 		}
 	}
 	if len(cfg.Helm.Upstreams) != 0 {

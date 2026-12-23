@@ -40,18 +40,19 @@ The lists below are kept by hand, so account for every affected interface:
 
 1. Protocol handler, cache keys, rewrites, declared digests, and Upstream
    behavior: `internal/adapter/<ecosystem>/`, bound to the catalog entry in
-   `internal/server/ecosystem_adapters.go`. Cache kinds are classified in
-   `internal/db/cache_kind.go`, freshness classes (immutable or revalidated)
-   in `internal/adapter/packagekey/freshness.go`, package names and package
-   files are read from cache keys in `internal/adapter/packagekey/extract.go`
-   and `classify.go`, and the default minimum release age is set in
+   `internal/server/ecosystem_adapters.go`. Cache kinds (metadata or artifact)
+   and freshness classes (immutable or revalidated) are both classified by
+   `packagekey.Classify` in `internal/adapter/packagekey/freshness.go`, package
+   names and package files are read from cache keys in
+   `internal/adapter/packagekey/extract.go` and `classify.go`, and the default
+   minimum release age is set in
    `internal/quarantine/policy.go`.
 2. Root and project-scoped routing where applicable: both follow the catalog
    entry's `Route`. The development proxy keeps its own prefix list in
    `web/vite.config.ts`.
 3. Config/bootstrap and runtime discovery: the `Config` field in
-   `internal/config/config.go`, the cascade list in
-   `internal/config/cascade.go`, the built-in Upstreams in
+   `internal/config/config.go`, its entry in `standardAdapterConfigs` in
+   `internal/config/upstream_declarations.go`, the built-in Upstreams in
    `internal/ecosystem/defaults.go` (then `make generate` for the setup
    wizard), the catalog's `ProbePath` in `internal/ecosystem/catalog.go`, the
    example section in `config.example.toml`, and the purpose text in
@@ -72,7 +73,7 @@ The lists below are kept by hand, so account for every affected interface:
 Add a row for the new ecosystem to `cacheKeySamples` in
 `internal/ecosystem/coverage_test.go` and run `go test ./internal/ecosystem`.
 It fails and names the list when the cache-kind, package-key, release-age,
-discover, or cascade list misses a catalog entry.
+discover, or config-section list misses a catalog entry.
 `node scripts/test-vite-proxy-routes.mjs` does the same for the Vite prefix
 list, and `web/unit/catalogTranslations.test.ts` for the Quick Start catalog's
 translation keys. No test compares the frontend lists in item 4 with the Go

@@ -30,7 +30,7 @@ func New(cacheMgr *cache.Manager, selector upstream.Selector, cfg config.CacheCo
 	proxy := adapter.NewTransparentProxy("cran", cacheMgr, selector, database)
 	// Members of one group mirror one repository and source and binary
 	// packages are immutable, so one a member lacks may come from another;
-	// PACKAGES never moves on (db/cache_kind.go).
+	// PACKAGES never moves on (packagekey.Classify).
 	proxy.RetryMissingArtifacts = true
 	return &Handler{
 		cacheMgr:       cacheMgr,

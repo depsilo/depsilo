@@ -90,8 +90,8 @@ func validateCascadeConfig(cfg *Config) error {
 		}
 	}
 
-	for _, owner := range standardUpstreamConfigSlices(cfg) {
-		for _, upstream := range owner.upstreams {
+	for _, owner := range standardAdapterConfigs(cfg) {
+		for _, upstream := range owner.adapter.Upstreams {
 			if upstream.Via == "" {
 				continue
 			}
@@ -156,28 +156,4 @@ func validateCascadePeerURL(raw string, allowInsecureHTTP bool) error {
 		return errors.New("http peer URLs require cascade.allow_insecure_http = true or a loopback host")
 	}
 	return nil
-}
-
-type standardUpstreamConfigs struct {
-	ecosystem string
-	upstreams []UpstreamConfig
-}
-
-func standardUpstreamConfigSlices(cfg *Config) []standardUpstreamConfigs {
-	return []standardUpstreamConfigs{
-		{"pypi", cfg.PyPI.Upstreams},
-		{"apt", cfg.APT.Upstreams},
-		{"npm", cfg.NPM.Upstreams},
-		{"go", cfg.Go.Upstreams},
-		{"cargo", cfg.Cargo.Upstreams},
-		{"maven", cfg.Maven.Upstreams},
-		{"rubygems", cfg.RubyGems.Upstreams},
-		{"composer", cfg.Composer.Upstreams},
-		{"nuget", cfg.NuGet.Upstreams},
-		{"conda", cfg.Conda.Upstreams},
-		{"cran", cfg.CRAN.Upstreams},
-		{"alpine", cfg.Alpine.Upstreams},
-		{"helm", cfg.Helm.Upstreams},
-		{"huggingface", cfg.HuggingFace.Upstreams},
-	}
 }

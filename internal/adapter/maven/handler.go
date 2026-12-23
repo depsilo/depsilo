@@ -26,7 +26,7 @@ func New(cacheMgr *cache.Manager, selector upstream.Selector, cfg config.CacheCo
 	proxy := adapter.NewTransparentProxy("maven", cacheMgr, selector, database)
 	// Members of one group mirror one repository and an artifact's
 	// coordinates are immutable, so an artifact one member lacks may come
-	// from another; metadata never moves on (db/cache_kind.go).
+	// from another; metadata never moves on (packagekey.Classify).
 	proxy.RetryMissingArtifacts = true
 	return &Handler{
 		selector:    selector,
