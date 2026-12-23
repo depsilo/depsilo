@@ -27,7 +27,6 @@ import (
 	"depsilo/internal/cascade"
 	"depsilo/internal/config"
 	"depsilo/internal/db"
-	"depsilo/internal/digest"
 	"depsilo/internal/distribution"
 	"depsilo/internal/ecosystem"
 	"depsilo/internal/exposure"
@@ -560,68 +559,14 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	// panicking dispatcher is recovered inside the Checker so misbehaving
 	// channels can't cascade into request failures.
 	quarantineChecker.SetOnBlock(func(ev db.QuarantineEvent) {
-		// Malware blocks page at critical severity — someone in the
-		// org just tried to install known malware. Age quarantines
-		// stay warnings: a too-young version is an inconvenience.
-		if ev.Action == quarantine.ActionMalwareBlocked {
-			dispatchWebhook(notify.Event{
-				Type:      notify.EventMalwareBlocked,
-				Severity:  "critical",
-				Title:     fmt.Sprintf("MALWARE blocked: %s %s on %s", ev.Package, ev.Version, ev.Ecosystem),
-				Message:   "Known-malicious package version refused (OSV malicious-packages dataset).",
-				Detail:    ev.Reason,
-				Timestamp: ev.CreatedAt,
-			})
-			return
-		}
-		ageStr := formatSeconds(ev.AgeAtCall)
-		thresholdStr := formatSeconds(ev.Threshold)
-		dispatchWebhook(notify.Event{
-			Type:     notify.EventQuarantineBlocked,
-			Severity: "warning",
-			Title:    fmt.Sprintf("Quarantine: %s %s on %s blocked", ev.Package, ev.Version, ev.Ecosystem),
-			Message: fmt.Sprintf(
-				"Version published %s ago, below the configured %s minimum release age.",
-				ageStr, thresholdStr,
-			),
-			Detail:    ev.Reason,
-			Timestamp: ev.CreatedAt,
-		})
+		dispatchWebhook(quarantineNotification(ev))
 	})
-
-	// Tamper → webhook bridge. Same loose coupling as the quarantine
-	// bridge: the tamper package never imports notify. Critical
-	// severity — a registry swapping bytes under a version is a
-	// compromise signal.
+	// The tamper package never imports notify either.
 	tamperRecorder.SetOnTamper(func(ev db.QuarantineEvent) {
-		dispatchWebhook(notify.Event{
-			Type:      notify.EventTamperDetected,
-			Severity:  "critical",
-			Title:     fmt.Sprintf("Tamper: %s %s on %s changed upstream", ev.Package, ev.Version, ev.Ecosystem),
-			Message:   "An immutable artifact fetched again after eviction or purge differs from its first-seen bytes. The changed bytes were cached; the first-seen hash stays the baseline.",
-			Detail:    ev.Reason,
-			Timestamp: ev.CreatedAt,
-		})
+		dispatchWebhook(tamperNotification(ev))
 	})
-	// Integrity → webhook bridge. Bytes that fail a digest their key,
-	// metadata or response declared are critical; a stored object that
-	// no longer matches its recorded hash is a warning (storage
-	// corruption, refilled automatically).
 	tamperRecorder.SetOnIntegrity(func(ev db.QuarantineEvent, mismatch cache.IntegrityMismatch) {
-		severity, title := "critical", fmt.Sprintf("Integrity: %s download did not match its declared digest", mismatch.AdapterType)
-		message := "The downloaded bytes were delivered to the client, which verifies them itself, but were not cached."
-		if mismatch.Source == digest.SourceStored {
-			severity, title = "warning", fmt.Sprintf("Integrity: a cached %s object was corrupt", mismatch.AdapterType)
-			message = "A stored object no longer matched the hash recorded when it was written. It was removed and will be fetched again."
-		}
-		dispatchWebhook(notify.Event{
-			Type:      notify.EventIntegrityMismatch,
-			Severity:  severity,
-			Title:     title,
-			Message:   message,
-			Detail:    ev.Reason,
-			Timestamp: ev.CreatedAt,
-		})
+		dispatchWebhook(integrityNotification(ev, mismatch))
 	})
 
 	// Security scanner
@@ -1047,35 +992,6 @@ func shutdownWhenContextEnds(trigger, serverCtx context.Context, srv *http.Serve
 		}
 	case <-serverCtx.Done():
 		// An explicit Shutdown already reached the resource owner.
-	}
-}
-
-// formatSeconds renders a seconds-count as a coarse human duration —
-// "3d 2h" / "12h" / "30m" / "45s" — for inclusion in webhook
-// payloads. The Notifier consumers (Slack / DingTalk / WeCom /
-// Feishu) all render plain text in their card bodies so we choose
-// a format that reads cleanly there rather than the more precise
-// time.Duration default which surfaces as e.g. "264h12m30s".
-func formatSeconds(secs int64) string {
-	if secs <= 0 {
-		return "0s"
-	}
-	days := secs / 86400
-	hours := (secs % 86400) / 3600
-	minutes := (secs % 3600) / 60
-	switch {
-	case days > 0 && hours > 0:
-		return fmt.Sprintf("%dd %dh", days, hours)
-	case days > 0:
-		return fmt.Sprintf("%dd", days)
-	case hours > 0 && minutes > 0:
-		return fmt.Sprintf("%dh %dm", hours, minutes)
-	case hours > 0:
-		return fmt.Sprintf("%dh", hours)
-	case minutes > 0:
-		return fmt.Sprintf("%dm", minutes)
-	default:
-		return fmt.Sprintf("%ds", secs)
 	}
 }
 
