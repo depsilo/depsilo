@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
@@ -28,7 +28,8 @@ import { PanelEmpty, PanelError, PanelLoading } from '@/admin/components/PanelSt
 import { useListLocale } from '@/admin/components/useListLocale'
 import { AuditAction, AuditResult, AuditTarget } from '@/admin/logviews/AuditCells'
 import { useAuditActionLabel } from '@/admin/logviews/useAuditActionLabel'
-import { parseEcosystemList, parseTimeRange, resolveTimeWindow, serializeEcosystemList, writeTimeRange, type TimePreset, type TimeRangeValue } from '@/admin/listFilters'
+import { useLogListParams, type LogListOptions } from '@/admin/logviews/useLogListParams'
+import { serializeEcosystemList } from '@/admin/listFilters'
 import { adminApi } from '@/lib/api'
 import { formatTime } from '@/lib/utils'
 import { formatBytes, formatCount, formatLatency } from '@/lib/numberFormat'
@@ -42,80 +43,33 @@ import { HttpStatus } from './logsWorkspace'
 const PAGE_SIZE = 20
 
 /** The audit log opens on the last day. */
-const DEFAULT_RANGE: TimePreset = '24h'
-
-function parsePage(value: string | null): number {
-  if (value === null || !/^[1-9]\d*$/.test(value)) return 1
-  const parsed = Number(value)
-  return Number.isSafeInteger(parsed) ? parsed : 1
-}
-
-function canonicalizeSearchParams(current: URLSearchParams): URLSearchParams {
-  const next = new URLSearchParams(current)
-  const packageName = current.get('package')?.trim() ?? ''
-  if (packageName) next.set('package', packageName)
-  else next.delete('package')
-
-  const ecosystems = serializeEcosystemList(parseEcosystemList(current.get('ecosystem'), id => id === 'admin' || isKnownEcosystemId(id)))
-  if (ecosystems) next.set('ecosystem', ecosystems)
-  else next.delete('ecosystem')
-
-  const result = current.get('result')
-  if (result === 'success' || result === 'error' || result === 'blocked') next.set('result', result)
-  else next.delete('result')
-
-  writeTimeRange(next, parseTimeRange(current, DEFAULT_RANGE), DEFAULT_RANGE)
-
-  const page = parsePage(current.get('page'))
-  if (page > 1) next.set('page', String(page))
-  else next.delete('page')
-  return next
+const LIST_OPTIONS: LogListOptions = {
+  defaultRange: '24h',
+  results: ['success', 'error', 'blocked'],
+  allowEcosystem: id => id === 'admin' || isKnownEcosystemId(id),
 }
 
 export default function AuditLogs() {
   const { t, i18n } = useTranslation()
   const toast = useAppToast()
-  const [searchParams, setSearchParams] = useSearchParams()
-  const serializedSearchParams = searchParams.toString()
-  const canonicalSearchParams = canonicalizeSearchParams(searchParams)
-  const serializedCanonicalSearchParams = canonicalSearchParams.toString()
-  const searchParamsRef = useRef(canonicalSearchParams)
-  const appliedSearch = canonicalSearchParams.get('package') ?? ''
-  const ecosystems = parseEcosystemList(canonicalSearchParams.get('ecosystem'), id => id === 'admin' || isKnownEcosystemId(id))
-  const resultFilter = canonicalSearchParams.get('result') ?? 'all'
-  const timeRange = parseTimeRange(canonicalSearchParams, DEFAULT_RANGE)
-  // Presets count back from this moment; refreshing moves it to now.
-  const [anchor, setAnchor] = useState(() => Date.now())
-  const page = parsePage(canonicalSearchParams.get('page'))
-  const [search, setSearch] = useState(appliedSearch)
+  const list = useLogListParams(LIST_OPTIONS)
+  const { applied, timeWindow, hasFilters } = list
   const [selectedEvent, setSelectedEvent] = useState<AuditLog | null>(null)
+  // The view is not a list filter: it keeps the page and the raw parameters.
+  const [searchParams, setSearchParams] = useSearchParams()
   const deliveryView = searchParams.get('view') === 'delivery'
   function setView(delivery: boolean) {
     setSearchParams(current => { const next = new URLSearchParams(current); if (delivery) next.set('view', 'delivery'); else next.delete('view'); return next })
   }
 
-
-  useEffect(() => {
-    const next = new URLSearchParams(serializedCanonicalSearchParams)
-    searchParamsRef.current = next
-    if (serializedSearchParams !== serializedCanonicalSearchParams) {
-      setSearchParams(next, { replace: true })
-    }
-  }, [serializedCanonicalSearchParams, serializedSearchParams, setSearchParams])
-
-  useEffect(() => {
-    setSearch(appliedSearch)
-  }, [appliedSearch])
-
   function buildParams(): AuditLogQuery {
-    const timeWindow = resolveTimeWindow(timeRange, anchor)
-    const params: AuditLogQuery = { page, page_size: PAGE_SIZE, ...timeWindow }
-    if (appliedSearch) params.package = appliedSearch
-    const ecosystemFilter = serializeEcosystemList(ecosystems)
+    const params: AuditLogQuery = { page: applied.page, page_size: PAGE_SIZE, ...timeWindow }
+    if (applied.package) params.package = applied.package
+    const ecosystemFilter = serializeEcosystemList(applied.ecosystems)
     if (ecosystemFilter) params.ecosystem = ecosystemFilter
-    if (resultFilter === 'success') params.result = 'success'
-    if (resultFilter === 'error') params.result = 'error'
-    if (resultFilter === 'blocked') params.result = 'blocked'
+    if (applied.result === 'success') params.result = 'success'
+    if (applied.result === 'error') params.result = 'error'
+    if (applied.result === 'blocked') params.result = 'blocked'
     return params
   }
 
@@ -146,62 +100,7 @@ export default function AuditLogs() {
     },
   })
 
-  function updateParams(mutator: (next: URLSearchParams) => void) {
-    const next = new URLSearchParams(searchParamsRef.current)
-    mutator(next)
-    next.delete('page')
-    searchParamsRef.current = next
-    setSearchParams(next)
-  }
-
-  function handleSearch() {
-    updateParams((next) => {
-      const normalized = search.trim()
-      if (normalized) next.set('package', normalized)
-      else next.delete('package')
-    })
-  }
-
-  function clearFilters() {
-    setSearch('')
-    updateParams((next) => {
-      next.delete('package')
-      next.delete('ecosystem')
-      next.delete('result')
-      next.delete('range')
-    })
-  }
-
-  function setPage(nextPage: number) {
-    const next = new URLSearchParams(searchParamsRef.current)
-    if (nextPage <= 1) next.delete('page')
-    else next.set('page', String(nextPage))
-    searchParamsRef.current = next
-    setSearchParams(next)
-  }
-
-  function refreshRecords() {
-    // A relative window moves to now (a new query); a fixed one refetches.
-    if (timeRange.preset !== 'custom' && timeRange.preset !== 'all') setAnchor(Date.now())
-    else void refetch()
-  }
-
-  function setEcosystems(ids: string[]) {
-    updateParams((next) => {
-      const value = serializeEcosystemList(ids)
-      if (value) next.set('ecosystem', value)
-      else next.delete('ecosystem')
-    })
-  }
-
-  function setTimeRange(value: TimeRangeValue) {
-    setAnchor(Date.now())
-    updateParams((next) => writeTimeRange(next, value, DEFAULT_RANGE))
-  }
-
-  const hasFilters = Boolean(
-    appliedSearch || ecosystems.length > 0 || resultFilter !== 'all' || timeRange.preset !== DEFAULT_RANGE,
-  )
+  const refreshRecords = () => list.refresh(refetch)
 
   const actionLabel = useAuditActionLabel()
   const locale = useListLocale()
@@ -211,12 +110,6 @@ export default function AuditLogs() {
     { value: 'error', label: t('audit.error') },
     { value: 'blocked', label: t('quarantine.action.blocked') },
   ] as const
-  function setResult(value: string) {
-    updateParams((next) => {
-      if (value === 'all') next.delete('result')
-      else next.set('result', value)
-    })
-  }
 
   let body: ReactNode
   if (isPending) {
@@ -336,19 +229,19 @@ export default function AuditLogs() {
           className="lw-panel"
           data-audit-logs
           toolbar={(
-            <form data-admin-filters onSubmit={(event) => { event.preventDefault(); handleSearch() }}>
+            <form data-admin-filters onSubmit={(event) => { event.preventDefault(); list.applySearch() }}>
               <SearchField
                 className="admin-list-search"
                 aria-label={t('audit.searchLabel')}
                 placeholder={t('audit.searchPlaceholder')}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                value={list.search}
+                onChange={(e) => list.setSearch(e.target.value)}
               />
-              <SegmentedFilter label={t('audit.result')} value={resultFilter} options={resultOptions} onChange={setResult} itemHook="data-result-filter" />
-              <TimeRangeControl value={timeRange} onChange={setTimeRange} />
+              <SegmentedFilter label={t('audit.result')} value={applied.result} options={resultOptions} onChange={list.setResult} itemHook="data-result-filter" />
+              <TimeRangeControl value={applied.timeRange} onChange={list.setTimeRange} />
               <Button type="submit" variant="outline" size="sm">{t('search')}</Button>
               {hasFilters && (
-                <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>{t('audit.clearFilters')}</Button>
+                <Button type="button" variant="ghost" size="sm" onClick={list.clear}>{t('audit.clearFilters')}</Button>
               )}
             </form>
           )}
@@ -356,13 +249,13 @@ export default function AuditLogs() {
           subbar={(
             <EcosystemChips
               counts={data?.data.ecosystems}
-              selected={ecosystems}
-              onChange={setEcosystems}
+              selected={applied.ecosystems}
+              onChange={list.setEcosystems}
               labelFor={id => (id === 'admin' ? t('audit.management') : undefined)}
             />
           )}
           notice={data && isRefetchError ? <StaleDataNotice onRefresh={() => { void refetch() }} /> : undefined}
-          footer={<AdminPagination page={page} pageSize={PAGE_SIZE} total={total} ready={isSuccess && !isFetching} onPageChange={setPage} />}
+          footer={<AdminPagination page={applied.page} pageSize={PAGE_SIZE} total={total} ready={isSuccess && !isFetching} onPageChange={list.setPage} />}
         >
           {body}
         </ListPanel>

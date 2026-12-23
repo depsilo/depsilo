@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react'
-import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Link, useSearchParams } from 'react-router'
+import { Link } from 'react-router'
 
 import { TableContainer, Table, TableHeader, TableRow, TableHead, TableBody } from '@/components/ui/table'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
@@ -26,7 +25,8 @@ import { PanelEmpty, PanelError, PanelLoading } from '@/admin/components/PanelSt
 import { useListLocale } from '@/admin/components/useListLocale'
 import { AccessLogPhoneRow, AccessLogRow } from '@/admin/logviews/AccessLogRows'
 import { DiagnosticDetail } from '@/admin/logviews/DiagnosticDetail'
-import { parseEcosystemList, parseTimeRange, resolveTimeWindow, serializeEcosystemList, writeTimeRange, type TimePreset, type TimeRangeValue } from '@/admin/listFilters'
+import { parsePositiveInteger, useLogListParams, type LogListOptions } from '@/admin/logviews/useLogListParams'
+import { serializeEcosystemList } from '@/admin/listFilters'
 import { adminApi } from '@/lib/api'
 import { formatCount } from '@/lib/numberFormat'
 import { getApiError } from '@/lib/apiError'
@@ -38,85 +38,34 @@ import type { AccessLog, AccessLogDetail, AccessLogQuery } from '@/lib/adminApi.
 const PAGE_SIZE = 20
 
 /** Access logs open on everything Depsilo still holds, as before. */
-const DEFAULT_RANGE: TimePreset = 'all'
-
-function parsePage(value: string | null): number {
-  if (value === null || !/^[1-9]\d*$/.test(value)) return 1
-  const parsed = Number(value)
-  return Number.isSafeInteger(parsed) ? parsed : 1
-}
-
-function parseDetailId(value: string | null): number | null {
-  if (value === null || !/^[1-9]\d*$/.test(value)) return null
-  const parsed = Number(value)
-  return Number.isSafeInteger(parsed) ? parsed : null
-}
-
-function canonicalizeSearchParams(current: URLSearchParams): URLSearchParams {
-  const next = new URLSearchParams(current)
-  const packageName = current.get('package')?.trim() ?? ''
-  if (packageName) next.set('package', packageName)
-  else next.delete('package')
-
-  const ecosystems = serializeEcosystemList(parseEcosystemList(current.get('ecosystem'), id => isKnownEcosystemId(id)))
-  if (ecosystems) next.set('ecosystem', ecosystems)
-  else next.delete('ecosystem')
-  writeTimeRange(next, parseTimeRange(current, DEFAULT_RANGE), DEFAULT_RANGE)
-
-  const result = current.get('result')
-  if (result === 'hit' || result === 'miss' || result === 'unknown') next.set('result', result)
-  else next.delete('result')
-
-  const page = parsePage(current.get('page'))
-  if (page > 1) next.set('page', String(page))
-  else next.delete('page')
-  const detail = parseDetailId(current.get('detail'))
-  if (detail !== null) next.set('detail', String(detail))
-  else next.delete('detail')
-  return next
+const LIST_OPTIONS: LogListOptions = {
+  defaultRange: 'all',
+  results: ['hit', 'miss', 'unknown'],
+  allowEcosystem: isKnownEcosystemId,
+  canonicalizeExtra: (next) => {
+    const detail = parsePositiveInteger(next.get('detail'))
+    if (detail !== null) next.set('detail', String(detail))
+    else next.delete('detail')
+  },
 }
 
 export default function AccessLogs() {
   const { t } = useTranslation()
   const locale = useListLocale()
   const toast = useAppToast()
-  const [searchParams, setSearchParams] = useSearchParams()
-  const serializedSearchParams = searchParams.toString()
-  const canonicalSearchParams = canonicalizeSearchParams(searchParams)
-  const serializedCanonicalSearchParams = canonicalSearchParams.toString()
-  const searchParamsRef = useRef(canonicalSearchParams)
-  const appliedSearch = canonicalSearchParams.get('package') ?? ''
-  const ecosystems = parseEcosystemList(canonicalSearchParams.get('ecosystem'), id => isKnownEcosystemId(id))
-  const timeRange = parseTimeRange(canonicalSearchParams, DEFAULT_RANGE)
-  // Presets count back from this moment; refreshing moves it to now.
-  const [anchor, setAnchor] = useState(() => Date.now())
-  const timeWindow = resolveTimeWindow(timeRange, anchor)
-  const hitFilter = canonicalSearchParams.get('result') ?? 'all'
-  const page = parsePage(canonicalSearchParams.get('page'))
-  const [search, setSearch] = useState(appliedSearch)
-  const detailId = parseDetailId(canonicalSearchParams.get('detail'))
+  const list = useLogListParams(LIST_OPTIONS)
+  const { applied, timeWindow, hasFilters } = list
+  const detailId = parsePositiveInteger(list.params.get('detail'))
 
-  useEffect(() => {
-    const next = new URLSearchParams(serializedCanonicalSearchParams)
-    searchParamsRef.current = next
-    if (serializedSearchParams !== serializedCanonicalSearchParams) {
-      setSearchParams(next, { replace: true })
-    }
-  }, [serializedCanonicalSearchParams, serializedSearchParams, setSearchParams])
-
-  useEffect(() => {
-    setSearch(appliedSearch)
-  }, [appliedSearch])
-
-  const params: AccessLogQuery = { page, page_size: PAGE_SIZE }
-  if (appliedSearch) Object.assign(params, { search: appliedSearch })
-  const adapterTypes = serializeEcosystemList(ecosystems)
+  const params: AccessLogQuery = { page: applied.page, page_size: PAGE_SIZE }
+  if (applied.package) Object.assign(params, { search: applied.package })
+  const adapterTypes = serializeEcosystemList(applied.ecosystems)
   if (adapterTypes) params.adapter_type = adapterTypes
   if (timeWindow.start) params.start = timeWindow.start
   if (timeWindow.end) params.end = timeWindow.end
-  if (hitFilter === 'hit') params.hit = true
-  if (hitFilter === 'miss') params.hit = false
-  if (hitFilter === 'unknown') params.result = 'unknown'
+  if (applied.result === 'hit') params.hit = true
+  if (applied.result === 'miss') params.hit = false
+  if (applied.result === 'unknown') params.result = 'unknown'
 
   const { data, error, isPending, isError, isSuccess, isFetching, dataUpdatedAt, isRefetchError, refetch } = useQuery({
     queryKey: ['admin', 'logs', params],
@@ -148,65 +97,11 @@ export default function AccessLogs() {
     },
   })
 
-  function updateParams(mutator: (next: URLSearchParams) => void) {
-    const next = new URLSearchParams(searchParamsRef.current)
-    mutator(next)
-    next.delete('page')
-    searchParamsRef.current = next
-    setSearchParams(next)
-  }
-
-  function handleSearch() {
-    updateParams((next) => {
-      const normalized = search.trim()
-      if (normalized) next.set('package', normalized)
-      else next.delete('package')
-    })
-  }
-
-  function clearFilters() {
-    setSearch('')
-    updateParams((next) => {
-      next.delete('package')
-      next.delete('ecosystem')
-      next.delete('result')
-      writeTimeRange(next, { preset: DEFAULT_RANGE }, DEFAULT_RANGE)
-    })
-  }
-
-  function setEcosystems(ids: string[]) {
-    updateParams((next) => {
-      const value = serializeEcosystemList(ids)
-      if (value) next.set('ecosystem', value)
-      else next.delete('ecosystem')
-    })
-  }
-
-  function setTimeRange(value: TimeRangeValue) {
-    setAnchor(Date.now())
-    updateParams((next) => writeTimeRange(next, value, DEFAULT_RANGE))
-  }
-
-  function refresh() {
-    // A relative window moves to now (a new query); a fixed one refetches.
-    if (timeRange.preset !== 'custom' && timeRange.preset !== 'all') setAnchor(Date.now())
-    else void refetch()
-  }
-
-  function setPage(nextPage: number) {
-    const next = new URLSearchParams(searchParamsRef.current)
-    if (nextPage <= 1) next.delete('page')
-    else next.set('page', String(nextPage))
-    searchParamsRef.current = next
-    setSearchParams(next)
-  }
-
   function setDetailId(nextId: number | null) {
-    const next = new URLSearchParams(searchParamsRef.current)
-    if (nextId === null) next.delete('detail')
-    else next.set('detail', String(nextId))
-    searchParamsRef.current = next
-    setSearchParams(next)
+    list.write((next) => {
+      if (nextId === null) next.delete('detail')
+      else next.set('detail', String(nextId))
+    })
   }
 
   async function copyDiagnosticSummary(detail: AccessLogDetail) {
@@ -223,7 +118,6 @@ export default function AccessLogs() {
     else toast.show({ tone: 'danger', message: t('logs.copyFailed') })
   }
 
-  const hasFilters = Boolean(appliedSearch || ecosystems.length > 0 || hitFilter !== 'all' || timeRange.preset !== DEFAULT_RANGE)
   const resultOptions = [
     { value: 'all', label: t('all') },
     // The filter is the stored cache result (hit=true, hit=false, cache_result=unknown),
@@ -232,12 +126,6 @@ export default function AccessLogs() {
     { value: 'miss', label: t('logs.cacheMiss') },
     { value: 'unknown', label: t('logs.cacheNotRecorded') },
   ] as const
-  function setResult(value: string) {
-    updateParams((next) => {
-      if (value === 'all') next.delete('result')
-      else next.set('result', value)
-    })
-  }
 
   let body: ReactNode
   if (isPending) {
@@ -289,7 +177,7 @@ export default function AccessLogs() {
     <AdminPage
       description={t('logs.subtitle')}
       actions={<>
-        <RefreshControl updatedAt={dataUpdatedAt} fetching={isFetching} onRefresh={refresh} />
+        <RefreshControl updatedAt={dataUpdatedAt} fetching={isFetching} onRefresh={() => list.refresh(refetch)} />
         <Button
           type="button"
           variant="outline"
@@ -308,26 +196,26 @@ export default function AccessLogs() {
         data-access-logs
         className="lw-panel"
         toolbar={(
-          <form data-admin-filters onSubmit={(event) => { event.preventDefault(); handleSearch() }}>
+          <form data-admin-filters onSubmit={(event) => { event.preventDefault(); list.applySearch() }}>
             <SearchField
               className="admin-list-search"
               aria-label={t('logs.searchLabel')}
               placeholder={t('logs.searchPlaceholder')}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              value={list.search}
+              onChange={(e) => list.setSearch(e.target.value)}
             />
-            <SegmentedFilter label={t('logs.cacheResult')} value={hitFilter} options={resultOptions} onChange={setResult} itemHook="data-result-filter" />
-            <TimeRangeControl value={timeRange} onChange={setTimeRange} />
+            <SegmentedFilter label={t('logs.cacheResult')} value={applied.result} options={resultOptions} onChange={list.setResult} itemHook="data-result-filter" />
+            <TimeRangeControl value={applied.timeRange} onChange={list.setTimeRange} />
             <Button type="submit" variant="outline" size="sm">{t('search')}</Button>
             {hasFilters && (
-              <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>{t('logs.clearFilters')}</Button>
+              <Button type="button" variant="ghost" size="sm" onClick={list.clear}>{t('logs.clearFilters')}</Button>
             )}
           </form>
         )}
         count={data ? t('logs.count', { formatted: formatCount(total, locale) }) : undefined}
-        subbar={<EcosystemChips counts={data?.data.ecosystems ?? undefined} selected={ecosystems} onChange={setEcosystems} />}
+        subbar={<EcosystemChips counts={data?.data.ecosystems ?? undefined} selected={applied.ecosystems} onChange={list.setEcosystems} />}
         notice={data && isRefetchError ? <StaleDataNotice onRefresh={() => { void refetch() }} /> : undefined}
-        footer={<AdminPagination page={page} pageSize={PAGE_SIZE} total={total} ready={isSuccess && !isFetching} onPageChange={setPage} />}
+        footer={<AdminPagination page={applied.page} pageSize={PAGE_SIZE} total={total} ready={isSuccess && !isFetching} onPageChange={list.setPage} />}
       >
         {body}
       </ListPanel>
