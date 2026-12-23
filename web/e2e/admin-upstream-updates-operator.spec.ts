@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import type { Page, Request } from '@playwright/test'
+import type { Locator, Page, Request } from '@playwright/test'
 
 import type {
   AdminUpstreamUpdateEvent,
@@ -84,6 +84,15 @@ async function settleClockedRoute(page: Page, requestCount: () => number) {
   await expect.poll(requestCount).toBe(1)
   await page.waitForLoadState('networkidle')
   await page.clock.runFor(100)
+}
+
+// With the clock paused, a response that arrives after the clock last moved is
+// never rendered. Keep moving it in small steps until the page shows it.
+async function runClockUntilVisible(page: Page, target: Locator) {
+  await expect(async () => {
+    await page.clock.runFor(100)
+    await expect(target).toBeVisible({ timeout: 250 })
+  }).toPass({ timeout: 10_000 })
 }
 
 test('trims package search, sends server filters, resets cursors, and clears filters', async ({ page }) => {
@@ -290,9 +299,8 @@ test('pauses automatic refresh and preserves older pages until manual recovery s
   await expect(table.getByText('newer-retained', { exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: /Load more/i }).click()
-  await page.clock.runFor(100)
-  await expect.poll(() => cursorCalls).toBe(1)
-  await expect(table.getByText('older-retained', { exact: true })).toBeVisible()
+  await runClockUntilVisible(page, table.getByText('older-retained', { exact: true }))
+  expect(cursorCalls).toBe(1)
   await expect(page.locator('[data-upstream-updates-status]')).toContainText(/auto.*refresh.*paused/i)
 
   const requestsBeforeInterval = headCalls + cursorCalls
@@ -303,18 +311,17 @@ test('pauses automatic refresh and preserves older pages until manual recovery s
   const backToLatest = page.locator('[data-admin-page-actions]')
     .getByRole('button', { name: 'Back to latest', exact: true })
   await backToLatest.click()
-  await page.clock.runFor(100)
-  await expect.poll(() => headCalls).toBe(2)
+  await runClockUntilVisible(page, page.getByRole('alert'))
+  expect(headCalls).toBe(2)
   await expect(page.getByRole('alert')).toContainText(/refresh failed|last successful/i)
   await expect(table.getByText('newer-retained', { exact: true })).toBeVisible()
   await expect(table.getByText('older-retained', { exact: true })).toBeVisible()
 
   await expect(backToLatest).toBeEnabled()
   await backToLatest.click()
-  await page.clock.runFor(100)
-  await expect.poll(() => headCalls).toBe(3)
+  await runClockUntilVisible(page, table.getByText('newer-after-recovery', { exact: true }))
+  expect(headCalls).toBe(3)
   await expect(page.getByRole('alert')).toHaveCount(0)
-  await expect(table.getByText('newer-after-recovery', { exact: true })).toBeVisible()
   await expect(table.getByText('older-retained', { exact: true })).toHaveCount(0)
   await expect(page.locator('[data-admin-page-actions]')
     .getByRole('button', { name: 'Refresh', exact: true })).toBeVisible()
