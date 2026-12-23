@@ -542,7 +542,7 @@ func requestUniquePyPIPath(t *testing.T, handler http.Handler, path string) {
 
 func TestStandardEcosystemDefinitionsHaveExactOrderRoutesAndFactories(t *testing.T) {
 	cfg := &config.Config{}
-	definitions := standardEcosystemDefinitions(cfg, nil)
+	definitions := standardEcosystemDefinitions(cfg)
 	got := make([][2]string, 0, len(definitions))
 	for _, definition := range definitions {
 		if definition.factory == nil {
@@ -568,7 +568,7 @@ func TestSeedSourcesExcludeDefaultedAlpineAndActiveDefinitionsExcludeInactive(t 
 		PyPI:                       config.AdapterConfig{Upstreams: []config.UpstreamConfig{{Name: "pypi", URL: "https://pypi.example", Priority: 1}}},
 		Alpine:                     config.AdapterConfig{Upstreams: []config.UpstreamConfig{{Name: "built-in", URL: "https://dl-cdn.alpinelinux.org/alpine", Priority: 1}}},
 	}
-	definitions := standardEcosystemDefinitions(cfg, nil)
+	definitions := standardEcosystemDefinitions(cfg)
 	result, err := upstream.ReconcileBootstrap(serverTestDB(t), seedSources(definitions), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -595,13 +595,13 @@ func TestRegisterActiveAdaptersAddsOnlyStandardAndProjectPyPIRoutes(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	definitions, err := activeDefinitions(standardEcosystemDefinitions(&config.Config{}, nil), []string{"pypi"})
+	definitions, err := activeDefinitions(standardEcosystemDefinitions(&config.Config{}), []string{"pypi"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	engine := gin.New()
 	project := engine.Group("/p/:slug")
-	if err := registerActiveAdapters(engine, project, definitions, registry.Pools(), testCacheManager(t, database), config.CacheConfig{}, database, adapterProvenanceWiring{}); err != nil {
+	if err := registerActiveAdapters(engine, project, definitions, registry.Pools(), adapterDeps{cache: testCacheManager(t, database), database: database}); err != nil {
 		t.Fatal(err)
 	}
 	paths := make([]string, 0)
@@ -646,7 +646,7 @@ func TestRegisteredStandardAdapterRecoversUnhealthyPassiveUpstream(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	definitions, err := activeDefinitions(standardEcosystemDefinitions(&config.Config{}, nil), []string{"pypi"})
+	definitions, err := activeDefinitions(standardEcosystemDefinitions(&config.Config{}), []string{"pypi"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -656,10 +656,7 @@ func TestRegisteredStandardAdapterRecoversUnhealthyPassiveUpstream(t *testing.T)
 		engine.Group("/p/:slug"),
 		definitions,
 		registry.Pools(),
-		testCacheManager(t, database),
-		config.CacheConfig{},
-		database,
-		adapterProvenanceWiring{},
+		adapterDeps{cache: testCacheManager(t, database), database: database},
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -791,7 +788,7 @@ func TestRegisterActiveAdaptersInjectsPyPIProvenanceKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	definitions, err := activeDefinitions(standardEcosystemDefinitions(&config.Config{}, nil), []string{"pypi"})
+	definitions, err := activeDefinitions(standardEcosystemDefinitions(&config.Config{}), []string{"pypi"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -801,10 +798,7 @@ func TestRegisterActiveAdaptersInjectsPyPIProvenanceKey(t *testing.T) {
 		engine.Group("/p/:slug"),
 		definitions,
 		registry.Pools(),
-		testCacheManager(t, database),
-		config.CacheConfig{},
-		database,
-		adapterProvenanceWiring{pypiKey: []byte(strings.Repeat("k", 32))},
+		adapterDeps{cache: testCacheManager(t, database), database: database, pypiKey: []byte(strings.Repeat("k", 32))},
 	); err != nil {
 		t.Fatalf("registerActiveAdapters with PyPI provenance key: %v", err)
 	}
@@ -835,7 +829,7 @@ func TestBuiltInSeedSourcesActivateEverySetupEcosystemBeforeSetup(t *testing.T) 
 	if !reflect.DeepEqual(result.ActiveEcosystems, want) {
 		t.Fatalf("active=%v want=%v", result.ActiveEcosystems, want)
 	}
-	if _, err := activeDefinitions(standardEcosystemDefinitions(&config.Config{}, nil), result.ActiveEcosystems); err != nil {
+	if _, err := activeDefinitions(standardEcosystemDefinitions(&config.Config{}), result.ActiveEcosystems); err != nil {
 		t.Fatal(err)
 	}
 }

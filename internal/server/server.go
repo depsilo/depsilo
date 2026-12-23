@@ -159,21 +159,20 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	if err != nil {
 		return nil, fmt.Errorf("initialize operator identity: %w", err)
 	}
-	seedDefinitions := standardEcosystemDefinitions(cfg, nil)
+	definitions := standardEcosystemDefinitions(cfg)
 	var builtInUpstreams []upstream.SeedSource
 	if cfg.IsDefault {
 		// No config file yet: serve the wizard's defaults until setup writes one.
 		builtInUpstreams = builtInSeedSources()
 	}
-	bootstrap, err := upstream.ReconcileBootstrap(database, seedSources(seedDefinitions), builtInUpstreams)
+	bootstrap, err := upstream.ReconcileBootstrap(database, seedSources(definitions), builtInUpstreams)
 	if err != nil {
 		return nil, fmt.Errorf("reconcile upstream control plane: %w", err)
 	}
-	npmTarballSigningKey, err := deriveActiveNPMTarballSigningKey(cfg.Auth.JWTSecret, bootstrap.ActiveEcosystems)
+	npmTarballKey, err := deriveActiveNPMTarballSigningKey(cfg.Auth.JWTSecret, bootstrap.ActiveEcosystems)
 	if err != nil {
 		return nil, fmt.Errorf("configure npm tarball provenance: %w", err)
 	}
-	definitions := standardEcosystemDefinitions(cfg, npmTarballSigningKey)
 	egressPolicy, err := cfg.Egress.Policy()
 	if err != nil {
 		return nil, err
@@ -213,7 +212,7 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	// The package routes that answer from this instance, the one answer to
 	// what it serves for discover, stats, the agent prompts and the blocklist
 	// sync. An isolated instance serves PyPI alone, from its active dependency
-	// sets, whatever Upstreams it has (registerActiveAdapters mounts its
+	// sets, whatever Upstreams it has (registerIsolatedRoutes mounts its
 	// routes).
 	servedEcosystems := ecosystemNames
 	if cfg.Offline.Enabled {
@@ -810,30 +809,28 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 	// with their standard counterparts, so runtime mutations are immediate.
 	projectGroup := r.Group("/p/:slug")
 	projectGroup.Use(middleware.ProjectSlugMiddleware(database))
-	wiring := adapterProvenanceWiring{
-		pypiBlocklistCovered:     blCfg.IsEnabled() && blocklist.IsSyncedEcosystem("pypi"),
-		rubygemsBlocklistCovered: blCfg.IsEnabled() && blocklist.IsSyncedEcosystem("rubygems"),
-		nugetRequired:            quarantinePolicy.Threshold("nuget") > 0,
-		cargoRequired:            quarantinePolicy.Threshold("cargo") > 0,
-		rubygemsRequired:         quarantinePolicy.Threshold("rubygems") > 0,
-		condaRequired:            quarantinePolicy.Threshold("conda") > 0,
-		cranRequired:             quarantinePolicy.Threshold("cran") > 0,
-		mavenRequired:            quarantinePolicy.Threshold("maven") > 0,
-		alpineRequired:           quarantinePolicy.Threshold("alpine") > 0,
-		helmRequired:             quarantinePolicy.Threshold("helm") > 0,
+	adapters := adapterDeps{
+		cache:                 cacheMgr,
+		cacheConfig:           cfg.Cache,
+		database:              database,
+		policy:                quarantinePolicy,
+		blocklistEnabled:      blCfg.IsEnabled(),
+		npmTarballKey:         npmTarballKey,
+		huggingFaceCacheGuard: cacheSize.huggingFaceGuard(cfg),
 	}
 	if quarantinePolicy.Threshold("pypi") > 0 {
-		wiring.pypiKey, err = derivePyPIArtifactSigningKey(cfg.Auth.JWTSecret)
+		adapters.pypiKey, err = derivePyPIArtifactSigningKey(cfg.Auth.JWTSecret)
 		if err != nil {
 			return nil, fmt.Errorf("derive pypi provenance signing key: %w", err)
 		}
 	}
+	// Assigning a nil *Store would make the interface non-nil.
 	if distributionStore != nil {
-		wiring.pypiLocal = distributionStore
+		adapters.pypiLocal = distributionStore
 	}
-	wiring.offline = cfg.Offline.Enabled
-	wiring.huggingFaceCacheGuard = cacheSize.huggingFaceGuard(cfg)
-	if err := registerActiveAdapters(r, projectGroup, activeDefs, pools, cacheMgr, cfg.Cache, database, wiring); err != nil {
+	if cfg.Offline.Enabled {
+		registerIsolatedRoutes(r, projectGroup, adapters)
+	} else if err := registerActiveAdapters(r, projectGroup, activeDefs, pools, adapters); err != nil {
 		return nil, err
 	}
 	dockerServed := len(cfg.Docker.Registries) > 0
@@ -845,7 +842,7 @@ func StartServer(ctx context.Context, logLevel zap.AtomicLevel) (_ *http.Server,
 		registerNotServedRoutes(r, projectGroup, served)
 	}
 
-	// In isolated mode registerActiveAdapters has already answered /v2.
+	// In isolated mode registerIsolatedRoutes has already answered /v2.
 	if dockerServed && !cfg.Offline.Enabled {
 		dockerHandler := dockeradapter.New(cacheMgr, cfg.Cache, database, cfg.Docker, egressPolicy, dockerRegistryDialer)
 		if quarantinePolicy.Threshold("docker") > 0 {

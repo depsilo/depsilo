@@ -24,13 +24,132 @@ import (
 	"depsilo/internal/adapter/nuget"
 	"depsilo/internal/adapter/pypi"
 	"depsilo/internal/adapter/rubygems"
+	"depsilo/internal/blocklist"
 	"depsilo/internal/cache"
 	"depsilo/internal/config"
 	"depsilo/internal/ecosystem"
+	"depsilo/internal/quarantine"
 	"depsilo/internal/upstream"
 )
 
-type adapterFactory func(*cache.Manager, upstream.Selector, config.CacheConfig, *gorm.DB) adapter.Adapter
+// adapterDeps carries what the adapter factories build their handlers from.
+type adapterDeps struct {
+	cache       *cache.Manager
+	cacheConfig config.CacheConfig
+	database    *gorm.DB
+
+	policy           *quarantine.Policy
+	blocklistEnabled bool
+
+	// npmTarballKey signs the tarball references of served packuments. It is
+	// set whenever npm is active.
+	npmTarballKey []byte
+	// pypiKey signs PyPI artifact references that carry their upload time;
+	// nil while PyPI has no release-age threshold.
+	pypiKey []byte
+	// pypiLocal serves activated dependency sets ahead of the PyPI Upstreams.
+	pypiLocal pypi.LocalSets
+	// huggingFaceCacheGuard keeps a file too large for the Hugging Face share,
+	// or for the free space, out of the cache; nil stores every size.
+	huggingFaceCacheGuard func(size int64) bool
+
+	// registerActiveAdapters sets these for each adapter it builds.
+	ecosystem string
+	selector  upstream.Selector
+}
+
+// ageGated reports whether the ecosystem has a positive release-age
+// threshold. Its adapter then collects publish-time evidence and refuses an
+// artifact whose identity cannot be proven. npm and Composer always present
+// their evidence, so their factories do not ask.
+func (d adapterDeps) ageGated() bool {
+	return d.policy.Threshold(d.ecosystem) > 0
+}
+
+// blocklistCovered reports whether the known-malicious dataset covers the
+// ecosystem. Its adapter then resolves artifacts whose filename does not
+// prove their identity through the index, and refuses one the index cannot
+// prove only for a known-malicious reading of its filename or a snapshot
+// exclusion.
+func (d adapterDeps) blocklistCovered() bool {
+	return d.blocklistEnabled && blocklist.IsSyncedEcosystem(d.ecosystem)
+}
+
+type adapterFactory func(adapterDeps) (adapter.Adapter, error)
+
+// adapterFactories builds and configures the adapter of each ecosystem with
+// standard Upstreams.
+var adapterFactories = map[string]adapterFactory{
+	"pypi": func(d adapterDeps) (adapter.Adapter, error) {
+		handler := pypi.New(d.cache, d.selector, d.cacheConfig, d.database)
+		if len(d.pypiKey) > 0 {
+			if err := handler.SetArtifactSigningKey(d.pypiKey, true); err != nil {
+				return nil, fmt.Errorf("enable pypi provenance: %w", err)
+			}
+		}
+		handler.SetBlocklistCovered(d.blocklistCovered())
+		handler.SetLocalSets(d.pypiLocal, false)
+		return handler, nil
+	},
+	"apt": func(d adapterDeps) (adapter.Adapter, error) {
+		return apt.New(d.cache, d.selector, d.cacheConfig, d.database), nil
+	},
+	"npm": func(d adapterDeps) (adapter.Adapter, error) {
+		return npm.New(d.cache, d.selector, d.cacheConfig, d.database, append([]byte(nil), d.npmTarballKey...)), nil
+	},
+	"go": func(d adapterDeps) (adapter.Adapter, error) {
+		return goproxy.New(d.cache, d.selector, d.cacheConfig, d.database), nil
+	},
+	"cargo": func(d adapterDeps) (adapter.Adapter, error) {
+		handler := cargo.New(d.cache, d.selector, d.cacheConfig, d.database)
+		handler.SetProvenanceRequired(d.ageGated())
+		return handler, nil
+	},
+	"maven": func(d adapterDeps) (adapter.Adapter, error) {
+		handler := maven.New(d.cache, d.selector, d.cacheConfig, d.database)
+		handler.SetProvenanceRequired(d.ageGated())
+		return handler, nil
+	},
+	"rubygems": func(d adapterDeps) (adapter.Adapter, error) {
+		handler := rubygems.New(d.cache, d.selector, d.cacheConfig, d.database)
+		handler.SetProvenanceRequired(d.ageGated())
+		handler.SetBlocklistCovered(d.blocklistCovered())
+		return handler, nil
+	},
+	"composer": func(d adapterDeps) (adapter.Adapter, error) {
+		return composer.New(d.cache, d.selector, d.cacheConfig, d.database), nil
+	},
+	"nuget": func(d adapterDeps) (adapter.Adapter, error) {
+		handler := nuget.New(d.cache, d.selector, d.cacheConfig, d.database)
+		handler.SetProvenanceRequired(d.ageGated())
+		return handler, nil
+	},
+	"conda": func(d adapterDeps) (adapter.Adapter, error) {
+		handler := conda.New(d.cache, d.selector, d.cacheConfig, d.database)
+		handler.SetProvenanceRequired(d.ageGated())
+		return handler, nil
+	},
+	"cran": func(d adapterDeps) (adapter.Adapter, error) {
+		handler := cran.New(d.cache, d.selector, d.cacheConfig, d.database)
+		handler.SetProvenanceRequired(d.ageGated())
+		return handler, nil
+	},
+	"alpine": func(d adapterDeps) (adapter.Adapter, error) {
+		handler := alpine.New(d.cache, d.selector, d.cacheConfig, d.database)
+		handler.SetProvenanceRequired(d.ageGated())
+		return handler, nil
+	},
+	"helm": func(d adapterDeps) (adapter.Adapter, error) {
+		handler := helm.New(d.cache, d.selector, d.cacheConfig, d.database)
+		handler.SetProvenanceRequired(d.ageGated())
+		return handler, nil
+	},
+	"huggingface": func(d adapterDeps) (adapter.Adapter, error) {
+		handler := huggingface.New(d.cache, d.selector, d.cacheConfig, d.database)
+		handler.SetCacheObjectGuard(d.huggingFaceCacheGuard)
+		return handler, nil
+	},
+}
 
 type ecosystemDef struct {
 	name      string
@@ -42,56 +161,11 @@ type ecosystemDef struct {
 	factory  adapterFactory
 }
 
-func standardEcosystemDefinitions(cfg *config.Config, npmTarballSigningKey []byte) []ecosystemDef {
-	factories := map[string]adapterFactory{
-		"pypi": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
-			return pypi.New(cm, s, cc, database)
-		},
-		"apt": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
-			return apt.New(cm, s, cc, database)
-		},
-		"npm": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
-			return npm.New(cm, s, cc, database, append([]byte(nil), npmTarballSigningKey...))
-		},
-		"go": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
-			return goproxy.New(cm, s, cc, database)
-		},
-		"cargo": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
-			return cargo.New(cm, s, cc, database)
-		},
-		"maven": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
-			return maven.New(cm, s, cc, database)
-		},
-		"rubygems": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
-			return rubygems.New(cm, s, cc, database)
-		},
-		"composer": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
-			return composer.New(cm, s, cc, database)
-		},
-		"nuget": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
-			return nuget.New(cm, s, cc, database)
-		},
-		"conda": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
-			return conda.New(cm, s, cc, database)
-		},
-		"cran": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
-			return cran.New(cm, s, cc, database)
-		},
-		"alpine": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
-			return alpine.New(cm, s, cc, database)
-		},
-		"helm": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
-			return helm.New(cm, s, cc, database)
-		},
-		"huggingface": func(cm *cache.Manager, s upstream.Selector, cc config.CacheConfig, database *gorm.DB) adapter.Adapter {
-			return huggingface.New(cm, s, cc, database)
-		},
-	}
-
+func standardEcosystemDefinitions(cfg *config.Config) []ecosystemDef {
 	metadata := ecosystem.StandardUpstreamDefinitions()
 	definitions := make([]ecosystemDef, 0, len(metadata))
 	for _, definition := range metadata {
-		factory, ok := factories[definition.Name]
+		factory, ok := adapterFactories[definition.Name]
 		if !ok {
 			panic(fmt.Sprintf("ecosystem catalog entry %q has no compiled adapter binding", definition.Name))
 		}
@@ -108,7 +182,7 @@ func standardEcosystemDefinitions(cfg *config.Config, npmTarballSigningKey []byt
 			factory:   factory,
 		})
 	}
-	if len(definitions) != len(factories) {
+	if len(definitions) != len(adapterFactories) {
 		panic("compiled standard adapter binding is missing from the ecosystem catalog")
 	}
 	return definitions
@@ -152,167 +226,17 @@ func activeDefinitions(definitions []ecosystemDef, active []string) ([]ecosystem
 	return result, nil
 }
 
-// adapterProvenanceWiring carries the composition-root decisions each adapter
-// needs. The *Required fields enable release-age provenance for a positive
-// threshold, which refuses an artifact whose identity cannot be proven. The
-// *BlocklistCovered fields resolve PyPI legacy archives and RubyGems gems
-// through their index for the known-malicious dataset, which refuses one the
-// index cannot prove only for a known-malicious reading of its filename or a
-// snapshot exclusion.
-type adapterProvenanceWiring struct {
-	pypiKey                  []byte
-	pypiBlocklistCovered     bool
-	rubygemsBlocklistCovered bool
-	nugetRequired            bool
-	cargoRequired            bool
-	rubygemsRequired         bool
-	condaRequired            bool
-	cranRequired             bool
-	mavenRequired            bool
-	alpineRequired           bool
-	helmRequired             bool
-
-	// pypiLocal serves activated dependency sets ahead of the PyPI Upstreams.
-	pypiLocal pypi.LocalSets
-	// huggingFaceCacheGuard keeps a file too large for the Hugging Face share,
-	// or for the free space, out of the cache; nil stores every size.
-	huggingFaceCacheGuard func(size int64) bool
-
-	// offline mounts the isolated-mode routes instead of the adapters: PyPI
-	// answers from the active sets alone, and every other package route
-	// answers OFFLINE_NO_UPSTREAM.
-	offline bool
-}
-
-func registerActiveAdapters(root *gin.Engine, project *gin.RouterGroup, definitions []ecosystemDef, pools map[string]*upstream.Pool, cacheMgr *cache.Manager, cacheConfig config.CacheConfig, database *gorm.DB, wiring adapterProvenanceWiring) error {
-	if wiring.offline {
-		registerIsolatedRoutes(root, project, cacheMgr, cacheConfig, database, wiring.pypiLocal)
-		return nil
-	}
+func registerActiveAdapters(root *gin.Engine, project *gin.RouterGroup, definitions []ecosystemDef, pools map[string]*upstream.Pool, deps adapterDeps) error {
 	for _, definition := range definitions {
 		pool := pools[definition.name]
 		if pool == nil {
 			return fmt.Errorf("active ecosystem %s has no pool", definition.name)
 		}
-		handler := definition.factory(cacheMgr, upstream.NewPassiveRecoverySelector(pool), cacheConfig, database)
-		if definition.name == "pypi" && len(wiring.pypiKey) > 0 {
-			setter, ok := handler.(interface {
-				SetArtifactSigningKey([]byte, bool) error
-			})
-			if !ok {
-				return fmt.Errorf("pypi adapter does not support provenance signing")
-			}
-			if err := setter.SetArtifactSigningKey(wiring.pypiKey, true); err != nil {
-				return fmt.Errorf("enable pypi provenance: %w", err)
-			}
-		}
-		if definition.name == "pypi" && wiring.pypiBlocklistCovered {
-			setter, ok := handler.(interface {
-				SetBlocklistCovered(bool)
-			})
-			if !ok {
-				return fmt.Errorf("pypi adapter does not support blocklist identity coverage")
-			}
-			setter.SetBlocklistCovered(true)
-		}
-		if definition.name == "pypi" && wiring.pypiLocal != nil {
-			setter, ok := handler.(interface {
-				SetLocalSets(pypi.LocalSets, bool)
-			})
-			if !ok {
-				return fmt.Errorf("pypi adapter does not support dependency-set serving")
-			}
-			setter.SetLocalSets(wiring.pypiLocal, false)
-		}
-		if definition.name == "nuget" && wiring.nugetRequired {
-			setter, ok := handler.(interface {
-				SetProvenanceRequired(bool)
-			})
-			if !ok {
-				return fmt.Errorf("nuget adapter does not support provenance")
-			}
-			setter.SetProvenanceRequired(true)
-		}
-		if definition.name == "cargo" && wiring.cargoRequired {
-			setter, ok := handler.(interface {
-				SetProvenanceRequired(bool)
-			})
-			if !ok {
-				return fmt.Errorf("cargo adapter does not support provenance")
-			}
-			setter.SetProvenanceRequired(true)
-		}
-		if definition.name == "rubygems" && wiring.rubygemsRequired {
-			setter, ok := handler.(interface {
-				SetProvenanceRequired(bool)
-			})
-			if !ok {
-				return fmt.Errorf("rubygems adapter does not support provenance")
-			}
-			setter.SetProvenanceRequired(true)
-		}
-		if definition.name == "rubygems" && wiring.rubygemsBlocklistCovered {
-			setter, ok := handler.(interface {
-				SetBlocklistCovered(bool)
-			})
-			if !ok {
-				return fmt.Errorf("rubygems adapter does not support blocklist identity coverage")
-			}
-			setter.SetBlocklistCovered(true)
-		}
-		if definition.name == "conda" && wiring.condaRequired {
-			setter, ok := handler.(interface {
-				SetProvenanceRequired(bool)
-			})
-			if !ok {
-				return fmt.Errorf("conda adapter does not support provenance")
-			}
-			setter.SetProvenanceRequired(true)
-		}
-		if definition.name == "cran" && wiring.cranRequired {
-			setter, ok := handler.(interface {
-				SetProvenanceRequired(bool)
-			})
-			if !ok {
-				return fmt.Errorf("cran adapter does not support provenance")
-			}
-			setter.SetProvenanceRequired(true)
-		}
-		if definition.name == "maven" && wiring.mavenRequired {
-			setter, ok := handler.(interface {
-				SetProvenanceRequired(bool)
-			})
-			if !ok {
-				return fmt.Errorf("maven adapter does not support provenance")
-			}
-			setter.SetProvenanceRequired(true)
-		}
-		if definition.name == "alpine" && wiring.alpineRequired {
-			setter, ok := handler.(interface {
-				SetProvenanceRequired(bool)
-			})
-			if !ok {
-				return fmt.Errorf("alpine adapter does not support provenance")
-			}
-			setter.SetProvenanceRequired(true)
-		}
-		if definition.name == "helm" && wiring.helmRequired {
-			setter, ok := handler.(interface {
-				SetProvenanceRequired(bool)
-			})
-			if !ok {
-				return fmt.Errorf("helm adapter does not support provenance")
-			}
-			setter.SetProvenanceRequired(true)
-		}
-		if definition.name == "huggingface" && wiring.huggingFaceCacheGuard != nil {
-			setter, ok := handler.(interface {
-				SetCacheObjectGuard(func(int64) bool)
-			})
-			if !ok {
-				return fmt.Errorf("huggingface adapter does not support a cache object guard")
-			}
-			setter.SetCacheObjectGuard(wiring.huggingFaceCacheGuard)
+		deps.ecosystem = definition.name
+		deps.selector = upstream.NewPassiveRecoverySelector(pool)
+		handler, err := definition.factory(deps)
+		if err != nil {
+			return err
 		}
 		handler.Register(root.Group(definition.route))
 		handler.Register(project.Group(definition.route))
@@ -326,12 +250,12 @@ func registerActiveAdapters(root *gin.Engine, project *gin.RouterGroup, definiti
 // included, answers OFFLINE_NO_UPSTREAM whether or not its ecosystem has
 // Upstreams, so a client learns why instead of getting the plain 404 of an
 // unknown route.
-func registerIsolatedRoutes(root *gin.Engine, project *gin.RouterGroup, cacheMgr *cache.Manager, cacheConfig config.CacheConfig, database *gorm.DB, local pypi.LocalSets) {
+func registerIsolatedRoutes(root *gin.Engine, project *gin.RouterGroup, deps adapterDeps) {
 	for _, definition := range ecosystem.All() {
 		switch {
 		case definition.Name == "pypi":
-			handler := pypi.New(cacheMgr, noUpstreamSelector{}, cacheConfig, database)
-			handler.SetLocalSets(local, true)
+			handler := pypi.New(deps.cache, noUpstreamSelector{}, deps.cacheConfig, deps.database)
+			handler.SetLocalSets(deps.pypiLocal, true)
 			handler.Register(root.Group(definition.Route))
 			handler.Register(project.Group(definition.Route))
 		case definition.StandardUpstreams:
