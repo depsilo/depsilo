@@ -96,7 +96,8 @@ func ParseRubygemsFilename(filename string) (gem, version string) {
 
 // ParseMavenPath extracts (coord, version) from a Maven Central path
 // `/g1/g2/.../artifact/version/artifact-version.jar` where coord is
-// the canonical "group:artifact" Maven coordinate the resolver uses.
+// the canonical "group:artifact" Maven coordinate, the package name that
+// policy rules, approvals and quarantine events use.
 // The extension is deliberately not enumerated: Maven packaging types may use
 // arbitrary extensions. Metadata and malformed layout paths return "", "".
 func ParseMavenPath(path string) (coord, version string) {
@@ -294,8 +295,8 @@ func mavenVersionLikeMavenToken(token string) bool {
 // ParseNugetPath extracts (id, version) from
 // /v3-flatcontainer/<id>/<version>/<id>.<version>.nupkg — the canonical
 // NuGet download shape. NuGet ids are lowercased on the wire; we
-// preserve whatever case is in the URL because the resolver itself
-// lowercases when needed.
+// preserve whatever case is in the URL because policy rules, approvals
+// and the blocklist normalize the id when they compare it.
 func ParseNugetPath(path string) (id, version string) {
 	p := strings.TrimPrefix(path, "/")
 	if !strings.HasPrefix(p, "v3-flatcontainer/") {
@@ -319,8 +320,9 @@ func ParseNugetPath(path string) (id, version string) {
 
 // ParseCondaPath extracts (channel/name, version) from
 // /<channel>/<arch>/<name>-<version>-<build>.conda or .tar.bz2.
-// The conda resolver uses "<channel>/<name>" as its package key so
-// the conda-forge channel for "numpy" is "conda-forge/numpy".
+// Policy rules, approvals and quarantine events name a conda package
+// "<channel>/<name>", so "numpy" in the conda-forge channel is
+// "conda-forge/numpy".
 func ParseCondaPath(path string) (pkg, version string) {
 	p := strings.TrimPrefix(path, "/")
 	parts := strings.Split(p, "/")
@@ -438,8 +440,8 @@ func ParseHelmPath(path string) (chart, version string) {
 }
 
 // ParseAlpinePath extracts ("<branch>/<repo>/<arch>/<name>", version)
-// from /<branch>/<repo>/<arch>/<name>-<version>.apk. The combined-key
-// form is what the alpine resolver uses to construct the artifact URL.
+// from /<branch>/<repo>/<arch>/<name>-<version>.apk. The combined key is
+// the package name in policy rules, approvals and quarantine events.
 func ParseAlpinePath(path string) (pkg, version string) {
 	p := strings.TrimPrefix(path, "/")
 	parts := strings.Split(p, "/")

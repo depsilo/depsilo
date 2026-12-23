@@ -210,8 +210,10 @@ func (c *Checker) SetBlocklistMode(m Mode) {
 //     No event written here — the approval itself was recorded
 //     when the admin created it (see Store.Approve).
 //  4. No source-bound publish time → Block with FailClosed, else Allow + log
-//     warn. A caller that presents no provenance lands here, so an adapter
-//     wired without its evidence never serves an unchecked version silently.
+//     warn. A caller that presents no provenance lands here too, but this is
+//     no safety net for the wiring: Helm charts, gems, PyPI legacy archives
+//     and Docker digest pulls can skip the check altogether when their
+//     adapter was not told to collect evidence.
 //  5. now - publishAt < threshold → Block + record ActionBlocked.
 //  6. Otherwise → Allow.
 //

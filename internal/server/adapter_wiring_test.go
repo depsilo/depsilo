@@ -206,8 +206,10 @@ func getAdapterWiringPath(handler http.Handler, path string) *httptest.ResponseR
 
 // A configured release age must reach the adapter of every ecosystem whose
 // catalog entry records evidence for it. The refusal of a young artifact
-// names the source of its publish time; an adapter that was not told to
-// collect evidence is refused as having no source-bound publish time instead.
+// names the source of its publish time. An adapter that was not told to
+// collect evidence gives another answer: a refusal for having no source-bound
+// publish time or, where the check itself depends on that setting, as in Helm
+// and RubyGems, the Upstream's own answer.
 func TestReleaseAgeThresholdReachesEveryEvidenceBearingAdapter(t *testing.T) {
 	var names []string
 	var approximate, thresholds strings.Builder

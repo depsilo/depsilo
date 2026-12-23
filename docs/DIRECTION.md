@@ -184,7 +184,8 @@ Rebuilding those is now a low-ROI use of time. Updated T2:
 
 > **Current status:** a positive threshold is accepted only for an ecosystem
 > whose adapter takes the artifact and its publish time from the same
-> configured Upstream; see the
+> configured Upstream, or for Docker, whose age starts when this instance
+> first sees the digest (`supply_chain.observation_sources`); see the
 > [provenance spec](specs/2026-10-06-min-release-age-provenance.md). The task
 > text below records the original design, whose public-registry timestamp
 > lookups and their outage exception are not part of the product: a missing

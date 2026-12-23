@@ -137,9 +137,9 @@ type Config struct {
 // defaults off for new and empty configurations.
 //
 // Every ecosystem is zero. The configured artifact upstream may be private or
-// shadow a public registry, so a publish time governs an artifact only when
-// its adapter takes both from the same source. The operator sets a positive
-// threshold for an ecosystem with that binding.
+// shadow a public registry, so an artifact's age comes only from the evidence
+// its adapter collects (see ecosystem.ReleaseAgeEvidence). The operator sets a
+// positive threshold for an ecosystem that has such evidence.
 func DefaultThresholds() map[string]time.Duration {
 	thresholds := make(map[string]time.Duration)
 	for _, definition := range ecosystem.All() {

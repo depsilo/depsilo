@@ -296,7 +296,7 @@ func TestChecker_MissingProvenance_FailClosed_Blocks(t *testing.T) {
 		t.Error("expected ActionBlocked event recorded")
 	}
 
-	// An adapter wired without its evidence is refused the same way.
+	// A check that presents no provenance at all is refused the same way.
 	d = c.Check(context.Background(), "npm", "ghostpkg", "1.0", "")
 	if d.Allowed || d.Code != CodeQuarantined || d.Reason != reason {
 		t.Fatalf("decision without provenance = %+v, want a refusal with reason %q", d, reason)
